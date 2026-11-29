@@ -71,7 +71,21 @@
 }
 .nc-gal-status:empty { padding: 0; }
 .nc-gal-status p { margin: 0; }
-.nc-gal-status[data-kind="loading"] { flex-direction: row; justify-content: center; }
+.nc-gal-status[data-kind="loading"] { display: block; padding: 4px 0 0; }
+/* Skeleton tiles: same columns and gap as the grid, a slow sheen across. */
+.nc-gal-skeleton {
+	display: grid;
+	grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+	gap: 4px;
+}
+.nc-gal-skel {
+	aspect-ratio: 1;
+	border-radius: var(--radius-sm);
+	background: linear-gradient(100deg, var(--surface) 40%, color-mix(in oklch, var(--surface) 70%, var(--bg)) 50%, var(--surface) 60%) 0 0 / 300% 100%;
+	animation: nc-gal-sheen 1.6s var(--ease-out) infinite;
+}
+@keyframes nc-gal-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .nc-gal-skel { animation: none; } }
 .nc-gal-spinner {
 	width: 16px;
 	height: 16px;

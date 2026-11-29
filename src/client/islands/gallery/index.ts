@@ -102,7 +102,16 @@ const mount: Mount = (root, props) => {
 	const setStatus = (kind: '' | 'loading' | 'empty' | 'error' | 'end'): void => {
 		status.replaceChildren();
 		status.dataset.kind = kind;
-		if (kind == 'loading') status.append(el('span', 'nc-gal-spinner'), el('span', '', 'Loading files…'));
+		// Skeleton tiles in the real grid's shape: three rows before the first page,
+		// one row under the grid while the next page comes in.
+		if (kind == 'loading') {
+			const skeleton = el('div', 'nc-gal-skeleton');
+			skeleton.setAttribute('aria-hidden', 'true');
+			skeleton.style.setProperty('--cols', String(state.cols));
+			const cells = state.cols * (state.items.length == 0 ? 3 : 1);
+			for (let i = 0; i < cells; i++) skeleton.append(el('span', 'nc-gal-skel'));
+			status.append(skeleton, el('span', 'nc-sr', 'Loading files…'));
+		}
 		if (kind == 'empty') status.append(el('p', '', 'No public files yet.'));
 		if (kind == 'end' && state.items.length > PAGE_SIZE) status.append(el('p', '', `That's all ${state.items.length.toLocaleString('en')} files.`));
 		if (kind == 'error') {
