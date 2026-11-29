@@ -105,22 +105,28 @@
 			<% for (const s of strands) { %><path data-line="<%= s.line %>" d="<%= s.d %>" pathLength="100" style="--i: <%= s.i %>"/><% } %>
 		</g>
 		<%
-			// Signals: the key keeps talking to every server it reaches, this one
-			// included. A dot crosses a connection, rests, comes back the other
-			// way. Strands to this server carry their service colour, the other
-			// links the accent. Seeded, so the rhythm is the same on every load.
-			const signalOf = (x1, y1, x2, y2, line, n) => {
+			// Signals: the key keeps talking to every server it reaches. On the
+			// links to the other servers a dot crosses now and then, either way.
+			// On this server's strands data goes up and comes down all the time:
+			// each strand carries an upload (key to server) and a download (server
+			// to key), half a cycle apart so they cross. Seeded, so the rhythm is
+			// the same on every load.
+			const signals = reach.map((nd, i) => {
 				const out = rand() < 0.6;
-				return { d: out ? `M${x1} ${y1} L${x2} ${y2}` : `M${x2} ${y2} L${x1} ${y1}`, line, dur: (3.2 + rand() * 2.4).toFixed(2), begin: (1.4 + n * 0.55 + rand() * 1.2).toFixed(2) };
-			};
-			const signals = [
-				...reach.map((nd, i) => signalOf(key.x, key.y, nd.x, nd.y, '', i)),
-				...strands.map((st, i) => { const m = st.d.match(/M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)/); return m ? signalOf(m[1], m[2], m[3], m[4], st.line, reach.length + i) : null; }).filter(Boolean),
-			];
+				return { d: out ? `M${key.x} ${key.y} L${nd.x} ${nd.y}` : `M${nd.x} ${nd.y} L${key.x} ${key.y}`, line: '', dur: (3.6 + rand() * 2.4).toFixed(2), begin: (1.6 + i * 0.6 + rand() * 1.2).toFixed(2), own: false };
+			});
+			strands.forEach((st, i) => {
+				const m = st.d.match(/M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)/);
+				if (!m) return;
+				const dur = 2.2 + rand() * 0.6;
+				const start = 1.2 + i * 0.35;
+				signals.push({ d: `M${m[1]} ${m[2]} L${m[3]} ${m[4]}`, line: st.line, dur: dur.toFixed(2), begin: start.toFixed(2), own: true });
+				signals.push({ d: `M${m[3]} ${m[4]} L${m[1]} ${m[2]}`, line: st.line, dur: dur.toFixed(2), begin: (start + dur / 2).toFixed(2), own: true });
+			});
 		-%>
 		<g class="nc-mesh-signals" aria-hidden="true">
 			<% for (const sg of signals) { -%>
-			<circle r="4"<% if (sg.line) { %> data-line="<%= sg.line %>"<% } %> opacity="0">
+			<circle r="<%= sg.own ? 5 : 4 %>"<% if (sg.line) { %> data-line="<%= sg.line %>"<% } %> opacity="0">
 				<animateMotion dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" path="<%= sg.d %>" keyPoints="0;1;1" keyTimes="0;0.45;1" calcMode="linear"/>
 				<animate attributeName="opacity" dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.06;0.4;0.47;1"/>
 			</circle>
