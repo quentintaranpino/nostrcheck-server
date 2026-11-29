@@ -78,7 +78,10 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	const serverPubkey = String(getConfig(null, ["server", "pubkey"]) || "").toLowerCase();
 	const pubkeys = [...new Set(uploads.map(row => String(row.pubkey || "").toLowerCase()))]
 		.filter(hex => HEX64.test(hex) && hex != serverPubkey);
-	const ips = [...new Set(uploads.map(row => String(row.ip_address || "").trim()))].filter(isPublicIp);
+	// Older rows stored the whole forwarding chain, "client, proxy" (the proxy
+	// being Cloudflare). Only the first entry is the uploader; banning the rest
+	// would block a CDN edge for everyone.
+	const ips = [...new Set(uploads.map(row => String(row.ip_address || "").split(",")[0].trim()))].filter(isPublicIp);
 
 	const cascadeReason = `Cascade from banned media ${mediaId} (${category})${reason ? ": " + reason : ""}`.slice(0, 150);
 	let bannedPubkeys = 0;
