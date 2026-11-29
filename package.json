@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.7.1.0236",
+  "version": "0.7.1.0237",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -18,6 +18,7 @@
   "author": "https://github.com/quentintaranpino",
   "license": "MIT",
   "devDependencies": {
+    "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "@types/bcrypt": "^5.0.2",

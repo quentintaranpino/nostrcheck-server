@@ -58,7 +58,7 @@
 	// This server: about 290 px from the key (strands of 220+ px), above it and
 	// to the left, clear of the text and of the top edge, never the middle of
 	// anything.
-	const hubScore = (nd) => Math.abs(dist(nd, key) - 290) + Math.max(0, nd.y - key.y + 80) + Math.max(0, nd.x - key.x + 60) + 4 * Math.max(0, 640 - nd.x) + 4 * Math.max(0, 70 - nd.y);
+	const hubScore = (nd) => Math.abs(dist(nd, key) - 290) + Math.max(0, nd.y - key.y + 80) + Math.max(0, nd.x - key.x + 60) + 4 * Math.max(0, 690 - nd.x) + 4 * Math.max(0, 70 - nd.y);
 	const hubNode = nodes.slice().sort((p, q) => hubScore(p) - hubScore(q))[0];
 
 	// Other servers the key reaches, spread evenly around it.

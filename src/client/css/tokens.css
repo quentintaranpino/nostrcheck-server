@@ -46,23 +46,29 @@
 
 	/* type */
 	--font-ui: 'Geist Variable', system-ui, sans-serif;
+	/* Display: h1 and h2 only. Archivo pushed wide on its width axis. */
+	--font-display: 'Archivo Variable', var(--font-ui);
+	--display-stretch: 112%;
 	--font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
 
-	/* Type scale, 7 steps at roughly 1.2. Pages use these, never their own
-	   numbers. --text-hero is reserved for the home claim box. */
+	/* Type scale. Small steps at roughly 1.2 for the UI, wide jumps at
+	   display sizes so headings read as headings. Pages use these, never
+	   their own numbers. --text-hero is reserved for the home h1. */
 	--text-xs: 0.75rem;
 	--text-sm: 0.875rem;
 	--text-base: 1rem;
 	--text-lg: 1.25rem;
 	--text-xl: 1.5rem;
 	--text-2xl: 2rem;
-	--text-hero: 2.75rem;
+	--text-3xl: 2.75rem;
+	--text-hero: clamp(2.5rem, 5vw, 4rem);
 
 	--leading-tight: 1.2;
 	--leading-snug: 1.4;
 	--leading-normal: 1.6;
 	--leading-relaxed: 1.7;
 
+	--tracking-display: -0.03em;
 	--tracking-tight: -0.02em;
 	--tracking-snug: -0.01em;
 
