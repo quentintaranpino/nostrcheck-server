@@ -1,18 +1,104 @@
+<!doctype html>
 <html lang="en">
-  <%- include('./partials/head'); %>
-  <link rel="stylesheet" href="/static/css/form.css">
-  <body class="d-flex flex-column h-100">
-    <%- include('./partials/navbar', {active:'register'}); %>
-    <main>
-      <%- include('./components/registerform'); %>
-    </main>
-    <%- include('./partials/footer', {active:'register'}); %>
-    <%- include('./components/modals/alert-modal', {"objectId":"register"}); %>
-    <%- include('./components/modals/message-modal', {"object":"firstUse"}); %>
-  </body>
-  <script>
-    if ("<%= locals.firstUse %>" != undefined && "<%= locals.firstUse %>" != null && "<%= locals.firstUse %>" != "") {
-      initMessageModal("#firstUse", "<%- locals.firstUse %>", "Welcome to your sovereignty");
-    }
-  </script>
+	<%- include('./layout/head', { styles: ['auth.css'] }); %>
+<%
+	// Register a Nostr address. behaviors/auth.ts does the work, against the
+	// same endpoints as before: GET /api/v2/domains, GET /api/v2/register/available
+	// (availability and price), POST /api/v2/register (NIP-98 signed when the
+	// extension is used), POST /api/v2/register/validate (one-time code) and
+	// GET /api/v2/payments/invoices/:payreq (paid domains).
+	// ?name= and ?domain= prefill the form (the home claim widget sends them).
+	const host = locals.siteName || locals.serverHost;
+-%>
+	<body>
+		<%- include('./layout/nav', { active: 'register', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-auth" data-width="wide" data-auth="register">
+			<section class="nc-auth-intro" data-reg-intro>
+				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
+				<p class="nc-auth-lede">A short, readable name for your key, like an email address: <span class="nc-mono nc-auth-sample" data-reg-sample>you@<%= locals.serverHost %></span>. Clients show it next to your name and people find you by it.</p>
+				<ul class="nc-auth-points">
+					<li><strong>Yours, verified.</strong> We check you hold the key before the name is yours.</li>
+					<li><strong>More than a name.</strong> Your account also manages your uploads, a public profile page and your Lightning address.</li>
+					<li><strong>Leave any time.</strong> Your key and followers stay with you; the address simply points at it.</li>
+				</ul>
+			</section>
+
+			<section class="nc-auth-panel" aria-label="Register" data-reg-form>
+				<p class="nc-form-msg" data-auth-msg role="alert"></p>
+
+				<div class="nc-field">
+					<span class="nc-field-label" id="reg-name-label">Address</span>
+					<div class="nc-input-group" role="group" aria-labelledby="reg-name-label">
+						<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="off" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
+						<span class="nc-input-addon">@</span>
+						<select id="reg-domain" class="nc-select nc-input" aria-label="Domain"><option value="<%= locals.serverHost %>"><%= locals.serverHost %></option></select>
+					</div>
+					<p class="nc-field-hint" id="reg-name-hint" data-reg-hint>Letters, numbers, dashes and underscores.</p>
+					<p class="nc-auth-terms" data-reg-terms></p>
+				</div>
+
+				<div class="nc-field" data-reg-invite hidden>
+					<label for="reg-invite">Invitation code</label>
+					<input id="reg-invite" class="nc-input nc-mono" type="text" autocomplete="off" spellcheck="false">
+					<p class="nc-field-hint">This domain is invite-only. Ask someone in the <a href="/directory">directory</a> for a code.</p>
+				</div>
+
+				<div class="nc-field">
+					<label for="reg-key">Your public key</label>
+					<div class="nc-input-group">
+						<input id="reg-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" spellcheck="false">
+						<button type="button" class="nc-button nc-input-addon nc-auth-fromext" data-reg-fromext>Use extension</button>
+					</div>
+					<p class="nc-field-hint">The key this address will point at.</p>
+				</div>
+
+				<div class="nc-field">
+					<label for="reg-pass">Password <span class="nc-field-opt">optional</span></label>
+					<input id="reg-pass" class="nc-input" type="password" autocomplete="new-password">
+					<p class="nc-field-hint">Lets you sign in without an extension. You can skip it.</p>
+				</div>
+
+				<div class="nc-auth-actions">
+					<button type="button" class="nc-button nc-button-primary nc-auth-go" data-reg-submit="nip07">Register with extension</button>
+					<button type="button" class="nc-button nc-auth-go" data-reg-submit="otc">Register with a one-time code</button>
+				</div>
+				<p class="nc-auth-foot">By registering you agree to the <a href="/tos">terms of service</a>. Already registered? <a href="/login">Sign in</a>.</p>
+			</section>
+
+			<section class="nc-auth-panel nc-auth-next" data-reg-next hidden aria-live="polite">
+				<p class="nc-auth-kicker">Almost there</p>
+				<h2 class="nc-auth-address nc-mono" data-reg-address></h2>
+				<p class="nc-form-msg" data-reg-msg role="alert"></p>
+
+				<div class="nc-auth-step" data-reg-otc hidden>
+					<h3>Confirm it's your key</h3>
+					<p>We sent a one-time code to your Nostr inbox. Open any <a href="https://nostr.net/" target="_blank" rel="noopener noreferrer">Nostr client</a>, copy it and paste it here.</p>
+					<div class="nc-input-group">
+						<input id="reg-otc" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="One-time code">
+						<button type="button" class="nc-button nc-button-primary" data-reg-otc-submit>Confirm</button>
+					</div>
+				</div>
+
+				<div class="nc-auth-step" data-reg-pay hidden>
+					<h3>Pay <span data-reg-sats></span> sats</h3>
+					<p>Scan with any Lightning wallet. This page moves on by itself once the payment arrives.</p>
+					<div class="nc-auth-qr" data-reg-qr></div>
+					<div class="nc-auth-actions">
+						<a class="nc-button nc-button-primary" data-reg-wallet href="#">Open in wallet</a>
+						<button type="button" class="nc-button" data-reg-copy>Copy invoice</button>
+					</div>
+				</div>
+
+				<div class="nc-auth-step nc-auth-done" data-reg-done hidden>
+					<h3>It's yours.</h3>
+					<p>Add the address to your Nostr profile (the "NIP-05" or "Nostr address" field) and clients will show it next to your name.</p>
+					<div class="nc-auth-actions">
+						<a class="nc-button nc-button-primary" href="/login">Sign in</a>
+						<button type="button" class="nc-button" data-reg-copy-address>Copy address</button>
+					</div>
+				</div>
+			</section>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
 </html>

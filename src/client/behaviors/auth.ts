@@ -1,0 +1,324 @@
+/**
+ * Sign-in and register pages ([data-auth="login" | "register"]). Same server
+ * endpoints and payloads as the legacy loginform/registerform components;
+ * errors and confirmations show inline in [data-auth-msg] instead of modals.
+ */
+
+interface NostrSigner {
+	getPublicKey: () => Promise<string>;
+	signEvent: (event: object) => Promise<object>;
+}
+interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number }
+
+const signer = (): NostrSigner | null => (window as unknown as { nostr?: NostrSigner }).nostr || null;
+
+const sha256Hex = async (text: string): Promise<string> => {
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+	return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+};
+
+const postJson = async (url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status?: string; message?: string; [key: string]: unknown }> => {
+	const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body == 'string' ? body : JSON.stringify(body) });
+	try { return await response.json(); } catch { return { status: 'error', message: `The server answered ${response.status}.` }; }
+};
+
+const busy = async (button: HTMLButtonElement | null, label: string, work: () => Promise<void>): Promise<void> => {
+	if (!button) { await work(); return; }
+	const before = button.textContent || '';
+	button.disabled = true;
+	button.textContent = label;
+	try { await work(); } finally { button.disabled = false; button.textContent = before; }
+};
+
+// ── Sign in ────────────────────────────────────────────────────
+const initLogin = (root: HTMLElement): void => {
+	const msg = root.querySelector<HTMLElement>('[data-auth-msg]');
+	const say = (text: string, state = 'bad'): void => { if (msg) { msg.textContent = text; msg.dataset.state = state; } };
+	const remember = (): boolean => !!root.querySelector<HTMLInputElement>('[data-auth-remember]')?.checked;
+	// The legacy form posted to "login" relative to the page, so the NIP-98
+	// "u" tag and the endpoint stay the same path.
+	const endpoint = location.pathname.replace(/\/$/, '');
+	const done = (): void => { location.href = '/profile'; };
+
+	// Tabs.
+	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-auth-tab]')];
+	const select = (name: string): void => {
+		for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.authTab == name));
+		for (const pane of root.querySelectorAll<HTMLElement>('[data-auth-pane]')) pane.hidden = pane.dataset.authPane != name;
+		say('');
+	};
+	for (const tab of tabs) tab.addEventListener('click', () => select(tab.dataset.authTab || 'ext'));
+	if (!signer()) select('otc');
+
+	// Extension.
+	const extButton = root.querySelector<HTMLButtonElement>('[data-auth-ext]');
+	extButton?.addEventListener('click', () => busy(extButton, 'Waiting for the extension…', async () => {
+		const nostr = signer();
+		if (!nostr) { say('No Nostr extension found in this browser. Use a one-time code instead.'); return; }
+		try {
+			await nostr.getPublicKey();
+			const event = await nostr.signEvent({
+				kind: 27235,
+				created_at: Math.floor(Date.now() / 1000),
+				tags: [['u', location.href], ['method', 'POST'], ['cookie', remember() ? 'true' : 'false']],
+				content: '',
+			});
+			const data = await postJson(endpoint, event);
+			if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
+		} catch { say('The extension did not sign the request.'); }
+	}));
+
+	// One-time code: first the key, then the code.
+	const otcForm = root.querySelector<HTMLFormElement>('[data-auth-pane="otc"]');
+	const keyStep = root.querySelector<HTMLElement>('[data-otc-step="key"]');
+	const codeStep = root.querySelector<HTMLElement>('[data-otc-step="code"]');
+	const keyInput = root.querySelector<HTMLInputElement>('#otc-key');
+	const codeInput = root.querySelector<HTMLInputElement>('#otc-code');
+	const otcSubmit = root.querySelector<HTMLButtonElement>('[data-otc-submit]');
+	const showStep = (step: 'key' | 'code'): void => {
+		if (keyStep) keyStep.hidden = step != 'key';
+		if (codeStep) codeStep.hidden = step != 'code';
+		if (otcSubmit) otcSubmit.textContent = step == 'key' ? 'Send me a code' : 'Sign in';
+		(step == 'key' ? keyInput : codeInput)?.focus();
+	};
+	root.querySelector('[data-otc-back]')?.addEventListener('click', () => { say(''); showStep('key'); });
+	otcForm?.addEventListener('submit', event => {
+		event.preventDefault();
+		busy(otcSubmit, 'One moment…', async () => {
+			if (codeStep?.hidden) {
+				const key = (keyInput?.value || '').trim();
+				if (!key) { say('Enter your npub or hex public key.'); keyInput?.focus(); return; }
+				const data = await postJson(`${endpoint}/${encodeURIComponent(key)}`, {});
+				if (data.status != 'success') { say(String(data.message || 'Could not send the code.')); return; }
+				const to = root.querySelector<HTMLElement>('[data-otc-to]');
+				if (to) to.textContent = key.length > 20 ? `${key.slice(0, 12)}…${key.slice(-6)}` : key;
+				say('Code sent. Check your Nostr direct messages.', 'ok');
+				showStep('code');
+				return;
+			}
+			const code = (codeInput?.value || '').trim();
+			if (!code) { say('Paste the code from your Nostr inbox.'); return; }
+			const data = await postJson(endpoint, { otc: code, rememberMe: remember() });
+			if (data.status == 'success') done(); else say(String(data.message || 'That code did not work.'));
+		});
+	});
+
+	// Password.
+	const passForm = root.querySelector<HTMLFormElement>('[data-auth-pane="pass"]');
+	passForm?.addEventListener('submit', event => {
+		event.preventDefault();
+		const button = passForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+		busy(button, 'Signing in…', async () => {
+			const username = (root.querySelector<HTMLInputElement>('#pass-user')?.value || '').trim();
+			const password = root.querySelector<HTMLInputElement>('#pass-word')?.value || '';
+			if (!username || !password) { say('Enter your username and password.'); return; }
+			const data = await postJson(endpoint, { username, password, rememberMe: remember() });
+			if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
+		});
+	});
+};
+
+// ── Register ───────────────────────────────────────────────────
+const initRegister = (root: HTMLElement): void => {
+	const msg = root.querySelector<HTMLElement>('[data-auth-msg]');
+	const say = (text: string, state = 'bad'): void => { if (msg) { msg.textContent = text; msg.dataset.state = state; } };
+	const nameInput = root.querySelector<HTMLInputElement>('#reg-name');
+	const domainSelect = root.querySelector<HTMLSelectElement>('#reg-domain');
+	const hint = root.querySelector<HTMLElement>('[data-reg-hint]');
+	const terms = root.querySelector<HTMLElement>('[data-reg-terms]');
+	const invite = root.querySelector<HTMLElement>('[data-reg-invite]');
+	const keyInput = root.querySelector<HTMLInputElement>('#reg-key');
+	const sample = root.querySelector<HTMLElement>('[data-reg-sample]');
+	let domains: { [domain: string]: DomainInfo } = {};
+
+	const setHint = (text: string, state = ''): void => {
+		if (!hint) return;
+		hint.textContent = text;
+		if (state) hint.dataset.state = state; else delete hint.dataset.state;
+		nameInput?.setAttribute('aria-invalid', String(state == 'bad'));
+	};
+	const domain = (): string => domainSelect?.value || '';
+	const clean = (value: string): string => value.toLowerCase().trim().replace(/[^a-z0-9._-]/g, '');
+
+	const describeDomain = (): void => {
+		const info = domains[domain()];
+		if (invite) invite.hidden = !info?.requireinvite;
+		if (terms) {
+			const parts = [info?.requirepayment ? 'Paid: shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
+			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
+			terms.textContent = parts.filter(Boolean).join(' · ');
+		}
+		if (sample) sample.textContent = `${clean(nameInput?.value || '') || 'you'}@${domain()}`;
+	};
+
+	// One /available call drives both the availability line and the price.
+	let pending = 0;
+	const check = async (): Promise<void> => {
+		const name = clean(nameInput?.value || '');
+		describeDomain();
+		if (!name) { setHint('Letters, numbers, dashes and underscores.'); return; }
+		const ticket = ++pending;
+		setHint('Checking…');
+		try {
+			const response = await fetch(`/api/v2/register/available?name=${encodeURIComponent(name)}&domain=${encodeURIComponent(domain())}`);
+			const data = await response.json();
+			if (ticket != pending) return;
+			const price = Number(data?.price);
+			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString()} sats` : '';
+			if (data.available === true) setHint(`${name}@${domain()} is available${cost}`, 'ok');
+			else if (data.reason) setHint(String(data.reason), 'warn');
+			else setHint(`${name}@${domain()} is taken`, 'bad');
+		} catch { if (ticket == pending) setHint('Could not check right now.', 'warn'); }
+	};
+	let timer = 0;
+	nameInput?.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(check, 250); describeDomain(); });
+	domainSelect?.addEventListener('change', check);
+
+	root.querySelector('[data-reg-fromext]')?.addEventListener('click', async () => {
+		const nostr = signer();
+		if (!nostr) { say('No Nostr extension found in this browser. Paste your npub instead.'); return; }
+		try { if (keyInput) keyInput.value = await nostr.getPublicKey(); say(''); } catch { say('The extension did not share your key.'); }
+	});
+
+	// Domains, then the prefill from ?name=&domain= (the home claim widget).
+	const load = async (): Promise<void> => {
+		try {
+			const data = await (await fetch('/api/v2/domains')).json();
+			domains = data?.availableDomains || {};
+			const names = Object.keys(domains);
+			if (domainSelect && names.length) {
+				domainSelect.replaceChildren(...names.map(name => new Option(name, name)));
+			}
+		} catch { /* keep the server's own domain */ }
+		const params = new URLSearchParams(location.search);
+		const wanted = params.get('domain');
+		if (wanted && domainSelect && [...domainSelect.options].some(o => o.value == wanted)) domainSelect.value = wanted;
+		const name = params.get('name');
+		if (name && nameInput) { nameInput.value = clean(name).slice(0, 64); nameInput.focus(); }
+		describeDomain();
+		if (nameInput?.value) check();
+	};
+	load();
+
+	// ── Submit, then whatever steps the server asks for ──
+	const form = root.querySelector<HTMLElement>('[data-reg-form]');
+	const next = root.querySelector<HTMLElement>('[data-reg-next]');
+	const intro = root.querySelector<HTMLElement>('[data-reg-intro]');
+	const otcStep = root.querySelector<HTMLElement>('[data-reg-otc]');
+	const payStep = root.querySelector<HTMLElement>('[data-reg-pay]');
+	const doneStep = root.querySelector<HTMLElement>('[data-reg-done]');
+	let address = '';
+	let polling = 0;
+
+	const finishIfClear = (): void => {
+		if ((otcStep?.hidden ?? true) && (payStep?.hidden ?? true) && doneStep) {
+			doneStep.hidden = false;
+			const kicker = next?.querySelector<HTMLElement>('.nc-auth-kicker');
+			if (kicker) kicker.textContent = 'Registered';
+		}
+	};
+
+	const showPayment = async (invoice: string, sats: number): Promise<void> => {
+		if (!payStep) return;
+		payStep.hidden = false;
+		const satsLabel = payStep.querySelector<HTMLElement>('[data-reg-sats]');
+		if (satsLabel) satsLabel.textContent = sats.toLocaleString();
+		const wallet = payStep.querySelector<HTMLAnchorElement>('[data-reg-wallet]');
+		if (wallet) wallet.href = `lightning:${invoice}`;
+		payStep.querySelector('[data-reg-copy]')?.addEventListener('click', () => navigator.clipboard?.writeText(invoice).catch(() => undefined));
+		try {
+			const QR = await import('qrcode');
+			const svg = await QR.toString(invoice.toUpperCase(), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+			const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
+			if (box) box.innerHTML = svg;
+		} catch { /* the wallet link and copy still work */ }
+		polling = window.setInterval(async () => {
+			try {
+				const data = await (await fetch(`/api/v2/payments/invoices/${encodeURIComponent(invoice)}`)).json();
+				if (data?.status == 'success' && data.invoice?.isPaid == true) {
+					window.clearInterval(polling);
+					payStep.hidden = true;
+					finishIfClear();
+				}
+			} catch { /* try again next tick */ }
+		}, 5000);
+	};
+
+	const submit = async (type: string): Promise<void> => {
+		say('');
+		const username = clean(nameInput?.value || '');
+		const dom = domain();
+		const info = domains[dom];
+		let pubkey = (keyInput?.value || '').trim();
+		const nostr = signer();
+		if (type == 'nip07') {
+			if (!nostr) { say('No Nostr extension found in this browser. Register with a one-time code instead.'); return; }
+			try { pubkey = await nostr.getPublicKey(); if (keyInput) keyInput.value = pubkey; } catch { say('The extension did not share your key.'); return; }
+		}
+		if (!username || !pubkey || !dom) { say('Pick a name and enter your public key.'); return; }
+		if (!/^[a-zA-Z0-9_-]+$/.test(username)) { say('Use letters, numbers, dashes and underscores only.'); nameInput?.focus(); return; }
+		if (info && (username.length < info.minUsernameLength || username.length > info.maxUsernameLength)) { say(`Names on ${dom} are ${info.minUsernameLength} to ${info.maxUsernameLength} characters.`); nameInput?.focus(); return; }
+		if ((pubkey.startsWith('npub') && pubkey.length < 57) || (!pubkey.startsWith('npub') && !/^[a-f0-9]{64}$/i.test(pubkey))) { say('That public key does not look right.'); keyInput?.focus(); return; }
+
+		const body = {
+			pubkey,
+			username,
+			domain: dom,
+			password: root.querySelector<HTMLInputElement>('#reg-pass')?.value || '',
+			inviteCode: root.querySelector<HTMLInputElement>('#reg-invite')?.value || '',
+		};
+		const headers: Record<string, string> = {};
+		if (type == 'nip07' && nostr) {
+			try {
+				const signed = await nostr.signEvent({
+					kind: 27235,
+					created_at: Math.floor(Date.now() / 1000),
+					tags: [['method', 'POST'], ['u', location.href], ['payload', await sha256Hex(JSON.stringify(body))]],
+					content: 'NIP98 auth event - This event is used to check that you can sign with the pubkey you want to register. Will not be published on nostr.',
+				});
+				headers.Authorization = 'Nostr ' + btoa(JSON.stringify(signed));
+			} catch { say('The extension did not sign the request.'); return; }
+		}
+
+		const data = await postJson('/api/v2/register', body, headers);
+		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
+
+		address = `${username}@${dom}`;
+		if (form) form.hidden = true;
+		if (intro) intro.hidden = true;
+		if (next) next.hidden = false;
+		const label = next?.querySelector<HTMLElement>('[data-reg-address]');
+		if (label) label.textContent = address;
+		if (data.otc == true && otcStep) otcStep.hidden = false;
+		if (data.payment_request) await showPayment(String(data.payment_request), Number(data.satoshi) || 0);
+		finishIfClear();
+		next?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	};
+
+	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-reg-submit]')) {
+		button.addEventListener('click', () => busy(button, 'Registering…', () => submit(button.dataset.regSubmit || 'otc')));
+	}
+
+	const otcButton = root.querySelector<HTMLButtonElement>('[data-reg-otc-submit]');
+	otcButton?.addEventListener('click', () => busy(otcButton, 'Checking…', async () => {
+		const otc = (root.querySelector<HTMLInputElement>('#reg-otc')?.value || '').trim();
+		if (!otc) return;
+		const data = await postJson('/api/v2/register/validate', { otc, domain: domain() });
+		if (data.status == 'success') { if (otcStep) otcStep.hidden = true; finishIfClear(); }
+		else {
+			const box = root.querySelector<HTMLElement>('[data-reg-msg]');
+			if (box) { box.textContent = String(data.message || 'That code did not work.'); box.dataset.state = 'bad'; }
+		}
+	}));
+
+	root.querySelector('[data-reg-copy-address]')?.addEventListener('click', () => navigator.clipboard?.writeText(address).catch(() => undefined));
+};
+
+const initAuth = (): void => {
+	const root = document.querySelector<HTMLElement>('[data-auth]');
+	if (!root) return;
+	if (root.dataset.auth == 'login') initLogin(root);
+	if (root.dataset.auth == 'register') initRegister(root);
+};
+
+export { initAuth };
