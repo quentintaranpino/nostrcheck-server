@@ -1,0 +1,35 @@
+<%#
+	One note in the relay feed (v8). behaviors/relay.ts builds the same markup
+	for the notes it loads later (renderNote); keep both in step. A click on the
+	row opens the shared note viewer (data-note-item + data-event).
+	Locals: note - {id, event_id, pubkey, created_at, content, kind, tags}
+-%>
+<%
+	const n = locals.note || {};
+	const pk = String(n.pubkey || '');
+	const raw = String(n.content || '');
+	// Pictures show as thumbnails, not as their URL; other links shrink to their
+	// host and nostr: references to a short id.
+	const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
+	const pics = (raw.match(IMG) || []).slice(0, 4);
+	const text = raw.replace(IMG, ' ').replace(/https?:\/\/([^\/\s]+)\S*/g, (m, host) => host.replace(/^www\./, '') + '/…').replace(/nostr:((?:npub|note|nevent|nprofile|naddr)1[0-9a-z]+)/g, (m, id) => id.slice(0, 10) + '…' + id.slice(-4)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+	let tags = [];
+	try { tags = typeof n.tags == 'string' ? JSON.parse(n.tags || '[]') : (n.tags || []); } catch { tags = []; }
+	const title = n.kind == 30023 ? ((tags.find(t => t[0] == 'title') || [])[1] || '') : '';
+	const created = Number(n.created_at) || 0;
+	const ago = (() => { const s = Math.max(0, Math.floor(Date.now() / 1000) - created); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; })();
+-%>
+<li class="nc-feed-note" data-note-item data-id="<%= n.id %>" data-event="<%= JSON.stringify(n) %>" tabindex="0">
+	<span class="nc-feed-avatar" aria-hidden="true"><%= (pk.slice(0, 1) || '?').toUpperCase() %></span>
+	<div class="nc-feed-body">
+		<p class="nc-feed-meta">
+			<a href="/u/<%= pk %>" class="nc-mono"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
+			<span aria-hidden="true">·</span>
+			<time datetime="<%= new Date(created * 1000).toISOString() %>"><%= ago %></time>
+			<% if (n.kind == 30023) { %><span class="nc-feed-kind">Article</span><% } %>
+		</p>
+		<% if (title) { %><p class="nc-feed-title"><%= title %></p><% } %>
+		<% if (text) { %><p class="nc-feed-text"><%= text.slice(0, 600) %></p><% } %>
+		<% if (pics.length) { %><div class="nc-feed-pics" data-count="<%= pics.length %>"><% for (const p of pics) { %><img src="<%= p %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></div><% } %>
+	</div>
+</li>

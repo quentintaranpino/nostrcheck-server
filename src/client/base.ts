@@ -23,3 +23,7 @@ initNoteLinks();
 initProfileFill();
 initMesh();
 mountIslands();
+
+// Page scripts, fetched only by the page that needs them.
+if (document.querySelector('[data-relay]')) import('./behaviors/relay.js').then(m => m.initRelay()).catch(e => console.error('relay page script failed', e));
+if (document.querySelector('[data-upload]')) import('./behaviors/upload.js').then(m => m.initUpload()).catch(e => console.error('upload page script failed', e));
