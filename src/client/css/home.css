@@ -8,94 +8,140 @@
 .nc-home a:not(.nc-button, .nc-file, .nc-user, svg a):hover { text-decoration-color: currentColor; }
 ::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); }
 
-/* ── Hero: claim on the left, the network on the right ─────── */
+/* ── Hero: the network is the ground, the text sits in its clear corner ── */
+/* The figure dissolves into the hero grid, so the svg and the copy can share
+   one area: the svg is absolutely placed in it and the copy sets its height. */
 .nc-hero {
+	position: relative;
 	display: grid;
-	grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-	gap: var(--space-7);
-	align-items: center;
-	padding-block: var(--space-5) var(--space-8);
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(37.5rem, auto) auto;
+	grid-template-areas: "ground" "legend";
+	margin-bottom: var(--space-6);
+}
+.nc-mesh { display: contents; }
+.nc-mesh svg {
+	grid-area: ground;
+	position: absolute;
+	inset: 0;
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+}
+.nc-hero-copy {
+	grid-area: ground;
+	position: relative;
+	z-index: 1;
+	align-self: start;
+	max-width: 35rem;
+	padding-block: var(--space-7) var(--space-6);
 }
 .nc-hero h1 {
-	font-size: var(--text-hero);
-	letter-spacing: var(--tracking-tight);
-	margin: 0 0 var(--space-3);
+	font-size: clamp(2.5rem, 5vw, 4rem);
+	line-height: 1.02;
+	letter-spacing: -0.03em;
+	margin: 0 0 var(--space-4);
 	overflow-wrap: anywhere;
 }
 .nc-hero-sub {
 	font-size: var(--text-lg);
 	line-height: var(--leading-snug);
 	color: var(--ink-muted);
-	margin: 0 0 var(--space-4);
+	max-width: 28rem;
+	margin: 0 0 var(--space-6);
 }
 .nc-hero-intro {
 	color: var(--ink-muted);
 	line-height: var(--leading-normal);
 	max-width: 60ch;
-	margin: 0 0 var(--space-4);
+	margin: calc(-1 * var(--space-4)) 0 var(--space-6);
 }
-
-.nc-search {
-	display: flex;
-	align-items: center;
-	gap: var(--space-2);
-	margin-top: var(--space-5);
-	padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	color: var(--ink-muted);
-	transition: border-color var(--dur-fast) var(--ease-out);
-}
-.nc-search:focus-within { border-color: var(--accent); outline: 2px solid color-mix(in oklch, var(--accent) 30%, transparent); }
-.nc-search input {
-	flex: 1;
-	min-width: 0;
-	min-height: 40px;
-	border: 0;
-	background: none;
-	color: var(--ink);
-	font: inherit;
-	outline: none;
-	caret-color: var(--accent);
-}
-.nc-search input::placeholder { color: var(--ink-muted); }
-.nc-search .nc-button { min-height: 40px; border-color: transparent; background: var(--bg); }
-
-.nc-hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
+.nc-hero-claim { max-width: none; }
+.nc-hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .nc-hero-meta {
-	margin: var(--space-5) 0 0;
+	margin: var(--space-3) 0 0;
 	font-size: var(--text-sm);
 	color: var(--ink-muted);
 	line-height: var(--leading-normal);
 }
 
-/* ── The map ───────────────────────────────────────────────── */
-.nc-map { margin: 0; }
-.nc-map svg { display: block; width: 100%; height: auto; overflow: visible; }
-.nc-map-caption { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-map-legend {
-	list-style: none;
-	margin: var(--space-4) 0 0;
-	padding: 0;
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: var(--space-1) var(--space-4);
+/* ── The mesh ──────────────────────────────────────────────── */
+/* Three tiers: the network (small, flat, no colour), the servers the key
+   reaches (ringed) and the key with this server (large). Colour only on the
+   key's own strands. */
+.nc-mesh-edges line { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.nc-mesh-nodes circle { fill: var(--border); }
+.nc-mesh-reach line { stroke: var(--ink-muted); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.nc-mesh-servers circle { fill: var(--bg); stroke: var(--ink); stroke-width: 2.5; }
+.nc-mesh-hub circle { fill: var(--ink); stroke: var(--bg); stroke-width: 4; }
+.nc-mesh-hub text {
+	fill: var(--ink);
+	font-size: 16px;
+	font-weight: 600;
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 6px;
+	stroke-linejoin: round;
 }
-.nc-home .nc-map-legend a {
+.nc-mesh-key circle { fill: var(--accent); }
+.nc-mesh-key text { fill: var(--bg); font-size: 17px; font-weight: 700; }
+.nc-mesh-strands path {
+	fill: none;
+	stroke: var(--line);
+	stroke-width: 6;
+	transition: opacity var(--dur-base) var(--ease-out), stroke-width var(--dur-base) var(--ease-out);
+}
+/* The one authored moment: the strands draw from the key to this server,
+   then rest. */
+@media (prefers-reduced-motion: no-preference) {
+	.nc-mesh-strands path {
+		stroke-dasharray: 100;
+		stroke-dashoffset: 100;
+		animation: nc-strand 600ms var(--ease-out) calc(150ms + var(--i) * 120ms) forwards;
+	}
+}
+@keyframes nc-strand { to { stroke-dashoffset: 0; } }
+/* A legend row in focus singles out its strand. */
+.nc-mesh[data-focus] .nc-mesh-strands path { opacity: 0.3; }
+.nc-mesh[data-focus] .nc-mesh-strands path.is-active { opacity: 1; stroke-width: 9; }
+
+.nc-mesh-legend {
+	grid-area: legend;
+	list-style: none;
+	margin: 0;
+	padding: var(--space-3) 0 0;
 	display: flex;
-	align-items: center;
-	gap: var(--space-3);
-	padding: var(--space-2);
-	border-radius: var(--radius-sm);
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-5);
+}
+.nc-home .nc-mesh-legend a {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-2);
+	padding: var(--space-2) 0;
 	color: var(--ink);
 	text-decoration: none;
-	transition: background var(--dur-fast) var(--ease-out);
 }
-.nc-home .nc-map-legend a:hover { background: var(--surface); }
-.nc-map-legend a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.nc-legend-name { font-weight: 600; }
-.nc-legend-fig { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-mesh-legend a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-mesh-swatch {
+	align-self: center;
+	width: 20px;
+	height: 6px;
+	background: var(--line);
+	transition: width var(--dur-base) var(--ease-out);
+}
+.nc-mesh-legend a:hover .nc-mesh-swatch, .nc-mesh-legend a:focus-visible .nc-mesh-swatch { width: 28px; }
+.nc-mesh-name { font-weight: 600; }
+.nc-mesh-fig { font-variant-numeric: tabular-nums; }
+.nc-mesh-unit { color: var(--ink-muted); }
+
+@media (max-width: 760px) {
+	/* The mesh goes under the copy; slice keeps the key end of it. */
+	.nc-hero { grid-template-rows: auto 22rem auto; grid-template-areas: "copy" "ground" "legend"; }
+	.nc-mesh-hub text, .nc-mesh-key text { font-size: 26px; }
+	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
+}
 
 /* ── Sections ──────────────────────────────────────────────── */
 .nc-home-section {
@@ -222,47 +268,11 @@
 .nc-user-name span { font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 960px) {
-	.nc-hero { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding-bottom: var(--space-7); }
-	.nc-map { max-width: 36rem; }
 	.nc-files { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 	.nc-users { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-	.nc-hero h1 { font-size: var(--text-2xl); }
 	.nc-endpoint { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-1); }
 	.nc-endpoint code { grid-column: 2 / 4; grid-row: 2; }
 	.nc-users { grid-template-columns: 1fr; }
-	.nc-map-legend { grid-template-columns: 1fr; }
 }
-
-/* ── Key at the centre of a distributed mesh ───────────────── */
-.nc-mesh svg { overflow: hidden; }
-.nc-mesh-edges line { stroke: var(--border-subtle); stroke-width: 1.5; }
-.nc-mesh-nodes circle { fill: var(--bg); stroke: var(--ink-muted); stroke-width: 2; }
-.nc-mesh-nodes circle.is-reached { stroke: var(--ink); stroke-width: 2.5; }
-.nc-mesh-reach line, .nc-mesh-reach path {
-	stroke: var(--line);
-	stroke-width: 4;
-	stroke-linecap: round;
-	fill: none;
-}
-.nc-mesh-reach line { stroke-width: 3; }
-/* Events in transit: a short dash running along an edge. */
-.nc-mesh-traffic line {
-	stroke: var(--line);
-	stroke-width: 3;
-	stroke-linecap: round;
-	stroke-dasharray: 6 94;
-	stroke-dashoffset: 100;
-	animation: nc-mesh-travel 3s linear infinite;
-}
-@keyframes nc-mesh-travel { to { stroke-dashoffset: 0; } }
-@media (prefers-reduced-motion: reduce) {
-	.nc-mesh-traffic line { animation: none; stroke-dashoffset: 50; }
-}
-.nc-mesh-hub circle { fill: var(--ink); stroke: var(--bg); stroke-width: 4; }
-.nc-mesh-hub text { font-size: 16px; font-weight: 700; paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
-.nc-mesh-peer { font-size: 13px; fill: var(--ink-muted) !important; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
-.nc-mesh-key circle { fill: var(--accent); }
-.nc-mesh-key text { fill: var(--bg) !important; font-size: 16px; font-weight: 700; }
-.nc-mesh .nc-mesh-edges line { opacity: 0.7; }

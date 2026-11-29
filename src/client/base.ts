@@ -7,6 +7,7 @@ import { initCopy } from './behaviors/copy.js';
 import { initClaim } from './behaviors/claim.js';
 import { initDirectory } from './behaviors/directory.js';
 import { initViewerLinks } from './behaviors/viewer-links.js';
+import { initMesh } from './behaviors/mesh.js';
 import { mountIslands } from './islands/index.js';
 
 initTheme();
@@ -16,4 +17,5 @@ initCopy();
 initClaim();
 initDirectory();
 initViewerLinks();
+initMesh();
 mountIslands();
