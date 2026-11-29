@@ -138,6 +138,9 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
     <button id="moderationGallery-bulk-enable" class="btn btn-primary btn-sm" type="button"><i class="fa-solid fa-eye me-1"></i>Activate</button>
     <button id="moderationGallery-bulk-disable" class="btn btn-warning btn-sm" type="button"><i class="fa-solid fa-eye-slash me-1"></i>Deactivate</button>
     <button id="moderationGallery-bulk-ban" class="btn btn-danger btn-sm" type="button"><i class="fa-solid fa-triangle-exclamation me-1"></i>Ban</button>
+    <%# Only with banned files in the selection. Leaving CSAM / SERVICE_ABUSE lifts
+        the uploader bans of the cascade; entering them applies it. %>
+    <button id="moderationGallery-bulk-recategorize" class="btn btn-outline-danger btn-sm d-none" type="button" title="Change the category of the ban. Leaving CSAM or SERVICE_ABUSE lifts the uploader bans; entering them bans the uploader."><i class="fa-solid fa-tags me-1"></i>Recategorize</button>
     <%# Outline, not solid danger: it sits next to Ban and the two must not look
         interchangeable. Ban is reversible and keeps the evidence; this one is
         neither. %>
@@ -1172,6 +1175,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const count = state.selected.size;
         el.bulkcount.textContent = `${count} selected`;
         el.bulkbar.classList.toggle('d-none', count === 0);
+        const anyBanned = [...state.selected].some(id => isFlagOn(state.rows.get(id)?.banned));
+        document.getElementById('moderationGallery-bulk-recategorize')?.classList.toggle('d-none', !anyBanned);
     };
 
     const count = (value) => Number(value || 0).toLocaleString();
@@ -2174,6 +2179,48 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('moderationGallery-bulk-ban').addEventListener('click', async () => {
         await banFiles([...state.selected]);
+    });
+
+    // Moves the ban of the selected banned files to another category. The server
+    // answers with what happened to the uploaders, which is worth reading.
+    document.getElementById('moderationGallery-bulk-recategorize').addEventListener('click', async () => {
+        const ids = [...state.selected].filter(id => isFlagOn(state.rows.get(id)?.banned));
+        if (ids.length === 0) return;
+        const modal = await confirmAction(ids, 'recategorize', true);
+        if (modal.result !== true) return;
+        const category = (modal.category || '').trim();
+        if (category === '') {
+            toast('Pick a category', 'alert-warning');
+            return;
+        }
+        setBusy(ids, true);
+        let payload = null;
+        try {
+            const response = await fetch('/api/v2/admin/recategorizeban', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ids, category, reason: (modal.value || '').trim() }),
+            });
+            payload = await response.json().catch(() => null);
+        } catch (err) {
+            console.error('moderation gallery - recategorize failed', err);
+        }
+        setBusy(ids, false);
+        if (!payload || payload.status !== 'success') {
+            toast(payload?.message || 'The category could not be changed', 'alert-danger');
+            return;
+        }
+        const failed = new Set((payload.failed || []).map(Number));
+        for (const id of ids) {
+            if (failed.has(id)) continue;
+            const row = state.rows.get(id);
+            if (!row) continue;
+            row.bancategory = category;
+            const tile = tileOf(id);
+            if (tile) applyTileState(tile, row);
+        }
+        toast(payload.message || `${payload.processed} file(s) recategorised`, 'alert-success');
     });
 
     document.getElementById('moderationGallery-bulk-delete').addEventListener('click', async () => {

@@ -17,7 +17,8 @@ const banCategoryTags = [
 const initConfirmModal = async (objectId, ids, action, objectName, value = null, enableEditText = false) => {
 
     var alert = new bootstrap.Modal($(objectId + '-confirm-modal'));
-    const isBan = action == 'ban';
+    // Recategorising a ban asks for the same closed set of categories.
+    const isBan = action == 'ban' || action == 'recategorize';
     // Marking objects as reported to an authority. Same dialog as the ban on
     // purpose: one prompt for the whole selection, because one filing covers
     // several objects and they all carry the same reference.

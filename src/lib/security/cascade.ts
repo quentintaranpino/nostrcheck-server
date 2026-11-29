@@ -4,7 +4,7 @@ import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
-import { banEntity } from "./banned.js";
+import { banEntity, unbanEntity } from "./banned.js";
 import { getIpRowId } from "./ips.js";
 import { getPubkeyRowId, setRelayMember } from "../relay/members.js";
 import { setRelayPubkeyBan } from "../relay/bans.js";
@@ -193,4 +193,144 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	};
 };
 
-export { cascadeMediaBan, CASCADE_CATEGORIES };
+// A pubkey or address still tied to an active CSAM / SERVICE_ABUSE file keeps its
+// ban, whatever happens to the one file being recategorised.
+const placeholders = CASCADE_CATEGORIES.map(() => "?").join(", ");
+const stillTiedByPubkey = async (hex: string): Promise<boolean> => {
+	const rows = await dbMultiSelect(["m.id AS id"],
+		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = o.id AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
+		"m.pubkey = ?", [...CASCADE_CATEGORIES, hex], true);
+	return rows.length > 0;
+};
+const stillTiedByIp = async (ip: string): Promise<boolean> => {
+	const rows = await dbMultiSelect(["m.id AS id"],
+		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = o.id AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
+		"TRIM(SUBSTRING_INDEX(m.ip_address, ',', 1)) = ?", [...CASCADE_CATEGORIES, ip], true);
+	return rows.length > 0;
+};
+
+/**
+ * Undoes what cascadeMediaBan did for a file that no longer is CSAM or
+ * SERVICE_ABUSE: lifts the pubkey and IP bans it created and reactivates the
+ * files it quarantined. Run it after the category has changed, so the file
+ * itself no longer counts. A pubkey or IP that is still tied to another active
+ * CSAM / SERVICE_ABUSE file keeps its ban, and so do that pubkey's files.
+ *
+ * Cascade rows are found by their reason, "Cascade from banned media <id> (",
+ * which is how cascadeMediaBan writes them.
+ */
+const undoCascade = async (mediaId: number, actor: string): Promise<{ lifted: number, kept: number, reactivated: number }> => {
+
+	const prefix = `Cascade from banned media ${mediaId} (`;
+	// mediaId is a number, so it can go into the literal; the literal takes the
+	// column's collation, where a bound parameter would clash with it.
+	const like = `'Cascade from banned media ${Number(mediaId)} (%'`;
+	const bans = (await dbMultiSelect(["id", "originid", "origintable", "reason"], "banned",
+		`active = 1 AND origintable IN ('registered', 'pubkeys', 'ips') AND reason LIKE ${like}`, [], false))
+		.filter(row => String(row.reason || "").startsWith(prefix));
+
+	let lifted = 0;
+	let kept = 0;
+	const keptPubkeys = new Set<string>();
+
+	for (const ban of bans) {
+		let key = "";
+		let tied = false;
+		if (ban.origintable == "ips") {
+			const row = await dbMultiSelect(["ip"], "ips", "id = ?", [ban.originid], true);
+			key = row.length > 0 ? String(row[0].ip) : "";
+			tied = key != "" && await stillTiedByIp(key);
+		} else {
+			const row = await dbMultiSelect(["hex"], ban.origintable, "id = ?", [ban.originid], true);
+			key = row.length > 0 ? String(row[0].hex) : "";
+			tied = key != "" && await stillTiedByPubkey(key);
+			if (tied) keptPubkeys.add(key);
+		}
+		if (tied) {
+			kept++;
+			logger.info(`undoCascade - media ${mediaId}: ${ban.origintable} ${key} keeps its ban, other CSAM/SERVICE_ABUSE files still point to it`);
+			continue;
+		}
+		const result = await unbanEntity(Number(ban.originid), ban.origintable, actor, "admin");
+		if (result.status == "success") {
+			lifted++;
+			if (ban.origintable != "ips" && key) setRelayPubkeyBan(key, false);
+		} else {
+			logger.warn(`undoCascade - Could not lift ${ban.origintable} ${ban.originid}: ${result.message}`);
+		}
+	}
+
+	// The files this cascade switched off, from its own audit rows. Files of a
+	// pubkey that kept its ban stay off.
+	const audits = (await dbMultiSelect(["originid", "pubkey", "reason"], "auditlog",
+		`eventtype = 'deactivated' AND origintable = 'mediafiles' AND reason LIKE ${like}`, [], false))
+		.filter(row => String(row.reason || "").startsWith(prefix) && !keptPubkeys.has(String(row.pubkey || "")));
+	let reactivated = 0;
+	for (const id of new Set(audits.map(row => Number(row.originid)))) {
+		if (await dbUpdate("mediafiles", { active: "1" }, ["id", "active"], [id, "0"])) reactivated++;
+	}
+
+	logger.info(`undoCascade - media ${mediaId} | lifted: ${lifted} | kept: ${kept} | reactivated: ${reactivated}`);
+	return { lifted, kept, reactivated };
+};
+
+/**
+ * Changes the category of a file's ban. The ban covers every row of the hash,
+ * so every active ban row of the hash moves. Leaving CSAM / SERVICE_ABUSE undoes
+ * the cascade; entering them runs it.
+ *
+ * @returns null when the file has no active ban.
+ */
+const recategorizeMediaBan = async (mediaId: number, category: string, reason: string, actor: string): Promise<{ previous: string[], message: string } | null> => {
+
+	const origin = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [mediaId], true);
+	if (origin.length == 0 || !origin[0].original_hash) return null;
+	const hash = origin[0].original_hash;
+
+	const bans = await dbMultiSelect(["b.id AS id", "b.originid AS originid", "b.category AS category"],
+		"banned b JOIN mediafiles m ON m.id = b.originid", "b.origintable = 'mediafiles' AND b.active = 1 AND m.original_hash = ?", [hash], false);
+	if (bans.length == 0) return null;
+
+	const previous = [...new Set(bans.map(ban => String(ban.category || "")))];
+	if (previous.length == 1 && previous[0] == category) return { previous, message: `Already ${category}.` };
+
+	for (const ban of bans) {
+		const fields: Record<string, string> = { category };
+		if (reason) fields.reason = reason.slice(0, 150);
+		await dbUpdate("banned", fields, ["id"], [ban.id]);
+	}
+
+	await logAuditEvent({
+		eventtype: "recategorized",
+		origintable: "mediafiles",
+		originid: mediaId,
+		actor: actor,
+		source: "admin",
+		filehash: hash,
+		previous_value: previous.join(","),
+		new_value: category,
+		action: "ban category changed",
+		reason: reason || "",
+		details: { banIds: bans.map(ban => Number(ban.id)) },
+	});
+
+	const wasCascade = previous.some(name => CASCADE_CATEGORIES.includes(name));
+	const isCascade = CASCADE_CATEGORIES.includes(category);
+	let message = `Ban category changed from ${previous.join(", ") || "none"} to ${category}.`;
+
+	if (wasCascade && !isCascade) {
+		let lifted = 0, kept = 0, reactivated = 0;
+		for (const originId of new Set(bans.map(ban => Number(ban.originid)))) {
+			const undone = await undoCascade(originId, actor);
+			lifted += undone.lifted; kept += undone.kept; reactivated += undone.reactivated;
+		}
+		message += ` Uploader bans lifted: ${lifted}${kept ? ` (${kept} kept, still tied to other CSAM/SERVICE_ABUSE files)` : ""}; files reactivated: ${reactivated}.`;
+	} else if (!wasCascade && isCascade) {
+		const cascade = await cascadeMediaBan(mediaId, category, reason, actor);
+		if (cascade) message += ` ${cascade.message}`;
+	}
+
+	return { previous, message };
+};
+
+export { cascadeMediaBan, undoCascade, recategorizeMediaBan, CASCADE_CATEGORIES };

@@ -39,6 +39,8 @@ const auditEventTypes = [
 	"visibility_changed",
 	"banned",
 	"unbanned",
+	// The ban stays, its category changed (CSAM to QUESTIONABLE after review, say).
+	"recategorized",
 	// The object was reported to an authority. `reason` carries the reference of
 	// the filing and `new_value` the date, so this row is the proof; the `reported`
 	// column of `banned` is convenience and can be rewritten, this cannot.

@@ -26,6 +26,7 @@ import {
     getBannedObjectStatus,
     deleteBannedObject,
     deleteBannedObjectsBulk,
+    recategorizeBans,
 } from "../controllers/admin.js";
 
 const adminCORS = {
@@ -60,6 +61,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/objectstatus`, limiter(), cors(adminCORS), express.json(), getBannedObjectStatus);
     app.post(`${base}/deleteobject`, limiter(), cors(adminCORS), express.json(), deleteBannedObject);
     app.post(`${base}/deleteobjects`, limiter(), cors(adminCORS), express.json(), deleteBannedObjectsBulk);
+    app.post(`${base}/recategorizeban`, limiter(), cors(adminCORS), express.json(), recategorizeBans);
 
     // Update settings
     app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), updateSettings);

@@ -17,7 +17,7 @@ import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.j
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
 import { banEntity, unbanEntity, deleteBannedObjects } from "../lib/security/banned.js";
-import { cascadeMediaBan } from "../lib/security/cascade.js";
+import { cascadeMediaBan, recategorizeMediaBan } from "../lib/security/cascade.js";
 import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 
 // Old CSAM / SERVICE_ABUSE media bans get the uploader cascade too. Ten minutes
@@ -2058,6 +2058,69 @@ const deleteBannedObjectsBulk = async (req: Request, res: Response): Promise<Res
 
 }
 
+/**
+ * Changes the category of banned media files. The ban stays; leaving CSAM or
+ * SERVICE_ABUSE undoes the uploader cascade, entering them runs it.
+ * Body: { ids: number[] (mediafiles ids, max 200), category, reason? }
+ */
+const recategorizeBans = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`recategorizeBans - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`recategorizeBans - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "recategorizeBans", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    const category = typeof req.body.category === "string" ? req.body.category.trim().toUpperCase() : "";
+    if (!banCategoryNames.includes(category)) {
+        return res.status(400).send({"status": "error", "message": "A ban needs one of these categories: " + banCategoryNames.join(", ")});
+    }
+    if (!Array.isArray(req.body.ids) || req.body.ids.length == 0 || req.body.ids.length > 200) {
+        return res.status(400).send({"status": "error", "message": "Send between 1 and 200 ids"});
+    }
+    const ids: number[] = req.body.ids.map((id: unknown) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0);
+    const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
+
+    logger.info(`recategorizeBans - ${ids.length} file(s) to ${category}`, "|", reqInfo.ip);
+
+    // Files of the same hash share the ban, so a hash done once is skipped.
+    const doneHashes = new Set<string>();
+    const failed: number[] = [];
+    const messages: string[] = [];
+    let processed = 0;
+    for (const id of ids) {
+        const row = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [id], true);
+        const hash = row.length > 0 ? String(row[0].original_hash || "") : "";
+        if (hash && doneHashes.has(hash)) { processed++; continue; }
+        try {
+            const result = await recategorizeMediaBan(id, category, reason, eventHeader.pubkey);
+            if (!result) { failed.push(id); continue; }
+            if (hash) doneHashes.add(hash);
+            messages.push(result.message);
+            processed++;
+        } catch (error) {
+            logger.error(`recategorizeBans - File ${id} failed: ${error}`, "|", reqInfo.ip);
+            failed.push(id);
+        }
+    }
+
+    return res.status(failed.length > 0 && processed == 0 ? 400 : 200).send({
+        "status": processed > 0 ? "success" : "error",
+        "message": processed > 0 ? (ids.length == 1 ? messages[0] || "" : `${processed} file(s) moved to ${category}.`) : "No banned file among the selection",
+        processed,
+        failed,
+    });
+};
+
 export {    serverStatus,
             serverUpdates,
             StopServer,
@@ -2075,5 +2138,6 @@ export {    serverStatus,
             bulkModerateRecords,
             getBannedObjectStatus,
             deleteBannedObject,
-            deleteBannedObjectsBulk
+            deleteBannedObjectsBulk,
+            recategorizeBans
         };
