@@ -33,7 +33,7 @@
 
 	const W = 1088, H = 600;
 	const key = { x: 810, y: 330 };
-	const clear = (p) => p.x < 610 && p.y < 545;           // the hero text sits here
+	const clear = (p) => p.x < 600;                        // the hero text and the legend sit here
 	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 	// Jittered grid, so it reads as a network and not as a lattice.
@@ -52,7 +52,8 @@
 	for (const a of nodes) {
 		for (const b of nodes.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, 3)) {
 			const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
-			if (!edgeSet.has(k)) edgeSet.set(k, [a, b]);
+			// No long strays: a far neighbour is not a link worth drawing.
+			if (!edgeSet.has(k) && dist(a, b) <= 170) edgeSet.set(k, [a, b]);
 		}
 	}
 	const edges = [...edgeSet.values()];
@@ -108,7 +109,7 @@
 		</g>
 		<g class="nc-mesh-hub">
 			<circle cx="<%= hubNode.x %>" cy="<%= hubNode.y %>" r="14"/>
-			<text x="<%= hubNode.x %>" y="<%= hubNode.y - 24 %>" text-anchor="middle"><%= hub.length > 26 ? hub.slice(0, 25) + '…' : hub %></text>
+			<% const labelTop = hubNode.y - 24 >= 24, labelRight = hubNode.x < W - 200; -%><text x="<%= labelTop ? hubNode.x : hubNode.x + (labelRight ? 24 : -24) %>" y="<%= labelTop ? hubNode.y - 24 : hubNode.y + 6 %>" text-anchor="<%= labelTop ? 'middle' : (labelRight ? 'start' : 'end') %>"><%= hub.length > 26 ? hub.slice(0, 25) + '…' : hub %></text>
 		</g>
 		<g class="nc-mesh-key">
 			<circle cx="<%= key.x %>" cy="<%= key.y %>" r="40"/>
