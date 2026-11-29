@@ -11,6 +11,9 @@
 /* The figure dissolves into the hero grid, so the svg and the copy can share
    one area: the svg is absolutely placed in it and the copy sets its height. */
 .nc-hero {
+	/* The hero spans the window, so its text can sit left of the page column:
+	   about 12% of it, never closer than 1.5rem to the window edge. */
+	--hero-shift: max(0px, min(8rem, (100vw - 100%) / 2 - 1.5rem));
 	position: relative;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -40,6 +43,7 @@
 body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-hero-copy {
 	grid-area: ground;
+	margin-left: calc(-1 * var(--hero-shift));
 	position: relative;
 	z-index: 1;
 	align-self: start;
@@ -144,7 +148,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-mesh-legend {
 	grid-area: legend;
 	list-style: none;
-	margin: 0;
+	margin: 0 0 0 calc(-1 * var(--hero-shift));
 	padding: var(--space-3) 0 0;
 	display: flex;
 	flex-wrap: wrap;
@@ -179,6 +183,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
 	/* No bleed on a phone; behaviors/mesh.ts centres the view on the key. */
 	.nc-mesh-bleed { left: 0; right: 0; }
+	.nc-hero { --hero-shift: 0px; }
 }
 
 /* ── Sections ──────────────────────────────────────────────── */
