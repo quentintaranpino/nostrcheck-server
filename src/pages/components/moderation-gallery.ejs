@@ -30,6 +30,15 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
         <option value="all">All files</option>
       </select>
     </div>
+    <%# Only means something for banned files, so it shows with that bucket.
+        Mirrors banCategories in interfaces/admin.ts, like modal.js does. %>
+    <div class="col-12 col-md-3 col-lg-2" id="moderationGallery-category-wrap" hidden>
+      <label for="moderationGallery-category" class="form-label mb-1">Ban category</label>
+      <select id="moderationGallery-category" class="form-select form-select-sm">
+        <option value="" selected>All categories</option>
+        <% for (const name of ['CSAM', 'ILLEGAL', 'VIOLENCE', 'QUESTIONABLE', 'SERVICE_ABUSE', 'OTHER']) { %><option value="<%= name %>"><%= name %></option><% } %>
+      </select>
+    </div>
     <div class="col-12 col-md-3 col-lg-2">
       <label for="moderationGallery-mimetype" class="form-label mb-1">Type</label>
       <%# "Image & video" is the default lens: 4 of every 5 pending files are
@@ -543,6 +552,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // The default lens: the operator's real work is what can be judged by
         // looking. "All types" is one click away and remembered once chosen.
         mimetype: 'visual',
+        category: '',
         pubkey: '',
         since: '',          // "YYYY-MM-DD" or '', both derived from the month boxes
         until: '',
@@ -570,6 +580,8 @@ document.addEventListener('DOMContentLoaded', () => {
         grid: document.getElementById('moderationGallery-grid'),
         status: document.getElementById('moderationGallery-status'),
         mimetype: document.getElementById('moderationGallery-mimetype'),
+        category: document.getElementById('moderationGallery-category'),
+        categoryWrap: document.getElementById('moderationGallery-category-wrap'),
         uploader: document.getElementById('moderationGallery-uploader'),
         pubkey: document.getElementById('moderationGallery-pubkey'),
         pubkeyClear: document.getElementById('moderationGallery-pubkey-clear'),
@@ -872,7 +884,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (badges) {
             // Static markup only, every value here is a flag we computed.
             const marks = [];
-            if (isFlagOn(row.banned)) marks.push('<i class="fa-solid fa-triangle-exclamation text-danger" title="Banned"></i>');
+            if (isFlagOn(row.banned)) {
+                marks.push('<i class="fa-solid fa-triangle-exclamation text-danger" title="Banned"></i>');
+                // The category comes from a closed set, but it is still data: escaped.
+                const category = String(row.bancategory || '');
+                if (category) {
+                    const tone = { CSAM: 'danger', ILLEGAL: 'danger', VIOLENCE: 'warning' }[category] || 'secondary';
+                    marks.push(`<span class="badge bg-${tone}" title="Ban category">${escapeHtml(category)}</span>`);
+                }
+            }
             if (nsfw) marks.push('<span class="mod-chip mod-chip-nsfw" title="Reviewed, kept out of every public listing. Still reachable by direct URL.">NSFW</span>');
             if (!nsfw && isFlagOn(row.checked)) marks.push('<i class="fa-solid fa-check-circle text-success" title="Checked"></i>');
             if (!isFlagOn(row.active)) marks.push('<span class="mod-chip mod-chip-off" title="Inactive: the server serves a not-found banner for this file">OFF</span>');
@@ -1310,6 +1330,7 @@ document.addEventListener('DOMContentLoaded', () => {
         params.set('limit', '0');
         params.set('count', '1');
         if (state.mimetype) params.set('mimetype', state.mimetype);
+        if (state.status === 'banned' && state.category) params.set('category', state.category);
         if (state.pubkey) params.set('pubkey', state.pubkey);
         if (state.since) params.set('since', state.since);
         if (state.until) params.set('until', state.until);
@@ -1364,6 +1385,7 @@ document.addEventListener('DOMContentLoaded', () => {
         params.set('limit', String(pageSize));
         if (state.cursor > 0) params.set('cursor', String(state.cursor));
         if (state.mimetype) params.set('mimetype', state.mimetype);
+        if (state.status === 'banned' && state.category) params.set('category', state.category);
         if (state.pubkey) params.set('pubkey', state.pubkey);
         if (state.since) params.set('since', state.since);
         if (state.until) params.set('until', state.until);
@@ -1988,8 +2010,20 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) { /* storage blocked */ }
     };
 
+    const syncCategory = () => {
+        if (el.categoryWrap) el.categoryWrap.hidden = state.status !== 'banned';
+    };
+    syncCategory();
+
+    el.category?.addEventListener('change', () => {
+        state.category = el.category.value;
+        resetGrid(false);
+        loadPage();
+    });
+
     el.status.addEventListener('change', () => {
         state.status = el.status.value;
+        syncCategory();
         // The type lens survives the bucket change: whoever is triaging images
         // keeps triaging images. The facets refresh will drop an exact type that
         // doesn't exist in the new bucket.
@@ -2191,6 +2225,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (typeof stored.status === 'string' && el.status.querySelector(`option[value="${CSS.escape(stored.status)}"]`)) {
                     state.status = stored.status;
                     el.status.value = stored.status;
+                    syncCategory();
                 }
                 if (typeof stored.mimetype === 'string') {
                     // The facets haven't arrived yet, so an exact stored type has

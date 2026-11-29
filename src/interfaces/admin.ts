@@ -91,6 +91,8 @@ const mediaModerationSelectFields: string[] = [
     "DATE_FORMAT(mediafiles.date, '%Y-%m-%d %H:%i') as date",
     "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1') THEN 1 ELSE 0 END as banned",
     "(SELECT registered.username FROM registered WHERE registered.hex = mediafiles.pubkey LIMIT 1) as username",
+    // The category of the active ban, so a banned tile can say why.
+    "(SELECT banned.category FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1' LIMIT 1) as bancategory",
 ];
 
 // Why a ban exists, as a closed set instead of free text. Ordered by how often
@@ -139,6 +141,7 @@ interface mediaModerationFilters {
     pubkey: string;
     since: string;   // "YYYY-MM-DD" or "" (inclusive, from midnight)
     until: string;   // "YYYY-MM-DD" or "" (inclusive, to 23:59:59)
+    category?: string; // ban category (CSAM, ...) or "": only files with an active ban of that category
 }
 
 // What the gallery needs to know about a notification: which row to retry, how

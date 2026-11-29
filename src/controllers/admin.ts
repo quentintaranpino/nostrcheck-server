@@ -1514,7 +1514,15 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
         return res.status(400).send({"status": "error", "message": "Invalid date filter, expected YYYY-MM-DD"});
     }
 
-    const filters : mediaModerationFilters = {status, mimetype, pubkey, since, until};
+    // Ban category, one of the closed set or nothing.
+    const requestedCategory = typeof req.query.category === "string" ? req.query.category.trim().toUpperCase() : "";
+    if (requestedCategory != "" && !banCategoryNames.includes(requestedCategory)) {
+        logger.warn(`getMediaModerationData - Invalid category filter: ${requestedCategory}`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid category filter"});
+    }
+    const category = requestedCategory;
+
+    const filters : mediaModerationFilters = {status, mimetype, pubkey, since, until, category};
     const cursor = Number(req.query.cursor) || 0;
     const limitRaw = Number(req.query.limit);
     // limit=0 is the metadata call: facets and count without touching a page.

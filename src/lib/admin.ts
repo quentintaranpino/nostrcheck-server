@@ -343,6 +343,11 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 		params.push(filters.pubkey);
 	}
 
+	if (filters.category) {
+		clauses.push("EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1' AND banned.category = ?)");
+		params.push(filters.category);
+	}
+
 	// Upload date window. The controller validated the shape (YYYY-MM-DD), here
 	// they only ever travel as bound parameters against the raw datetime column,
 	// never through DATE(): that would throw the index away on a 300k row table.
