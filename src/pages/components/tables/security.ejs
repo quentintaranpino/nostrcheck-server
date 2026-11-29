@@ -37,6 +37,8 @@ let ipsFields = [
     }); %> 
   
 <%
+  // What was banned, in words. Keys are the origintable values.
+  const banTypeLabels = { mediafiles: 'Media file', registered: 'User', pubkeys: 'Pubkey', ips: 'IP address', events: 'Event' };
   let bannedFields = [
   ['active'           , '30' , 'formatCheckbox'    , 'enabled   show text-center               '],
   // The category is a closed set now, so bans can finally be grouped by type
@@ -47,7 +49,7 @@ let ipsFields = [
   // the column is stored in UTC, unlike createddate below (local, epoch).
   ['reported'         , '150', 'formatReported'    , 'disabled  show text-center               ', 'reported (UTC)'],
   ['originid'         , '40' , ''                  , 'disabled   show text-center              '],
-  ['origintable'      , '40' , ''                  , 'disabled   show text-center              '],
+  ['origintable'      , '40' , 'formatBanType'     , 'disabled   show text-center              ', 'type'],
   ['originkey'        , ''   , 'formatBannedFile'  , 'disabled  show text-center               '],
   ['createddate'      , '200', 'formatTimestamp'   , 'disabled  show text-center               '],
   ['reason'           , ''   , ''                  , 'enabled   show mobile-hide               ', 'comment'],
@@ -85,6 +87,11 @@ let ipsFields = [
   fields: bannedFields,
   datakey: 'banned',
   objectName: 'banned object',
+  // Categories mirror banCategories in interfaces/admin.ts, like modal.js does.
+  selectFilters: [
+    { field: 'origintable', label: 'Types', options: Object.entries(banTypeLabels) },
+    { field: 'category', label: 'Categories', options: ['CSAM', 'ILLEGAL', 'VIOLENCE', 'QUESTIONABLE', 'SERVICE_ABUSE', 'OTHER'].map(name => [name, name]) },
+  ],
   }); %>
 
 <script>
@@ -98,6 +105,13 @@ let ipsFields = [
       return `<span class="badge bg-${severity[category] || 'secondary'}">${escapeHtml(category)}</span>`;
   }
   window.formatBanCategory = formatBanCategory;
+
+  const banTypeLabels = <%- JSON.stringify(banTypeLabels) %>;
+  function formatBanType(value) {
+      const type = String(value || '');
+      return escapeHtml(banTypeLabels[type] || type);
+  }
+  window.formatBanType = formatBanType;
 
   // Not reported is a state, not a missing value, so it says so instead of
   // leaving the cell empty: this column is a work queue.

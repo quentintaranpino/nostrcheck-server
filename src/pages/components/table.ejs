@@ -131,6 +131,15 @@
             </button>
         </div>
     </div>
+    <%# Optional dropdown filters: [{field, label, options: [[value, text], ...]}].
+        Each one adds `field = value` to the query, so the field has to be a
+        column of the module's SELECT. %>
+    <% if (typeof selectFilters !== 'undefined') { for (const selectFilter of selectFilters) { %>
+    <select class="form-select d-inline-block w-auto mt-2 ms-1 align-top" data-table-filter="<%= selectFilter.field %>" aria-label="<%= selectFilter.label %>">
+        <option value="">All <%= selectFilter.label.toLowerCase() %></option>
+        <% for (const [optionValue, optionText] of selectFilter.options) { %><option value="<%= optionValue %>"><%= optionText %></option><% } %>
+    </select>
+    <% } } %>
 </div>  
 <table 
     id="<%- tableId %>"
@@ -175,6 +184,10 @@
         const objectName = "<%= objectName %>";
         const timeout = Number("<%= typeof timeout !== 'undefined' ? timeout : 60000 %>");
         const tenant = "<%= typeof tenant !== 'undefined' ? tenant : 'null' %>";
+
+        for (const select of document.querySelectorAll('#<%- tableId %>-toolbar [data-table-filter]')) {
+            select.addEventListener('change', () => $('#<%- tableId %>').bootstrapTable('refresh'));
+        }
 
         const initTable = async (tableId, dataKey, objectName) => {
 
@@ -399,6 +412,9 @@
                     if (infoFilter) filters.severity = "INFO";
                     if (warnFilter) filters.severity = "WARN";
                     if (errorFilter) filters.severity = "ERROR";
+                    for (const select of document.querySelectorAll('#<%- tableId %>-toolbar [data-table-filter]')) {
+                        if (select.value) filters[select.dataset.tableFilter] = select.value;
+                    }
                     params.filter = JSON.stringify(filters);
                     return params;
                 },

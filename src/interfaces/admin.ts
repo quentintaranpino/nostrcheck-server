@@ -383,7 +383,9 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "banned.origintable, " +
                         "COALESCE(  (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.id = banned.originid and banned.origintable = 'mediafiles' LIMIT 1), " +
                         "           (SELECT registered.hex FROM registered WHERE registered.id = banned.originid and banned.origintable = 'registered' LIMIT 1)," +
-                        "           (SELECT ips.ip FROM ips WHERE ips.id = banned.originid and banned.origintable = 'ips' LIMIT 1) " +
+                        "           (SELECT ips.ip FROM ips WHERE ips.id = banned.originid and banned.origintable = 'ips' LIMIT 1), " +
+                        "           (SELECT pubkeys.hex FROM pubkeys WHERE pubkeys.id = banned.originid and banned.origintable = 'pubkeys' LIMIT 1), " +
+                        "           (SELECT events.event_id FROM events WHERE events.id = banned.originid and banned.origintable = 'events' LIMIT 1) " +
                         "         ) as originkey, " +
                         "banned.createddate, " +
                         // Formatted here so the UTC text stored in the column
