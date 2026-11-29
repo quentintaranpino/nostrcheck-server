@@ -18,6 +18,7 @@ import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.j
 import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { isTorExit } from "../lib/security/tor.js";
 import { getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { Transaction } from "../interfaces/payments.js";
@@ -473,9 +474,13 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Add file to mediafiles table
 	if (insertfiledb) {
 		const createdate = getNewDate();
+		// Guests coming through Tor can upload, but the file waits for moderation
+		// before anyone can fetch it: Tor stays open, instant anonymous hosting doesn't.
+		const held = (await isPubkeyRegistered(filedata.pubkey)) == false && isTorExit(String(reqInfo.ip || "").split(",")[0].trim()) ? 1 : 0;
+		if (held) logger.info(`uploadMedia - Guest upload through a Tor exit, held for review: ${filedata.originalhash}`, "|", reqInfo.ip);
 		const insertResult = await dbInsert(
 			"mediafiles", 
-			["pubkey", "filename", "mimetype", "original_hash", "hash", "status", "active", "visibility", "date", "ip_address", "magnet", "blurhash", "filesize", "comments", "type", "dimensions", "transactionid"],
+			["pubkey", "filename", "mimetype", "original_hash", "hash", "status", "active", "visibility", "date", "ip_address", "magnet", "blurhash", "filesize", "comments", "type", "dimensions", "transactionid", "held"],
 			[filedata.pubkey, 
 			filedata.filename,
 			filedata.originalmime,
@@ -492,7 +497,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			"",
 			filedata.media_type,
 			filedata.width != 0? filedata.width + "x" + filedata.height : 0,
-			filedata.transaction_id ? filedata.transaction_id : 0]);
+			filedata.transaction_id ? filedata.transaction_id : 0,
+			held]);
 
 		filedata.fileid = insertResult.toString();
 		if (insertResult == 0) {
@@ -1468,7 +1474,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		const filedata = await dbMultiSelect(
-											["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility"],
+											["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked"],
 											"mediafiles",
 											whereFields  + " ORDER BY id DESC",
 											whereValues,
@@ -1511,7 +1517,17 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			return serveBuffer(req, res, bannedBanner.buffer, bannedBanner.type, true);
 		}
 
-		if (filedata[0].active != "1" && adminRequest == true) {adminOnly = true}
+		// Held (guest upload through Tor) and not reviewed yet: same answer as an
+		// inactive file. Admins still see it, so it can be reviewed.
+		const heldForReview = filedata[0].held == "1" && filedata[0].checked != "1";
+		if ((filedata[0].active != "1" || heldForReview) && adminRequest == true) {adminOnly = true}
+		if (heldForReview && adminRequest == false) {
+			logger.debug(`getMediabyURL - File held for review - ${req.url}`, "|", reqInfo.ip);
+			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
+			res.setHeader("X-Reason", "File pending review");
+			res.setHeader('X-Original-Content-Type', fileType);
+			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+		}
 		if (filedata[0].active != "1" && adminRequest == false) {
 			logger.debug(`getMediabyURL - 401 File not active - ${req.url}`, "returning not found media file |", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
 			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);

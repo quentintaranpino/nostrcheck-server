@@ -70,6 +70,7 @@ interface MediafilesTableStructure extends RowDataPacket {
 	transactionid: string;
 	localPath: string;
 	banid: string;
+	held: string;
 	type: string;
 }
 
@@ -99,6 +100,8 @@ const mediafilesTableFields: MediafilesTableStructure = {
 	transactionid: "int(11)",
 	localPath: "varchar(4)",
 	banid: "int(11)",
+	// Uploaded by a guest through a Tor exit: not served until moderation checks it.
+	held: "boolean NOT NULL DEFAULT 0",
 	type: "varchar(15)",
 	_indexes: [
 		"INDEX idx_filename_hash_pubkey (filename, original_hash, pubkey)",
