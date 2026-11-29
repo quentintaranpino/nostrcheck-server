@@ -1,0 +1,262 @@
+/* Profile page (/profile, /u/:who): a banner with the person over it, what
+   they say about themselves, then their notes, files, relays and, for the
+   owner, the editor. Loaded only by profile.ejs; behaviors/profile.ts fills it. */
+.nc-pf { padding-top: var(--space-5); }
+
+/* ── Head ──────────────────────────────────────────────────── */
+.nc-pf-head { margin-bottom: var(--space-6); }
+/* No banner yet: a field in the person's own hue, from their key. */
+.nc-pf-banner {
+	position: relative;
+	aspect-ratio: 3 / 1;
+	max-height: 17rem;
+	width: 100%;
+	overflow: hidden;
+	border-radius: var(--radius-lg);
+	background:
+		radial-gradient(circle at 1px 1px, oklch(1 0 0 / 0.09) 1px, transparent 0) 0 0 / 16px 16px,
+		linear-gradient(120deg, oklch(0.42 0.12 var(--pf-hue, 296)), oklch(0.26 0.08 calc(var(--pf-hue, 296) + 40)));
+}
+.nc-pf-banner img, .nc-pf-banner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.nc-pf-id {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: end;
+	column-gap: var(--space-5);
+	padding: 0 var(--space-5);
+	margin-top: calc(-1 * clamp(2.5rem, 6vw, 4rem));
+	position: relative;
+}
+.nc-person-avatar.nc-pf-avatar {
+	width: clamp(5.5rem, 12vw, 8.5rem);
+	height: clamp(5.5rem, 12vw, 8.5rem);
+	font-size: clamp(2rem, 4vw, 3rem);
+	box-shadow: 0 0 0 4px var(--bg), inset 0 0 0 2px var(--ink);
+	font-family: var(--font-display);
+}
+.nc-pf-names { min-width: 0; padding-bottom: var(--space-1); }
+.nc-pf-names h1 {
+	margin: 0;
+	font-size: clamp(1.9rem, 4vw, 2.75rem);
+	line-height: 1.05;
+	overflow-wrap: anywhere;
+}
+.nc-pf-nip05 { margin: var(--space-1) 0 0; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--line-identity); overflow-wrap: anywhere; }
+.nc-pf-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; padding-bottom: var(--space-1); }
+.nc-pf-npub { font-family: var(--font-mono); font-size: var(--text-sm); }
+
+.nc-pf-about {
+	max-width: 62ch;
+	margin: var(--space-5) var(--space-5) 0;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	line-height: var(--leading-normal);
+}
+.nc-pf-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-5);
+	margin: var(--space-3) var(--space-5) 0;
+	padding: 0;
+	list-style: none;
+	font-size: var(--text-sm);
+	color: var(--ink-muted);
+}
+.nc-pf-links a { color: var(--ink); }
+.nc-pf-ln a { color: var(--line-pay); }
+
+.nc-pf-stats {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2) var(--space-6);
+	margin: var(--space-5) var(--space-5) 0;
+}
+.nc-pf-stats > div { display: flex; align-items: baseline; gap: var(--space-2); }
+.nc-pf-stats dt { order: 2; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-pf-stats dd { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+.nc-pf-stats [data-state="owed"] { color: var(--danger); }
+
+/* ── Tabs ──────────────────────────────────────────────────── */
+.nc-pf-tabs {
+	display: flex;
+	gap: var(--space-1);
+	border-bottom: 1px solid var(--border-subtle);
+	margin-bottom: var(--space-5);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.nc-pf-tabs button {
+	padding: var(--space-3) var(--space-4);
+	border: 0;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+	background: none;
+	color: var(--ink-muted);
+	font: inherit;
+	font-weight: 500;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.nc-pf-tabs button:hover { color: var(--ink); }
+.nc-pf-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.nc-pf-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-pf-panel { min-height: 12rem; }
+.nc-pf-state { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-pf-state:empty { display: none; }
+.nc-pf-sentinel { height: 1px; }
+
+/* ── Notes ─────────────────────────────────────────────────── */
+.nc-pf-notes { list-style: none; margin: 0; padding: 0; max-width: 44rem; }
+.nc-pf-note {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	column-gap: var(--space-4);
+	padding: var(--space-4) var(--space-3);
+	margin: 0 calc(-1 * var(--space-3));
+	border-bottom: 1px solid var(--border-subtle);
+	cursor: pointer;
+	transition: background var(--dur-fast) var(--ease-out);
+}
+.nc-pf-note.has-pic { grid-template-columns: minmax(0, 1fr) 5.5rem; }
+.nc-pf-note:hover { background: var(--surface); }
+.nc-pf-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-pf-note-thumb { grid-column: 2; grid-row: 1 / span 2; width: 5.5rem; height: 5.5rem; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface); }
+.nc-pf-note-text {
+	grid-column: 1;
+	margin: 0 0 var(--space-2);
+	display: -webkit-box;
+	-webkit-line-clamp: 5;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	line-height: var(--leading-normal);
+}
+.nc-pf-note-text.is-empty { color: var(--ink-muted); }
+.nc-pf-note-meta { grid-column: 1; display: flex; gap: var(--space-3); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+
+/* ── Files (owner) ─────────────────────────────────────────── */
+.nc-pf-files-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+.nc-pf-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+.nc-pf-seg button { padding: var(--space-2) var(--space-4); border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.nc-pf-seg button + button { border-left: 1px solid var(--border); }
+.nc-pf-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
+.nc-pf-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.nc-pf-table th { padding: var(--space-2); text-align: left; font-weight: 500; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
+.nc-pf-table td { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.nc-pf-table tr[data-hidden] .nc-pf-thumb img { opacity: 0.45; }
+.nc-pf-thumb { width: 3.5rem; }
+.nc-pf-thumb-btn {
+	display: grid;
+	place-items: center;
+	width: 3rem;
+	height: 3rem;
+	padding: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	color: var(--ink-muted);
+	font-size: var(--text-xs);
+	overflow: hidden;
+	cursor: zoom-in;
+}
+.nc-pf-thumb-btn img { width: 100%; height: 100%; object-fit: cover; }
+.nc-pf-fname { max-width: 0; width: 100%; }
+.nc-pf-fname a { color: var(--ink); margin-right: var(--space-2); }
+.nc-pf-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.nc-pf-badge { display: inline-block; padding: 0 var(--space-2); margin-right: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-pf-badge-pay { color: var(--line-pay); border-color: var(--line-pay); text-decoration: none; }
+.nc-pf-actions-cell { white-space: nowrap; text-align: right; }
+.nc-pf-act {
+	min-height: 32px;
+	padding: 0 var(--space-2);
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font: inherit;
+	font-size: var(--text-sm);
+	cursor: pointer;
+}
+.nc-pf-act:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
+.nc-pf-act-danger:hover:not(:disabled), .nc-pf-act-danger[data-confirm] { color: var(--danger); }
+
+/* ── Relays ────────────────────────────────────────────────── */
+.nc-pf-relay-add { display: flex; gap: var(--space-2); max-width: 36rem; margin-bottom: var(--space-4); }
+.nc-pf-relay-add input, .nc-pf-field input:not([type="checkbox"]), .nc-pf-field textarea {
+	flex: 1;
+	min-width: 0;
+	min-height: 40px;
+	padding: var(--space-2) var(--space-3);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--surface);
+	color: var(--ink);
+	font: inherit;
+}
+.nc-pf-relay-add input:focus-visible, .nc-pf-field input:not([type="checkbox"]):focus-visible, .nc-pf-field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nc-pf-relays { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--space-3); }
+.nc-pf-relay {
+	display: grid;
+	gap: var(--space-2);
+	align-content: start;
+	padding: var(--space-3) var(--space-4);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	border-top: 2px solid var(--line-relay);
+}
+.nc-pf-relay[data-removed] { opacity: 0.5; border-top-color: var(--border-subtle); }
+.nc-pf-relay[data-removed] .nc-pf-relay-name { text-decoration: line-through; }
+.nc-pf-relay-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.nc-pf-relay-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-pf-relay-ping { font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-pf-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--ink-muted); }
+.nc-pf-dot[data-state="fast"] { background: var(--success); }
+.nc-pf-dot[data-state="slow"] { background: var(--warning); }
+.nc-pf-dot[data-state="down"] { background: var(--danger); }
+.nc-pf-relay-flags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.nc-pf-flag {
+	padding: 0 var(--space-2);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font: inherit;
+	font-size: var(--text-xs);
+	line-height: 1.8;
+}
+button.nc-pf-flag { cursor: pointer; }
+.nc-pf-flag[aria-pressed="true"], span.nc-pf-flag { color: var(--ink); border-color: var(--line-relay); }
+.nc-pf-flag:disabled { cursor: default; }
+.nc-pf-relay-desc { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nc-pf-relay-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; }
+.nc-pf-relay-url { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--text-xs); cursor: copy; overflow-wrap: anywhere; text-align: left; }
+.nc-pf-relay-url:hover { color: var(--ink); }
+.nc-pf-relay-nips { font-size: var(--text-xs); color: var(--ink-muted); }
+
+/* ── Settings (owner) ──────────────────────────────────────── */
+.nc-pf-form { display: grid; gap: var(--space-4); max-width: 38rem; }
+.nc-pf-form-lede { margin: 0; color: var(--ink-muted); max-width: 56ch; line-height: var(--leading-normal); }
+.nc-pf-field { display: grid; gap: var(--space-1); }
+.nc-pf-field > label:first-child { font-size: var(--text-sm); font-weight: 500; }
+.nc-pf-field textarea { resize: vertical; min-height: 6rem; line-height: var(--leading-normal); }
+.nc-pf-input-row { display: flex; gap: var(--space-2); }
+.nc-pf-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); cursor: pointer; }
+.nc-pf-check input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
+.nc-pf-hint { margin: 0; font-size: 0.75rem; opacity: 0.85; color: var(--ink-muted); }
+.nc-pf-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
+.nc-pf-save-state { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+
+/* ── QR ────────────────────────────────────────────────────── */
+.nc-pf-qr-dialog { width: min(100vw - 2rem, 22rem); text-align: center; }
+.nc-pf-qr-box { padding: var(--space-3); border-radius: var(--radius-md); background: #fff; }
+.nc-pf-qr-box svg { display: block; width: 100%; height: auto; }
+.nc-pf-qr-text { font-size: var(--text-xs); overflow-wrap: anywhere; color: var(--ink-muted); }
+
+@media (max-width: 760px) {
+	.nc-pf-id { grid-template-columns: auto minmax(0, 1fr); padding: 0 var(--space-3); column-gap: var(--space-4); }
+	.nc-pf-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: var(--space-3); }
+	.nc-pf-about, .nc-pf-links, .nc-pf-stats { margin-inline: var(--space-3); }
+	.nc-pf-col-hide { display: none; }
+	.nc-pf-banner { aspect-ratio: 5 / 2; }
+}
