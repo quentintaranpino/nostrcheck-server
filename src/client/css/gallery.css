@@ -3,9 +3,12 @@
    height, .nc-gal-grid is translated to the rows on screen. */
 .nc-main.nc-gal { padding: 0 var(--space-4) var(--space-8); }
 .nc-gal-head {
-	max-width: 68rem;
+	/* The same column as the nav, so the h1 and the line sit under the logo. */
+	max-width: calc(68rem - 2 * var(--space-5));
 	margin: 0 auto;
-	padding: var(--space-6) var(--space-1) var(--space-5);
+	padding: var(--space-6) 0 var(--space-5);
+	border-bottom: 3px solid var(--line-media);
+	margin-bottom: var(--space-5);
 }
 .nc-gal-head h1 { margin: 0 0 var(--space-2); }
 .nc-gal-lede { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); max-width: 64ch; }
@@ -98,5 +101,5 @@
 
 @media (max-width: 480px) {
 	.nc-main.nc-gal { padding-inline: var(--space-2); }
-	.nc-gal-head { padding-inline: var(--space-2); }
+	.nc-gal-head { margin-inline: var(--space-2); }
 }

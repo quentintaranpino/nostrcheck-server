@@ -82,10 +82,10 @@
 	--space-7: 3rem;
 	--space-8: 4rem;
 
-	/* shape */
-	--radius-sm: 4px;
-	--radius-md: 6px;
-	--radius-lg: 10px;
+	/* shape: circles are keys, people and nodes; squares are data. */
+	--radius-sm: 2px;
+	--radius-md: 2px;
+	--radius-lg: 4px;
 
 	/* motion */
 	--dur-fast: 120ms;

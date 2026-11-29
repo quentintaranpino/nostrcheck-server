@@ -260,7 +260,7 @@
 	height: 36px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	border: 2px solid var(--line-identity);
+	border: 2px solid var(--ink);
 	font-weight: 600;
 }
 .nc-user-name { display: flex; flex-direction: column; min-width: 0; font-weight: 600; line-height: var(--leading-snug); overflow: hidden; text-overflow: ellipsis; }

@@ -82,20 +82,12 @@ html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
 html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-sun { display: none; }
 html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 
-/* Each module link carries its service line: a short stroke before the
-   label, and the same colour under the bar when it's the current page. */
+/* Each module link carries its service line: the 3px rule under the bar on
+   the current page and on hover. Other links rule in ink. */
 [data-line="identity"] { --line: var(--line-identity); }
 [data-line="media"] { --line: var(--line-media); }
 [data-line="relay"] { --line: var(--line-relay); }
 [data-line="pay"] { --line: var(--line-pay); }
-.nc-line-mark {
-	display: inline-block;
-	width: 14px;
-	height: 4px;
-	border-radius: 2px;
-	background: var(--line, var(--ink-muted));
-	flex-shrink: 0;
-}
 
 .nc-nav-links { display: flex; align-self: stretch; align-items: stretch; gap: var(--space-1); margin-right: auto; }
 .nc-nav-link {
@@ -112,16 +104,18 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 }
 .nc-nav-link:hover { color: var(--ink); }
 .nc-nav-link[aria-current="page"] { color: var(--ink); }
-.nc-nav-links .nc-nav-link[aria-current="page"]::after {
+.nc-nav-links .nc-nav-link::after {
 	content: "";
 	position: absolute;
 	left: var(--space-3);
 	right: var(--space-3);
 	bottom: -1px;
 	height: 3px;
-	border-radius: 2px 2px 0 0;
 	background: var(--line, var(--ink));
+	opacity: 0;
+	transition: opacity var(--dur-fast) var(--ease-out);
 }
+.nc-nav-links .nc-nav-link:is([aria-current="page"], :hover)::after { opacity: 1; }
 .nc-nav-actions > .nc-nav-link { padding-block: var(--space-2); border-radius: var(--radius-sm); }
 
 .nc-nav-actions { display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0; }

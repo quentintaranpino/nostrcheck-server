@@ -30,7 +30,7 @@
 
 		<nav class="nc-nav-links" aria-label="Primary">
 			<% for (const item of navItems) { -%>
-			<a href="<%= item.href %>" class="nc-nav-link"<% if (item.line) { %> data-line="<%= item.line %>"<% } %><% if (current == item.page) { %> aria-current="page"<% } %>><% if (item.line) { %><span class="nc-line-mark" aria-hidden="true"></span><% } %><%= item.label %></a>
+			<a href="<%= item.href %>" class="nc-nav-link"<% if (item.line) { %> data-line="<%= item.line %>"<% } %><% if (current == item.page) { %> aria-current="page"<% } %>><%= item.label %></a>
 			<% } -%>
 		</nav>
 
@@ -73,7 +73,7 @@
 				</summary>
 				<div class="nc-nav-menu">
 					<% for (const item of navItems) { -%>
-					<a href="<%= item.href %>"<% if (item.line) { %> data-line="<%= item.line %>"<% } %><% if (current == item.page) { %> aria-current="page"<% } %>><% if (item.line) { %><span class="nc-line-mark" aria-hidden="true"></span><% } %><%= item.label %></a>
+					<a href="<%= item.href %>"<% if (current == item.page) { %> aria-current="page"<% } %>><%= item.label %></a>
 					<% } -%>
 					<div class="nc-nav-menu-sep"></div>
 					<% if (!loggedIn) { -%>
