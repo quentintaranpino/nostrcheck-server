@@ -83,6 +83,15 @@
 <% } -%>
 
 <% if (flags.relay && locals.homeNotes && locals.homeNotes.length) {
+	// A picture in a note shows as a thumbnail, not as its URL; other links
+	// shrink to their host.
+	const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
+	const shape = (text) => {
+		const pics = text.match(IMG) || [];
+		const rest = text.replace(IMG, ' ').replace(/https?:\/\/([^\/\s]+)\S*/g, (m, host) => host.replace(/^www\./, '') + '/…').replace(/\s+/g, ' ').trim();
+		return { pic: pics[0] || '', text: rest };
+	};
+	const notes = locals.homeNotes.slice().sort((a, b) => Number(b.created_at) - Number(a.created_at)).slice(0, 8);
 	const ago = (t) => { const s = Math.max(0, Math.floor(Date.now() / 1000) - Number(t || 0)); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; };
 -%>
 <section class="nc-home-section nc-notes" data-line="relay" aria-labelledby="notes-title">
@@ -91,9 +100,10 @@
 		<a href="/relay" class="nc-more">Open the relay</a>
 	</div>
 	<ol class="nc-note-list">
-		<% for (const n of locals.homeNotes.slice(0, 6)) { const pk = String(n.pubkey || ''); -%>
-		<li class="nc-note">
-			<p class="nc-note-text"><%= String(n.content || '').trim().slice(0, 400) %></p>
+		<% for (const n of notes) { const pk = String(n.pubkey || ''); const body = shape(String(n.content || '')); -%>
+		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>">
+			<% if (body.pic) { %><img class="nc-note-thumb" src="<%= body.pic %>" alt="" loading="lazy" decoding="async"><% } %>
+			<% if (body.text) { %><p class="nc-note-text"><%= body.text.slice(0, 400) %></p><% } else { %><p class="nc-note-text nc-note-only">Picture</p><% } %>
 			<p class="nc-note-meta">
 				<a href="/u/<%= pk %>" class="nc-mono"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
 				<span aria-hidden="true">·</span>
