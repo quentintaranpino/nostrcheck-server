@@ -18,6 +18,11 @@ import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.j
 import { addNewUsername } from "../lib/register.js";
 import { banEntity, unbanEntity, deleteBannedObjects } from "../lib/security/banned.js";
 import { cascadeMediaBan } from "../lib/security/cascade.js";
+import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
+
+// Old CSAM / SERVICE_ABUSE media bans get the uploader cascade too. Ten minutes
+// in, so it doesn't compete with the relay load at startup.
+setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
