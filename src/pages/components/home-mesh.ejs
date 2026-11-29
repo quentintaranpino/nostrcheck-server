@@ -38,28 +38,96 @@
 	const fadeOf = (p) => Math.max(0, Math.min(1, (p.x - 480) / 180));
 	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-	// Jittered grid, so it reads as a network and not as a lattice. Dense, and
-	// running a little past the edges so it fills the frame instead of ending
-	// in a shape of its own.
-	const cols = 22, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
+	// The network's shape. 'grid' is the default; the others are kept to try
+	// out (locals.meshShape, ?shape= on the preview).
+	const shape = ['grid', 'scatter', 'rings', 'clusters', 'constellation'].includes(locals.meshShape) ? locals.meshShape : 'grid';
 	const nodes = [];
-	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-		const jx = (rand() - 0.5) * cw * 0.8, jy = (rand() - 0.5) * ch * 0.8;
-		const node = { x: Math.round(-20 + c * cw + jx), y: Math.round(-20 + r * ch + jy) };
+	const keep = (x, y, extra) => {
+		const node = Object.assign({ x: Math.round(x), y: Math.round(y) }, extra || {});
 		node.op = fadeOf(node);
-		if (node.op < 0.12 || dist(node, key) < 66) continue;
+		if (node.op < 0.12 || dist(node, key) < 66) return null;
+		if (node.x < -30 || node.x > W + 30 || node.y < -30 || node.y > H + 30) return null;
 		nodes.push(node);
+		return node;
+	};
+	// Dart throwing: points no closer than min to each other, evenly spread.
+	const poisson = (min, tries) => {
+		const pts = [];
+		for (let t = 0; t < tries; t++) {
+			const p = { x: -20 + rand() * (W + 40), y: -20 + rand() * (H + 40) };
+			if (pts.every(q => dist(p, q) >= min)) pts.push(p);
+		}
+		return pts;
+	};
+	const pairs = [];   // [a, b] links proposed by the shape
+	const nearest = (list, k, max) => {
+		for (const a of list) for (const b of list.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, k)) {
+			if (dist(a, b) <= max) pairs.push([a, b]);
+		}
+	};
+
+	if (shape == 'grid') {
+		// Jittered grid, so it reads as a network and not as a lattice. Dense,
+		// running past the edges so it fills the frame.
+		const cols = 22, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
+		for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+			keep(-20 + c * cw + (rand() - 0.5) * cw * 0.8, -20 + r * ch + (rand() - 0.5) * ch * 0.8);
+		}
+		nearest(nodes, 3, 110);
+	} else if (shape == 'scatter') {
+		// Even but organic: no trace of a grid.
+		for (const p of poisson(42, 5000)) keep(p.x, p.y);
+		nearest(nodes, 3, 95);
+	} else if (shape == 'rings') {
+		// Orbits around the key, like a web: links along each ring and to the
+		// ring inside.
+		const rings = [];
+		for (let k = 0; ; k++) {
+			const radius = 92 + k * 46;
+			if (radius > 900) break;
+			const count = Math.round((2 * Math.PI * radius) / 54);
+			const offset = rand() * Math.PI * 2;
+			const ring = [];
+			for (let j = 0; j < count; j++) {
+				const a = offset + (j / count) * Math.PI * 2;
+				const rr = radius + (rand() - 0.5) * 10;
+				const nd = keep(key.x + Math.cos(a) * rr, key.y + Math.sin(a) * rr);
+				ring.push(nd);
+			}
+			ring.forEach((nd, j) => { const next = ring[(j + 1) % ring.length]; if (nd && next) pairs.push([nd, next]); });
+			if (rings.length) {
+				const inner = rings[rings.length - 1].filter(Boolean);
+				for (const nd of ring) if (nd && inner.length) pairs.push([nd, inner.slice().sort((p, q) => dist(nd, p) - dist(nd, q))[0]]);
+			}
+			rings.push(ring);
+		}
+	} else if (shape == 'clusters') {
+		// Communities: tight groups, each tied to its nearest groups.
+		const centres = [];
+		for (const c of poisson(120, 1500)) {
+			const hubNd = keep(c.x, c.y, { centre: true });
+			const members = hubNd ? [hubNd] : [];
+			const n = 4 + Math.floor(rand() * 5);
+			for (let m = 0; m < n; m++) {
+				const a = rand() * Math.PI * 2, rr = 14 + rand() * 38;
+				const nd = keep(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr);
+				if (nd) members.push(nd);
+			}
+			nearest(members, 2, 90);
+			if (hubNd) centres.push(hubNd);
+		}
+		nearest(centres, 2, 230);
+	} else {
+		// Constellation: fewer points, longer lines.
+		for (const p of poisson(78, 2500)) keep(p.x, p.y);
+		nearest(nodes, 2, 170);
 	}
 	nodes.forEach((nd, i) => nd.i = i);
 
-	// Each node links to its three nearest neighbours.
 	const edgeSet = new Map();
-	for (const a of nodes) {
-		for (const b of nodes.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, 3)) {
-			const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
-			// No long strays: a far neighbour is not a link worth drawing.
-			if (!edgeSet.has(k) && dist(a, b) <= 110) edgeSet.set(k, [a, b]);
-		}
+	for (const [a, b] of pairs) {
+		const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
+		if (a !== b && !edgeSet.has(k)) edgeSet.set(k, [a, b]);
 	}
 	const edges = [...edgeSet.values()];
 
@@ -74,14 +142,25 @@
 	const gap = (nd, target) => Math.abs(Math.atan2(Math.sin(angle(nd) - target), Math.cos(angle(nd) - target)));
 	// Other servers sit further out than this one: it is the nearest.
 	const hubDist = dist(hubNode, key);
-	const others = nodes.filter(nd => nd !== hubNode && nd.op >= 0.9 && nd.x > 20 && nd.x < W - 20 && nd.y > 20 && nd.y < H - 20 && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 240 && dist(nd, hubNode) > 90);
+	// Nothing in the box this server's name and protocols take up.
+	const underLabel = (nd) => Math.abs(nd.x - hubNode.x) < 150 && nd.y > hubNode.y - 120 && nd.y < hubNode.y + 20;
+	const others = nodes.filter(nd => nd !== hubNode && !underLabel(nd) && nd.op >= 0.9 && nd.x > 20 && nd.x < W - 20 && nd.y > 20 && nd.y < H - 20 && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 240 && dist(nd, hubNode) > 90);
 	const reach = [];
 	const slots = 8;
 	for (let s = 1; s <= slots; s++) {
 		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
 		// Apart from each other, so two servers and their labels never touch.
 		const pick = others.filter(nd => !reach.includes(nd) && reach.every(o => dist(o, nd) > 110)).sort((p, q) => gap(p, target) - gap(q, target))[0];
-		if (pick) reach.push(pick);
+		if (pick) { reach.push(pick); continue; }
+		// Sparse shapes may have no node there: put a server in the slot and tie
+		// it to the network around it.
+		const d = hubDist + 130;
+		const nx = Math.max(680, Math.min(W - 40, key.x + Math.cos(target) * d)), ny = Math.max(40, Math.min(H - 40, key.y + Math.sin(target) * d));
+		const made = { x: Math.round(nx), y: Math.round(ny), op: 1, i: nodes.length };
+		if (fadeOf(made) < 0.9 || underLabel(made) || reach.some(o => dist(o, made) <= 110) || dist(made, hubNode) <= 90) continue;
+		nodes.push(made);
+		for (const nb of nodes.filter(nb => nb !== made).sort((p, q) => dist(made, p) - dist(made, q)).slice(0, 2)) edges.push([made, nb]);
+		reach.push(made);
 	}
 	// Each of them is another relay or another Blossom server: a key reads and
 	// writes on many of both. Its Nostr address is one, and it lives here.
