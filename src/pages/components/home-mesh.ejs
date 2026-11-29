@@ -99,10 +99,32 @@
 			<% for (const nd of nodes) { if (nd === hubNode || reach.includes(nd)) continue; %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="2.5"/><% } %>
 		</g>
 		<g class="nc-mesh-reach">
-			<% for (const nd of reach) { %><line x1="<%= key.x %>" y1="<%= key.y %>" x2="<%= nd.x %>" y2="<%= nd.y %>" pathLength="100"/><% } %>
+			<% reach.forEach((nd, i) => { %><line x1="<%= key.x %>" y1="<%= key.y %>" x2="<%= nd.x %>" y2="<%= nd.y %>" pathLength="100" style="--i: <%= i %>"/><% }) %>
 		</g>
 		<g class="nc-mesh-strands">
 			<% for (const s of strands) { %><path data-line="<%= s.line %>" d="<%= s.d %>" pathLength="100" style="--i: <%= s.i %>"/><% } %>
+		</g>
+		<%
+			// Signals: the key keeps talking to every server it reaches, this one
+			// included. A dot crosses a connection, rests, comes back the other
+			// way. Strands to this server carry their service colour, the other
+			// links the accent. Seeded, so the rhythm is the same on every load.
+			const signalOf = (x1, y1, x2, y2, line, n) => {
+				const out = rand() < 0.6;
+				return { d: out ? `M${x1} ${y1} L${x2} ${y2}` : `M${x2} ${y2} L${x1} ${y1}`, line, dur: (3.2 + rand() * 2.4).toFixed(2), begin: (1.4 + n * 0.55 + rand() * 1.2).toFixed(2) };
+			};
+			const signals = [
+				...reach.map((nd, i) => signalOf(key.x, key.y, nd.x, nd.y, '', i)),
+				...strands.map((st, i) => { const m = st.d.match(/M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)/); return m ? signalOf(m[1], m[2], m[3], m[4], st.line, reach.length + i) : null; }).filter(Boolean),
+			];
+		-%>
+		<g class="nc-mesh-signals" aria-hidden="true">
+			<% for (const sg of signals) { -%>
+			<circle r="4"<% if (sg.line) { %> data-line="<%= sg.line %>"<% } %> opacity="0">
+				<animateMotion dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" path="<%= sg.d %>" keyPoints="0;1;1" keyTimes="0;0.45;1" calcMode="linear"/>
+				<animate attributeName="opacity" dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.06;0.4;0.47;1"/>
+			</circle>
+			<% } -%>
 		</g>
 		<g class="nc-mesh-servers">
 			<% for (const nd of reach) { %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="9"/><% } %>

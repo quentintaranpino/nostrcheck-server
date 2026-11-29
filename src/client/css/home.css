@@ -100,6 +100,21 @@
 	}
 }
 @keyframes nc-strand { to { stroke-dashoffset: 0; } }
+/* Then the links to the other servers the key reaches draw, one after
+   another: this server is one of several. */
+@media (prefers-reduced-motion: no-preference) {
+	.nc-mesh-reach line {
+		stroke-dasharray: 100;
+		stroke-dashoffset: 100;
+		animation: nc-strand 520ms var(--ease-out) calc(700ms + var(--i) * 110ms) forwards;
+	}
+}
+/* Signals running on the key's links; colour per service on this server's
+   strands, the accent elsewhere. Off with reduced motion (SMIL ignores the
+   media query, so the whole group goes). */
+.nc-mesh-signals circle { fill: var(--accent); }
+.nc-mesh-signals circle[data-line] { fill: var(--line); stroke: var(--bg); stroke-width: 1.5; }
+@media (prefers-reduced-motion: reduce) { .nc-mesh-signals { display: none; } }
 /* A legend row in focus singles out its strand. */
 .nc-mesh[data-focus] .nc-mesh-strands path { opacity: 0.3; }
 .nc-mesh[data-focus] .nc-mesh-strands path.is-active { opacity: 1; stroke-width: 9; }
