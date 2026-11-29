@@ -51,7 +51,9 @@
 				<a class="nc-button" href="/directory">Show everyone</a>
 			</div>
 			<% } else { -%>
-			<ul class="nc-dir-grid" data-directory>
+			<%# One row per person. On a single-domain server the domain says nothing, so the address is just the username. %>
+			<% const oneDomain = dir.domains.length <= 1; -%>
+			<ul class="nc-dir-list" data-directory>
 				<% for (const u of dir.users) {
 					const title = u.name || u.username;
 				-%>
@@ -61,11 +63,9 @@
 							<span class="nc-person-initial"><%= (title || '?').slice(0, 1).toUpperCase() %></span>
 							<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
 						</span>
-						<span class="nc-person-text">
-							<span class="nc-person-name" data-field="name"><%= title %></span>
-							<span class="nc-person-nip05"><%= u.username %>@<%= u.domain %></span>
-							<span class="nc-person-about" data-field="about"><%= u.about %></span>
-						</span>
+						<span class="nc-person-name" data-field="name"><%= title %></span>
+						<span class="nc-person-nip05"><%= oneDomain ? u.username : u.username + '@' + u.domain %></span>
+						<span class="nc-person-about" data-field="about"><%= u.about %></span>
 					</a>
 				</li>
 				<% } -%>

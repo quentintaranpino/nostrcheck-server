@@ -60,40 +60,34 @@
 }
 .nc-dir-clear:hover { color: var(--ink); }
 
-/* ── Cards ─────────────────────────────────────────────────── */
-.nc-dir-grid {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-	gap: var(--space-2);
-}
+/* ── List: one ruled row per person ────────────────────────── */
+.nc-dir-list { list-style: none; margin: 0; padding: 0; }
+.nc-dir-list li { border-bottom: 1px solid var(--border-subtle); }
 .nc-person {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--space-3);
-	height: 100%;
-	padding: var(--space-3);
-	border-radius: var(--radius-md);
+	display: grid;
+	grid-template-columns: 32px minmax(8rem, 14rem) minmax(10rem, 18rem) minmax(0, 1fr);
+	align-items: center;
+	gap: var(--space-4);
+	min-height: 56px;
+	padding: var(--space-2) var(--space-2);
 	color: var(--ink);
 	text-decoration: none;
 	transition: background var(--dur-fast) var(--ease-out);
 }
 .nc-person:hover { background: var(--surface); }
-.nc-person:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-person:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-person-avatar {
 	position: relative;
 	display: inline-grid;
 	place-items: center;
-	width: 48px;
-	height: 48px;
-	flex-shrink: 0;
+	width: 32px;
+	height: 32px;
 	border-radius: 50%;
 	/* The ring marks an initial; a photo paints over it. */
 	box-shadow: inset 0 0 0 2px var(--ink);
 	background: var(--surface);
 	overflow: hidden;
+	font-size: var(--text-sm);
 	font-weight: 600;
 }
 .nc-person-avatar img {
@@ -103,26 +97,15 @@
 	height: 100%;
 	object-fit: cover;
 }
-.nc-person-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
-.nc-person-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nc-person-nip05 {
-	font-family: var(--font-mono);
-	font-size: var(--text-xs);
-	color: var(--ink-muted);
+.nc-person-name, .nc-person-nip05, .nc-person-about {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.nc-person-about {
-	font-size: var(--text-sm);
-	color: var(--ink-muted);
-	line-height: var(--leading-snug);
-	display: -webkit-box;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-}
-.nc-person-about:empty { display: none; }
+.nc-person-name { font-weight: 600; }
+.nc-person-nip05 { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-person-about { font-size: var(--text-sm); color: var(--ink-muted); }
 
 /* ── Empty and pager ───────────────────────────────────────── */
 .nc-dir-empty {
@@ -143,6 +126,14 @@
 }
 .nc-pager-where { font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
+@media (max-width: 760px) {
+	/* Two lines: name and address, then the about; the avatar beside both. */
+	.nc-person { grid-template-columns: 32px minmax(0, auto) minmax(0, 1fr); align-items: baseline; row-gap: 2px; column-gap: var(--space-3); padding-block: var(--space-3); }
+	.nc-person-avatar { grid-row: 1 / 3; align-self: center; }
+	.nc-person-name { max-width: 12rem; }
+	.nc-person-about { grid-column: 2 / 4; grid-row: 2; }
+	.nc-person-about:empty { display: none; }
+}
 @media (max-width: 640px) {
 	.nc-dir-filters select { flex: 1 1 auto; }
 	.nc-dir-filters .nc-button { flex: 1 1 auto; }
