@@ -19,20 +19,20 @@
 	margin-bottom: var(--space-6);
 }
 .nc-mesh { display: contents; }
-/* The network runs from the hero's left edge to the right edge of the window
-   and fades out at the top, the bottom and the right instead of being cut. */
+/* The network runs edge to edge of the window, centred on the page column,
+   and fades out on every side instead of being cut. */
 .nc-mesh-bleed {
 	grid-area: ground;
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 0;
+	left: calc((100% - 100vw) / 2);
 	right: calc((100% - 100vw) / 2);
 	overflow: hidden;
 	pointer-events: none;
-	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to left, transparent, #000 16%);
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
 	-webkit-mask-composite: source-in;
-	mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to left, transparent, #000 16%);
+	mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
 	mask-composite: intersect;
 }
 .nc-mesh-bleed svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
@@ -104,7 +104,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	stroke-linejoin: round;
 }
 .nc-mesh-key circle { fill: var(--accent); }
-.nc-mesh-key text { fill: var(--bg); font-size: 22px; font-weight: 700; }
+.nc-mesh-key text { fill: var(--bg); font-size: 20px; font-weight: 700; }
 .nc-mesh-hub .nc-mesh-hub-protos { font-size: 14px; font-weight: 500; fill: var(--ink-muted); }
 .nc-mesh-strands path {
 	fill: none;
@@ -178,7 +178,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	.nc-mesh-types text, .nc-mesh-hub .nc-mesh-hub-protos { font-size: 22px; }
 	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
 	/* No bleed on a phone; behaviors/mesh.ts centres the view on the key. */
-	.nc-mesh-bleed { right: 0; }
+	.nc-mesh-bleed { left: 0; right: 0; }
 }
 
 /* ── Sections ──────────────────────────────────────────────── */

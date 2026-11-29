@@ -31,13 +31,15 @@
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 
-	// W is wider than the page column (COL): the network bleeds to the right
-	// edge of the window and fades there; everything named stays in COL.
-	const W = 1600, H = 480, COL = 1088;
+	// The drawing is the page column (COL) plus a margin (M) each side: the
+	// network bleeds to both edges of the window and fades there; everything
+	// named stays in COL. x runs from -M to COL + M.
+	const COL = 1088, M = 520, W = COL + 2 * M, H = 480;
 	const key = { x: 810, y: 255 };
-	// Towards the hero text the network fades out instead of stopping on a
-	// straight line: full from x 660, gone by x 480.
-	const fadeOf = (p) => Math.max(0, Math.min(1, (p.x - 480) / 180));
+	// Behind the hero text the network goes on, faint enough to read over:
+	// full from x 660, down to FAINT by x 480 and from there to the left edge.
+	const FAINT = 0.2;
+	const fadeOf = (p) => FAINT + (1 - FAINT) * Math.max(0, Math.min(1, (p.x - 480) / 180));
 	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 	// The network's shape. 'scatter' is the default; the others are kept to try
@@ -48,7 +50,7 @@
 		const node = Object.assign({ x: Math.round(x), y: Math.round(y) }, extra || {});
 		node.op = fadeOf(node);
 		if (node.op < 0.12 || dist(node, key) < 66) return null;
-		if (node.x < -30 || node.x > W + 30 || node.y < -30 || node.y > H + 30) return null;
+		if (node.x < -M - 30 || node.x > COL + M + 30 || node.y < -30 || node.y > H + 30) return null;
 		nodes.push(node);
 		return node;
 	};
@@ -56,7 +58,7 @@
 	const poisson = (min, tries) => {
 		const pts = [];
 		for (let t = 0; t < tries; t++) {
-			const p = { x: -20 + rand() * (W + 40), y: -20 + rand() * (H + 40) };
+			const p = { x: -M - 20 + rand() * (W + 40), y: -20 + rand() * (H + 40) };
 			if (pts.every(q => dist(p, q) >= min)) pts.push(p);
 		}
 		return pts;
@@ -71,14 +73,14 @@
 	if (shape == 'grid') {
 		// Jittered grid, so it reads as a network and not as a lattice. Dense,
 		// running past the edges so it fills the frame.
-		const cols = 22, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
+		const cols = 43, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
 		for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-			keep(-20 + c * cw + (rand() - 0.5) * cw * 0.8, -20 + r * ch + (rand() - 0.5) * ch * 0.8);
+			keep(-M - 20 + c * cw + (rand() - 0.5) * cw * 0.8, -20 + r * ch + (rand() - 0.5) * ch * 0.8);
 		}
 		nearest(nodes, 3, 110);
 	} else if (shape == 'scatter') {
 		// Even but organic: no trace of a grid.
-		for (const p of poisson(42, 9000)) keep(p.x, p.y);
+		for (const p of poisson(42, 16000)) keep(p.x, p.y);
 		nearest(nodes, 3, 95);
 	} else if (shape == 'rings') {
 		// Orbits around the key, like a web: links along each ring and to the
@@ -106,7 +108,7 @@
 	} else if (shape == 'clusters') {
 		// Communities: tight groups, each tied to its nearest groups.
 		const centres = [];
-		for (const c of poisson(120, 2500)) {
+		for (const c of poisson(120, 4500)) {
 			const hubNd = keep(c.x, c.y, { centre: true });
 			const members = hubNd ? [hubNd] : [];
 			const n = 4 + Math.floor(rand() * 5);
@@ -121,7 +123,7 @@
 		nearest(centres, 2, 230);
 	} else {
 		// Constellation: fewer points, longer lines.
-		for (const p of poisson(78, 4000)) keep(p.x, p.y);
+		for (const p of poisson(78, 7000)) keep(p.x, p.y);
 		nearest(nodes, 2, 170);
 	}
 	nodes.forEach((nd, i) => nd.i = i);
@@ -146,23 +148,31 @@
 	const hubDist = dist(hubNode, key);
 	// Nothing in the box this server's name and protocols take up.
 	const underLabel = (nd) => Math.abs(nd.x - hubNode.x) < 150 && nd.y > hubNode.y - 110 && nd.y < hubNode.y + 20;
-	const others = nodes.filter(nd => nd !== hubNode && !underLabel(nd) && nd.op >= 0.95 && nd.x > 20 && nd.x < COL - 20 && nd.y > 50 && nd.y < H - 60 && dist(nd, key) > hubDist + 40 && dist(nd, key) < hubDist + 280 && dist(nd, hubNode) > 90);
+	const others = nodes.filter(nd => nd !== hubNode && !underLabel(nd) && nd.op >= 0.95 && nd.x > 20 && nd.x < COL - 20 && nd.y > 50 && nd.y < H - 60 && dist(nd, key) > hubDist + 40 && dist(nd, key) < hubDist + 320 && dist(nd, hubNode) > 90);
 	const reach = [];
 	const slots = 8;
 	for (let s = 1; s <= slots; s++) {
 		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
 		// Apart from each other, so two servers and their labels never touch.
-		const pick = others.filter(nd => !reach.includes(nd) && reach.every(o => dist(o, nd) > 100)).sort((p, q) => gap(p, target) - gap(q, target))[0];
+		const pick = others.filter(nd => !reach.includes(nd) && reach.every(o => dist(o, nd) > 92)).sort((p, q) => gap(p, target) - gap(q, target))[0];
 		if (pick) { reach.push(pick); continue; }
 		// Sparse shapes may have no node there: put a server in the slot and tie
 		// it to the network around it.
-		const d = hubDist + 90;
+		const d = hubDist + 60;
 		const nx = Math.max(655, Math.min(COL - 40, key.x + Math.cos(target) * d)), ny = Math.max(55, Math.min(H - 65, key.y + Math.sin(target) * d));
 		const made = { x: Math.round(nx), y: Math.round(ny), op: 1, i: nodes.length };
-		if (fadeOf(made) < 0.9 || underLabel(made) || reach.some(o => dist(o, made) <= 100) || dist(made, hubNode) <= 90) continue;
+		if (fadeOf(made) < 0.9 || underLabel(made) || reach.some(o => dist(o, made) <= 92) || dist(made, hubNode) <= 90) continue;
 		nodes.push(made);
 		for (const nb of nodes.filter(nb => nb !== made).sort((p, q) => dist(made, p) - dist(made, q)).slice(0, 2)) edges.push([made, nb]);
 		reach.push(made);
+	}
+	// Two far ones, a relay and a Blossom server: the key also reaches servers
+	// well away from it, out past the column on a wide screen.
+	const named = () => [hubNode, ...reach];
+	for (const want of [{ y0: 40, y1: H / 2 - 30 }, { y0: H / 2 + 30, y1: H - 70 }]) {
+		const far = nodes.filter(nd => nd.op >= 0.95 && nd.x > COL - 60 && nd.x < COL + 170 && nd.y > want.y0 && nd.y < want.y1 && !underLabel(nd) && named().every(o => dist(o, nd) > 110))
+			.sort((p, q) => dist(q, key) - dist(p, key))[0];
+		if (far) reach.push(far);
 	}
 	// Each of them is another relay or another Blossom server: a key reads and
 	// writes on many of both. Its Nostr address is one, and it lives here.
@@ -189,7 +199,7 @@
 		const count = Math.max(services.length, 1);
 		return Array.from({ length: count }, (_, i) => {
 			const o = (i - (count - 1) / 2) * step;
-			const x1 = key.x + ux * 54 + nx * o, y1 = key.y + uy * 54 + ny * o;
+			const x1 = key.x + ux * 49 + nx * o, y1 = key.y + uy * 49 + ny * o;
 			const x2 = hubNode.x - ux * 24 + nx * o, y2 = hubNode.y - uy * 24 + ny * o;
 			return { d: `M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)}`, line: services[i] ? services[i].key : 'relay', i };
 		});
@@ -197,7 +207,7 @@
 -%>
 <figure class="nc-mesh" data-mesh>
 	<div class="nc-mesh-bleed">
-	<svg viewBox="0 0 <%= W %> <%= H %>" preserveAspectRatio="xMinYMid slice" data-key-x="<%= key.x %>" data-h="<%= H %>" role="img" aria-labelledby="mesh-title">
+	<svg viewBox="<%= -M %> 0 <%= W %> <%= H %>" preserveAspectRatio="xMidYMid slice" data-key-x="<%= key.x %>" data-h="<%= H %>" role="img" aria-labelledby="mesh-title">
 		<title id="mesh-title">Your key reaches several servers at once. <%= hub %> is one of them<% if (services.length) { %>, running <%= services.map(s => s.name.toLowerCase()).join(', ') %><% } %>.</title>
 		<g class="nc-mesh-edges">
 			<% for (const [a, b] of edges) { const op = Math.min(a.op, b.op); %><line x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>"<% if (op < 1) { %> opacity="<%= op.toFixed(2) %>"<% } %>/><% } %>
@@ -259,7 +269,7 @@
 			<% if (services.length) { %><text class="nc-mesh-hub-protos" x="<%= lx %>" y="<%= nameY + 22 %>" text-anchor="<%= anchor %>"><%= services.map(sv => sv.proto).join(' · ') %></text><% } %>
 		</g>
 		<g class="nc-mesh-key">
-			<circle cx="<%= key.x %>" cy="<%= key.y %>" r="50"/>
+			<circle cx="<%= key.x %>" cy="<%= key.y %>" r="45"/>
 			<text x="<%= key.x %>" y="<%= key.y + 8 %>" text-anchor="middle">you</text>
 		</g>
 	</svg>

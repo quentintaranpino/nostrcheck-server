@@ -7,8 +7,8 @@ const initMesh = (): void => {
 	if (!mesh) return;
 	const strands = mesh.querySelectorAll<SVGPathElement>('.nc-mesh-strands path');
 
-	// Wide screens see the whole drawing from its left edge (the network bleeds
-	// to the right of the window). A phone shows a square around the key.
+	// Wide screens see the drawing centred on the page column, bleeding to both
+	// edges of the window. A phone shows a square around the key.
 	const svg = mesh.querySelector<SVGSVGElement>('svg');
 	if (svg) {
 		const wide = svg.getAttribute('viewBox') || '';
@@ -21,7 +21,7 @@ const initMesh = (): void => {
 				svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
 			} else {
 				svg.setAttribute('viewBox', wide);
-				svg.setAttribute('preserveAspectRatio', 'xMinYMid slice');
+				svg.setAttribute('preserveAspectRatio', 'xMidYMid slice');
 			}
 		};
 		fit();
