@@ -44,6 +44,7 @@ let ipsFields = [
   // The category is a closed set now, so bans can finally be grouped by type
   // instead of by whichever of the 32 spellings of the reason was typed that day.
   ['category'         , '60' , 'formatBanCategory' , 'disabled  show text-center               '],
+  ['origin'           , '60' , 'formatBanOrigin'   , 'disabled  show text-center               '],
   // Next to the category because those two are what the list is triaged by:
   // CSAM that has not been filed yet is the queue. The header says UTC because
   // the column is stored in UTC, unlike createddate below (local, epoch).
@@ -91,6 +92,7 @@ let ipsFields = [
   selectFilters: [
     { field: 'origintable', label: 'Types', options: Object.entries(banTypeLabels) },
     { field: 'category', label: 'Categories', options: ['CSAM', 'ILLEGAL', 'VIOLENCE', 'QUESTIONABLE', 'SERVICE_ABUSE', 'OTHER'].map(name => [name, name]) },
+    { field: 'origin', label: 'Origins', options: [['manual', 'Manual'], ['cascade', 'Cascade']] },
   ],
   }); %>
 
@@ -112,6 +114,15 @@ let ipsFields = [
       return escapeHtml(banTypeLabels[type] || type);
   }
   window.formatBanType = formatBanType;
+
+  // Cascade bans were not decided one by one: they followed a CSAM or
+  // SERVICE_ABUSE ban on a file. The comment column says which one.
+  function formatBanOrigin(value) {
+      return String(value) === 'cascade'
+          ? '<span class="badge bg-secondary" title="Banned because it uploaded a file banned as CSAM or SERVICE_ABUSE">cascade</span>'
+          : '<span class="text-secondary">manual</span>';
+  }
+  window.formatBanOrigin = formatBanOrigin;
 
   // Not reported is a state, not a missing value, so it says so instead of
   // leaving the cell empty: this column is a work queue.

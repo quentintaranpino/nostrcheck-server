@@ -398,6 +398,9 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         // trick the banned flag of the other tables uses.
                         "CASE WHEN banned.reported IS NULL THEN 0 ELSE 1 END as isreported, " +
                         "banned.reportref, " +
+                        // Who decided it: a person in the dialog, or the CSAM / SERVICE_ABUSE
+                        // cascade (lib/security/cascade.ts), whose reason always starts like this.
+                        "CASE WHEN banned.reason LIKE 'Cascade from banned media%' THEN 'cascade' ELSE 'manual' END as origin, " +
                         "banned.reason ",
     "register":         "invitations.id, " +
                         "invitations.active, " +
