@@ -1,12 +1,15 @@
 /**
  * The media viewer: one native <dialog>, shared by every page that shows files
- * (gallery, home, later the profile). Large preview, arrow keys between the
- * files of the current list, details, copy link, open original and a signed
- * NIP-56 report.
+ * (gallery, home, search). The file on the left, a side panel on the right in
+ * three fixed zones so it has the same shape wherever it was opened from:
+ *   who   - position in the list, close, the uploader;
+ *   what  - one summary line and every detail row ("—" when unknown);
+ *   act   - open original, copy link / hash, download, report; pinned.
  *
  * The caller hands a session: a function that returns the current list (it can
  * grow while the viewer is open) and, optionally, how to load more of it.
  */
+import { npubEncode } from 'nostr-tools/nip19';
 
 interface ViewerItem {
 	url: string;
@@ -47,36 +50,92 @@ const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text
 	return node;
 };
 
-const button = (className: string, label: string, text: string): HTMLButtonElement => {
-	const node = el('button', className, text);
-	node.type = 'button';
-	node.setAttribute('aria-label', label);
-	return node;
+// The sprite's hashed URL, read off an icon the layout already renders.
+const spriteUrl = (): string => document.querySelector('svg.nc-icon use')?.getAttribute('href')?.split('#')[0] || '';
+
+const icon = (name: string): SVGSVGElement => {
+	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	svg.setAttribute('class', 'nc-icon');
+	svg.setAttribute('aria-hidden', 'true');
+	const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+	use.setAttribute('href', `${spriteUrl()}#${name}`);
+	svg.append(use);
+	return svg;
 };
+
+const iconButton = (className: string, label: string, name: string, text = ''): HTMLButtonElement => {
+	const button = el('button', className);
+	button.type = 'button';
+	button.append(icon(name));
+	if (text) button.append(el('span', '', text));
+	else button.setAttribute('aria-label', label);
+	return button;
+};
+
+const kindOf = (item: ViewerItem): 'image' | 'video' | 'audio' | 'file' => {
+	if (item.mime.startsWith('image/') || IMAGE_EXT.includes(item.ext)) return 'image';
+	if (item.mime.startsWith('video/') || VIDEO_EXT.includes(item.ext)) return 'video';
+	if (item.mime.startsWith('audio/') || AUDIO_EXT.includes(item.ext)) return 'audio';
+	return 'file';
+};
+
+// "WEBP image, 800 × 800, 79 KB": the file in one line.
+const summary = (item: ViewerItem): string => {
+	const format = (item.mime.split('/')[1] || item.ext || 'file').replace(/^x-/, '').toUpperCase();
+	const kind = kindOf(item);
+	const parts = [`${format} ${kind == 'file' ? 'file' : kind}`];
+	if (item.dim && item.dim != '0x0') parts.push(item.dim.replace('x', ' × '));
+	if (item.size) parts.push(formatSize(item.size));
+	return parts.join(', ');
+};
+
+const relative = (seconds: number): string => {
+	const diff = seconds - Date.now() / 1000;
+	const steps: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
+	const format = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+	for (const [unit, size] of steps) if (Math.abs(diff) >= size) return format.format(Math.round(diff / size), unit);
+	return format.format(0, 'minute');
+};
+
+const npubOf = (hex: string): string => { try { return npubEncode(hex); } catch { return ''; } };
 
 // ── The dialog, built once ─────────────────────────────────────
 let dialog: HTMLDialogElement | null = null;
 let stage: HTMLElement;
-let side: HTMLElement;
+let position: HTMLElement;
+let who: HTMLElement;
+let what: HTMLElement;
+let act: HTMLElement;
 let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
 let session: ViewerSession | null = null;
 let viewing = -1;
 
-const detail = (label: string, value: string, mono = false): HTMLElement => {
-	const row = el('div', 'nc-gal-detail');
-	row.append(el('dt', '', label), el('dd', mono ? 'nc-mono' : '', value));
+const copyTo = async (button: HTMLButtonElement, text: string): Promise<void> => {
+	const label = button.querySelector('span');
+	const before = label?.textContent || '';
+	try { await navigator.clipboard.writeText(text); if (label) label.textContent = 'Copied'; } catch { if (label) label.textContent = 'Copy failed'; }
+	setTimeout(() => { if (label) label.textContent = before; }, 1500);
+};
+
+const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
+	const row = el('div', 'nc-view-fact');
+	const dd = el('dd');
+	if (typeof value == 'string') dd.textContent = value || '—';
+	else dd.append(value);
+	if (copyValue) {
+		const copy = iconButton('nc-view-copy', `Copy ${label.toLowerCase()}`, 'copy');
+		copy.addEventListener('click', async () => {
+			try { await navigator.clipboard.writeText(copyValue); copy.dataset.copied = ''; setTimeout(() => delete copy.dataset.copied, 1500); } catch { /* clipboard blocked */ }
+		});
+		dd.append(copy);
+	}
+	row.append(el('dt', '', label), dd);
 	return row;
 };
 
-const copy = async (target: HTMLButtonElement, text: string): Promise<void> => {
-	const label = target.textContent;
-	try { await navigator.clipboard.writeText(text); target.textContent = 'Copied'; } catch { target.textContent = 'Copy failed'; }
-	setTimeout(() => { target.textContent = label; }, 1500);
-};
-
-const reportForm = (item: ViewerItem): HTMLElement => {
-	const form = el('form', 'nc-gal-report');
+const reportForm = (item: ViewerItem): HTMLFormElement => {
+	const form = el('form', 'nc-view-report');
 	form.hidden = true;
 	const select = el('select');
 	select.required = true;
@@ -89,11 +148,10 @@ const reportForm = (item: ViewerItem): HTMLElement => {
 	reason.placeholder = 'What is wrong with it (optional)';
 	const send = el('button', 'nc-button nc-button-danger', 'Send report');
 	send.type = 'submit';
-	const feedback = el('p', 'nc-gal-report-feedback');
+	const feedback = el('p', 'nc-view-report-feedback');
 	feedback.setAttribute('aria-live', 'polite');
 	form.append(
-		el('p', 'nc-gal-report-title', 'Report this file'),
-		el('p', 'nc-gal-report-note', 'Reports are NIP-56 events signed with your Nostr key (needs a NIP-07 extension). A CSAM report hides the file at once.'),
+		el('p', 'nc-view-report-note', 'Signed with your Nostr key as a NIP-56 report (needs a NIP-07 extension). A CSAM report hides the file at once.'),
 		select, reason, send, feedback);
 
 	form.addEventListener('submit', async event => {
@@ -119,70 +177,126 @@ const reportForm = (item: ViewerItem): HTMLElement => {
 	return form;
 };
 
-const show = (index: number): void => {
-	if (!dialog || !session) return;
-	const items = session.items();
-	const item = items[index];
-	if (!item) return;
-	viewing = index;
-
-	// The mime type decides when there is one; the extension is the fallback.
-	const kind = (prefix: string, exts: string[]): boolean => item.mime.startsWith(prefix) || exts.includes(item.ext);
+const renderStage = (item: ViewerItem): void => {
 	stage.replaceChildren();
-	if (kind('image/', IMAGE_EXT)) {
+	const kind = kindOf(item);
+	if (kind == 'image') {
 		const img = el('img');
 		img.alt = '';
 		img.src = item.url;
 		stage.append(img);
-	} else if (kind('video/', VIDEO_EXT)) {
+	} else if (kind == 'video') {
 		const video = el('video');
 		video.src = item.url;
 		video.controls = true;
 		video.autoplay = true;
 		video.playsInline = true;
 		stage.append(video);
-	} else if (kind('audio/', AUDIO_EXT)) {
+	} else if (kind == 'audio') {
 		const audio = el('audio');
 		audio.src = item.url;
 		audio.controls = true;
 		stage.append(audio);
 	} else {
-		stage.append(el('p', 'nc-gal-noview', `No preview for .${item.ext || 'file'} files. Open it to download.`));
+		const none = el('div', 'nc-view-noview');
+		none.append(el('strong', '', '.' + (item.ext || 'file')), el('span', '', 'No preview for this type. Download it to open it.'));
+		stage.append(none);
 	}
+};
 
-	side.replaceChildren();
-	const details = el('dl', 'nc-gal-details');
-	details.append(detail('Type', item.mime || item.ext.toUpperCase()));
-	if (item.size) details.append(detail('Size', formatSize(item.size)));
-	if (item.dim && item.dim != '0x0') details.append(detail('Dimensions', item.dim.replace('x', ' × ')));
-	if (item.created) details.append(detail('Uploaded', new Date(item.created * 1000).toLocaleDateString()));
-	if (item.sha256) details.append(detail('SHA-256', item.sha256.slice(0, 16) + '…' + item.sha256.slice(-8), true));
+const renderWho = (item: ViewerItem): void => {
+	who.replaceChildren();
+	if (!item.pubkey) {
+		who.append(el('p', 'nc-view-anon', 'Uploaded anonymously.'));
+		return;
+	}
+	const npub = npubOf(item.pubkey);
+	const link = el('a', 'nc-view-uploader');
+	link.href = `/api/v2/profile/${item.pubkey}`;
+	link.append(el('span', 'nc-view-avatar', (npub.slice(5, 6) || '?').toUpperCase()));
+	const text = el('span', 'nc-view-uploader-text');
+	text.append(el('span', 'nc-view-uploader-label', 'Uploaded by'), el('span', 'nc-view-npub', npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : item.pubkey.slice(0, 16) + '…'));
+	link.append(text);
+	who.append(link);
+};
 
-	const actions = el('div', 'nc-gal-actions');
-	const open = el('a', 'nc-button nc-button-primary', 'Open original');
+const renderWhat = (item: ViewerItem): void => {
+	what.replaceChildren();
+	what.append(el('p', 'nc-view-summary', summary(item)));
+	const facts = el('dl', 'nc-view-facts');
+	const uploaded = item.created ? `${new Date(item.created * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })} · ${relative(item.created)}` : '';
+	facts.append(
+		fact('Uploaded', uploaded),
+		fact('Type', item.mime || (item.ext ? '.' + item.ext : '')),
+		fact('Dimensions', item.dim && item.dim != '0x0' ? item.dim.replace('x', ' × ') + ' px' : ''),
+		fact('Size', item.size ? `${formatSize(item.size)} (${item.size.toLocaleString()} bytes)` : ''),
+	);
+	if (item.sha256) {
+		const hash = el('code', 'nc-view-hash', item.sha256);
+		facts.append(fact('SHA-256', hash, item.sha256));
+	} else {
+		facts.append(fact('SHA-256', ''));
+	}
+	const link = el('code', 'nc-view-url', item.url);
+	facts.append(fact('Link', link, item.url));
+	what.append(facts);
+};
+
+const renderAct = (item: ViewerItem): void => {
+	act.replaceChildren();
+	const report = item.sha256 ? reportForm(item) : null;
+	if (report) act.append(report);
+
+	const open = el('a', 'nc-button nc-button-primary nc-view-open');
 	open.href = item.url;
 	open.target = '_blank';
 	open.rel = 'noopener';
-	const copyLink = el('button', 'nc-button', 'Copy link');
-	copyLink.type = 'button';
-	copyLink.addEventListener('click', () => copy(copyLink, item.url));
-	actions.append(open, copyLink);
-	if (item.pubkey) {
-		const uploader = el('a', 'nc-button', 'Uploader');
-		uploader.href = `/api/v2/profile/${item.pubkey}`;
-		actions.append(uploader);
-	}
-	side.append(details, actions);
+	open.append(icon('external'), el('span', '', 'Open original'));
 
+	const quiet = el('div', 'nc-view-quiet');
+	const copyLink = iconButton('nc-view-action', 'Copy link', 'link', 'Copy link');
+	copyLink.addEventListener('click', () => copyTo(copyLink, item.url));
+	quiet.append(copyLink);
 	if (item.sha256) {
-		const report = reportForm(item);
-		const toggle = el('button', 'nc-gal-report-toggle', 'Report this file');
-		toggle.type = 'button';
-		toggle.addEventListener('click', () => { report.hidden = false; toggle.hidden = true; });
-		side.append(toggle, report);
+		const copyHash = iconButton('nc-view-action', 'Copy hash', 'copy', 'Copy hash');
+		copyHash.addEventListener('click', () => copyTo(copyHash, item.sha256));
+		quiet.append(copyHash);
 	}
+	const download = el('a', 'nc-view-action');
+	download.href = item.url;
+	download.setAttribute('download', '');
+	download.append(icon('download'), el('span', '', 'Download'));
+	quiet.append(download);
 
+	const foot = el('div', 'nc-view-foot');
+	if (report) {
+		const toggle = iconButton('nc-view-report-toggle', 'Report this file', 'flag', 'Report');
+		toggle.addEventListener('click', () => { report.hidden = !report.hidden; if (!report.hidden) report.querySelector('select')?.focus(); });
+		foot.append(toggle);
+	} else {
+		foot.append(el('span'));
+	}
+	const keys = el('span', 'nc-view-keys');
+	keys.append(el('kbd', '', '←'), el('kbd', '', '→'), document.createTextNode(' browse  '), el('kbd', '', 'Esc'), document.createTextNode(' close'));
+	foot.append(keys);
+
+	act.append(open, quiet, foot);
+};
+
+const show = (index: number): void => {
+	if (!dialog || !session) return;
+	const items = session.items();
+	const item = items[index];
+	if (!item) return;
+	viewing = index;
 	const done = session.exhausted ? session.exhausted() : true;
+
+	renderStage(item);
+	position.textContent = `${(index + 1).toLocaleString()} / ${items.length.toLocaleString()}${done ? '' : '+'}`;
+	renderWho(item);
+	renderWhat(item);
+	renderAct(item);
+
 	prev.disabled = index <= 0;
 	next.disabled = index >= items.length - 1 && done;
 	if (!dialog.open) dialog.showModal();
@@ -199,14 +313,26 @@ const step = (delta: number): void => {
 };
 
 const build = (): void => {
-	dialog = el('dialog', 'nc-gal-viewer');
+	dialog = el('dialog', 'nc-view');
 	dialog.setAttribute('aria-label', 'File viewer');
-	stage = el('div', 'nc-gal-stage');
-	side = el('aside', 'nc-gal-side');
-	prev = button('nc-gal-nav nc-gal-prev', 'Previous file', '‹');
-	next = button('nc-gal-nav nc-gal-next', 'Next file', '›');
-	const close = button('nc-gal-close', 'Close', '×');
-	dialog.append(stage, side, prev, next, close);
+
+	const left = el('div', 'nc-view-left');
+	stage = el('div', 'nc-view-stage');
+	prev = iconButton('nc-view-nav nc-view-prev', 'Previous file', 'chevron-left');
+	next = iconButton('nc-view-nav nc-view-next', 'Next file', 'chevron-right');
+	left.append(stage, prev, next);
+
+	const side = el('aside', 'nc-view-side');
+	const head = el('div', 'nc-view-head');
+	position = el('span', 'nc-view-position');
+	const close = iconButton('nc-view-close', 'Close', 'x');
+	head.append(position, close);
+	who = el('div', 'nc-view-who');
+	what = el('div', 'nc-view-what');
+	act = el('div', 'nc-view-act');
+	side.append(head, who, what, act);
+
+	dialog.append(left, side);
 	document.body.append(dialog);
 
 	prev.addEventListener('click', () => step(-1));
