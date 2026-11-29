@@ -70,12 +70,23 @@
    key's own strands. */
 .nc-mesh-edges line { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .nc-mesh-nodes circle { fill: var(--border); }
-.nc-mesh-reach line { stroke: var(--ink-muted); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.nc-mesh-servers circle { fill: var(--bg); stroke: var(--ink); stroke-width: 2.5; }
+.nc-mesh-reach line { stroke: var(--line, var(--ink-muted)); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.nc-mesh-servers circle { fill: var(--bg); stroke: var(--ink); stroke-width: 3; }
+/* What each reached server speaks. Ink, not the line colour: small coloured
+   text on a light ground would not read; the line carries the colour. */
+.nc-mesh-types text {
+	fill: var(--ink);
+	font-size: 15px;
+	font-weight: 600;
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 5px;
+	stroke-linejoin: round;
+}
 .nc-mesh-hub circle { fill: var(--ink); stroke: var(--bg); stroke-width: 4; }
 .nc-mesh-hub text {
 	fill: var(--ink);
-	font-size: 16px;
+	font-size: 19px;
 	font-weight: 600;
 	paint-order: stroke;
 	stroke: var(--bg);
@@ -83,11 +94,12 @@
 	stroke-linejoin: round;
 }
 .nc-mesh-key circle { fill: var(--accent); }
-.nc-mesh-key text { fill: var(--bg); font-size: 17px; font-weight: 700; }
+.nc-mesh-key text { fill: var(--bg); font-size: 22px; font-weight: 700; }
+.nc-mesh-hub .nc-mesh-hub-protos { font-size: 14px; font-weight: 500; fill: var(--ink-muted); }
 .nc-mesh-strands path {
 	fill: none;
 	stroke: var(--line);
-	stroke-width: 6;
+	stroke-width: 8;
 	transition: opacity var(--dur-base) var(--ease-out), stroke-width var(--dur-base) var(--ease-out);
 }
 /* The one authored moment: the strands draw from the key to this server,
@@ -152,7 +164,8 @@
 @media (max-width: 760px) {
 	/* The mesh goes under the copy; slice keeps the key end of it. */
 	.nc-hero { grid-template-rows: auto 22rem auto; grid-template-areas: "copy" "ground" "legend"; }
-	.nc-mesh-hub text, .nc-mesh-key text { font-size: 26px; }
+	.nc-mesh-hub text, .nc-mesh-key text { font-size: 28px; }
+	.nc-mesh-types text, .nc-mesh-hub .nc-mesh-hub-protos { font-size: 22px; }
 	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
 }
 
