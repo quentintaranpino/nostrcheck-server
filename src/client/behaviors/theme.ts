@@ -1,6 +1,6 @@
 // Mirrors --bg per theme; scripts/check-contrast.mjs fails the build if these
 // drift from the tokens. The same two values live in layout/head.ejs.
-const THEME_COLOR = { dark: '#0c0912', light: '#fcfbfe' };
+const THEME_COLOR = { dark: '#150826', light: '#fcfbfe' };
 
 type Theme = 'dark' | 'light';
 
