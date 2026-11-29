@@ -4,10 +4,9 @@
  * native <dialog>.
  *  - people go to their profile,
  *  - files open in the shared media viewer,
- *  - notes unfold in place: full text, author, date, a link to njump.me.
+ *  - notes open in the shared note viewer (lib/note-viewer.ts).
  * Arrow keys move through the results, Enter opens, Esc closes.
  */
-import { noteEncode } from 'nostr-tools/nip19';
 import { openViewer, extOf } from './viewer.js';
 import type { ViewerItem } from './viewer.js';
 
@@ -64,24 +63,11 @@ const option = (id: string, className = 'nc-pal-option'): HTMLElement => {
 	return node;
 };
 
-const unfoldNote = (row: HTMLElement, note: SearchEvent): void => {
-	const open = row.nextElementSibling?.classList.contains('nc-pal-note') ? row.nextElementSibling : null;
-	if (open) { open.remove(); return; }
-	const box = el('div', 'nc-pal-note');
-	box.append(el('p', 'nc-pal-note-text', note.content));
-	const meta = el('p', 'nc-pal-note-meta');
-	const author = el('a', '', 'Author');
-	author.href = `/u/${note.pubkey}`;
-	meta.append(author, document.createTextNode(` · ${new Date(Number(note.created_at) * 1000).toLocaleString()} · `));
-	try {
-		const link = el('a', '', 'Open on njump.me');
-		link.href = `https://njump.me/${noteEncode(note.event_id)}`;
-		link.target = '_blank';
-		link.rel = 'noopener';
-		meta.append(link);
-	} catch { /* not a valid id, no link */ }
-	box.append(meta);
-	row.after(box);
+// Notes open in the shared note viewer, over the palette; the arrow keys
+// there walk the notes of this search.
+const openNoteAt = async (index: number): Promise<void> => {
+	const { openNote } = await import('./note-viewer.js');
+	openNote(currentEvents.map(n => ({ ...n, kind: 1 })), index);
 };
 
 const render = (q: string, data: SearchResult): void => {
@@ -234,7 +220,7 @@ const build = (): void => {
 			openViewer({ items: () => currentMedia }, Number(row.dataset.media));
 			return;
 		}
-		if (row.dataset.note != undefined) unfoldNote(row, currentEvents[Number(row.dataset.note)]);
+		if (row.dataset.note != undefined) openNoteAt(Number(row.dataset.note));
 	});
 };
 

@@ -1,0 +1,70 @@
+/* The note viewer (lib/note-viewer.ts): a native <dialog> in one column,
+   reading width. It borrows the media viewer's who / facts / act rows so a
+   note and a file read as the same family. */
+.nc-nv {
+	width: min(100vw - 2rem, 40rem);
+	max-height: min(100vh - 2rem, 52rem);
+	max-width: none;
+	padding: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-lg);
+	background: var(--bg);
+	color: var(--ink);
+	box-shadow: var(--shadow-menu);
+	overflow: hidden;
+}
+.nc-nv[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.nc-nv::backdrop { background: oklch(0.1 0.01 var(--hue) / 0.78); }
+
+.nc-nv-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-2) 0 var(--space-5); }
+.nc-nv-nav { display: flex; align-items: center; gap: var(--space-1); }
+.nc-nv-nav .nc-view-position { margin-right: var(--space-2); }
+.nc-nv-step {
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--ink-muted);
+	font-size: 18px;
+	cursor: pointer;
+}
+.nc-nv-step:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
+.nc-nv-step:disabled { opacity: 0.35; cursor: default; }
+
+.nc-nv-who { padding: var(--space-2) var(--space-5) var(--space-3); }
+.nc-nv-who .nc-view-avatar { position: relative; overflow: hidden; }
+.nc-nv-who .nc-view-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nc-nv-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.nc-nv-scroll { overflow-y: auto; min-height: 0; border-top: 1px solid var(--border-subtle); }
+.nc-nv-body {
+	padding: var(--space-4) var(--space-5);
+	font-size: var(--text-lg);
+	line-height: var(--leading-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.nc-nv-body a { color: var(--accent); text-underline-offset: 3px; }
+.nc-nv-mention { font-family: var(--font-mono); font-size: 0.9em; }
+.nc-nv-tag { color: var(--ink-muted); }
+.nc-nv-media { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-2); margin-top: var(--space-3); white-space: normal; }
+.nc-nv-pic { display: block; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); }
+.nc-nv-pic img, .nc-nv-video { display: block; width: 100%; max-height: 24rem; object-fit: cover; border-radius: var(--radius-sm); }
+.nc-nv-media:has(> :only-child) .nc-nv-pic img { object-fit: contain; max-height: 28rem; }
+.nc-nv-facts { padding: 0 var(--space-5) var(--space-4); }
+
+.nc-nv-act {
+	display: grid;
+	gap: var(--space-2);
+	padding: var(--space-3) var(--space-5);
+	border-top: 1px solid var(--border-subtle);
+}
+.nc-nv :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+	.nc-nv { width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
+	.nc-nv-body { font-size: var(--text-base); }
+}

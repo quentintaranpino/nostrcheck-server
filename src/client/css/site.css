@@ -11,4 +11,6 @@
 @import "./components/dialog.css";
 @import "./components/button.css";
 @import "./components/viewer.css";
+@import "./components/note-view.css";
+@import "./components/person.css";
 @import "./components/palette.css";

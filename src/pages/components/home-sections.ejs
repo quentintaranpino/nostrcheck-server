@@ -99,13 +99,16 @@
 		<h2 id="notes-title">Recent notes</h2>
 		<a href="/relay" class="nc-more">Open the relay</a>
 	</div>
-	<ol class="nc-note-list">
+	<ol class="nc-note-list" data-note-group>
 		<% for (const n of notes) { const pk = String(n.pubkey || ''); const body = shape(String(n.content || '')); -%>
-		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>">
+		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>" data-note-item tabindex="0" data-event="<%= JSON.stringify({ event_id: n.event_id, pubkey: pk, created_at: Number(n.created_at), content: String(n.content || ''), kind: Number(n.kind) || 1, tags: n.tags || '[]', authorName: n.authorName || '', authorPicture: n.authorPicture || '' }) %>">
 			<% if (body.pic) { %><img class="nc-note-thumb" src="<%= body.pic %>" alt="" loading="lazy" decoding="async"><% } %>
 			<% if (body.text) { %><p class="nc-note-text"><%= body.text.slice(0, 400) %></p><% } else { %><p class="nc-note-text nc-note-only">Picture</p><% } %>
 			<p class="nc-note-meta">
-				<a href="/u/<%= pk %>" class="nc-mono"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
+				<a href="/u/<%= pk %>" class="nc-note-author<%= n.authorName ? '' : ' nc-mono' %>" data-hex="<%= pk %>"<% if (!n.authorName) { %> data-profile="missing"<% } %>>
+					<span class="nc-person-avatar" aria-hidden="true"><span class="nc-person-initial"><%= (n.authorName || '?').slice(0, 1).toUpperCase() %></span><% if (n.authorPicture) { %><img src="<%= n.authorPicture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
+					<span data-field="name"><%= n.authorName || (pk.slice(0, 10) + '…' + pk.slice(-4)) %></span>
+				</a>
 				<span aria-hidden="true">·</span>
 				<time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time>
 				<% if (n.event_id) { %><span aria-hidden="true">·</span>
@@ -119,12 +122,21 @@
 
 <% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
 <section class="nc-home-section nc-newcomers" aria-labelledby="users-title">
-	<h2 id="users-title">New on <%= hub %></h2>
-	<p class="nc-users-line">
-		<% locals.homeUsers.forEach((u, i) => { -%>
-		<a href="/api/v2/profile/<%= u.hex %>" title="<%= u.username %>@<%= u.domain %>"><%= u.username %></a><%= i < locals.homeUsers.length - 1 ? ',' : '' %>
-		<% }) -%>
-		<span class="nc-users-end">· <a href="/directory">Open the directory</a></span>
-	</p>
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="users-title">New on <%= hub %></h2>
+		<a href="/directory" class="nc-more">Open the directory</a>
+	</div>
+	<ul class="nc-people">
+		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
+		<li><a class="nc-person-card" href="/api/v2/profile/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+			<span class="nc-person-avatar" aria-hidden="true">
+				<span class="nc-person-initial"><%= (title || '?').slice(0, 1).toUpperCase() %></span>
+				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
+			</span>
+			<span class="nc-person-card-name" data-field="name"><%= title %></span>
+			<span class="nc-person-card-nip05"><%= u.username %>@<%= u.domain %></span>
+		</a></li>
+		<% } -%>
+	</ul>
 </section>
 <% } -%>

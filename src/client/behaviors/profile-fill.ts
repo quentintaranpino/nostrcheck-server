@@ -1,0 +1,42 @@
+/**
+ * Any server-rendered person whose profile this relay doesn't have
+ * (data-profile="missing" with data-hex) gets its name, picture and bio from
+ * a few public relays: [data-field="name"], [data-field="about"],
+ * .nc-person-avatar and .nc-person-initial inside it.
+ */
+import { loadProfiles } from '../lib/profiles.js';
+import type { Profile } from '../lib/profiles.js';
+
+const applyProfile = (card: HTMLElement, profile: Profile): void => {
+	const name = card.querySelector<HTMLElement>('[data-field="name"]');
+	const about = card.querySelector<HTMLElement>('[data-field="about"]');
+	if (name && profile.name) name.textContent = profile.name;
+	if (about && profile.about) about.textContent = profile.about;
+	const avatar = card.querySelector<HTMLElement>('.nc-person-avatar');
+	if (avatar && profile.picture && !avatar.querySelector('img')) {
+		const img = document.createElement('img');
+		img.alt = '';
+		img.loading = 'lazy';
+		img.decoding = 'async';
+		img.referrerPolicy = 'no-referrer';
+		img.src = profile.picture;
+		avatar.append(img);
+	}
+	const initial = card.querySelector<HTMLElement>('.nc-person-initial');
+	if (initial && profile.name) initial.textContent = profile.name.slice(0, 1).toUpperCase();
+	card.removeAttribute('data-profile');
+};
+
+const initProfileFill = (): void => {
+	// error doesn't bubble: listen in the capture phase for every avatar at once.
+	document.addEventListener('error', event => {
+		if (event.target instanceof HTMLImageElement && event.target.closest('.nc-person-avatar')) event.target.remove();
+	}, true);
+	const missing = [...document.querySelectorAll<HTMLElement>('[data-profile="missing"][data-hex]')];
+	if (missing.length == 0) return;
+	loadProfiles(missing.map(card => card.dataset.hex || ''), (hex, profile) => {
+		for (const card of missing) if (card.dataset.hex == hex) applyProfile(card, profile);
+	});
+};
+
+export { initProfileFill };

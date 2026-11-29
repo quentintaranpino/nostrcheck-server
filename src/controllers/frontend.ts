@@ -464,17 +464,27 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
             }));
         }) : Promise.resolve([]),
         registerEnabled ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
-            return await dbMultiSelect(
+            const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
                 "registered",
-                "active = '1' ORDER BY id DESC LIMIT 8",
+                "active = '1' ORDER BY id DESC LIMIT 12",
                 [], false);
+            const profiles = relayEnabled ? await profilesFor(rows.map((r: any) => String(r.hex || ""))) : new Map();
+            return rows.map((r: any) => {
+                const p = profiles.get(r.hex);
+                return { ...r, name: p?.name || "", picture: p?.picture || "", hasProfile: !!p };
+            });
         }) : Promise.resolve([]),
         relayEnabled ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
             // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
             // for the metadata chips (otherwise the popup looks bare when opened from home).
             // Restricted to kind 1 — the home preview shows short notes, not long-form.
-            return await fetchRelayNotes(null, 8, 30, [1]);
+            const notes = await fetchRelayNotes(null, 8, 30, [1]);
+            const profiles = await profilesFor(notes.map((n: any) => String(n.pubkey || "")));
+            return notes.map((n: any) => {
+                const p = profiles.get(n.pubkey);
+                return { ...n, authorName: p?.name || "", authorPicture: p?.picture || "" };
+            });
         }) : Promise.resolve([]),
     ]);
 
@@ -660,6 +670,28 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
 // exact pubkey, hex or npub). The profile comes from the newest kind 0 on this
 // relay when there is one; the page fills the rest in from other relays.
 const DIRECTORY_PAGE_SIZE = 48;
+// What a card shows from a kind 0, cleaned: text stays text, the picture has
+// to be a plain http(s) URL.
+const profileCard = (content: unknown): { name: string, about: string, picture: string } => {
+	let profile: any = {};
+	try { profile = typeof content === "string" && content ? JSON.parse(content) : {}; } catch { profile = {}; }
+	if (!profile || typeof profile !== "object") profile = {};
+	const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+	const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
+	return { name: text(profile.display_name, 64) || text(profile.name, 64), about: text(profile.about, 160), picture };
+};
+
+// Newest kind 0 this relay holds for each pubkey, in one query.
+const profilesFor = async (hexes: string[]): Promise<Map<string, { name: string, about: string, picture: string }>> => {
+	const found = new Map<string, { name: string, about: string, picture: string }>();
+	const list = [...new Set(hexes.filter(h => /^[a-f0-9]{64}$/.test(h)))].slice(0, 32);
+	if (list.length == 0) return found;
+	const rows = await dbMultiSelect(["pubkey", "content"], "events",
+		`kind = 0 AND active = 1 AND pubkey IN (${list.map(() => "?").join(",")}) ORDER BY created_at DESC`, list, false);
+	for (const row of rows as any[]) if (!found.has(row.pubkey)) found.set(row.pubkey, profileCard(row.content));
+	return found;
+};
+
 const getDirectoryPage = async (req: Request) => {
 
 	const domains = (await dbMultiSelect(["DISTINCT domain"], "registered", "active = '1' ORDER BY domain", [], false))
@@ -692,21 +724,13 @@ const getDirectoryPage = async (req: Request) => {
 
 	// Only what the card shows, cleaned: text stays text, the picture has to be
 	// a plain http(s) URL.
-	const users = rows.map((row: any) => {
-		let profile: any = {};
-		try { profile = row.profile ? JSON.parse(row.profile) : {}; } catch { profile = {}; }
-		const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
-		const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
-		return {
-			username: String(row.username || ""),
-			domain: String(row.domain || ""),
-			hex: String(row.hex || ""),
-			name: text(profile.display_name, 64) || text(profile.name, 64),
-			about: text(profile.about, 160),
-			picture,
-			hasProfile: !!row.profile,
-		};
-	});
+	const users = rows.map((row: any) => ({
+		username: String(row.username || ""),
+		domain: String(row.domain || ""),
+		hex: String(row.hex || ""),
+		...profileCard(row.profile),
+		hasProfile: !!row.profile,
+	}));
 
 	return { users, total, page: current, pages, q, domain, domains, pageSize: DIRECTORY_PAGE_SIZE };
 };
