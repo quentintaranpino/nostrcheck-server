@@ -19,11 +19,11 @@
 	const created = Number(n.created_at) || 0;
 	const ago = (() => { const s = Math.max(0, Math.floor(Date.now() / 1000) - created); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; })();
 -%>
-<li class="nc-feed-note" data-note-item data-id="<%= n.id %>" data-event="<%= JSON.stringify(n) %>" tabindex="0">
-	<span class="nc-feed-avatar" aria-hidden="true"><%= (pk.slice(0, 1) || '?').toUpperCase() %></span>
+<li class="nc-feed-note" data-note-item data-id="<%= n.id %>" data-event="<%= JSON.stringify(n) %>" data-hex="<%= pk %>" data-profile="missing" tabindex="0">
+	<span class="nc-feed-avatar nc-person-avatar" aria-hidden="true"><span class="nc-person-initial"><%= (pk.slice(0, 1) || '?').toUpperCase() %></span></span>
 	<div class="nc-feed-body">
 		<p class="nc-feed-meta">
-			<a href="/u/<%= pk %>" class="nc-mono"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
+			<a href="/u/<%= pk %>" class="nc-feed-author" data-field="name"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
 			<span aria-hidden="true">·</span>
 			<time datetime="<%= new Date(created * 1000).toISOString() %>"><%= ago %></time>
 			<% if (n.kind == 30023) { %><span class="nc-feed-kind">Article</span><% } %>

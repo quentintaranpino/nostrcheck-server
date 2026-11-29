@@ -6,6 +6,7 @@
  * Rows built here match components/relay-note.ejs, so the note viewer opens
  * them the same way (data-note-item + data-event, delegated on the list).
  */
+import { fillProfiles } from './profile-fill.js';
 
 interface RelayNote { id: number; event_id: string; pubkey: string; created_at: number; content: string; kind: number; tags: string | string[][] }
 
@@ -52,13 +53,18 @@ const renderNote = (note: RelayNote): HTMLLIElement => {
 	li.dataset.id = String(note.id);
 	li.dataset.event = JSON.stringify(note);
 	li.tabIndex = 0;
+	// behaviors/profile-fill.ts puts the author's name and picture in.
+	li.dataset.hex = pk;
+	li.dataset.profile = 'missing';
 
-	const avatar = el('span', 'nc-feed-avatar', (pk.slice(0, 1) || '?').toUpperCase());
+	const avatar = el('span', 'nc-feed-avatar nc-person-avatar');
+	avatar.append(el('span', 'nc-person-initial', (pk.slice(0, 1) || '?').toUpperCase()));
 	avatar.setAttribute('aria-hidden', 'true');
 
 	const body = el('div', 'nc-feed-body');
 	const meta = el('p', 'nc-feed-meta');
-	const author = el('a', 'nc-mono', `${pk.slice(0, 10)}…${pk.slice(-4)}`);
+	const author = el('a', 'nc-feed-author', `${pk.slice(0, 10)}…${pk.slice(-4)}`);
+	author.dataset.field = 'name';
 	author.href = `/u/${pk}`;
 	const dot = el('span', '', '·');
 	dot.setAttribute('aria-hidden', 'true');
@@ -116,8 +122,10 @@ const initFeed = (feed: HTMLElement): void => {
 				return;
 			}
 			const fragment = document.createDocumentFragment();
-			for (const note of notes) fragment.append(renderNote(note));
+			const added = notes.map(renderNote);
+			fragment.append(...added);
 			feed.append(fragment);
+			fillProfiles(added);
 			if (status) status.textContent = '';
 		} catch {
 			if (status) status.textContent = 'Could not load older notes. Scroll again to retry.';

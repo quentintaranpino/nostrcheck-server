@@ -27,16 +27,22 @@ const applyProfile = (card: HTMLElement, profile: Profile): void => {
 	card.removeAttribute('data-profile');
 };
 
-const initProfileFill = (): void => {
-	// error doesn't bubble: listen in the capture phase for every avatar at once.
-	document.addEventListener('error', event => {
-		if (event.target instanceof HTMLImageElement && event.target.closest('.nc-person-avatar')) event.target.remove();
-	}, true);
-	const missing = [...document.querySelectorAll<HTMLElement>('[data-profile="missing"][data-hex]')];
+// Fills the given people (or every missing one under a root); for content a
+// page adds later, like a feed loading older notes.
+const fillProfiles = (cards: HTMLElement[]): void => {
+	const missing = cards.filter(card => card.dataset.profile == 'missing' && card.dataset.hex);
 	if (missing.length == 0) return;
 	loadProfiles(missing.map(card => card.dataset.hex || ''), (hex, profile) => {
 		for (const card of missing) if (card.dataset.hex == hex) applyProfile(card, profile);
 	});
 };
 
-export { initProfileFill };
+const initProfileFill = (): void => {
+	// error doesn't bubble: listen in the capture phase for every avatar at once.
+	document.addEventListener('error', event => {
+		if (event.target instanceof HTMLImageElement && event.target.closest('.nc-person-avatar')) event.target.remove();
+	}, true);
+	fillProfiles([...document.querySelectorAll<HTMLElement>('[data-profile="missing"][data-hex]')]);
+};
+
+export { initProfileFill, fillProfiles };

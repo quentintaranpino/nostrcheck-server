@@ -393,7 +393,7 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"cdn":     { 	"title": "{server.host} — CDN",
+			"cdn":     { 	"title": "{server.host} — Upload",
 							"description": "",
 							"noindex": true
 			},
