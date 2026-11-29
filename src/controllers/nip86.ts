@@ -5,7 +5,7 @@ import net from "net";
 import { Request, Response } from "express";
 
 import { logger } from "../lib/logger.js";
-import { isIpAllowed } from "../lib/security/ips.js";
+import { getIpRowId, isIpAllowed } from "../lib/security/ips.js";
 import { isModuleEnabled, getConfig } from "../lib/config/core.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { banEntity, unbanEntity } from "../lib/security/banned.js";
@@ -47,13 +47,6 @@ const getAuthPayloadTag = (req: Request): string => {
 	}
 };
 
-
-const getIpRowId = async (ip: string): Promise<number> => {
-	const existing = await dbMultiSelect(["id"], "ips", "ip = ?", [ip], true);
-	if (existing.length > 0) return Number(existing[0].id);
-	const now = Math.floor(Date.now() / 1000);
-	return await dbInsert("ips", ["ip", "firstseen", "lastseen", "comments"], [ip, now, now, "nip86"]);
-};
 
 const banPubkey = async (params: unknown[], admin: string): Promise<RpcResult> => {
 	const hex = String(params[0] ?? "").toLowerCase();
@@ -137,7 +130,7 @@ const blockIp = async (params: unknown[], admin: string): Promise<RpcResult> => 
 	const ip = String(params[0] ?? "").trim();
 	if (net.isIP(ip) == 0) return { error: "invalid ip address" };
 
-	const rowId = await getIpRowId(ip);
+	const rowId = await getIpRowId(ip, "nip86");
 	if (!rowId) return { error: "could not store the ip address" };
 	const result = await banEntity(rowId, "ips", reasonOf(params[1]), admin, "admin", BAN_CATEGORY);
 	if (result.status != "success") return { error: result.message };

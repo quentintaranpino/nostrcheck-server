@@ -76,6 +76,33 @@ class RedisService {
     }
   }
 
+  /**
+   * Drops every key that names one of these files, in a single SCAN pass.
+   * delByPattern costs one full scan per file; this is for many files at once
+   * (a whole uploader's media). Keys are matched on the substring, so the
+   * host-prefixed and `-undefined` variants of the serve cache go too.
+   */
+  public async delByFilenames(filenames: string[]): Promise<number> {
+    const names = filenames.filter(name => !!name);
+    if (names.length == 0) return 0;
+    try {
+      let cursor = 0;
+      let deleted = 0;
+      do {
+        const result = await this.client.scan(cursor, { MATCH: `${this.instancePrefix}:*`, COUNT: 1000 });
+        cursor = result.cursor;
+        const doomed = result.keys.filter(key => names.some(name => key.includes(name)));
+        if (doomed.length > 0) {
+          await this.client.del(doomed);
+          deleted += doomed.length;
+        }
+      } while (cursor !== 0);
+      return deleted;
+    } catch (error) {
+      return 0;
+    }
+  }
+
   public async flushAll(): Promise<boolean> {
     try {
       await this.client.sendCommand(["flushall"]);

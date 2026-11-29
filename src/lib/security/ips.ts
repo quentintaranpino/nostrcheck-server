@@ -3,7 +3,7 @@ import { Request } from "express";
 import { IncomingMessage } from "http";
 import net from "net";
 
-import { connect, dbUpdate, dbMultiSelect, dbUpsert, dbDelete } from "../database/core.js";
+import { connect, dbUpdate, dbMultiSelect, dbUpsert, dbDelete, dbInsert } from "../database/core.js";
 import { logger } from "../logger.js";
 
 import { banEntity, isEntityBanned } from "./banned.js";
@@ -493,4 +493,13 @@ if (getConfig(null, ["environment"]) == "development") {
     })();
 }
 
-export { getClientInfo, isIpAllowed, addIpInfraction };
+// Row id in `ips` for an address, created if it was never seen, so a ban has
+// something to point at.
+const getIpRowId = async (ip: string, comment: string): Promise<number> => {
+	const existing = await dbMultiSelect(["id"], "ips", "ip = ?", [ip], true);
+	if (existing.length > 0) return Number(existing[0].id);
+	const now = Math.floor(Date.now() / 1000);
+	return await dbInsert("ips", ["ip", "firstseen", "lastseen", "comments"], [ip, now, now, comment]);
+};
+
+export { getClientInfo, isIpAllowed, addIpInfraction, getIpRowId };

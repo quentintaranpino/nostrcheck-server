@@ -17,6 +17,7 @@ import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.j
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
 import { banEntity, unbanEntity, deleteBannedObjects } from "../lib/security/banned.js";
+import { cascadeMediaBan } from "../lib/security/cascade.js";
 import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
@@ -1258,8 +1259,16 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
         }
     }
 
+    // CSAM and SERVICE_ABUSE also ban whoever uploaded it (pubkey and IP) and
+    // quarantine the rest of their files. Other categories stop at the file.
+    let cascadeMessage = "";
+    if (table == "mediafiles") {
+        const cascade = await cascadeMediaBan(Number(req.body.id), banCategory, req.body.reason || "", eventHeader.pubkey);
+        if (cascade) cascadeMessage = ` ${cascade.message}`;
+    }
+
     logger.info(`banDBRecord - Record banned succesfully`, "|", reqInfo.ip);
-    return res.status(200).send({status: "success", message: banResult.message + deleteMessage});
+    return res.status(200).send({status: "success", message: banResult.message + deleteMessage + cascadeMessage});
         
 }
 
@@ -1646,6 +1655,11 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
                 logger.warn(`bulkModerateRecords - Failed to ban record ${id}: ${result.message}`, "|", reqInfo.ip);
                 failed.push(id);
                 continue;
+            }
+            // Same cascade as the single ban. Uploaders shared by several files of
+            // the batch are banned once; the later passes find them already banned.
+            if (String(value) === "1" && table === "mediafiles") {
+                await cascadeMediaBan(id, batchCategory, req.body.reason || "", eventHeader.pubkey);
             }
             processed++;
         }
