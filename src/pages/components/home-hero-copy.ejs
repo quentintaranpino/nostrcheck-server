@@ -1,0 +1,37 @@
+<%#
+	Home hero, the text column: title, subtitle, search, actions, operator.
+	Shared by every home variant.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const loggedIn = !!(request.session && request.session.identifier);
+	const isAdmin = loggedIn && request.session.allowed == true;
+	const hub = locals.siteName || locals.serverHost;
+-%>
+<div class="nc-hero-copy">
+	<h1 id="hero-title"><%= locals.pageTitle || hub %></h1>
+	<p class="nc-hero-sub"><%= locals.pageSubtitle || 'Self-hosted Nostr server' %></p>
+	<% if (locals.intro && locals.intro.trim()) { %><p class="nc-hero-intro"><%= locals.intro %></p><% } %>
+
+	<form class="nc-search" action="/directory" method="get" role="search">
+		<label class="nc-sr" for="hero-q">Search</label>
+		<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#search"/></svg>
+		<input id="hero-q" name="q" type="search" placeholder="Search users, media, notes" autocomplete="off" spellcheck="false">
+		<button class="nc-button" type="submit">Search</button>
+	</form>
+
+	<div class="nc-hero-actions">
+		<% if (loggedIn) { -%>
+		<% if (isAdmin) { %><a class="nc-button nc-button-primary" href="/dashboard">Dashboard</a><% } %>
+		<a class="nc-button<%= isAdmin ? '' : ' nc-button-primary' %>" href="/profile">Your profile</a>
+		<% } else { -%>
+		<% if (flags.register) { %><a class="nc-button nc-button-primary" href="/register">Get a Nostr address</a><% } %>
+		<% if (flags.media) { %><a class="nc-button" href="/gallery">Explore the gallery</a><% } %>
+		<% if (!flags.media && flags.relay) { %><a class="nc-button" href="/relay">Explore the relay</a><% } %>
+		<% } -%>
+	</div>
+
+	<p class="nc-hero-meta">
+		<% if (locals.serverPubkey) { %>Operated by <a href="/u/<%= locals.serverPubkey %>" class="nc-mono"><%= locals.serverPubkey.slice(0, 16) %>…<%= locals.serverPubkey.slice(-8) %></a>. <% } %>Using this server means you accept the <a href="/tos">terms</a>.
+	</p>
+</div>

@@ -31,7 +31,7 @@
 	position: sticky;
 	top: 0;
 	z-index: var(--z-sticky);
-	height: 52px;
+	height: 68px;
 	background: color-mix(in oklch, var(--bg) 88%, transparent);
 	backdrop-filter: blur(8px);
 	border-bottom: 1px solid transparent;
@@ -58,7 +58,7 @@
 /* One logo per theme, swapped by CSS. If the image ever fails, the alt text
    stands in as the wordmark. */
 .nc-nav-brand { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--ink); font-weight: 600; text-decoration: none; }
-.nc-nav-logo { display: block; height: 28px; width: auto; }
+.nc-nav-logo { display: block; height: 40px; width: auto; max-width: 220px; object-fit: contain; object-position: left center; }
 .nc-nav-logo-dark { display: none; }
 html[data-bs-theme="dark"] .nc-nav-logo-light { display: none; }
 html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
@@ -70,9 +70,9 @@ html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
 	justify-content: center;
 	background: none;
 	border: 0;
-	padding: var(--space-1);
+	padding: var(--space-2);
 	color: var(--ink-muted);
-	font-size: 17px;
+	font-size: 20px;
 	cursor: pointer;
 	border-radius: var(--radius-sm);
 	transition: color var(--dur-fast) var(--ease-out);
@@ -82,18 +82,47 @@ html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
 html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-sun { display: none; }
 html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 
-.nc-nav-links { display: flex; align-items: center; gap: var(--space-1); margin-right: auto; }
+/* Each module link carries its service line: a short stroke before the
+   label, and the same colour under the bar when it's the current page. */
+[data-line="identity"] { --line: var(--line-identity); }
+[data-line="media"] { --line: var(--line-media); }
+[data-line="relay"] { --line: var(--line-relay); }
+[data-line="pay"] { --line: var(--line-pay); }
+.nc-line-mark {
+	display: inline-block;
+	width: 14px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--line, var(--ink-muted));
+	flex-shrink: 0;
+}
+
+.nc-nav-links { display: flex; align-self: stretch; align-items: stretch; gap: var(--space-1); margin-right: auto; }
 .nc-nav-link {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
 	color: var(--ink-muted);
 	text-decoration: none;
-	font-size: var(--text-sm);
+	font-size: var(--text-base);
 	font-weight: 500;
-	padding: var(--space-1) var(--space-2);
-	border-radius: var(--radius-sm);
-	transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+	padding: 0 var(--space-3);
+	transition: color var(--dur-fast) var(--ease-out);
 }
 .nc-nav-link:hover { color: var(--ink); }
-.nc-nav-link[aria-current="page"] { color: var(--ink); background: var(--surface); }
+.nc-nav-link[aria-current="page"] { color: var(--ink); }
+.nc-nav-links .nc-nav-link[aria-current="page"]::after {
+	content: "";
+	position: absolute;
+	left: var(--space-3);
+	right: var(--space-3);
+	bottom: -1px;
+	height: 3px;
+	border-radius: 2px 2px 0 0;
+	background: var(--line, var(--ink));
+}
+.nc-nav-actions > .nc-nav-link { padding-block: var(--space-2); border-radius: var(--radius-sm); }
 
 .nc-nav-actions { display: flex; align-items: center; gap: var(--space-3); flex-shrink: 0; }
 
@@ -116,9 +145,9 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 	color: var(--bg);
 	background: var(--accent);
 	text-decoration: none;
-	font-size: var(--text-sm);
+	font-size: var(--text-base);
 	font-weight: 600;
-	padding: var(--space-1) var(--space-4);
+	padding: var(--space-2) var(--space-4);
 	border-radius: var(--radius-sm);
 	transition: background var(--dur-fast) var(--ease-out);
 }
@@ -131,10 +160,10 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 	align-items: center;
 	justify-content: center;
 	color: var(--ink-muted);
-	font-size: 19px;
+	font-size: 21px;
 	cursor: pointer;
 	list-style: none;
-	padding: var(--space-1);
+	padding: var(--space-2);
 	border-radius: var(--radius-sm);
 	transition: color var(--dur-fast) var(--ease-out);
 }
@@ -157,6 +186,9 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 	box-shadow: var(--shadow-menu);
 }
 .nc-nav-menu a {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
 	color: var(--ink-muted);
 	text-decoration: none;
 	font-size: var(--text-sm);
@@ -171,18 +203,19 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 
 /* Tablet and small laptops: the whole row (6 links + search + both auth
    actions) needs ~950px, so drop the search widget before it collides. */
-@media (max-width: 960px) {
+@media (max-width: 1120px) {
 	.nc-nav-search { display: none; }
 }
 
 /* Mobile: links and account fold into the burger. Register stays in the
    bar, it's the primary action. Login goes: it's already in the burger and
    the bar can't fit both at 320px. */
-@media (max-width: 720px) {
+@media (max-width: 920px) {
 	.nc-nav-links, .nc-nav-acct, .nc-nav-actions > .nc-nav-link { display: none; }
 	.nc-nav-actions { margin-left: auto; }
 	.nc-nav-burger { display: block; }
 	/* Comfortable thumb targets once there's no mouse. */
 	.nc-nav-icon, .nc-nav-burger summary { min-width: 44px; min-height: 44px; }
-	.nc-nav-cta { padding-block: var(--space-2); }
+	.nc-nav { height: 60px; }
+	.nc-nav-logo { height: 34px; max-width: 160px; }
 }

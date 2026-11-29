@@ -1,0 +1,123 @@
+<%#
+	Home hero visual: the visitor's key in the middle of a distributed network
+	(Baran's mesh), reaching several servers at once. This server is one of
+	them, tied to the key by one strand per service it runs. Nostr has no
+	centre but the user, so nothing else is drawn as one.
+	The mesh is seeded from the host name: every tenant gets its own, and the
+	same one on every load.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const stats = locals.homeStats || {};
+	const hub = locals.siteName || locals.serverHost;
+	const fmt = (n) => Number(n || 0).toLocaleString('en');
+	const services = [
+		flags.relay && { key: 'relay', name: 'Relay', figure: fmt(stats.eventsTotal) + ' events', href: '/relay', peer: 'Relay' },
+		flags.media && { key: 'media', name: 'Media', figure: fmt(stats.files) + ' files', href: '/gallery', peer: 'Blossom' },
+		flags.register && { key: 'identity', name: 'Identity', figure: fmt(stats.users) + ' addresses', href: '/directory', peer: 'Client' },
+		flags.lightning && { key: 'pay', name: 'Payments', figure: 'Lightning', href: '/register', peer: 'Wallet' },
+	].filter(Boolean);
+
+	// Seeded PRNG (mulberry32) off the host name.
+	let seed = 0;
+	for (const ch of String(hub)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+	const rand = () => {
+		seed = (seed + 0x6D2B79F5) >>> 0;
+		let t = seed;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+
+	// Jittered grid, so it reads as a network and not as a lattice. The middle
+	// is left clear for the key.
+	const W = 640, H = 400, cols = 8, rows = 5, cw = (W - 60) / (cols - 1), ch = (H - 60) / (rows - 1);
+	const center = { x: W / 2, y: H / 2 };
+	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+	const nodes = [];
+	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+		const node = { x: Math.round(30 + c * cw + (rand() - 0.5) * cw * 0.7), y: Math.round(30 + r * ch + (rand() - 0.5) * ch * 0.7) };
+		if (dist(node, center) > 70) nodes.push(node);
+	}
+	nodes.forEach((nd, i) => nd.i = i);
+
+	// Each node links to its three nearest neighbours.
+	const edgeSet = new Map();
+	for (const a of nodes) {
+		const near = nodes.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, 3);
+		for (const b of near) {
+			const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
+			if (!edgeSet.has(k)) edgeSet.set(k, [a, b]);
+		}
+	}
+	const edges = [...edgeSet.values()];
+
+	// This server: a node at mid distance, up and to one side.
+	const hubScore = (nd) => Math.abs(dist(nd, center) - 150) + Math.abs(nd.y - 120) * 0.5;
+	const hubNode = nodes.slice().sort((p, q) => hubScore(p) - hubScore(q))[0];
+
+	// Traffic: events moving on edges all over the mesh, not only near the key.
+	const lineKeys = services.length ? services.map(s => s.key) : ['relay'];
+	const traffic = edges.filter(() => rand() < 0.22).map((e, i) => ({ e, key: lineKeys[i % lineKeys.length], delay: (rand() * 4).toFixed(2), dur: (2.4 + rand() * 2).toFixed(2) }));
+
+	// Other servers the key reaches, spread evenly around it.
+	const reach = [];
+	const others = nodes.filter(nd => nd !== hubNode && dist(nd, center) < 210 && dist(nd, center) > 90);
+	const angle = (nd) => Math.atan2(nd.y - center.y, nd.x - center.x);
+	const gap = (nd, target) => Math.abs(Math.atan2(Math.sin(angle(nd) - target), Math.cos(angle(nd) - target)));
+	const slots = 5;
+	for (let s = 1; s <= slots; s++) {
+		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
+		const pick = others.filter(nd => !reach.some(r => r.node === nd)).sort((p, q) => gap(p, target) - gap(q, target))[0];
+		if (pick) reach.push({ node: pick, svc: services.length ? services[(s - 1) % services.length] : null });
+	}
+
+	// Parallel strands from the key to this server, one per service.
+	const strands = (a, b, count) => {
+		const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+		const nx = -dy / len, ny = dx / len, step = 6;
+		return Array.from({ length: count }, (_, i) => {
+			const o = (i - (count - 1) / 2) * step;
+			return `M${(a.x + nx * o).toFixed(1)} ${(a.y + ny * o).toFixed(1)} L${(b.x + nx * o).toFixed(1)} ${(b.y + ny * o).toFixed(1)}`;
+		});
+	};
+	// Label on the side away from the key, never across a strand.
+	const hubLabelLeft = hubNode.x < center.x;
+-%>
+<figure class="nc-map nc-mesh">
+	<svg viewBox="0 0 <%= W %> <%= H %>" role="img" aria-labelledby="mesh-title">
+		<title id="mesh-title">Your key reaches several servers at once. <%= hub %> is one of them.</title>
+		<g class="nc-mesh-edges">
+			<% for (const [a, b] of edges) { %><line x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>"/><% } %>
+		</g>
+		<g class="nc-mesh-traffic" aria-hidden="true">
+			<% for (const t of traffic) { const [a, b] = t.e; %><line data-line="<%= t.key %>" x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>" pathLength="100" style="animation-delay: -<%= t.delay %>s; animation-duration: <%= t.dur %>s"/><% } %>
+		</g>
+		<g class="nc-mesh-reach">
+			<% for (const r of reach) { %><line data-line="<%= r.svc ? r.svc.key : 'relay' %>" x1="<%= center.x %>" y1="<%= center.y %>" x2="<%= r.node.x %>" y2="<%= r.node.y %>"/><% } %>
+			<% for (const [i, d] of strands(center, hubNode, Math.max(services.length, 1)).entries()) { %><path data-line="<%= services[i] ? services[i].key : 'relay' %>" d="<%= d %>"/><% } %>
+		</g>
+		<g class="nc-mesh-nodes">
+			<% for (const nd of nodes) { if (nd === hubNode) continue; const r = reach.find(x => x.node === nd); %>
+			<circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="<%= r ? 7 : 4 %>"<% if (r) { %> class="is-reached"<% } %>/>
+			<% if (r && r.svc) { %><text x="<%= nd.x %>" y="<%= (nd.y < center.y || nd.y > H - 40) ? nd.y - 14 : nd.y + 24 %>" text-anchor="middle" class="nc-mesh-peer"><%= r.svc.peer %></text><% } %>
+			<% } %>
+		</g>
+		<g class="nc-mesh-hub">
+			<circle cx="<%= hubNode.x %>" cy="<%= hubNode.y %>" r="11"/>
+			<text x="<%= hubNode.x + (hubLabelLeft ? -20 : 20) %>" y="<%= hubNode.y + 5 %>" text-anchor="<%= hubLabelLeft ? 'end' : 'start' %>"><%= hub.length > 24 ? hub.slice(0, 23) + '…' : hub %></text>
+		</g>
+		<g class="nc-mesh-key">
+			<circle cx="<%= center.x %>" cy="<%= center.y %>" r="26"/>
+			<text x="<%= center.x %>" y="<%= center.y + 5 %>" text-anchor="middle">you</text>
+		</g>
+	</svg>
+	<figcaption class="nc-map-caption">Your key is the centre. Servers are interchangeable; this is one of yours.</figcaption>
+	<% if (services.length) { -%>
+	<ul class="nc-map-legend">
+		<% for (const s of services) { -%>
+		<li><a href="<%= s.href %>" data-line="<%= s.key %>"><span class="nc-line-mark" aria-hidden="true"></span><span class="nc-legend-name"><%= s.name %></span><span class="nc-legend-fig"><%= s.figure %></span></a></li>
+		<% } -%>
+	</ul>
+	<% } -%>
+</figure>

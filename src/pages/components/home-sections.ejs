@@ -1,0 +1,104 @@
+<%#
+	Home, the part under the hero: endpoints, NIP-05 claim, recent files and
+	users. Shared by every home variant. Params: noClaim - the hero already has
+	the claim form.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const endpoints = locals.homeEndpoints || {};
+	const loggedIn = !!(request.session && request.session.identifier);
+	const hub = locals.siteName || locals.serverHost;
+-%>
+<% if (endpoints.relay || endpoints.nip96 || endpoints.blossom) { -%>
+<section class="nc-home-section" aria-labelledby="connect-title">
+	<div class="nc-section-head">
+		<h2 id="connect-title">Connect your client</h2>
+		<p>Paste these into any Nostr client. No account needed to read.</p>
+	</div>
+	<ul class="nc-endpoints">
+		<% if (endpoints.relay) { -%>
+		<li class="nc-endpoint" data-line="relay">
+			<span class="nc-line-mark" aria-hidden="true"></span>
+			<div class="nc-endpoint-what"><strong>Relay</strong><span>Add to your relay list</span></div>
+			<code><%= endpoints.relay %></code>
+			<button type="button" class="nc-button nc-button-small" data-copy="<%= endpoints.relay %>">Copy</button>
+		</li>
+		<% } -%>
+		<% if (endpoints.nip96) { -%>
+		<li class="nc-endpoint" data-line="media">
+			<span class="nc-line-mark" aria-hidden="true"></span>
+			<div class="nc-endpoint-what"><strong>NIP-96</strong><span>Media server in upload settings</span></div>
+			<code><%= endpoints.nip96 %></code>
+			<button type="button" class="nc-button nc-button-small" data-copy="<%= endpoints.nip96 %>">Copy</button>
+		</li>
+		<% } -%>
+		<% if (endpoints.blossom) { -%>
+		<li class="nc-endpoint" data-line="media">
+			<span class="nc-line-mark" aria-hidden="true"></span>
+			<div class="nc-endpoint-what"><strong>Blossom</strong><span>Blossom server list</span></div>
+			<code><%= endpoints.blossom %></code>
+			<button type="button" class="nc-button nc-button-small" data-copy="<%= endpoints.blossom %>">Copy</button>
+		</li>
+		<% } -%>
+	</ul>
+</section>
+<% } -%>
+
+<% if (flags.register && !loggedIn && !locals.noClaim) { -%>
+<section class="nc-home-section nc-claim" data-line="identity" aria-labelledby="claim-title">
+	<div class="nc-section-head">
+		<h2 id="claim-title">Get a Nostr address</h2>
+		<p>A NIP-05 address that clients show next to your name and use to find you.</p>
+	</div>
+	<form class="nc-claim-form" action="/api/v2/register" method="get" data-claim>
+		<label class="nc-sr" for="claim-name">Username</label>
+		<input id="claim-name" name="name" type="text" placeholder="username" autocomplete="off" spellcheck="false" maxlength="64" required>
+		<span class="nc-claim-at" aria-hidden="true">@</span>
+		<label class="nc-sr" for="claim-domain">Domain</label>
+		<select id="claim-domain" name="domain"><option value="<%= locals.serverHost %>" selected><%= locals.serverHost %></option></select>
+		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
+	</form>
+	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>
+</section>
+<% } -%>
+
+<% if (flags.media && locals.homeMedia && locals.homeMedia.length) { -%>
+<section class="nc-home-section" aria-labelledby="files-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="files-title">Recent files</h2>
+		<a href="/gallery" class="nc-more">Open the gallery</a>
+	</div>
+	<ul class="nc-files">
+		<% for (const m of locals.homeMedia.slice(0, 16)) {
+			const mime = m.mimetype || ''; const ext = m.ext || '';
+			const isImg = ['webp','gif','jpg','jpeg','png','avif'].includes(ext) || mime.startsWith('image/');
+			const isVid = ['mp4','mov','webm'].includes(ext) || mime.startsWith('video/');
+		-%>
+		<li><a href="<%= m.url %>" class="nc-file" title="<%= m.filename %>">
+			<% if (isImg) { %><img loading="lazy" decoding="async" src="<%= m.url %>?w=400" alt=""><% }
+			else if (isVid) { %><video preload="metadata" muted playsinline src="<%= m.url %>#t=0.1"></video><span class="nc-file-kind">Video</span><% }
+			else { %><span class="nc-file-kind"><%= (ext || 'file').toUpperCase() %></span><% } %>
+			<span class="nc-sr"><%= m.filename %></span>
+		</a></li>
+		<% } -%>
+	</ul>
+</section>
+<% } -%>
+
+<% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
+<section class="nc-home-section" aria-labelledby="users-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="users-title">New on <%= hub %></h2>
+		<a href="/directory" class="nc-more">Open the directory</a>
+	</div>
+	<ul class="nc-users">
+		<% for (const u of locals.homeUsers) { -%>
+		<li><a href="/api/v2/profile/<%= u.hex %>" class="nc-user">
+			<span class="nc-user-initial" aria-hidden="true"><%= (u.username || '?').slice(0, 1).toUpperCase() %></span>
+			<span class="nc-user-name"><%= u.username %><span>@<%= u.domain %></span></span>
+		</a></li>
+		<% } -%>
+	</ul>
+</section>
+<% } -%>
+

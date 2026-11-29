@@ -30,6 +30,14 @@
 	--border-subtle: oklch(0.32 0.03 var(--hue));
 	--shadow-menu: 0 12px 32px oklch(0 0 0 / 0.4);
 
+	/* Service lines. Fixed, not tenant-tinted: each module keeps its colour on
+	   every domain, so the map, the menu and the admin read the same. Used on
+	   strokes and markers only, never as text or as a fill behind text. */
+	--line-identity: oklch(0.68 0.17 296);
+	--line-media: oklch(0.7 0.19 350);
+	--line-relay: oklch(0.72 0.12 195);
+	--line-pay: oklch(0.78 0.15 75);
+
 	/* stacking: named steps, so nothing has to guess a number later */
 	--z-sticky: 100;
 	--z-dropdown: 200;
@@ -71,6 +79,7 @@
 	/* shape */
 	--radius-sm: 4px;
 	--radius-md: 6px;
+	--radius-lg: 10px;
 
 	/* motion */
 	--dur-fast: 120ms;
@@ -94,5 +103,9 @@ html[data-bs-theme="light"] {
 	--info: oklch(0.52 0.15 250);
 	--border: oklch(0.62 0.012 var(--hue));
 	--border-subtle: oklch(0.88 0.008 var(--hue));
+	--line-identity: oklch(0.55 0.2 296);
+	--line-media: oklch(0.6 0.21 350);
+	--line-relay: oklch(0.6 0.12 195);
+	--line-pay: oklch(0.7 0.16 70);
 	--shadow-menu: 0 12px 32px oklch(0.3 0.03 var(--hue) / 0.14);
 }

@@ -3,9 +3,13 @@
 import { initTheme } from './behaviors/theme.js';
 import { initNav } from './behaviors/nav.js';
 import { initDialogs } from './behaviors/dialog.js';
+import { initCopy } from './behaviors/copy.js';
+import { initClaim } from './behaviors/claim.js';
 import { mountIslands } from './islands/index.js';
 
 initTheme();
 initNav();
 initDialogs();
+initCopy();
+initClaim();
 mountIslands();
