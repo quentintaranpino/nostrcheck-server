@@ -655,6 +655,62 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
     res.render("gallery.ejs", {request: req});
 };
 
+// One page of the public directory, rendered on the server: 48 users, newest
+// first, optionally narrowed by domain and by a search on the username (or an
+// exact pubkey, hex or npub). The profile comes from the newest kind 0 on this
+// relay when there is one; the page fills the rest in from other relays.
+const DIRECTORY_PAGE_SIZE = 48;
+const getDirectoryPage = async (req: Request) => {
+
+	const domains = (await dbMultiSelect(["DISTINCT domain"], "registered", "active = '1' ORDER BY domain", [], false))
+		.map((row: any) => String(row.domain || "")).filter(Boolean);
+
+	const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 64) : "";
+	const domain = typeof req.query.domain === "string" && domains.includes(req.query.domain) ? req.query.domain : "";
+	const page = Math.max(1, Math.min(10000, Math.floor(Number(req.query.page)) || 1));
+
+	const where: string[] = ["active = '1'"];
+	const params: string[] = [];
+	if (domain) { where.push("domain = ?"); params.push(domain); }
+	if (q) {
+		let hex = /^[a-f0-9]{64}$/i.test(q) ? q.toLowerCase() : "";
+		if (!hex && q.startsWith("npub1")) hex = await npubToHex(q);
+		if (hex) { where.push("hex = ?"); params.push(hex); }
+		else { where.push("username LIKE ?"); params.push(`%${q.replace(/[%_\\]/g, c => "\\" + c)}%`); }
+	}
+
+	const total = Number(await dbSelect(`SELECT COUNT(*) AS c FROM registered WHERE ${where.join(" AND ")}`, "c", params) || 0);
+	const pages = Math.max(1, Math.ceil(total / DIRECTORY_PAGE_SIZE));
+	const current = Math.min(page, pages);
+
+	const rows = await dbMultiSelect(
+		["id", "username", "domain", "hex",
+		 "(SELECT e.content FROM events e WHERE e.pubkey = registered.hex AND e.kind = 0 AND e.active = 1 ORDER BY e.created_at DESC LIMIT 1) AS profile"],
+		"registered",
+		`${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${(current - 1) * DIRECTORY_PAGE_SIZE}`,
+		params, false);
+
+	// Only what the card shows, cleaned: text stays text, the picture has to be
+	// a plain http(s) URL.
+	const users = rows.map((row: any) => {
+		let profile: any = {};
+		try { profile = row.profile ? JSON.parse(row.profile) : {}; } catch { profile = {}; }
+		const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+		const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
+		return {
+			username: String(row.username || ""),
+			domain: String(row.domain || ""),
+			hex: String(row.hex || ""),
+			name: text(profile.display_name, 64) || text(profile.name, 64),
+			about: text(profile.about, 160),
+			picture,
+			hasProfile: !!row.profile,
+		};
+	});
+
+	return { users, total, page: current, pages, q, domain, domains, pageSize: DIRECTORY_PAGE_SIZE };
+};
+
 const loadDirectoryPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
@@ -691,6 +747,8 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+
+    res.locals.directory = await getDirectoryPage(req);
 
     res.render("directory.ejs", {request: req});
 };

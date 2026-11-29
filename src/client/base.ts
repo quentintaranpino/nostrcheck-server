@@ -5,6 +5,7 @@ import { initNav } from './behaviors/nav.js';
 import { initDialogs } from './behaviors/dialog.js';
 import { initCopy } from './behaviors/copy.js';
 import { initClaim } from './behaviors/claim.js';
+import { initDirectory } from './behaviors/directory.js';
 import { mountIslands } from './islands/index.js';
 
 initTheme();
@@ -12,4 +13,5 @@ initNav();
 initDialogs();
 initCopy();
 initClaim();
+initDirectory();
 mountIslands();

@@ -1,23 +1,86 @@
-<%- include('./partials/head'); %>
-<link rel="stylesheet" href="/static/css/particles.css">
-<html lang="en" class="h-100">
-<body class="d-flex flex-column h-100">
-  <%- include('./partials/navbar', {active:'directory'}); %>
-  <main class="container-fluid-sm py-0 px-0">
-    <div class="row d-flex justify-content-center align-items-center gx-0">
-      <div class="col col-12">
-        <div class="card border-0 z-1">
-           <%- include('./components/directory'); %> 
-        </div>
-      </div>
-    </div>
-  </main>
-  <%- include('./partials/footer', {active:'directory'}); %>
-  <%- include('./components/modals/message-modal', {"object":"firstUse"}); %>
-</body>
-<script>
-  if ("<%= locals.firstUse %>" != undefined && "<%= locals.firstUse %>" != null && "<%= locals.firstUse %>" != "") {
-    initMessageModal("#firstUse", "<%- locals.firstUse %>", "Welcome to your sovereignty");
-  }
-</script>
+<!doctype html>
+<html lang="en">
+	<%- include('./layout/head', { styles: ['directory.css'] }); %>
+<%
+	// Rendered on the server, one page at a time (getDirectoryPage in
+	// controllers/frontend.ts). Works without JavaScript; the script only fills in
+	// the profiles this relay doesn't have from a few public ones.
+	const dir = locals.directory || { users: [], total: 0, page: 1, pages: 1, q: '', domain: '', domains: [] };
+	const fmt = (n) => Number(n || 0).toLocaleString('en');
+	const link = (page) => {
+		const params = new URLSearchParams();
+		if (dir.q) params.set('q', dir.q);
+		if (dir.domain) params.set('domain', dir.domain);
+		if (page > 1) params.set('page', String(page));
+		const query = params.toString();
+		return '/directory' + (query ? '?' + query : '');
+	};
+-%>
+	<body>
+		<%- include('./layout/nav', { active: 'directory', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-dir" data-width="wide">
+
+			<header class="nc-dir-head">
+				<h1>Directory</h1>
+				<p class="nc-dir-lede">
+					<%= fmt(dir.total) %> <%= dir.total == 1 ? 'person' : 'people' %> with a Nostr address
+					<% if (dir.domain) { %>on <strong><%= dir.domain %></strong><% } else if (dir.domains.length > 1) { %>across <%= dir.domains.length %> domains<% } else if (dir.domains.length == 1) { %>on <strong><%= dir.domains[0] %></strong><% } %><% if (dir.q) { %> matching <strong>“<%= dir.q %>”</strong><% } %>.
+				</p>
+			</header>
+
+			<form class="nc-dir-filters" action="/directory" method="get" role="search" data-dir-filters>
+				<div class="nc-dir-search">
+					<label class="nc-sr" for="dir-q">Search by username or pubkey</label>
+					<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#search"/></svg>
+					<input id="dir-q" name="q" type="search" value="<%= dir.q %>" placeholder="Username, npub or hex" autocomplete="off" spellcheck="false" maxlength="64">
+				</div>
+				<% if (dir.domains.length > 1) { -%>
+				<label class="nc-sr" for="dir-domain">Domain</label>
+				<select id="dir-domain" name="domain" data-dir-autosubmit>
+					<option value="">All domains</option>
+					<% for (const d of dir.domains) { %><option value="<%= d %>"<% if (d == dir.domain) { %> selected<% } %>><%= d %></option><% } %>
+				</select>
+				<% } -%>
+				<button class="nc-button" type="submit">Search</button>
+				<% if (dir.q || dir.domain) { %><a class="nc-dir-clear" href="/directory">Clear</a><% } %>
+			</form>
+
+			<% if (dir.users.length == 0) { -%>
+			<div class="nc-dir-empty">
+				<p>No one matches<% if (dir.q) { %> “<%= dir.q %>”<% } %><% if (dir.domain) { %> on <%= dir.domain %><% } %>.</p>
+				<a class="nc-button" href="/directory">Show everyone</a>
+			</div>
+			<% } else { -%>
+			<ul class="nc-dir-grid" data-directory>
+				<% for (const u of dir.users) {
+					const title = u.name || u.username;
+				-%>
+				<li>
+					<a class="nc-person" href="/api/v2/profile/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+						<span class="nc-person-avatar" aria-hidden="true">
+							<span class="nc-person-initial"><%= (title || '?').slice(0, 1).toUpperCase() %></span>
+							<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
+						</span>
+						<span class="nc-person-text">
+							<span class="nc-person-name" data-field="name"><%= title %></span>
+							<span class="nc-person-nip05"><%= u.username %>@<%= u.domain %></span>
+							<span class="nc-person-about" data-field="about"><%= u.about %></span>
+						</span>
+					</a>
+				</li>
+				<% } -%>
+			</ul>
+
+			<% if (dir.pages > 1) { -%>
+			<nav class="nc-pager" aria-label="Directory pages">
+				<% if (dir.page > 1) { %><a class="nc-button" href="<%= link(dir.page - 1) %>" rel="prev">Previous</a><% } else { %><span class="nc-button" aria-disabled="true">Previous</span><% } %>
+				<span class="nc-pager-where">Page <%= fmt(dir.page) %> of <%= fmt(dir.pages) %></span>
+				<% if (dir.page < dir.pages) { %><a class="nc-button" href="<%= link(dir.page + 1) %>" rel="next">Next</a><% } else { %><span class="nc-button" aria-disabled="true">Next</span><% } %>
+			</nav>
+			<% } -%>
+			<% } -%>
+
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
 </html>
