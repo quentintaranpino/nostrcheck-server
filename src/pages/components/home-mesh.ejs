@@ -16,7 +16,7 @@
 	const services = [
 		flags.relay && { key: 'relay', proto: 'Relay', name: 'Relay', figure: fmt(stats.eventsTotal), unit: 'events', href: '/relay' },
 		flags.media && { key: 'media', proto: 'Blossom', name: 'Media', figure: fmt(stats.files), unit: 'files', href: '/gallery' },
-		flags.register && { key: 'identity', proto: 'NIP-05', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: '/directory' },
+		flags.register && { key: 'identity', proto: 'Nostr address', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: '/directory' },
 		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: '/register' },
 	].filter(Boolean);
 
@@ -69,17 +69,19 @@
 	const gap = (nd, target) => Math.abs(Math.atan2(Math.sin(angle(nd) - target), Math.cos(angle(nd) - target)));
 	// Other servers sit further out than this one: it is the nearest.
 	const hubDist = dist(hubNode, key);
-	const others = nodes.filter(nd => nd !== hubNode && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 190 && dist(nd, hubNode) > 90);
+	const others = nodes.filter(nd => nd !== hubNode && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 240 && dist(nd, hubNode) > 90);
 	const reach = [];
-	for (let s = 1; s <= 5; s++) {
-		const target = angle(hubNode) + (s * 2 * Math.PI) / 6;
+	const slots = 8;
+	for (let s = 1; s <= slots; s++) {
+		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
 		const pick = others.filter(nd => !reach.includes(nd)).sort((p, q) => gap(p, target) - gap(q, target))[0];
 		if (pick) reach.push(pick);
 	}
-	// Each of them speaks one of the protocols this server runs too: the key
-	// uses several relays, several Blossom servers, NIP-05 on other domains.
+	// Each of them is another relay or another Blossom server: a key reads and
+	// writes on many of both. Its Nostr address is one, and it lives here.
+	const spread = services.filter(sv => sv.key == 'relay' || sv.key == 'media');
 	reach.forEach((nd, i) => {
-		const svc = services.length ? services[i % services.length] : { key: 'relay', proto: 'Relay' };
+		const svc = spread.length ? spread[i % spread.length] : { key: 'relay', proto: 'Relay' };
 		nd.type = svc.key;
 		nd.proto = svc.proto;
 		// The label sits past the node, on the side away from the key.
