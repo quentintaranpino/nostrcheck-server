@@ -40,8 +40,10 @@
 	const cols = 14, rows = 8, cw = (W - 40) / (cols - 1), ch = (H - 40) / (rows - 1);
 	const nodes = [];
 	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-		const node = { x: Math.round(20 + c * cw + (rand() - 0.5) * cw * 0.75), y: Math.round(20 + r * ch + (rand() - 0.5) * ch * 0.75) };
-		if (dist(node, key) > 70 && !clear(node)) nodes.push(node);
+		const jx = (rand() - 0.5) * cw * 0.75, jy = (rand() - 0.5) * ch * 0.75;
+		const node = { x: Math.round(20 + c * cw + jx), y: Math.round(20 + r * ch + jy) };
+		const inside = node.x > 12 && node.x < W - 12 && node.y > 12 && node.y < H - 12;
+		if (inside && dist(node, key) > 70 && !clear(node)) nodes.push(node);
 	}
 	nodes.forEach((nd, i) => nd.i = i);
 
@@ -55,10 +57,10 @@
 	}
 	const edges = [...edgeSet.values()];
 
-	// This server: about 290 px from the key (strands of 220+ px), above it and
-	// to the left, clear of the text and of the top edge, never the middle of
-	// anything.
-	const hubScore = (nd) => Math.abs(dist(nd, key) - 290) + Math.max(0, nd.y - key.y + 80) + Math.max(0, nd.x - key.x + 60) + 4 * Math.max(0, 690 - nd.x) + 4 * Math.max(0, 70 - nd.y);
+	// This server: 300+ px from the key, so the strands run 230 px or more;
+	// above it, either side, clear of the text, the top edge and the right
+	// edge. Never the middle of anything.
+	const hubScore = (nd) => Math.abs(dist(nd, key) - 315) + 3 * Math.max(0, 300 - dist(nd, key)) + 2 * Math.max(0, nd.y - key.y + 120) + 4 * Math.max(0, 690 - nd.x) + 4 * Math.max(0, nd.x - (W - 120)) + 4 * Math.max(0, 70 - nd.y);
 	const hubNode = nodes.slice().sort((p, q) => hubScore(p) - hubScore(q))[0];
 
 	// Other servers the key reaches, spread evenly around it.
