@@ -8,8 +8,10 @@ import { banEntity } from "./banned.js";
 import { getIpRowId } from "./ips.js";
 import { getPubkeyRowId, setRelayMember } from "../relay/members.js";
 import { setRelayPubkeyBan } from "../relay/bans.js";
+import { isTorExit, startTorExitList } from "./tor.js";
 
 const redisCore = await initRedis(0, false);
+startTorExitList();
 
 // Categories where banning a file is not enough: whoever uploaded it is banned
 // too, from the pubkey and from the address it came from, and the rest of what
@@ -42,6 +44,7 @@ const isPublicIp = (ip: string): boolean => {
 interface CascadeResult {
 	pubkeys: number;
 	ips: number;
+	torSkipped: number;
 	quarantined: number;
 	message: string;
 }
@@ -53,7 +56,7 @@ interface CascadeResult {
  * and address that uploaded those bytes. For each of them:
  *   - the pubkey is banned (registered row if it has one, `pubkeys` otherwise),
  *     dropped from relay membership and banned in the relay's memory;
- *   - the upload IP is banned, when it is a public address;
+ *   - the upload IP is banned, when it is a public address and not a Tor exit;
  *   - every other active file of the pubkey is deactivated (quarantine, nothing
  *     is deleted) and its serve cache dropped, so it stops being served at once.
  *
@@ -70,7 +73,7 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	const origin = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [mediaId], true);
 	if (origin.length == 0 || !origin[0].original_hash) {
 		logger.warn(`cascadeMediaBan - Media ${mediaId} not found, nothing to cascade`);
-		return { pubkeys: 0, ips: 0, quarantined: 0, message: "Cascade skipped: file not found." };
+		return { pubkeys: 0, ips: 0, torSkipped: 0, quarantined: 0, message: "Cascade skipped: file not found." };
 	}
 	const hash = origin[0].original_hash;
 
@@ -81,7 +84,13 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	// Older rows stored the whole forwarding chain, "client, proxy" (the proxy
 	// being Cloudflare). Only the first entry is the uploader; banning the rest
 	// would block a CDN edge for everyone.
-	const ips = [...new Set(uploads.map(row => String(row.ip_address || "").split(",")[0].trim()))].filter(isPublicIp);
+	const clientIps = [...new Set(uploads.map(row => String(row.ip_address || "").split(",")[0].trim()))].filter(isPublicIp);
+	// Tor exits are shared by everyone who leaves through them and the uploader
+	// just picks another one: banning the address hurts the others and not them.
+	// The pubkey ban and the quarantine still apply.
+	const torIps = clientIps.filter(isTorExit);
+	const ips = clientIps.filter(ip => !torIps.includes(ip));
+	if (torIps.length > 0) logger.info(`cascadeMediaBan - media ${mediaId}: ${torIps.length} Tor exit address(es) not banned`);
 
 	const cascadeReason = `Cascade from banned media ${mediaId} (${category})${reason ? ": " + reason : ""}`.slice(0, 150);
 	let bannedPubkeys = 0;
@@ -159,8 +168,9 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	return {
 		pubkeys: bannedPubkeys,
 		ips: bannedIps,
+		torSkipped: torIps.length,
 		quarantined: quarantined.length,
-		message: `Uploader banned: ${bannedPubkeys} pubkey(s), ${bannedIps} IP(s); ${quarantined.length} other file(s) quarantined.`,
+		message: `Uploader banned: ${bannedPubkeys} pubkey(s), ${bannedIps} IP(s)${torIps.length ? ` (${torIps.length} Tor exit(s) left open)` : ""}; ${quarantined.length} other file(s) quarantined.`,
 	};
 };
 
