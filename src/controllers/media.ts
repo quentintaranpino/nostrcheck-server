@@ -1500,6 +1500,8 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		let isBanned = await isEntityBanned(filedata[0].id, "mediafiles");
 		const pubkeyId = await dbMultiSelect(["id"], "registered", "hex = ?", [filedata[0].pubkey], true);
 		if (pubkeyId.length > 0 && (await isEntityBanned(pubkeyId[0].id, "registered") == true)) {isBanned = true}
+		// Unregistered uploaders are banned by hex (same cache key), not by a registered row.
+		if (!isBanned && filedata[0].pubkey && (await isEntityBanned(filedata[0].pubkey, "registered") == true)) {isBanned = true}
 		if (isBanned && adminRequest == true) {adminOnly = true}
 		if (isBanned && adminRequest == false) {
 			logger.debug(`getMediabyURL - 403 Forbidden - ${req.url} | File is banned: ${filedata[0].original_hash}`, reqInfo.ip);

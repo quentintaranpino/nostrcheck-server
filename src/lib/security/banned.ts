@@ -69,7 +69,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
     }
 
     const result = await dbMultiSelect(whereFields, originTable, "id = ?", [originId], true) as any;
-    if (originTable == "registered" && result.hex == getConfig(null, ["server", "pubkey"])) {
+    // result is a row list: the old `result.hex` never matched, so this guard never fired.
+    if ((originTable == "registered" || originTable == "pubkeys") && result.length > 0 && result[0].hex == getConfig(null, ["server", "pubkey"])) {
         return { status: "error", message: `You can't ${action} the server pubkey` };
     }
 

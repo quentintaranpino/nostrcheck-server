@@ -95,13 +95,15 @@ const isPubkeyValid = async (pubkey: string, checkAdminPrivileges = false, check
 		return false;
 	}
 
-	if (await isPubkeyRegistered(pubkey) == false) {
-		logger.debug(`isPubkeyValid - Pubkey not registered: ${pubkey}`);
-		return checkRegistered? false : true
-	}
+	// Ban first: an unregistered pubkey used to come back valid from the branch
+	// below without ever being checked, so a banned guest could keep uploading.
 	if (await isPubkeyBanned(pubkey) == true) {
 		logger.debug(`isPubkeyValid - Pubkey is banned: ${pubkey}`);
 		return false;
+	}
+	if (await isPubkeyRegistered(pubkey) == false) {
+		logger.debug(`isPubkeyValid - Pubkey not registered: ${pubkey}`);
+		return checkRegistered? false : true
 	}
 	if (checkActive && await isPubkeyActive(pubkey) == false) {
 		logger.debug(`isPubkeyValid - Pubkey is not active: ${pubkey}`);
@@ -160,6 +162,9 @@ const isPubkeyAllowed = async (pubkey: string): Promise<boolean> => {
  */
 const isPubkeyBanned = async (pubkey: string): Promise<boolean> => {
 	if (!pubkey) {return false}
+	// The ban cache keys every banned pubkey by hex under "registered", whether
+	// the ban sits on a registered row or on an unregistered one in `pubkeys`.
+	if (await isEntityBanned(pubkey, "registered")) {return true;}
 	const pubkeyData = await dbMultiSelect(["id"], "registered", "hex = ?", [pubkey], true);
 	if (pubkeyData.length == 0) {return false;}
 	if (await isEntityBanned(pubkeyData[0].id, "registered")) {return true;}
