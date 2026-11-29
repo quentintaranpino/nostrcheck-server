@@ -55,30 +55,13 @@
 </section>
 <% } -%>
 
-<% if (flags.media && locals.homeMedia && locals.homeMedia.length) {
-	const size = (b) => { b = Number(b) || 0; if (!b) return ''; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (b < 10 && i ? b.toFixed(1) : Math.round(b)) + ' ' + u[i]; };
-	const ratio = (dim) => { const [w, h] = String(dim || '').split('x').map(Number); return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.5, w / h)).toFixed(3) : ''; };
--%>
+<% if (flags.media && locals.homeMedia && locals.homeMedia.length) { -%>
 <section class="nc-home-section nc-recent" aria-labelledby="files-title">
 	<div class="nc-section-head nc-section-head-row">
 		<h2 id="files-title">Recent files</h2>
 		<a href="/gallery" class="nc-more">Open the gallery</a>
 	</div>
-	<ul class="nc-files" data-viewer-group>
-		<% for (const m of locals.homeMedia.slice(0, 16)) {
-			const mime = m.mimetype || ''; const ext = m.ext || '';
-			const isImg = ['webp','gif','jpg','jpeg','png','avif'].includes(ext) || mime.startsWith('image/');
-			const isVid = ['mp4','mov','webm'].includes(ext) || mime.startsWith('video/');
-			const ar = ratio(m.dimensions) || (isImg || isVid ? '1' : '0.8');
-		-%>
-		<li style="--ar: <%= ar %>"><a href="<%= m.url %>" class="nc-file<%= isImg || isVid ? '' : ' nc-file-doc' %>" title="<%= m.filename %>" data-viewer-item data-mime="<%= mime %>" data-hash="<%= m.hash || '' %>" data-dim="<%= m.dimensions || '' %>" data-pubkey="<%= m.pubkey || '' %>" data-size="<%= Number(m.filesize) || 0 %>" data-created="<%= Number(m.created) || 0 %>">
-			<% if (isImg) { %><img loading="lazy" decoding="async" src="<%= m.url %>?w=400" alt=""><% }
-			else if (isVid) { %><video preload="metadata" muted playsinline src="<%= m.url %>#t=0.1"></video><span class="nc-file-kind">Video</span><% }
-			else { %><span class="nc-file-ext"><%= (ext || 'file').toUpperCase() %></span><% if (size(m.filesize)) { %><span class="nc-file-size"><%= size(m.filesize) %></span><% } %><% } %>
-			<span class="nc-sr"><%= m.filename %></span>
-		</a></li>
-		<% } -%>
-	</ul>
+	<%- include('./recent-files', { files: locals.homeMedia }); %>
 </section>
 <% } -%>
 

@@ -8,26 +8,37 @@
 	// (resize on) or Blossom PUT (resize off), signed with the browser extension.
 	// The legacy components/uploader.ejs stays for the settings pages.
 	const loggedIn = !!(request.session && request.session.identifier);
+	const up = locals.upload || {};
+	const host = locals.siteName || locals.serverHost;
+	const icons = asset('icons.svg');
 -%>
 	<body>
 		<%- include('./layout/nav', { active: 'media', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-up" data-width="wide" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
 
-			<header class="nc-up-head">
-				<h1>Upload</h1>
-				<p class="nc-up-lede">
-					Images, video and files for Nostr, signed with your key and served from
-					<strong><%= locals.siteName || locals.serverHost %></strong> over Blossom and NIP-96.
-				</p>
-			</header>
+			<section class="nc-up-hero" aria-labelledby="up-title">
+				<div class="nc-up-copy">
+					<h1 id="up-title">Your files, <span class="nc-up-accent">on Nostr</span>.</h1>
+					<p class="nc-up-lede">Upload once and use the link in any Nostr client. Each file is signed with your key and served from <strong><%= host %></strong>.</p>
+					<dl class="nc-up-facts">
+						<div><dt>Signed by</dt><dd>Your key, through a browser extension</dd></div>
+						<div><dt>Served from</dt><dd class="nc-mono"><%= up.cdn || host %></dd></div>
+						<div><dt>Protocols</dt><dd>Blossom and NIP-96</dd></div>
+						<% if (up.maxMB) { %><div><dt>Max size</dt><dd><%= up.maxMB %> MB per file</dd></div><% } %>
+						<div><dt>Price</dt><dd><%= up.paid ? 'Free for most files; larger ones ask for a few sats' : 'Free' %></dd></div>
+					</dl>
+				</div>
 
-			<div class="nc-up-drop" data-up-drop>
-				<input id="up-files" class="nc-up-input" type="file" multiple data-up-input>
-				<label for="up-files" class="nc-up-zone">
-					<span class="nc-up-zone-title">Drop files here</span>
-					<span class="nc-up-zone-sub">or <span class="nc-up-zone-pick">choose files</span> from this device</span>
-				</label>
-			</div>
+				<div class="nc-up-drop" data-up-drop>
+					<input id="up-files" class="nc-up-input" type="file" multiple data-up-input>
+					<label for="up-files" class="nc-up-zone">
+						<span class="nc-up-zone-mark" aria-hidden="true"><svg class="nc-icon"><use href="<%= icons %>#upload"/></svg></span>
+						<span class="nc-up-zone-title">Drop files to upload</span>
+						<span class="nc-up-zone-sub">Images, video, audio and documents</span>
+						<span class="nc-button nc-button-primary nc-up-zone-pick">Choose files</span>
+					</label>
+				</div>
+			</section>
 
 			<div class="nc-up-queue" data-up-queue hidden>
 				<table class="nc-up-table">
@@ -58,6 +69,16 @@
 			</p>
 			<% } -%>
 			<p class="nc-up-note nc-up-tos">By uploading you agree to the <a href="/tos">terms of service</a>.</p>
+
+			<% if (locals.homeMedia && locals.homeMedia.length) { -%>
+			<section class="nc-up-recent" aria-labelledby="up-recent-title">
+				<div class="nc-section-head nc-section-head-row">
+					<h2 id="up-recent-title">Uploaded here lately</h2>
+					<a href="/gallery" class="nc-more">Open the gallery</a>
+				</div>
+				<%- include('./components/recent-files', { files: locals.homeMedia }); %>
+			</section>
+			<% } -%>
 
 			<dialog class="nc-dialog nc-up-pay" data-up-pay aria-labelledby="up-pay-title">
 				<div class="nc-dialog-head">

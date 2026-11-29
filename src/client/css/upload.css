@@ -1,14 +1,39 @@
 /* Upload page (/media): a drop target, the queue of files with what each one
    costs, and the Lightning invoice when one is due. Loaded only by /media.
    Everything sits on the media line. */
-.nc-up { max-width: 52rem; }
-.nc-up-head { margin-bottom: var(--space-5); }
-.nc-up-head h1 { margin: 0 0 var(--space-2); }
-.nc-up-lede { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); max-width: 56ch; }
+.nc-up { padding-top: var(--space-7); }
+
+/* ── Hero: what happens to your files, and where they go ─── */
+.nc-up-hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+	gap: var(--space-8);
+	align-items: center;
+	margin-bottom: var(--space-7);
+}
+.nc-up-copy h1 {
+	margin: 0 0 var(--space-3);
+	font-size: clamp(2.4rem, 4.6vw, 3.6rem);
+	line-height: 1.02;
+}
+.nc-up-accent { color: var(--line-media); }
+.nc-up-lede { margin: 0 0 var(--space-5); color: var(--ink-muted); font-size: var(--text-lg); line-height: var(--leading-normal); max-width: 46ch; }
 .nc-up-lede strong { color: var(--ink); font-weight: 600; }
+.nc-up-facts { margin: 0; }
+.nc-up-facts > div {
+	display: grid;
+	grid-template-columns: 7.5rem minmax(0, 1fr);
+	gap: var(--space-3);
+	padding: var(--space-2) 0;
+	border-top: 1px solid var(--border-subtle);
+	font-size: var(--text-sm);
+}
+.nc-up-facts > div:last-child { border-bottom: 1px solid var(--border-subtle); }
+.nc-up-facts dt { color: var(--ink-muted); }
+.nc-up-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* ── Drop target ───────────────────────────────────────────── */
-.nc-up-drop { position: relative; margin-bottom: var(--space-5); }
+.nc-up-drop { position: relative; }
 /* The input stays in the page for the keyboard and screen readers; the label
    is what people see and click. */
 .nc-up-input {
@@ -19,24 +44,48 @@
 	opacity: 0;
 	pointer-events: none;
 }
+/* A panel with a fine dot field, edged on the media line. */
 .nc-up-zone {
 	display: grid;
-	place-items: center;
+	justify-items: center;
 	align-content: center;
 	gap: var(--space-2);
-	min-height: 14rem;
-	padding: var(--space-6) var(--space-4);
-	border: 1px dashed var(--border);
-	border-bottom: 3px solid var(--line-media);
+	min-height: 22rem;
+	padding: var(--space-7) var(--space-5);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	background:
+		radial-gradient(circle at 1px 1px, color-mix(in oklch, var(--ink) 14%, transparent) 1px, transparent 0) 0 0 / 18px 18px,
+		var(--surface);
+	box-shadow: inset 0 -3px 0 var(--line-media);
 	text-align: center;
 	cursor: pointer;
-	transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+	transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
-.nc-up-zone:hover, .nc-up-drop[data-over] .nc-up-zone { background: var(--surface); border-color: var(--ink-muted); }
+.nc-up-zone:hover { border-color: var(--border); }
+.nc-up-drop[data-over] .nc-up-zone { border-color: var(--line-media); background-color: color-mix(in oklch, var(--line-media) 10%, var(--surface)); }
 .nc-up-input:focus-visible + .nc-up-zone { outline: 2px solid var(--accent); outline-offset: 2px; }
-.nc-up-zone-title { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; }
+.nc-up-zone-mark {
+	display: grid;
+	place-items: center;
+	width: 64px;
+	height: 64px;
+	margin-bottom: var(--space-2);
+	border-radius: 50%;
+	background: var(--bg);
+	box-shadow: inset 0 0 0 2px var(--line-media);
+	color: var(--line-media);
+	font-size: 28px;
+	transition: transform var(--dur-base) var(--ease-out);
+}
+.nc-up-zone:hover .nc-up-zone-mark, .nc-up-drop[data-over] .nc-up-zone-mark { transform: translateY(-3px); }
+.nc-up-zone-title { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 650; }
 .nc-up-zone-sub { color: var(--ink-muted); }
-.nc-up-zone-pick { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.nc-up-zone-pick { margin-top: var(--space-3); pointer-events: none; }
+
+/* ── Recent uploads ────────────────────────────────────────── */
+.nc-up-recent { padding-top: var(--space-7); }
+
 
 /* ── Queue ─────────────────────────────────────────────────── */
 .nc-up-queue { margin-bottom: var(--space-5); }
@@ -113,4 +162,10 @@
 @media (max-width: 760px) {
 	.nc-up-col-size, .nc-up-size { display: none; }
 	.nc-up-zone { min-height: 10rem; }
+}
+
+@media (max-width: 860px) {
+	.nc-up { padding-top: var(--space-5); }
+	.nc-up-hero { grid-template-columns: 1fr; gap: var(--space-5); }
+	.nc-up-zone { min-height: 14rem; }
 }

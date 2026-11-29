@@ -451,18 +451,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 : 0;
             return { users, files, bytes, eventsTotal };
         }),
-        mediaEnabled ? homeFeedCache(`home:${hostKey}:media`, 60, async () => {
-            const rows = await dbMultiSelect(
-                ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
-                "mediafiles",
-                "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
-                [], false);
-            return rows.map((r: any) => ({
-                ...r,
-                url: getFileUrl(r.filename, "", req.hostname),
-                ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
-            }));
-        }) : Promise.resolve([]),
+        mediaEnabled ? recentPublicMedia(req) : Promise.resolve([]),
         registerEnabled ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
             const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
@@ -857,6 +846,20 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.render("register.ejs", {request: req});
 };
 
+// The newest public, reviewed, safe files: the home and the upload page show them.
+const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:media`, 60, async () => {
+    const rows = await dbMultiSelect(
+        ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
+        "mediafiles",
+        "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
+        [], false);
+    return rows.map((r: any) => ({
+        ...r,
+        url: getFileUrl(r.filename, "", req.hostname),
+        ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
+    }));
+});
+
 const loadCdnPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
@@ -895,6 +898,14 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+
+    // What the page says about the service, and a strip of what people upload.
+    res.locals.upload = {
+        maxMB: Number(getConfig(req.hostname, ["media", "maxMBfilesize"])) || 0,
+        paid: isModuleEnabled("payments", req.hostname),
+        cdn: getConfig(req.hostname, ["media", "useCDNPrefix"]) ? `cdn.${res.locals.serverHost}` : res.locals.serverHost,
+    };
+    res.locals.homeMedia = isModuleEnabled("media", req.hostname) ? await recentPublicMedia(req) : [];
 
     res.render("cdn.ejs", {request: req});
 };
