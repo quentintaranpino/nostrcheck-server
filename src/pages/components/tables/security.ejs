@@ -45,6 +45,8 @@ let ipsFields = [
   // instead of by whichever of the 32 spellings of the reason was typed that day.
   ['category'         , '60' , 'formatBanCategory' , 'disabled  show text-center               '],
   ['origin'           , '60' , 'formatBanOrigin'   , 'disabled  show text-center               '],
+  // Files uploaded by a banned pubkey: sort by it to find the big accounts.
+  ['files'            , '60' , ''                  , 'disabled  show text-center               '],
   // Next to the category because those two are what the list is triaged by:
   // CSAM that has not been filed yet is the queue. The header says UTC because
   // the column is stored in UTC, unlike createddate below (local, epoch).

@@ -401,6 +401,12 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         // Who decided it: a person in the dialog, or the CSAM / SERVICE_ABUSE
                         // cascade (lib/security/cascade.ts), whose reason always starts like this.
                         "CASE WHEN banned.reason LIKE 'Cascade from banned media%' THEN 'cascade' ELSE 'manual' END as origin, " +
+                        // Files the banned pubkey has uploaded, to spot the big accounts.
+                        // pubkeys.hex is utf8mb4 and mediafiles.pubkey latin1: the CONVERT
+                        // goes on the pubkeys side so idx_pubkey on mediafiles stays usable.
+                        "CASE WHEN banned.origintable IN ('pubkeys', 'registered') THEN (SELECT COUNT(*) FROM mediafiles WHERE mediafiles.pubkey = COALESCE(" +
+                        "   (SELECT registered.hex FROM registered WHERE registered.id = banned.originid AND banned.origintable = 'registered' LIMIT 1), " +
+                        "   (SELECT CONVERT(pubkeys.hex USING latin1) FROM pubkeys WHERE pubkeys.id = banned.originid AND banned.origintable = 'pubkeys' LIMIT 1))) END as files, " +
                         "banned.reason ",
     "register":         "invitations.id, " +
                         "invitations.active, " +
