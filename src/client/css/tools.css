@@ -41,7 +41,6 @@
 .nc-ws-tab-name { font-weight: 600; font-size: var(--text-sm); }
 .nc-ws-tab-hint {
 	grid-column: 1;
-	font-family: var(--font-mono);
 	font-size: var(--text-xs);
 	color: var(--ink-muted);
 }
@@ -114,10 +113,8 @@
 .nc-tool-input::placeholder { color: var(--ink-muted); opacity: 1; font-size: var(--text-sm); }
 .nc-tool-tag {
 	flex-shrink: 0;
-	font-family: var(--font-mono);
-	font-size: var(--text-xs);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
+	font-size: var(--text-sm);
+	font-weight: 600;
 	color: var(--accent);
 }
 .nc-tool-tag[data-tone="danger"] { color: var(--danger); }
@@ -223,9 +220,8 @@
 	align-items: baseline;
 	justify-content: space-between;
 	gap: var(--space-4);
-	font-size: var(--text-xs);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
+	font-size: var(--text-sm);
+	font-weight: 600;
 	color: var(--ink-muted);
 	margin-bottom: var(--space-2);
 }

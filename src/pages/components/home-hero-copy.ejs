@@ -24,7 +24,7 @@
 		<input id="claim-name" name="name" type="text" placeholder="yourname" autocomplete="off" spellcheck="false" maxlength="64" required>
 		<span class="nc-claim-at" aria-hidden="true">@</span>
 		<label class="nc-sr" for="claim-domain">Domain</label>
-		<select id="claim-domain" name="domain"><option value="<%= locals.serverHost %>" selected><%= locals.serverHost %></option></select>
+		<select id="claim-domain" class="nc-select" name="domain"><option value="<%= locals.serverHost %>" selected><%= locals.serverHost %></option></select>
 		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
 	</form>
 	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>

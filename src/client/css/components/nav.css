@@ -32,8 +32,7 @@
 	top: 0;
 	z-index: var(--z-sticky);
 	height: 68px;
-	background: color-mix(in oklch, var(--bg) 88%, transparent);
-	backdrop-filter: blur(8px);
+	background: var(--bg);
 	border-bottom: 1px solid transparent;
 	transition: border-color var(--dur-base) var(--ease-out);
 }

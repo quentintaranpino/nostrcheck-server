@@ -6,7 +6,6 @@
 	text-underline-offset: 3px;
 }
 .nc-home a:not(.nc-button, .nc-file, .nc-user, svg a):hover { text-decoration-color: currentColor; }
-::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); }
 
 /* ── Hero: the network is the ground, the text sits in its clear corner ── */
 /* The figure dissolves into the hero grid, so the svg and the copy can share
@@ -195,7 +194,7 @@
 .nc-claim-form input, .nc-claim-form select {
 	min-height: 44px;
 	padding: 0 var(--space-3);
-	background: var(--surface);
+	background-color: var(--surface);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	color: var(--ink);

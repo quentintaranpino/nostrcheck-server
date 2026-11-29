@@ -7,6 +7,15 @@
    as you move between them. */
 html { scrollbar-gutter: stable; }
 
+/* Browser surfaces carry the palette too: selection, caret, native checks
+   and ranges, scrollbars. color-scheme lets form controls and scrollbars
+   pick the right base for the theme. */
+html { color-scheme: dark; accent-color: var(--accent); scrollbar-color: var(--border) var(--bg); }
+html[data-bs-theme="light"] { color-scheme: light; }
+::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); color: var(--ink); }
+input, textarea { caret-color: var(--accent); }
+option { background: var(--surface-raised); color: var(--ink); }
+
 /* Footer sits at the bottom without hardcoding the chrome heights. */
 body {
 	margin: 0;

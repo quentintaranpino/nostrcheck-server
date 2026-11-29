@@ -36,7 +36,7 @@
 				</div>
 				<% if (dir.domains.length > 1) { -%>
 				<label class="nc-sr" for="dir-domain">Domain</label>
-				<select id="dir-domain" name="domain" data-dir-autosubmit>
+				<select id="dir-domain" class="nc-select" name="domain" data-dir-autosubmit>
 					<option value="">All domains</option>
 					<% for (const d of dir.domains) { %><option value="<%= d %>"<% if (d == dir.domain) { %> selected<% } %>><%= d %></option><% } %>
 				</select>

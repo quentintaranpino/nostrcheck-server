@@ -50,7 +50,7 @@
 .nc-gal-tile img, .nc-gal-tile video { opacity: 0; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
 .nc-gal-tile img.is-loaded, .nc-gal-tile video.is-loaded { opacity: 1; }
 .nc-gal-tile:hover img, .nc-gal-tile:hover video { transform: scale(1.03); }
-.nc-gal-ext { font-family: var(--font-mono); font-size: var(--text-sm); }
+.nc-gal-ext { font-size: var(--text-lg); font-weight: 600; color: var(--ink); }
 .nc-gal-kind {
 	align-self: end;
 	justify-self: start;

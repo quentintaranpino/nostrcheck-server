@@ -44,7 +44,7 @@
 .nc-dir-filters select {
 	min-height: 44px;
 	padding: 0 var(--space-3);
-	background: var(--surface);
+	background-color: var(--surface);
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
 	color: var(--ink);

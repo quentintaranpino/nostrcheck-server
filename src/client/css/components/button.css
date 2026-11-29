@@ -9,6 +9,20 @@
 	white-space: nowrap;
 }
 
+/* ── Select: the native control with a drawn chevron ────────── */
+.nc-select {
+	appearance: none;
+	padding-right: calc(var(--space-3) + 20px) !important;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%),
+		linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+	background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%;
+	background-size: 5px 5px;
+	background-repeat: no-repeat;
+	cursor: pointer;
+}
+.nc-select:hover { border-color: var(--ink-muted); }
+
 /* ── Buttons ───────────────────────────────────────────────── */
 .nc-button {
 	display: inline-flex;
