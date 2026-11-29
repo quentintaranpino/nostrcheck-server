@@ -11,6 +11,8 @@
  */
 import { decode } from 'blurhash';
 import type { Mount } from '../index.js';
+import { openViewer, extOf, formatSize, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT } from '../../lib/viewer.js';
+import type { ViewerItem } from '../../lib/viewer.js';
 
 interface ListFile {
 	fileid?: number;
@@ -20,26 +22,15 @@ interface ListFile {
 	[key: string]: unknown;
 }
 
-interface Item {
+interface Item extends ViewerItem {
 	id: number;
-	url: string;
-	mime: string;
-	ext: string;
-	sha256: string;
-	size: number;
-	dim: string;
 	blurhash: string;
-	pubkey: string;
-	created: number;
 }
 
 const GAP = 4;
 const MIN_TILE = 220;
 const PAGE_SIZE = 60;
 const BUFFER_ROWS = 3;
-const IMAGE_EXT = ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'];
-const VIDEO_EXT = ['mp4', 'mov', 'webm'];
-const AUDIO_EXT = ['mp3', 'wav', 'ogg', 'm4a', 'flac'];
 
 const tag = (file: ListFile, key: string): string => {
 	const found = (file.tags || []).find(t => t[0] == key);
@@ -49,12 +40,11 @@ const tag = (file: ListFile, key: string): string => {
 const toItem = (file: ListFile): Item | null => {
 	const url = tag(file, 'url');
 	if (!url) return null;
-	const path = url.split('?')[0];
 	return {
 		id: Number(file.fileid) || 0,
 		url,
 		mime: tag(file, 'm'),
-		ext: (path.split('.').pop() || '').toLowerCase(),
+		ext: extOf(url),
 		sha256: tag(file, 'ox') || tag(file, 'x'),
 		size: Number(tag(file, 'size')) || 0,
 		dim: tag(file, 'dim'),
@@ -62,13 +52,6 @@ const toItem = (file: ListFile): Item | null => {
 		pubkey: String(file.pubkey || ''),
 		created: Number(file.created_at) || 0,
 	};
-};
-
-const formatSize = (bytes: number): string => {
-	if (!bytes) return '';
-	if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + ' GB';
-	if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
 };
 
 const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -105,7 +88,6 @@ const mount: Mount = (root, props) => {
 		range: { start: -1, end: -1 },
 		scheduled: false,
 		aborter: null as AbortController | null,
-		viewing: -1,
 	};
 
 	// ── Skeleton ──────────────────────────────────────────────
@@ -279,169 +261,11 @@ const mount: Mount = (root, props) => {
 		render();
 	};
 
-	// ── Viewer ────────────────────────────────────────────────
-	const dialog = el('dialog', 'nc-gal-viewer');
-	dialog.setAttribute('aria-label', 'File viewer');
-	const stage = el('div', 'nc-gal-stage');
-	const side = el('aside', 'nc-gal-side');
-	const close = el('button', 'nc-gal-close');
-	close.type = 'button';
-	close.setAttribute('aria-label', 'Close');
-	close.textContent = '×';
-	const prev = el('button', 'nc-gal-nav nc-gal-prev');
-	prev.type = 'button';
-	prev.setAttribute('aria-label', 'Previous file');
-	prev.textContent = '‹';
-	const next = el('button', 'nc-gal-nav nc-gal-next');
-	next.type = 'button';
-	next.setAttribute('aria-label', 'Next file');
-	next.textContent = '›';
-	dialog.append(stage, side, prev, next, close);
-	document.body.append(dialog);
-
-	const detail = (label: string, value: string, mono = false): HTMLElement => {
-		const row = el('div', 'nc-gal-detail');
-		row.append(el('dt', '', label), el('dd', mono ? 'nc-mono' : '', value));
-		return row;
-	};
-
-	const copy = async (button: HTMLButtonElement, text: string): Promise<void> => {
-		const label = button.textContent;
-		try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; } catch { button.textContent = 'Copy failed'; }
-		setTimeout(() => { button.textContent = label; }, 1500);
-	};
-
-	const reportForm = (item: Item): HTMLElement => {
-		const form = el('form', 'nc-gal-report');
-		form.hidden = true;
-		const legend = el('p', 'nc-gal-report-title', 'Report this file');
-		const note = el('p', 'nc-gal-report-note', 'Reports are NIP-56 events signed with your Nostr key (needs a NIP-07 extension). A CSAM report hides the file at once.');
-		const select = el('select');
-		select.required = true;
-		select.setAttribute('aria-label', 'Report type');
-		const types: [string, string][] = [['', 'Choose a reason'], ['nudity', 'Nudity / NSFW'], ['spam', 'Spam'], ['malware', 'Malware'], ['profanity', 'Profanity'], ['illegal', 'Illegal content'], ['csam', 'CSAM'], ['other', 'Other']];
-		for (const [value, text] of types) select.append(new Option(text, value));
-		const reason = el('textarea');
-		reason.maxLength = 500;
-		reason.rows = 2;
-		reason.placeholder = 'What is wrong with it (optional)';
-		const send = el('button', 'nc-button nc-button-danger', 'Send report');
-		send.type = 'submit';
-		const feedback = el('p', 'nc-gal-report-feedback');
-		feedback.setAttribute('aria-live', 'polite');
-		form.append(legend, note, select, reason, send, feedback);
-
-		form.addEventListener('submit', async event => {
-			event.preventDefault();
-			const nostr = (window as unknown as { nostr?: { signEvent: (e: object) => Promise<object> } }).nostr;
-			if (!nostr) { feedback.textContent = 'No NIP-07 extension found, the report cannot be signed.'; return; }
-			send.disabled = true;
-			try {
-				const signed = await nostr.signEvent({
-					kind: 1984,
-					created_at: Math.floor(Date.now() / 1000),
-					tags: [['x', item.sha256, select.value]],
-					content: reason.value.trim() || `Reported as ${select.value}`,
-				});
-				const response = await fetch('/report', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(signed) });
-				feedback.textContent = response.ok ? 'Report sent. Thanks for letting us know.' : `The server rejected the report (${response.status}).`;
-			} catch {
-				feedback.textContent = 'The report could not be signed or sent.';
-			} finally {
-				send.disabled = false;
-			}
-		});
-		return form;
-	};
-
-	const show = (index: number): void => {
-		const item = state.items[index];
-		if (!item) return;
-		state.viewing = index;
-
-		stage.replaceChildren();
-		if (IMAGE_EXT.includes(item.ext)) {
-			const img = el('img');
-			img.alt = '';
-			img.src = item.url;
-			stage.append(img);
-		} else if (VIDEO_EXT.includes(item.ext)) {
-			const video = el('video');
-			video.src = item.url;
-			video.controls = true;
-			video.autoplay = true;
-			video.playsInline = true;
-			stage.append(video);
-		} else if (AUDIO_EXT.includes(item.ext)) {
-			const audio = el('audio');
-			audio.src = item.url;
-			audio.controls = true;
-			stage.append(audio);
-		} else {
-			stage.append(el('p', 'nc-gal-noview', `No preview for .${item.ext || 'file'} files. Open it to download.`));
-		}
-
-		side.replaceChildren();
-		const details = el('dl', 'nc-gal-details');
-		details.append(detail('Type', item.mime || item.ext.toUpperCase()));
-		if (item.size) details.append(detail('Size', formatSize(item.size)));
-		if (item.dim && item.dim != '0x0') details.append(detail('Dimensions', item.dim.replace('x', ' × ')));
-		if (item.created) details.append(detail('Uploaded', new Date(item.created * 1000).toLocaleDateString()));
-		if (item.sha256) details.append(detail('SHA-256', item.sha256.slice(0, 16) + '…' + item.sha256.slice(-8), true));
-
-		const actions = el('div', 'nc-gal-actions');
-		const open = el('a', 'nc-button nc-button-primary', 'Open original');
-		open.href = item.url;
-		open.target = '_blank';
-		open.rel = 'noopener';
-		const copyLink = el('button', 'nc-button', 'Copy link');
-		copyLink.type = 'button';
-		copyLink.addEventListener('click', () => copy(copyLink, item.url));
-		actions.append(open, copyLink);
-		if (item.pubkey) {
-			const uploader = el('a', 'nc-button', 'Uploader');
-			uploader.href = `/api/v2/profile/${item.pubkey}`;
-			actions.append(uploader);
-		}
-
-		side.append(details, actions);
-		if (item.sha256) {
-			const report = reportForm(item);
-			const toggle = el('button', 'nc-gal-report-toggle', 'Report this file');
-			toggle.type = 'button';
-			toggle.addEventListener('click', () => { report.hidden = !report.hidden; toggle.hidden = true; });
-			side.append(toggle, report);
-		}
-
-		prev.disabled = index <= 0;
-		next.disabled = index >= state.items.length - 1 && state.exhausted;
-		if (!dialog.open) dialog.showModal();
-
-		// Close to the end of what's loaded: fetch more so "next" keeps working.
-		if (index >= state.items.length - 3) loadNextPage();
-	};
-
-	const step = (delta: number): void => {
-		const target = state.viewing + delta;
-		if (target < 0 || target >= state.items.length) return;
-		show(target);
-	};
-
-	prev.addEventListener('click', () => step(-1));
-	next.addEventListener('click', () => step(1));
-	close.addEventListener('click', () => dialog.close());
-	dialog.addEventListener('close', () => { stage.replaceChildren(); state.viewing = -1; });
-	// A click on the backdrop (the dialog box itself, outside its content) closes.
-	dialog.addEventListener('click', event => { if (event.target == dialog) dialog.close(); });
-	dialog.addEventListener('keydown', event => {
-		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
-		if (event.key == 'ArrowLeft') { event.preventDefault(); step(-1); }
-		if (event.key == 'ArrowRight') { event.preventDefault(); step(1); }
-	});
-
+	// ── Viewer (lib/viewer.ts, shared with the home) ──────────
 	grid.addEventListener('click', event => {
 		const tile = (event.target as Element).closest<HTMLElement>('.nc-gal-tile');
-		if (tile) show(Number(tile.dataset.index));
+		if (!tile) return;
+		openViewer({ items: () => state.items, more: () => { loadNextPage(); }, exhausted: () => state.exhausted }, Number(tile.dataset.index));
 	});
 
 	// ── Start ─────────────────────────────────────────────────

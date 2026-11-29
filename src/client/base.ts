@@ -6,6 +6,7 @@ import { initDialogs } from './behaviors/dialog.js';
 import { initCopy } from './behaviors/copy.js';
 import { initClaim } from './behaviors/claim.js';
 import { initDirectory } from './behaviors/directory.js';
+import { initViewerLinks } from './behaviors/viewer-links.js';
 import { mountIslands } from './islands/index.js';
 
 initTheme();
@@ -14,4 +15,5 @@ initDialogs();
 initCopy();
 initClaim();
 initDirectory();
+initViewerLinks();
 mountIslands();

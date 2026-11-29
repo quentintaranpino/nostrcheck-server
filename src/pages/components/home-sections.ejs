@@ -68,13 +68,13 @@
 		<h2 id="files-title">Recent files</h2>
 		<a href="/gallery" class="nc-more">Open the gallery</a>
 	</div>
-	<ul class="nc-files">
+	<ul class="nc-files" data-viewer-group>
 		<% for (const m of locals.homeMedia.slice(0, 16)) {
 			const mime = m.mimetype || ''; const ext = m.ext || '';
 			const isImg = ['webp','gif','jpg','jpeg','png','avif'].includes(ext) || mime.startsWith('image/');
 			const isVid = ['mp4','mov','webm'].includes(ext) || mime.startsWith('video/');
 		-%>
-		<li><a href="<%= m.url %>" class="nc-file" title="<%= m.filename %>">
+		<li><a href="<%= m.url %>" class="nc-file" title="<%= m.filename %>" data-viewer-item data-mime="<%= mime %>" data-hash="<%= m.hash || '' %>" data-dim="<%= m.dimensions || '' %>" data-pubkey="<%= m.pubkey || '' %>">
 			<% if (isImg) { %><img loading="lazy" decoding="async" src="<%= m.url %>?w=400" alt=""><% }
 			else if (isVid) { %><video preload="metadata" muted playsinline src="<%= m.url %>#t=0.1"></video><span class="nc-file-kind">Video</span><% }
 			else { %><span class="nc-file-kind"><%= (ext || 'file').toUpperCase() %></span><% } %>
