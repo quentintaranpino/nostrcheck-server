@@ -176,6 +176,10 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-mesh-unit { color: var(--ink-muted); }
 
 @media (max-width: 760px) {
+	/* On a phone the files are one row to swipe through. */
+	.nc-files { flex-wrap: nowrap; max-height: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: var(--space-2); }
+	.nc-files li { flex: 0 0 auto; aspect-ratio: var(--ar, 1); scroll-snap-align: start; }
+	.nc-files::after { content: none; }
 	/* The mesh goes under the copy; slice keeps the key end of it. */
 	.nc-hero { grid-template-rows: auto 22rem auto; grid-template-areas: "copy" "ground" "legend"; }
 	.nc-mesh-hub text, .nc-mesh-key text { font-size: 28px; }
@@ -191,6 +195,21 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
    stands apart from the hero; the two strips sit closer together. */
 .nc-connect { padding-top: var(--space-8); }
 .nc-recent { padding-top: var(--space-8); }
+.nc-notes { padding-top: var(--space-6); }
+.nc-note-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); column-gap: var(--space-6); }
+.nc-note { padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); min-width: 0; }
+.nc-note-text {
+	margin: 0 0 var(--space-2);
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	line-height: var(--leading-snug);
+}
+.nc-note-meta { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-note-meta a { color: inherit; }
+.nc-note-meta a:hover { color: var(--ink); }
 .nc-newcomers { padding-top: var(--space-6); }
 .nc-section-head { margin-bottom: var(--space-4); }
 .nc-section-head h2 { margin: 0 0 var(--space-2); }
@@ -256,23 +275,26 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 
 
 /* ── Recent files: one row at each file's own shape ────────── */
+/* Two justified rows: every file keeps its proportions and the rows fill the
+   width. Whatever doesn't fit in two rows is left for the gallery. */
 .nc-files {
+	--row: 170px;
 	list-style: none;
 	margin: 0;
-	padding: 0 0 var(--space-2);
+	padding: 0;
 	display: flex;
+	flex-wrap: wrap;
 	gap: var(--space-2);
-	overflow-x: auto;
-	overscroll-behavior-x: contain;
-	scroll-snap-type: x proximity;
-	scrollbar-width: thin;
+	max-height: calc(var(--row) * 2 + var(--space-2));
+	overflow: hidden;
 }
 .nc-files li {
-	flex: 0 0 auto;
-	height: 180px;
-	aspect-ratio: var(--ar, 1);
-	scroll-snap-align: start;
+	flex: var(--ar, 1) 1 calc(var(--ar, 1) * var(--row));
+	height: var(--row);
+	min-width: 0;
 }
+/* Keeps the last row from stretching a lone file across the width. */
+.nc-files::after { content: ""; flex: 10 1 0; }
 .nc-file {
 	position: relative;
 	display: flex;

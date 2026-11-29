@@ -82,6 +82,31 @@
 </section>
 <% } -%>
 
+<% if (flags.relay && locals.homeNotes && locals.homeNotes.length) {
+	const ago = (t) => { const s = Math.max(0, Math.floor(Date.now() / 1000) - Number(t || 0)); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; };
+-%>
+<section class="nc-home-section nc-notes" data-line="relay" aria-labelledby="notes-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="notes-title">Recent notes</h2>
+		<a href="/relay" class="nc-more">Open the relay</a>
+	</div>
+	<ol class="nc-note-list">
+		<% for (const n of locals.homeNotes.slice(0, 6)) { const pk = String(n.pubkey || ''); -%>
+		<li class="nc-note">
+			<p class="nc-note-text"><%= String(n.content || '').trim().slice(0, 400) %></p>
+			<p class="nc-note-meta">
+				<a href="/u/<%= pk %>" class="nc-mono"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>
+				<span aria-hidden="true">·</span>
+				<time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time>
+				<% if (n.event_id) { %><span aria-hidden="true">·</span>
+				<a href="https://njump.me/<%= n.event_id %>" target="_blank" rel="noopener noreferrer">Open</a><% } %>
+			</p>
+		</li>
+		<% } -%>
+	</ol>
+</section>
+<% } -%>
+
 <% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
 <section class="nc-home-section nc-newcomers" aria-labelledby="users-title">
 	<h2 id="users-title">New on <%= hub %></h2>
