@@ -12,7 +12,7 @@ import { openViewer, extOf } from './viewer.js';
 import type { ViewerItem } from './viewer.js';
 
 interface SearchUser { username: string; domain: string; hex: string }
-interface SearchMedia { filename: string; hash: string; mimetype: string; dimensions: string; pubkey: string; url: string }
+interface SearchMedia { filename: string; hash: string; mimetype: string; dimensions: string; pubkey: string; url: string; filesize?: number; created?: number }
 interface SearchEvent { event_id: string; pubkey: string; created_at: number; content: string }
 interface SearchResult { users?: SearchUser[]; media?: SearchMedia[]; events?: SearchEvent[] }
 
@@ -113,7 +113,7 @@ const render = (q: string, data: SearchResult): void => {
 		const group = section('Files');
 		const items: ViewerItem[] = media.map(file => ({
 			url: file.url, mime: file.mimetype || '', ext: extOf(file.url), sha256: file.hash || '',
-			size: 0, dim: file.dimensions || '', pubkey: file.pubkey || '', created: 0,
+			size: Number(file.filesize) || 0, dim: file.dimensions || '', pubkey: file.pubkey || '', created: Number(file.created) || 0,
 		}));
 		media.forEach((file, i) => {
 			const row = option(`pal-m-${i}`);

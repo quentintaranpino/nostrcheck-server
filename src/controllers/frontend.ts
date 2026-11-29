@@ -453,7 +453,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
         }),
         mediaEnabled ? homeFeedCache(`home:${hostKey}:media`, 60, async () => {
             const rows = await dbMultiSelect(
-                ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"],
+                ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
                 "mediafiles",
                 "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
                 [], false);
@@ -1292,7 +1292,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     [like], false)
                 : Promise.resolve([]),
             mediaEnabled
-                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"], "mediafiles",
+                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"], "mediafiles",
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),

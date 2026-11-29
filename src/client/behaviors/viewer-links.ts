@@ -1,7 +1,8 @@
 /**
  * Server-rendered file links that open in the shared viewer instead of
  * navigating: `<ul data-viewer-group>` with `<a data-viewer-item>` inside,
- * each carrying data-mime, data-hash, data-dim and data-pubkey. The arrow keys
+ * each carrying data-mime, data-hash, data-dim, data-pubkey, data-size and
+ * data-created. The arrow keys
  * walk the group. Ctrl/Cmd/Shift-click and middle click still open the file.
  * The viewer module is only fetched on the first click.
  */
@@ -22,10 +23,10 @@ const initViewerLinks = (): void => {
 				mime: a.dataset.mime || '',
 				ext: extOf(a.href),
 				sha256: a.dataset.hash || '',
-				size: 0,
+				size: Number(a.dataset.size) || 0,
 				dim: a.dataset.dim || '',
 				pubkey: a.dataset.pubkey || '',
-				created: 0,
+				created: Number(a.dataset.created) || 0,
 			}));
 			openViewer({ items: () => items }, links.indexOf(link));
 		});
