@@ -16,7 +16,7 @@ const DEFAULT_ACCENT: { [key in ThemeName]: Oklch } = {
 // Lightness and chroma of the neutrals the accent has to read against. Same
 // numbers as tokens.css; check-contrast.mjs fails the build if they drift.
 const NEUTRALS: { [key in ThemeName]: { [key: string]: [number, number] } } = {
-	dark: { bg: [0.175, 0.06], surface: [0.25, 0.06], raised: [0.265, 0.065] },
+	dark: { bg: [0.165, 0.008], surface: [0.225, 0.01], raised: [0.245, 0.012] },
 	light: { bg: [0.99, 0.004], surface: [0.95, 0.008], raised: [1, 0] },
 };
 
