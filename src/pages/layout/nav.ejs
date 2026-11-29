@@ -40,8 +40,8 @@
 				<svg class="nc-icon nc-icon-moon" aria-hidden="true"><use href="<%= icons %>#moon"/></svg>
 			</button>
 
-			<% if (hasModule("register")) { -%>
-			<a href="/directory" class="nc-nav-search" data-search aria-label="Search">
+			<% if (hasModule("register") || hasModule("media") || hasModule("relay")) { -%>
+			<a href="/directory" class="nc-nav-search" data-search aria-label="Search people, files and notes">
 				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#search"/></svg>
 				<kbd>Ctrl K</kbd>
 			</a>

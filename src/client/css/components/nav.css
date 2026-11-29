@@ -203,8 +203,11 @@ html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
 
 /* Tablet and small laptops: the whole row (6 links + search + both auth
    actions) needs ~950px, so drop the search widget before it collides. */
+/* Narrower bars keep the search as an icon: the shortcut hint goes, the
+   search doesn't (it is the only way to find a file or a note). */
 @media (max-width: 1120px) {
-	.nc-nav-search { display: none; }
+	.nc-nav-search kbd { display: none; }
+	.nc-nav-search { border-color: transparent; font-size: 20px; padding: var(--space-2); }
 }
 
 /* Mobile: links and account fold into the burger. Register stays in the

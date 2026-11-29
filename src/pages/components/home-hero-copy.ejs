@@ -13,7 +13,7 @@
 	<p class="nc-hero-sub"><%= locals.pageSubtitle || 'Self-hosted Nostr server' %></p>
 	<% if (locals.intro && locals.intro.trim()) { %><p class="nc-hero-intro"><%= locals.intro %></p><% } %>
 
-	<form class="nc-search" action="/directory" method="get" role="search">
+	<form class="nc-search" action="/directory" method="get" role="search" data-search-form>
 		<label class="nc-sr" for="hero-q">Search</label>
 		<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#search"/></svg>
 		<input id="hero-q" name="q" type="search" placeholder="Search users, media, notes" autocomplete="off" spellcheck="false">
