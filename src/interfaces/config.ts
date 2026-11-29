@@ -190,6 +190,7 @@ const defaultConfig = {
 			"type" : "local",
 			"local" : {
 				"modelName": "quentintaranpino/nsfw-image-classifier",
+				"strictness": 0,
 			},
 			"remote" : {
 				"endpoint": "",

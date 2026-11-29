@@ -146,7 +146,7 @@ const localEngineStop = () => {
  * @param {string} filePath - The path to the file to be moderated
  * @returns {Promise<string>} The response from the server
  */
-const sendRequest = async (modelName: string, endpoint: string,  filePath: string = ""): Promise<string> => {
+const sendRequest = async (modelName: string, endpoint: string,  filePath: string = "", strictness: number = 0): Promise<string> => {
 
     try{
         
@@ -165,7 +165,7 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
         logger.debug(`sendRequest - Sending request to local AI moderation server: ${endpoint}`);
 
 		if (endpoint === "classify"){
-			const response = await axios.post(`http://localhost:3001/${endpoint}?model_name=${modelName}`, 
+			const response = await axios.post(`http://localhost:3001/${endpoint}?model_name=${modelName}&strictness=${strictness}`, 
                 form,
                 {
                     headers: {...form.getHeaders()},
@@ -230,6 +230,8 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
 	}
 
     const modelName = getConfig(tenant, ["media", "mediainspector", "local", "modelName"]);
+    // How close (0-1) a stricter label has to come to the winner to take over. 0 is plain argmax.
+    const strictness = Math.min(0.5, Math.max(0, Number(getConfig(tenant, ["media", "mediainspector", "local", "strictness"])) || 0));
     let moderationResult : string = "";
 
     const fileExtension = filePath.split('.').pop();
@@ -240,7 +242,7 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
         if (frames.length == 0) return emptyModerationCategory;
         let unsafeFrames = 0;
         for (const f of frames) {
-            const reqResult = await sendRequest(modelName, "classify", f);
+            const reqResult = await sendRequest(modelName, "classify", f, strictness);
             const frameResult = parseResult(reqResult);
             if (frameResult.code != '0') unsafeFrames++;
             const deleteFrame = await deleteLocalFile(f);
@@ -255,7 +257,7 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
     }
     
     // Image files can be moderated directly
-    moderationResult = await sendRequest(modelName, "classify", filePath);
+    moderationResult = await sendRequest(modelName, "classify", filePath, strictness);
 
     logger.info(`localEngineClassify - File moderation result: ${moderationResult}`);
 
