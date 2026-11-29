@@ -33,17 +33,22 @@
 
 	const W = 1088, H = 600;
 	const key = { x: 810, y: 330 };
-	const clear = (p) => p.x < 600;                        // the hero text and the legend sit here
+	// Towards the hero text the network fades out instead of stopping on a
+	// straight line: full from x 660, gone by x 480.
+	const fadeOf = (p) => Math.max(0, Math.min(1, (p.x - 480) / 180));
 	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-	// Jittered grid, so it reads as a network and not as a lattice.
-	const cols = 14, rows = 8, cw = (W - 40) / (cols - 1), ch = (H - 40) / (rows - 1);
+	// Jittered grid, so it reads as a network and not as a lattice. Dense, and
+	// running a little past the edges so it fills the frame instead of ending
+	// in a shape of its own.
+	const cols = 22, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
 	const nodes = [];
 	for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-		const jx = (rand() - 0.5) * cw * 0.75, jy = (rand() - 0.5) * ch * 0.75;
-		const node = { x: Math.round(20 + c * cw + jx), y: Math.round(20 + r * ch + jy) };
-		const inside = node.x > 12 && node.x < W - 12 && node.y > 12 && node.y < H - 12;
-		if (inside && dist(node, key) > 70 && !clear(node)) nodes.push(node);
+		const jx = (rand() - 0.5) * cw * 0.8, jy = (rand() - 0.5) * ch * 0.8;
+		const node = { x: Math.round(-20 + c * cw + jx), y: Math.round(-20 + r * ch + jy) };
+		node.op = fadeOf(node);
+		if (node.op < 0.12 || dist(node, key) < 66) continue;
+		nodes.push(node);
 	}
 	nodes.forEach((nd, i) => nd.i = i);
 
@@ -53,7 +58,7 @@
 		for (const b of nodes.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, 3)) {
 			const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
 			// No long strays: a far neighbour is not a link worth drawing.
-			if (!edgeSet.has(k) && dist(a, b) <= 170) edgeSet.set(k, [a, b]);
+			if (!edgeSet.has(k) && dist(a, b) <= 110) edgeSet.set(k, [a, b]);
 		}
 	}
 	const edges = [...edgeSet.values()];
@@ -69,12 +74,13 @@
 	const gap = (nd, target) => Math.abs(Math.atan2(Math.sin(angle(nd) - target), Math.cos(angle(nd) - target)));
 	// Other servers sit further out than this one: it is the nearest.
 	const hubDist = dist(hubNode, key);
-	const others = nodes.filter(nd => nd !== hubNode && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 240 && dist(nd, hubNode) > 90);
+	const others = nodes.filter(nd => nd !== hubNode && nd.op >= 0.9 && nd.x > 20 && nd.x < W - 20 && nd.y > 20 && nd.y < H - 20 && dist(nd, key) > hubDist + 50 && dist(nd, key) < hubDist + 240 && dist(nd, hubNode) > 90);
 	const reach = [];
 	const slots = 8;
 	for (let s = 1; s <= slots; s++) {
 		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
-		const pick = others.filter(nd => !reach.includes(nd)).sort((p, q) => gap(p, target) - gap(q, target))[0];
+		// Apart from each other, so two servers and their labels never touch.
+		const pick = others.filter(nd => !reach.includes(nd) && reach.every(o => dist(o, nd) > 110)).sort((p, q) => gap(p, target) - gap(q, target))[0];
 		if (pick) reach.push(pick);
 	}
 	// Each of them is another relay or another Blossom server: a key reads and
@@ -112,10 +118,10 @@
 	<svg viewBox="0 0 <%= W %> <%= H %>" preserveAspectRatio="xMaxYMid slice" role="img" aria-labelledby="mesh-title">
 		<title id="mesh-title">Your key reaches several servers at once. <%= hub %> is one of them<% if (services.length) { %>, running <%= services.map(s => s.name.toLowerCase()).join(', ') %><% } %>.</title>
 		<g class="nc-mesh-edges">
-			<% for (const [a, b] of edges) { %><line x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>"/><% } %>
+			<% for (const [a, b] of edges) { const op = Math.min(a.op, b.op); %><line x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>"<% if (op < 1) { %> opacity="<%= op.toFixed(2) %>"<% } %>/><% } %>
 		</g>
 		<g class="nc-mesh-nodes">
-			<% for (const nd of nodes) { if (nd === hubNode || reach.includes(nd)) continue; %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="2.5"/><% } %>
+			<% for (const nd of nodes) { if (nd === hubNode || reach.includes(nd)) continue; %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="2.5"<% if (nd.op < 1) { %> opacity="<%= nd.op.toFixed(2) %>"<% } %>/><% } %>
 		</g>
 		<g class="nc-mesh-reach">
 			<% reach.forEach((nd, i) => { %><line data-line="<%= nd.type %>" x1="<%= key.x %>" y1="<%= key.y %>" x2="<%= nd.x %>" y2="<%= nd.y %>" pathLength="100" style="--i: <%= i %>"/><% }) %>
