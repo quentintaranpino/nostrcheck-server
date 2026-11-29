@@ -41,6 +41,25 @@ const isPublicIp = (ip: string): boolean => {
 	return true;
 };
 
+// Cloudflare edges (cloudflare.com/ips). Rows from before the header fix of May
+// 2026 stored the edge instead of the client, and the first backfill banned 145
+// of them. An edge carries everyone else's traffic too, never ban one.
+const cloudflareEdges = new net.BlockList();
+for (const cidr of ["173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+	"190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14",
+	"172.64.0.0/13", "131.0.72.0/22"]) {
+	const [address, prefix] = cidr.split("/");
+	cloudflareEdges.addSubnet(address, Number(prefix), "ipv4");
+}
+for (const cidr of ["2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32"]) {
+	const [address, prefix] = cidr.split("/");
+	cloudflareEdges.addSubnet(address, Number(prefix), "ipv6");
+}
+const isCloudflareEdge = (ip: string): boolean => {
+	const version = net.isIP(ip);
+	return version != 0 && cloudflareEdges.check(ip, version == 6 ? "ipv6" : "ipv4");
+};
+
 interface CascadeResult {
 	pubkeys: number;
 	ips: number;
@@ -84,7 +103,7 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 	// Older rows stored the whole forwarding chain, "client, proxy" (the proxy
 	// being Cloudflare). Only the first entry is the uploader; banning the rest
 	// would block a CDN edge for everyone.
-	const clientIps = [...new Set(uploads.map(row => String(row.ip_address || "").split(",")[0].trim()))].filter(isPublicIp);
+	const clientIps = [...new Set(uploads.map(row => String(row.ip_address || "").split(",")[0].trim()))].filter(ip => isPublicIp(ip) && !isCloudflareEdge(ip));
 	// Tor exits are shared by everyone who leaves through them and the uploader
 	// just picks another one: banning the address hurts the others and not them.
 	// The pubkey ban and the quarantine still apply.
