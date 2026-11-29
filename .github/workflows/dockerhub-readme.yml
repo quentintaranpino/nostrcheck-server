@@ -9,7 +9,7 @@ name: Docker Hub overview
 
 on:
   push:
-    branches: [main]
+    branches: [main, release-prep]   # release-prep: temporary, to test the secrets
     paths:
       - readme.md
       - .github/workflows/dockerhub-readme.yml
