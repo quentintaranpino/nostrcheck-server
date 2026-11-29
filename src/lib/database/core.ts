@@ -12,6 +12,12 @@ const connOptions : ConnectionOptions = {
 	database: process.env.DATABASE_DATABASE || getConfig(null, ["database", "database"]),
 	waitForConnections: true,
 	connectionLimit: 20,
+	// mysql2 caches prepared statements per connection (16000 by default) and
+	// never closes them. Queries with a variable number of placeholders make a
+	// new statement each time, so 20 connections ran MariaDB into its global
+	// max_prepared_stmt_count (16382) and every query failed. Evicted entries
+	// are closed, so this keeps the whole pool under 10000.
+	maxPreparedStatements: 500,
 	connectTimeout: 5000,
 	enableKeepAlive: true,
 	keepAliveInitialDelay: 60000,
