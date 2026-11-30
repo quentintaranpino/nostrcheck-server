@@ -2011,7 +2011,11 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	}
 
 	// Check if authorization header is valid
-	const eventHeader = await parseAuthHeader(req, "delete", false, true, true);
+	// A signed request (BUD-11 / NIP-98) only has to come from the uploader: the
+	// select below matches the file by pubkey. Guests can upload, so they must be
+	// able to delete what they uploaded (BUD-02). The session cookie still needs
+	// a registered account.
+	const eventHeader = await parseAuthHeader(req, "delete", false, req.headers.authorization === undefined, true);
 	if (eventHeader.status !== "success") {
 		
 		//v0 and v1 compatibility
