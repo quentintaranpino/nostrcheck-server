@@ -43,11 +43,17 @@ const localEngineStart = async (): Promise<boolean> => {
 
         logger.debug(`localEngineStart - Starting local AI moderation server using Python virtual environment: ${venvPythonPath}`);
 
+        // This start's own shell. The handlers below only clear localModel while it
+        // is still this one: a failed start closing late used to null the next,
+        // healthy start, which then ran on as an orphan holding port 3001 while every
+        // later start failed on the port (a spawn per classification).
+        let shell: PythonShell;
         try{
-            localModel =  new PythonShell(localModelPath, {
+            shell = new PythonShell(localModelPath, {
                 pythonPath: venvPythonPath,  
                 pythonOptions: ['-u'],
             });
+            localModel = shell;
         } catch (error) {
             logger.error(`localEngineStart - Failed to start local AI moderation server: ${error}`);
             reject(false);
@@ -67,11 +73,12 @@ const localEngineStart = async (): Promise<boolean> => {
 
         const startTimer = setTimeout(() => {
             logger.error(`localEngineStart - Local AI moderation server did not start in ${START_TIMEOUT}ms.`);
-            localEngineStop();
+            if (localModel === shell) localEngineStop();
+            else { try { shell.terminate(); } catch { /* already gone */ } }
             settle(false);
         }, START_TIMEOUT);
 
-        localModel.on('message', (message) => {
+        shell.on('message', (message) => {
             logger.debug(`localEngineStart - ${message}`);
             logger.debug(`localEngineStart - Local AI moderation server started successfully.`);
             settle(true);
@@ -79,25 +86,26 @@ const localEngineStart = async (): Promise<boolean> => {
         });
 
         // Python writes the bind error here, not to stdout.
-        localModel.on('stderr', (stderr) => {
+        shell.on('stderr', (stderr) => {
             logger.debug(`localEngineStart - ${stderr}`);
             if (stderr.toString().includes("Address already in use") || stderr.toString().includes("EADDRINUSE")) {
                 logger.error(`localEngineStart - Port 3001 already in use, another instance is still running.`);
-                localEngineStop();
+                if (localModel === shell) localEngineStop();
+                else { try { shell.terminate(); } catch { /* already gone */ } }
                 settle(false);
             }
         });
 
-        localModel.on('error', (err) => {
+        shell.on('error', (err) => {
             logger.error(`localEngineStart - Local AI moderation server failed to start with error: ${err}`);
-            localModel = null;
+            if (localModel === shell) localModel = null;
             settle(false);
             return;
         });
 
-        localModel.on('close', () => {
+        shell.on('close', () => {
             logger.debug('localEngineStart - Local AI moderation server stopped.');
-            localModel = null;
+            if (localModel === shell) localModel = null;
 			settle(false);
             return;
         });
