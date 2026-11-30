@@ -36,7 +36,7 @@
 	   every domain, so the map, the menu and the admin read the same. Used on
 	   strokes and markers only, never as text or as a fill behind text. */
 	--line-identity: oklch(0.68 0.17 296);
-	--line-media: oklch(0.7 0.19 350);
+	--line-media: oklch(0.76 0.12 262);
 	--line-relay: oklch(0.72 0.12 195);
 	--line-pay: oklch(0.78 0.15 75);
 
@@ -112,7 +112,7 @@ html[data-bs-theme="light"] {
 	--border: oklch(0.62 0.012 var(--hue));
 	--border-subtle: oklch(0.88 0.008 var(--hue));
 	--line-identity: oklch(0.55 0.2 296);
-	--line-media: oklch(0.6 0.21 350);
+	--line-media: oklch(0.55 0.17 262);
 	--line-relay: oklch(0.6 0.12 195);
 	--line-pay: oklch(0.7 0.16 70);
 	--shadow-menu: 0 12px 32px oklch(0.3 0.03 var(--hue) / 0.14);
