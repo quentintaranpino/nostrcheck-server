@@ -4,8 +4,6 @@ import { ResultMessagev2 } from "../../interfaces/server.js";
 import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
-import { getResource } from "../frontend.js";
-import { generateVideoFromImage } from "../utils.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
@@ -362,35 +360,6 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
     return false;
 };
 
-/**
- * Gets the banned file banner.
- * @param domain - The domain of the resource.
- * @param mimeType - The MIME type of the resource.
- * @returns Promise resolving to a `Buffer` with the banned file banner.
- * @async
-**/
-const getBannedFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
-
-	const bannedPath = await getResource(domain, "media-file-banned.default.webp");
-
-	if (bannedPath == null) {
-		logger.error(`getBannedFileBanner - Error getting banned file banner, path is null`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
-
-	try {
-        const buffer = await fs.promises.readFile(bannedPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: "video/mp4" };
-		} else {
-			return { buffer, type: "image/webp" };
-		}
-	} catch (err) {
-		logger.error(`getBannedFileBanner - Error reading file: ${bannedPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
-};
 
 /**
 * Loads the banned entities from the database into Redis.
@@ -458,4 +427,4 @@ const loadBannedEntities = async (): Promise<void> => {
 };
 
 
-export { banEntity, unbanEntity, isEntityBanned, getBannedFileBanner, deleteBannedObjects };
+export { banEntity, unbanEntity, isEntityBanned, deleteBannedObjects };

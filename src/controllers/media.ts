@@ -9,7 +9,7 @@ import { Event } from "nostr-tools";
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
-import { getUploadType, getFileMimeType, standardMediaConversion, getNotFoundFileBanner, readRangeHeader, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
+import { getUploadType, getFileMimeType, standardMediaConversion, readRangeHeader, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { requestQueue } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
@@ -27,7 +27,7 @@ import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
 import { loadCdnPage } from "./frontend.js";
-import { getBannedFileBanner, isEntityBanned } from "../lib/security/banned.js";
+import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { logAuditEvent } from "../lib/audit/core.js";
@@ -705,11 +705,11 @@ const headMedia = async (req: Request, res: Response): Promise<Response> => {
 
 	// Banned before storage: a banned hash has to answer "banned" whether or not
 	// the bytes are still there. Deleting the object of a banned file is normal
-	// housekeeping, and it must not turn a 403 into a 404.
+	// housekeeping, and it must not turn a 451 into a 404.
 	if (await isEntityBanned(fileData[0].id, "mediafiles")) {
-		logger.warn(`headMedia - 403 Forbidden - file is banned: ${hash}`, "|", reqInfo.ip);
+		logger.warn(`headMedia - 451 Unavailable For Legal Reasons - file is banned: ${hash}`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "File is banned");
-		return res.status(403).send();
+		return res.status(451).send();
 	}
 
 	// Check if file exist on storage server
@@ -1210,6 +1210,23 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
  * * @param mime - The MIME type of the buffer.
  * * @param statusCode - The HTTP status code to send (default is calculated based on the prefix).
  * */
+/**
+ * A blob this server will not serve: an error status and nothing else. Never
+ * a stand-in image with 200, which a client would take for the blob itself
+ * (BUD-01: the blob or an error). 451 for banned files, 404 for anything
+ * missing, inactive or held. Not cached anywhere, so a later change shows.
+ */
+const sendUnavailable = (res: Response, statusCode: number = 404) => {
+	if (res.headersSent) { if (res.writableEnded == false) res.end(); return; }
+	res.removeHeader("Content-Length");
+	res.removeHeader("Content-Range");
+	res.removeHeader("Content-Type");
+	res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+	res.setHeader("Expires", "0");
+	const reason = String(res.getHeader("X-Reason") || (statusCode == 451 ? "File is banned" : "File not found"));
+	return res.status(statusCode).send({"status": "error", "message": reason});
+};
+
 const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, noCache: boolean = false, statusCode?: number) => {
 
 	if (buffer.length === 0) {
@@ -1225,6 +1242,7 @@ const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, 
 		res.setHeader("Expires", "0");
 	} else {
 		res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+		res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
 	}
 
 	res.setHeader("Content-Type", mime);
@@ -1282,6 +1300,16 @@ const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, 
 const THUMBNAIL_MAX_AGE = 86400;
 const THUMBNAIL_FALLBACK_MAX_AGE = 300;
 
+// Browsers keep a blob for a year (the URL is its hash, it never changes), but
+// a CDN in front (Cloudflare, ...) only for media.cdnCacheSeconds. A file banned
+// or deleted later then drops out of the CDN within that time, with no purge API.
+// CDN-Cache-Control (RFC 9213) is read by CDNs only; 0 leaves it to Cache-Control.
+const cdnCacheControl = (req: Request): string => {
+	const seconds = Number(getConfig(req.hostname, ["media", "cdnCacheSeconds"]));
+	const ttl = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 3600;
+	return ttl == 0 ? "public, max-age=31536000, immutable" : `public, max-age=${ttl}`;
+};
+
 const serveFile = (req: Request, res: Response, filePath: string, size: number, mime: string, clientIp: string, noCache: boolean = false, statusCode?: number, maxAge?: number) => {
 
 	if (size == 0) {
@@ -1298,6 +1326,7 @@ const serveFile = (req: Request, res: Response, filePath: string, size: number, 
 		res.setHeader("Cache-Control", `public, max-age=${maxAge}`);
 	} else {
 		res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+		res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
 	}
 
 	res.setHeader("Content-Type", mime);
@@ -1371,8 +1400,7 @@ const serveFile = (req: Request, res: Response, filePath: string, size: number, 
 			res.removeHeader("Content-Range");
 			res.setHeader("X-Original-Content-Type", mime);
 			res.setHeader("X-Reason", "File not found");
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, mime);
-			serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			sendUnavailable(res, 404);
 		} catch (bannerErr) {
 			logger.error(`serveFile - Unable to serve the not found banner: ${bannerErr}`, "|", clientIp);
 			if (res.writableEnded == false) res.end();
@@ -1416,9 +1444,8 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		req.params.filename.length > 70 ||
 		!validator.matches(req.params.filename, /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$/)) {
 			logger.debug(`getMediabyURL - Bad request - ${req.url}`, "|", reqInfo.ip);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, "image/webp");
 			res.setHeader("X-Reason", "File not found");
-			return serveBuffer(req, res, notFoundBanner.buffer, "image/webp", true);
+			return sendUnavailable(res, 404);
 	}
 
 	// Old API compatibility (username instead of pubkey)
@@ -1489,10 +1516,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 				res.setHeader("X-Reason", "Blob not found");
 				return res.status(404).send({"status": "error", "message": "Blob not found"});
 			}
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, "image/webp");
 			res.setHeader("X-Reason", "File not found");
 			res.setHeader('X-Original-Content-Type', "image/webp");
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 
 		// Allways set the correct filename
@@ -1511,10 +1537,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		if (isBanned && adminRequest == true) {adminOnly = true}
 		if (isBanned && adminRequest == false) {
 			logger.debug(`getMediabyURL - 403 Forbidden - ${req.url} | File is banned: ${filedata[0].original_hash}`, reqInfo.ip);
-			const bannedBanner = await getBannedFileBanner(req.hostname, fileType);
 			res.setHeader("X-Reason", "File is banned");
 			res.setHeader('X-Original-Content-Type', fileType);
-			return serveBuffer(req, res, bannedBanner.buffer, bannedBanner.type, true);
+			return sendUnavailable(res, 451);
 		}
 
 		// Held (guest upload through Tor) and not reviewed yet: same answer as an
@@ -1523,17 +1548,15 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		if ((filedata[0].active != "1" || heldForReview) && adminRequest == true) {adminOnly = true}
 		if (heldForReview && adminRequest == false) {
 			logger.debug(`getMediabyURL - File held for review - ${req.url}`, "|", reqInfo.ip);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
 			res.setHeader("X-Reason", "File pending review");
 			res.setHeader('X-Original-Content-Type', fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 		if (filedata[0].active != "1" && adminRequest == false) {
 			logger.debug(`getMediabyURL - 401 File not active - ${req.url}`, "returning not found media file |", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
 			res.setHeader("X-Reason", "File not found");
 			res.setHeader('X-Original-Content-Type', fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 
 		// Check if exist a transaction for this media file and if it is paid. Check preimage
@@ -1592,8 +1615,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		res.setHeader('Content-Type', 'image/webp');
 		res.setHeader("X-Reason", "File not active");
 		res.setHeader('X-Original-Content-Type', "image/webp");
-		const notFoundBanner = await getNotFoundFileBanner(req.hostname, "image/webp");
-		return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+		return sendUnavailable(res, 404);
 	}
 
 	// mediaPath checks
@@ -1606,8 +1628,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.error(`getMediabyURL - 500 Internal Server Error - mediaPath not set`, "|", reqInfo.ip);
 			res.setHeader("X-Reason", "Internal Server Error");
 			res.setHeader('X-Original-Content-Type', fileType);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true, 500);
+			return sendUnavailable(res, 500);
 		}
 
 		// Check if file exist on storage server
@@ -1616,8 +1637,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.debug(`getMediabyURL - 404 Not found - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
 			res.setHeader('X-Original-Content-Type', fileType);
 			res.setHeader("X-Reason", "File not found");
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 
 		// Try to prevent directory traversal attacks
@@ -1625,8 +1645,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.warn(`getMediabyURL - 403 Forbidden - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
 			res.setHeader("X-Reason", "Forbidden");
 			res.setHeader('X-Original-Content-Type', fileType);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true, 403);
+			return sendUnavailable(res, 403);
 		}
 
 		if (fileType === "application/octet-stream") {
@@ -1645,8 +1664,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.error(`getMediabyURL - 404 Not found - unable to stat ${fileName}: ${err}`, "|", reqInfo.ip);
 			res.setHeader('X-Original-Content-Type', fileType);
 			res.setHeader("X-Reason", "File not found");
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 
 		logger.debug(`getMediabyURL - Media file found successfully: ${req.url}`, "|", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
@@ -1679,8 +1697,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.error(`getMediabyURL - 500 Internal Server Error - remote URL not found`, "|", reqInfo.ip);
 			res.setHeader("X-Reason", "Internal Server Error");
 			res.setHeader('X-Original-Content-Type', fileType);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true, 500);
+			return sendUnavailable(res, 500);
 
 		}
 		const remoteFile = await fetch(url);
@@ -1688,8 +1705,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			logger.error('`getMediabyURL - Failed to fetch from remote file server || ' + req.params.filename, reqInfo.ip);
 			res.setHeader("X-Reason", "File not found");
 			res.setHeader('X-Original-Content-Type', fileType);
-			const notFoundBanner = await getNotFoundFileBanner(req.hostname, fileType);
-			return serveBuffer(req, res, notFoundBanner.buffer, notFoundBanner.type, true);
+			return sendUnavailable(res, 404);
 		}
 
 		if (fileType === "application/octet-stream") {

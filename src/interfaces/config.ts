@@ -153,6 +153,7 @@ const defaultConfig = {
 	},
 	"media" : {
 		"maxMBfilesize": 100,
+		"cdnCacheSeconds": 3600,
 		"maxInputPixels": 200000000,
 		"allowPublicUploads" : true,
 		"reports" : {

@@ -15,9 +15,8 @@ import sharp from "sharp";
 import { saveFile } from "./storage/core.js";
 import { deleteLocalFile } from "./storage/local.js";
 import { moderateFile } from "./moderation/core.js";
-import { generateVideoFromImage, getHostInfo } from "./utils.js";
+import { getHostInfo } from "./utils.js";
 import { getConfig } from "./config/core.js";
-import { getResource } from "./frontend.js";
 
 const prepareFile = async (t: MediaJob): Promise<void> =>{
 
@@ -495,28 +494,6 @@ const getFileSize = (path:string, options:FileData) :number => {
 
 }
 
-const getNotFoundFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
-
-	const notFoundPath = await getResource(domain, "media-file-not-found.webp");
-
-	if (notFoundPath == null) {
-		logger.error(`getNotFoundFileBanner - Error getting not found file banner, path is null`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-
-	try {
-		const buffer = await fs.promises.readFile(notFoundPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: 'video/mp4' };
-		} else {
-			return { buffer, type: 'image/webp' };
-		}
-	} catch (err) {
-		logger.error(`getNotFoundFileBanner - Error reading file: ${notFoundPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-};
 
 const readRangeHeader = (range : string | undefined, totalLength : number ): VideoHeaderRange => {
 
@@ -769,7 +746,6 @@ export {processFile,
 		GetFileTags,
 		getMediaDimensions, 
 		standardMediaConversion, 
-		getNotFoundFileBanner, 
 		readRangeHeader, 
 		prepareLegacMediaEvent,
 		getExtension,
@@ -777,4 +753,4 @@ export {processFile,
 		getAllowedMimeTypes,
 		extractVideoFrames, 
 		getFileUrl,
-		getMediaUrl};
+		getMediaUrl};
