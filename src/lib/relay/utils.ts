@@ -450,7 +450,11 @@ const expandBuffer = (oldBuffer: SharedArrayBuffer, newSize: number): SharedArra
   return newBuffer;
 };
 
-const encodeEvents = async (events: MetadataEvent[]): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
+// With yieldToLoop the loop gives the event loop a turn every ~25 ms. Encoding a
+// 20,000 event chunk (compression included) holds it for 8-13 s otherwise, and
+// the boot load does it once per chunk. Only for callers that own the events.
+const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = false): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
+  let slice = Date.now();
   const estimatedSize = Math.max(1 * 1024 * 1024, events.length * 2048);
   let bufferSize = estimatedSize; 
   let buffer = new SharedArrayBuffer(bufferSize);
@@ -461,6 +465,11 @@ const encodeEvents = async (events: MetadataEvent[]): Promise<{ buffer: SharedAr
   // Fixed header size is 153 bytes (for the fixed-length fields)
   for (let i = 0; i < events.length; i++) {
     let event = events[i];
+
+    if (yieldToLoop && Date.now() - slice > 25) {
+      await new Promise(resolve => setImmediate(resolve));
+      slice = Date.now();
+    }
 
     if (event.content.length > 64) {
       event = await compressEvent(event);
@@ -508,7 +517,7 @@ const encodeEvents = async (events: MetadataEvent[]): Promise<{ buffer: SharedAr
  * @param events - The array of MetadataEvent objects to encode.
  * @returns A SharedChunk object containing the encoded events and index map.
  */
-const encodeChunk = async (events: MetadataEvent[]): Promise<SharedChunk> => {
+const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false): Promise<SharedChunk> => {
   if (events.length === 0) {
     return { 
               id: crypto.randomUUID(),
@@ -520,7 +529,7 @@ const encodeChunk = async (events: MetadataEvent[]): Promise<SharedChunk> => {
             };
   }
   events.sort((a, b) => b.created_at - a.created_at);
-  const { buffer, indexMap, usedBytes } = await encodeEvents(events);
+  const { buffer, indexMap, usedBytes } = await encodeEvents(events, yieldToLoop);
   const newTimeRange = {
     max: events[0].created_at,
     min: events[events.length - 1].created_at,

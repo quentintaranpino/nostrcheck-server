@@ -104,10 +104,9 @@ const initEvents = async (): Promise<boolean> => {
           
           // Generate a new chunk and add it to the sharedDBChunks array and memoryDB map.
           t = Date.now();
-          const newChunk = await encodeChunk(batchEvents);
-          const encodeHold = Date.now() - t;
-          encodeMs += encodeHold;
-          if (encodeHold > maxHoldMs) maxHoldMs = encodeHold;
+          // The load owns these events: encoding yields to the event loop as it goes.
+          const newChunk = await encodeChunk(batchEvents, true);
+          encodeMs += Date.now() - t;
           const chunkIndex = eventStore.sharedDBChunks.length;
           eventStore.sharedDBChunks.push(newChunk);
 
