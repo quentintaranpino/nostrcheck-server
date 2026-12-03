@@ -13,6 +13,7 @@ import { cacheDeleted, isDeletedCached, isDeletedRecently } from "./deletions.js
 import { cacheVanishLookup, getCachedVanish, getLocalVanish } from "./vanish.js";
 import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, archiveUntil, buildArchiveWhere, buildTagCandidatesQuery, buildTagIdsQuery, getArchiveHint, isHex64, isTagKey, isTagWalkDone, isU32, pickDrivingTag, tagWalkLimit } from "./archivequery.js";
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
+import { registerGauge } from "../diagnostics.js";
 
 /**
  * created_at below which events live only in the DB: now minus relay.memoryDays, or 0
@@ -79,15 +80,21 @@ const initEvents = async (): Promise<boolean> => {
   let offset = 0;
 
   (async function loadBatch() {
+    // Timing of the load, logged at the end: where a slow boot spends its time
+    // (DB query, encoding, indexing) and the longest stretch the event loop was held.
+    const started = Date.now();
+    let dbMs = 0, encodeMs = 0, indexMs = 0, maxHoldMs = 0;
     try {
       let lastCreatedAt: number | null = null;
       let lastId: string | null = null;
       while (true) {
         logger.debug(`initEvents - Loaded ${eventIndex.size} events from DB (offset: ${offset})`);
+        let t = Date.now();
         const loadedEvents = await getEventsDB(lastCreatedAt, lastId, CHUNK_SIZE, eventStore.memoryHorizon);
+        dbMs += Date.now() - t;
         if (loadedEvents.length === 0 ) {
           eventStore.relayEventsLoaded = true;
-          logger.info(`initEvents - Finished loading ${eventIndex.size} events in ${eventStore.sharedDBChunks.length} chunks from DB`);
+          logger.warn(`initEvents - Loaded ${eventIndex.size} events in ${eventStore.sharedDBChunks.length} chunks in ${Math.round((Date.now() - started) / 1000)}s | db ${Math.round(dbMs / 1000)}s, encode ${Math.round(encodeMs / 1000)}s, index ${Math.round(indexMs / 1000)}s, longest hold ${maxHoldMs}ms`);
           break;
         } else {
           const batchEvents: MetadataEvent[] = [];
@@ -96,7 +103,11 @@ const initEvents = async (): Promise<boolean> => {
           }
           
           // Generate a new chunk and add it to the sharedDBChunks array and memoryDB map.
+          t = Date.now();
           const newChunk = await encodeChunk(batchEvents);
+          const encodeHold = Date.now() - t;
+          encodeMs += encodeHold;
+          if (encodeHold > maxHoldMs) maxHoldMs = encodeHold;
           const chunkIndex = eventStore.sharedDBChunks.length;
           eventStore.sharedDBChunks.push(newChunk);
 
@@ -105,8 +116,17 @@ const initEvents = async (): Promise<boolean> => {
             newChunk.isActive = true;
           }
 
-          // Add the events to the eventIndex map.
+          // Add the events to the eventIndex map, giving the event loop a turn
+          // every 2,000 events so requests are served while the relay loads.
+          t = Date.now();
+          let slice = Date.now();
           for (let i = 0; i < batchEvents.length; i++) {
+            if (i > 0 && i % 2000 == 0) {
+              const hold = Date.now() - slice;
+              if (hold > maxHoldMs) maxHoldMs = hold;
+              await new Promise(resolve => setImmediate(resolve));
+              slice = Date.now();
+            }
             const event = batchEvents[i];
             const expirationTag = event.tags.find(tag => tag[0] === "expiration");
             const expiration = expirationTag ? Number(expirationTag[1]) : undefined;
@@ -132,6 +152,7 @@ const initEvents = async (): Promise<boolean> => {
             }
           }
 
+          indexMs += Date.now() - t;
           offset += CHUNK_SIZE;
           const tail = loadedEvents[loadedEvents.length - 1];
           lastCreatedAt = tail.created_at;
@@ -901,5 +922,17 @@ const deleteEvents = async (eventsInput: MetadataEvent | MetadataEvent[], delete
 
   return affectedCount;
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.events", () => eventStore.eventIndex.size);
+registerGauge("relay.chunks", () => eventStore.sharedDBChunks.length);
+registerGauge("relay.chunkMB", () => eventStore.sharedDBChunks.reduce((sum, c) => sum + (c.buffer?.byteLength || 0), 0) / 1048576);
+registerGauge("relay.pending", () => eventStore.pending.size);
+registerGauge("relay.pendingDelete", () => eventStore.pendingDelete.size);
+registerGauge("relay.pendingArchive", () => eventStore.pendingArchive.size);
+registerGauge("relay.globalIds", () => eventStore.globalIds.size);
+registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
+registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
+registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
 export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds };

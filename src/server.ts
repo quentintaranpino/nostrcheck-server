@@ -38,6 +38,10 @@ const startServer = async () => {
     const { loadAPIs } = await import("./routes/routes.js");
     await loadAPIs(app, server);
 
+    // Memory and event loop stats in the log (logger.memoryLogSeconds).
+    const { startDiagnostics } = await import("./lib/diagnostics.js");
+    startDiagnostics();
+
     // Audit notification sweeper. After the database is up, so the first pass
     // can requeue whatever the previous run left pending.
     const { initAudit } = await import("./lib/audit/core.js");

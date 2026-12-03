@@ -14,6 +14,7 @@ const workersDir = path.resolve('./dist/lib/relay/workers');
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { _getEvents } from "./workers/getEvents.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
+import { registerGauge } from "../diagnostics.js";
   
 const relayWorker = async (task: RelayJob): Promise<unknown> => {
   try {
@@ -463,5 +464,9 @@ const recicleWorkers = async () => {
 setInterval(async () => {
   recicleWorkers();
 }, 5 * 60 * 1000); // 5 minutes
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.tasksLight", () => pendingLightTasks.size);
+registerGauge("relay.tasksHeavy", () => pendingHeavyTasks.size);
 
 export { getRelayQueueLength, enqueueRelayTask, relayWorkers, getEvents, getRelayLightWorkerLength, getRelayHeavyWorkerLength, getPendingLightTasks, getPendingHeavyTasks };  

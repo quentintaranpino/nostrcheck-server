@@ -1,3 +1,4 @@
+import { registerGauge } from "../diagnostics.js";
 // NIP-62: created_at of the newest request to vanish of a pubkey. Events up to it are refused.
 
 // Requests accepted by this process: kept for good, they may not be in the DB yet.
@@ -55,5 +56,9 @@ const cacheVanishLookup = (pubkey: string, until: number, tenantid?: number, now
   lookups.delete(key);
   lookups.set(key, { until, expires: now + LOOKUP_TTL_MS });
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.vanished", () => vanished.size);
+registerGauge("relay.vanishLookups", () => lookups.size);
 
 export { rememberVanish, getCachedVanish, cacheVanishLookup, getLocalVanish };

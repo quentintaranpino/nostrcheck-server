@@ -1,5 +1,6 @@
 import { dbMultiSelect } from "../database/core.js";
 import { logger } from "../logger.js";
+import { registerGauge } from "../diagnostics.js";
 
 // Bans the relay applies when serving: events from banned pubkeys and banned events stay out of
 // REQ results and live subscriptions without being deleted, so an unban brings them back.
@@ -46,5 +47,9 @@ const setRelayEventBan = (id: string, banned: boolean): void => {
 
 await refreshRelayBans();
 setInterval(refreshRelayBans, 60 * 1000).unref();
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.bannedPubkeys", () => bannedPubkeys.size);
+registerGauge("relay.bannedEvents", () => bannedEventIds.size);
 
 export { refreshRelayBans, isRelayHidden, setRelayPubkeyBan, setRelayEventBan };

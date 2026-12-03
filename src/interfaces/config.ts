@@ -206,7 +206,8 @@ const defaultConfig = {
 		"size": "50M", 
 		"interval": "60d",
 		"compression": "gzip",
-		"logPath": "logs/"
+		"logPath": "logs/",
+		"memoryLogSeconds": 300
 	},
 	"session" : {
 		"secret": "",

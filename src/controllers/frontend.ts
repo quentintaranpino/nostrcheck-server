@@ -19,6 +19,7 @@ import { sitemapPages } from "../interfaces/frontend.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
 import { supported_nips } from "../interfaces/nostr.js";
+import { registerGauge } from "../lib/diagnostics.js";
 
 // One loader per key at a time. Stale values keep being served for staleFactor x ttl
 // while a single background refresh runs, so a slow query never blocks a request
@@ -1250,6 +1251,9 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
 
     return res.json(result);
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("home.inflight", () => homeFeedInflight.size);
 
 export {loadDashboardPage, 
         loadSettingsPage, 

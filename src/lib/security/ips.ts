@@ -12,6 +12,7 @@ import { IpInfo } from "../../interfaces/security.js";
 import { getDomainId } from "./domain.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
+import { registerGauge } from "../diagnostics.js";
 
 const ipUpdateBatch = new Map<string, { dbid: string; firstseen: number; lastseen: number; reqcountIncrement: number }>();
 const redisCore = await initRedis(0, false);
@@ -505,5 +506,8 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 	const now = Math.floor(Date.now() / 1000);
 	return await dbInsert("ips", ["ip", "firstseen", "lastseen", "comments"], [ip, now, now, comment]);
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("ips.batch", () => ipUpdateBatch.size);
 
 export { getClientInfo, isIpAllowed, addIpInfraction, getIpRowId };

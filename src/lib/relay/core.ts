@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import { logger } from "../logger.js";
 import { ExtendedWebSocket, MetadataEvent, WSConnectionBucket } from "../../interfaces/relay.js";
 import { getConfig } from "../config/core.js";
+import { registerGauge } from "../diagnostics.js";
 
 const subscriptions: Map<ExtendedWebSocket, Map<string, (event: MetadataEvent) => void>> = new Map();
 
@@ -149,5 +150,10 @@ setInterval(() => {
   const cutoff = Date.now() - 10 * 60 * 1000;
   for (const [k, v] of buckets) if (v.lastSeen < cutoff) buckets.delete(k);
 }, 5 * 60 * 1000);
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.sockets", () => subscriptions.size);
+registerGauge("relay.subs", () => { let n = 0; for (const subs of subscriptions.values()) n += subs.size; return n; });
+registerGauge("relay.rateBuckets", () => buckets.size);
 
 export {subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate};

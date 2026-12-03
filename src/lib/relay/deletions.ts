@@ -1,5 +1,6 @@
 import { eventStore, MetadataEvent } from "../../interfaces/relay.js";
 import { getDeletionTargets, getEventAddress } from "../nostr/NIP09.js";
+import { registerGauge } from "../diagnostics.js";
 
 // NIP-09 deletions accepted but maybe not in the DB yet (the flush runs every minute), keyed
 // by "pubkey:target". Older ones are found in the DB, so this map stays small.
@@ -87,5 +88,9 @@ const cacheDeleted = (id: string, tenantid?: number, now: number = Date.now()) =
   }
   deletedCache.set(deletedCacheKey(id, tenantid), now + DELETED_CACHE_TTL_MS);
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.recentDeletions", () => recentDeletions.size);
+registerGauge("relay.deletedCache", () => deletedCache.size);
 
 export { rememberDeletion, isDeletedRecently, isDeletedCached, cacheDeleted };
