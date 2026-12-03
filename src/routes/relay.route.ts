@@ -1,9 +1,9 @@
 import express, { Application} from "express";
 import { getRelayStatus, handleWebSocketMessage } from "../controllers/relay.js";
-import { WebSocketServer, RawData } from "ws";
+import WebSocket, { WebSocketServer, RawData } from "ws";
 import { IncomingMessage } from "http";
 import { logger } from "../lib/logger.js";
-import { removeAllSubscriptions } from "../lib/relay/core.js";
+import { removeAllSubscriptions, subscriptions } from "../lib/relay/core.js";
 import { Server } from "http";
 import { limiter } from "../lib/security/core.js";
 import { NIP11Data } from "../controllers/nostr.js";
@@ -146,6 +146,10 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
         extendedWs.ping();
       }
     });
+    // Safety net: subscriptions of sockets that are already gone
+    for (const socket of subscriptions.keys()) {
+      if (socket.readyState === WebSocket.CLOSED) subscriptions.delete(socket);
+    }
   }, 60 * 1000); // 1 minute
 
 };
