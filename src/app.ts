@@ -18,7 +18,7 @@ const app = express();
 app.set('trust proxy', 1); 
 app.set("view engine", "ejs")
 app.set('views','./src/pages/');
-app.set("view cache", false);
+app.set("view cache", false); // server.ts turns it on in production
 app.locals.cache = false;   
 app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;

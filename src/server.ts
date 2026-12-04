@@ -28,6 +28,11 @@ const startServer = async () => {
 
     // Start server
     const { getConfig } = await import("./lib/config/core.js");
+    // Compiled EJS templates are kept in production; elsewhere every render
+    // reads them again, so template edits show without a restart.
+    const cacheViews = getConfig(null, ["environment"]) == "production";
+    app.set("view cache", cacheViews);
+    app.locals.cache = cacheViews;
     // server.listenHost empty keeps Node's default (every interface). The
     // installer sets 127.0.0.1 so only the reverse proxy reaches the app.
     const listenPort = getConfig(null, ["server", "port"]);
