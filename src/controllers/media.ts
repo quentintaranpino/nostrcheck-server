@@ -1514,7 +1514,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			const isBlossomLookup = !req.params.pubkey && /^[a-f0-9]{64}/i.test(req.params.filename || "");
 			if (isBlossomLookup) {
 				res.setHeader("X-Reason", "Blob not found");
-				return res.status(404).send({"status": "error", "message": "Blob not found"});
+				return sendUnavailable(res, 404);
 			}
 			res.setHeader("X-Reason", "File not found");
 			res.setHeader('X-Original-Content-Type', "image/webp");

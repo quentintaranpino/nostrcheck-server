@@ -262,12 +262,31 @@ const undoCascade = async (mediaId: number, actor: string): Promise<{ lifted: nu
 
 	// The files this cascade switched off, from its own audit rows. Files of a
 	// pubkey that kept its ban stay off.
-	const audits = (await dbMultiSelect(["originid", "pubkey", "reason"], "auditlog",
+	const audits = (await dbMultiSelect(["originid", "pubkey", "filehash", "reason"], "auditlog",
 		`eventtype = 'deactivated' AND origintable = 'mediafiles' AND reason LIKE ${like}`, [], false))
 		.filter(row => String(row.reason || "").startsWith(prefix) && !keptPubkeys.has(String(row.pubkey || "")));
 	let reactivated = 0;
-	for (const id of new Set(audits.map(row => Number(row.originid)))) {
-		if (await dbUpdate("mediafiles", { active: "1" }, ["id", "active"], [id, "0"])) reactivated++;
+	const seen = new Set<number>();
+	for (const row of audits) {
+		const id = Number(row.originid);
+		if (seen.has(id)) continue;
+		seen.add(id);
+		if (!await dbUpdate("mediafiles", { active: "1" }, ["id", "active"], [id, "0"])) continue;
+		reactivated++;
+		await logAuditEvent({
+			eventtype: "activated",
+			origintable: "mediafiles",
+			originid: id,
+			actor: actor,
+			source: "admin",
+			pubkey: String(row.pubkey || ""),
+			filehash: String(row.filehash || ""),
+			previous_value: 0,
+			new_value: 1,
+			action: "released from ban cascade",
+			reason: `Cascade from banned media ${mediaId} undone`,
+			details: { cascadeFrom: mediaId },
+		});
 	}
 
 	logger.info(`undoCascade - media ${mediaId} | lifted: ${lifted} | kept: ${kept} | reactivated: ${reactivated}`);
