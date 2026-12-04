@@ -1,9 +1,16 @@
 import { ConnectionOptions, createPool, Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
+import { registerGauge } from "../diagnostics.js";
 
 let pool: Pool | undefined;
 let retry: number = 0;
+
+// Pool usage for the memstats line: a full pool (free 0, queue > 0) stalls every request that queries.
+const corePool = (): any => (pool as any)?.pool;
+registerGauge("db.all", () => corePool()?._allConnections?.length ?? 0);
+registerGauge("db.free", () => corePool()?._freeConnections?.length ?? 0);
+registerGauge("db.queue", () => corePool()?._connectionQueue?.length ?? 0);
 
 const connOptions : ConnectionOptions = {
 	host: process.env.DATABASE_HOST || getConfig(null, ["database", "host"]),

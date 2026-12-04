@@ -1,5 +1,6 @@
 import cors from "cors";
 import express from "express";
+import { registerGauge } from "./lib/diagnostics.js";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 
@@ -21,6 +22,16 @@ app.set("view cache", false);
 app.locals.cache = false;   
 app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
+
+// Requests still waiting for an answer and the age of the oldest, for the memstats line.
+const openRequests = new Map<object, number>();
+registerGauge("http.open", () => openRequests.size);
+registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
+app.use((req, res, next) => {
+	openRequests.set(req, Date.now());
+	res.once("close", () => openRequests.delete(req));
+	next();
+});
 
 // Client bundle: every file name carries a content hash, so it can be cached
 // forever. A miss ends here instead of walking the whole router.
