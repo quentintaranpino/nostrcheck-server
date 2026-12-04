@@ -1,6 +1,8 @@
-/* Profile page (/profile, /u/:who): a banner with the person over it, what
-   they say about themselves, then their notes, files, relays and, for the
-   owner, the editor. Loaded only by profile.ejs; behaviors/profile.ts fills it. */
+/* Public profile (/u/:who): a banner with the person over it, what they say
+   about themselves, then their notes, files and relays. Loaded only by
+   profile.ejs; behaviors/profile.ts fills it. The owner's tools are on
+   /account (account.css). */
+@import "./components/relay-list.css";
 .nc-pf { padding-top: var(--space-5); }
 
 /* ── Head ──────────────────────────────────────────────────── */
@@ -64,7 +66,8 @@
 	color: var(--ink-muted);
 }
 .nc-pf-links a { color: var(--ink); }
-.nc-pf-ln a { color: var(--line-pay); }
+/* Ink text; the pay line is its underline (line colours are strokes, never text). */
+.nc-pf-ln a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-pay); text-decoration-thickness: 2px; text-underline-offset: 4px; }
 
 .nc-pf-stats {
 	display: flex;
@@ -135,118 +138,6 @@
 .nc-pf-note-text.is-empty { color: var(--ink-muted); }
 .nc-pf-note-meta { grid-column: 1; display: flex; gap: var(--space-3); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 
-/* ── Files (owner) ─────────────────────────────────────────── */
-.nc-pf-files-bar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
-.nc-pf-seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
-.nc-pf-seg button { padding: var(--space-2) var(--space-4); border: 0; background: none; color: var(--ink-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
-.nc-pf-seg button + button { border-left: 1px solid var(--border); }
-.nc-pf-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); }
-.nc-pf-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.nc-pf-table th { padding: var(--space-2); text-align: left; font-weight: 500; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
-.nc-pf-table td { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
-.nc-pf-table tr[data-hidden] .nc-pf-thumb img { opacity: 0.45; }
-.nc-pf-thumb { width: 3.5rem; }
-.nc-pf-thumb-btn {
-	display: grid;
-	place-items: center;
-	width: 3rem;
-	height: 3rem;
-	padding: 0;
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-sm);
-	background: var(--surface);
-	color: var(--ink-muted);
-	font-size: var(--text-xs);
-	overflow: hidden;
-	cursor: zoom-in;
-}
-.nc-pf-thumb-btn img { width: 100%; height: 100%; object-fit: cover; }
-.nc-pf-fname { max-width: 0; width: 100%; }
-.nc-pf-fname a { color: var(--ink); margin-right: var(--space-2); }
-.nc-pf-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
-.nc-pf-badge { display: inline-block; padding: 0 var(--space-2); margin-right: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); color: var(--ink-muted); }
-.nc-pf-badge-pay { color: var(--line-pay); border-color: var(--line-pay); text-decoration: none; }
-.nc-pf-actions-cell { white-space: nowrap; text-align: right; }
-.nc-pf-act {
-	min-height: 32px;
-	padding: 0 var(--space-2);
-	border: 0;
-	border-radius: var(--radius-sm);
-	background: none;
-	color: var(--ink-muted);
-	font: inherit;
-	font-size: var(--text-sm);
-	cursor: pointer;
-}
-.nc-pf-act:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
-.nc-pf-act-danger:hover:not(:disabled), .nc-pf-act-danger[data-confirm] { color: var(--danger); }
-
-/* ── Relays ────────────────────────────────────────────────── */
-.nc-pf-relay-add { display: flex; gap: var(--space-2); max-width: 36rem; margin-bottom: var(--space-4); }
-.nc-pf-relay-add input, .nc-pf-field input:not([type="checkbox"]), .nc-pf-field textarea {
-	flex: 1;
-	min-width: 0;
-	min-height: 40px;
-	padding: var(--space-2) var(--space-3);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	background: var(--surface);
-	color: var(--ink);
-	font: inherit;
-}
-.nc-pf-relay-add input:focus-visible, .nc-pf-field input:not([type="checkbox"]):focus-visible, .nc-pf-field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.nc-pf-relays { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--space-3); }
-.nc-pf-relay {
-	display: grid;
-	gap: var(--space-2);
-	align-content: start;
-	padding: var(--space-3) var(--space-4);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-md);
-	border-top: 2px solid var(--line-relay);
-}
-.nc-pf-relay[data-removed] { opacity: 0.5; border-top-color: var(--border-subtle); }
-.nc-pf-relay[data-removed] .nc-pf-relay-name { text-decoration: line-through; }
-.nc-pf-relay-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.nc-pf-relay-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nc-pf-relay-ping { font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.nc-pf-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--ink-muted); }
-.nc-pf-dot[data-state="fast"] { background: var(--success); }
-.nc-pf-dot[data-state="slow"] { background: var(--warning); }
-.nc-pf-dot[data-state="down"] { background: var(--danger); }
-.nc-pf-relay-flags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.nc-pf-flag {
-	padding: 0 var(--space-2);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-sm);
-	background: none;
-	color: var(--ink-muted);
-	font: inherit;
-	font-size: var(--text-xs);
-	line-height: 1.8;
-}
-button.nc-pf-flag { cursor: pointer; }
-.nc-pf-flag[aria-pressed="true"], span.nc-pf-flag { color: var(--ink); border-color: var(--line-relay); }
-.nc-pf-flag:disabled { cursor: default; }
-.nc-pf-relay-desc { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.nc-pf-relay-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; }
-.nc-pf-relay-url { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--text-xs); cursor: copy; overflow-wrap: anywhere; text-align: left; }
-.nc-pf-relay-url:hover { color: var(--ink); }
-.nc-pf-relay-nips { font-size: var(--text-xs); color: var(--ink-muted); }
-
-/* ── Settings (owner) ──────────────────────────────────────── */
-.nc-pf-form { display: grid; gap: var(--space-4); max-width: 38rem; }
-.nc-pf-form-lede { margin: 0; color: var(--ink-muted); max-width: 56ch; line-height: var(--leading-normal); }
-.nc-pf-field { display: grid; gap: var(--space-1); }
-.nc-pf-field > label:first-child { font-size: var(--text-sm); font-weight: 500; }
-.nc-pf-field textarea { resize: vertical; min-height: 6rem; line-height: var(--leading-normal); }
-.nc-pf-input-row { display: flex; gap: var(--space-2); }
-.nc-pf-check { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); cursor: pointer; }
-.nc-pf-check input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
-.nc-pf-hint { margin: 0; font-size: 0.75rem; opacity: 0.85; color: var(--ink-muted); }
-.nc-pf-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-4); }
-.nc-pf-save-state { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
-
 /* ── QR ────────────────────────────────────────────────────── */
 .nc-pf-qr-dialog { width: min(100vw - 2rem, 22rem); text-align: center; }
 .nc-pf-qr-box { padding: var(--space-3); border-radius: var(--radius-md); background: #fff; }
@@ -257,6 +148,5 @@ button.nc-pf-flag { cursor: pointer; }
 	.nc-pf-id { grid-template-columns: auto minmax(0, 1fr); padding: 0 var(--space-3); column-gap: var(--space-4); }
 	.nc-pf-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: var(--space-3); }
 	.nc-pf-about, .nc-pf-links, .nc-pf-stats { margin-inline: var(--space-3); }
-	.nc-pf-col-hide { display: none; }
 	.nc-pf-banner { aspect-ratio: 5 / 2; }
 }

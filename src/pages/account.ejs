@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account, the signed-in key's home: what this server holds for it.
+	// Rendered by loadAccountPage (controllers/account.ts) with the summary in
+	// locals.account; behaviors/account.ts runs the Lightning form, the latest
+	// files, the name and picture from Nostr, and the Nostr profile editor.
+	const acct = locals.account || {};
+	const addresses = Array.isArray(acct.addresses) ? acct.addresses : [];
+	const storage = acct.storage || { bytes: 0, files: 0, quota: null };
+	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const npub = String(acct.npub || '');
+	const shortNpub = npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : '';
+	const first = addresses[0];
+	const sats = (n) => Number(n || 0).toLocaleString('en') + ' sats';
+	const bytes = (n) => {
+		n = Number(n || 0);
+		if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+		if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+		if (n >= 1024) return Math.round(n / 1024) + ' KB';
+		return n + ' B';
+	};
+	const day = (s) => s ? new Date(s * 1000).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+	const quotaPct = storage.quota ? Math.min(100, Math.round(storage.bytes / storage.quota * 100)) : 0;
+	const lightningOn = acct.lightning && acct.lightning.enabled && addresses.length > 0;
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/nav', { active: 'account', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-acct" data-width="wide" data-account
+			data-pubkey="<%= acct.pubkey %>"
+			data-npub="<%= npub %>"
+			data-addresses="<%= JSON.stringify(addresses.map(a => a.username + '@' + a.domain)) %>"
+			data-server-relay="<%= hasModule('relay') ? 'wss://' + locals.serverHost + '/relay' : '' %>">
+
+			<header class="nc-acct-id">
+				<span class="nc-person-avatar nc-acct-avatar" data-acct-avatar aria-hidden="true">
+					<span class="nc-person-initial"><%= (first ? first.username : '?').slice(0, 1).toUpperCase() %></span>
+				</span>
+				<div class="nc-acct-names">
+					<h1 data-acct-name><%= first ? first.username : 'Your account' %></h1>
+					<p class="nc-acct-key">
+						<button type="button" class="nc-acct-npub nc-mono" data-copy="<%= npub %>" title="Copy your npub"><%= shortNpub %></button>
+						<% if (first) { %><a href="/u/<%= encodeURIComponent(first.username) %>">View public profile</a><% } %>
+					</p>
+				</div>
+			</header>
+
+			<div class="nc-acct-grid">
+				<div class="nc-acct-col">
+
+					<section class="nc-acct-section" aria-labelledby="acct-addresses">
+						<div class="nc-acct-head">
+							<h2 id="acct-addresses">Your addresses</h2>
+							<% if (addresses.length && hasModule('register')) { %><a class="nc-acct-more" href="/register">Register another</a><% } %>
+						</div>
+						<% if (addresses.length) { -%>
+						<ul class="nc-acct-addrs">
+							<% for (const a of addresses) { const full = a.username + '@' + a.domain; -%>
+							<li class="nc-acct-addr">
+								<div class="nc-acct-addr-main">
+									<span class="nc-acct-addr-name"><%= full %></span>
+									<span class="nc-acct-addr-meta">
+										<span class="nc-acct-tag" data-state="<%= a.active ? 'ok' : 'wait' %>"><%= a.active ? 'Active' : 'Pending' %></span>
+										<% if (a.current) { %><span class="nc-acct-tag">This site</span><% } %>
+										<% if (a.registered) { %><span>Since <time datetime="<%= new Date(a.registered * 1000).toISOString() %>"><%= day(a.registered) %></time></span><% } %>
+										<% if (acct.payments && a.balance) { %><span class="nc-acct-num"<% if (a.balance < 0) { %> data-state="owed"<% } %>><%= a.balance < 0 ? sats(-a.balance) + ' owed' : sats(a.balance) %></span><% } %>
+									</span>
+								</div>
+								<button type="button" class="nc-button nc-button-small" data-copy="<%= full %>" aria-label="Copy <%= full %>">Copy</button>
+							</li>
+							<% } -%>
+						</ul>
+						<% if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is paid or confirmed. Until then clients can't verify it.</p><% } %>
+						<% } else { -%>
+						<div class="nc-acct-empty">
+							<p>No address on this key yet. An address like <span class="nc-mono">you@<%= locals.serverHost %></span> lets Nostr clients show who you are and lets people pay you over Lightning.</p>
+							<% if (hasModule('register')) { %><a class="nc-button nc-button-primary" href="/register">Get an address</a><% } %>
+						</div>
+						<% } -%>
+					</section>
+
+					<% if (lightningOn) { -%>
+					<section class="nc-acct-section" aria-labelledby="acct-lightning" data-acct-lightning>
+						<div class="nc-acct-head"><h2 id="acct-lightning">Lightning payments</h2></div>
+						<p class="nc-acct-lede">Sats sent to <strong><%= addresses.length == 1 ? addresses[0].username + '@' + addresses[0].domain : 'any of your addresses' %></strong> are forwarded to your own Lightning address. Saved on this server; nothing is published to Nostr.</p>
+						<form class="nc-acct-ln" data-acct-ln-form novalidate>
+							<label class="nc-field-label" for="acct-ln">Forward to</label>
+							<div class="nc-acct-ln-row">
+								<input id="acct-ln" class="nc-input nc-mono" name="lightning" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder="you@walletofsatoshi.com" value="<%= acct.lightning.redirect %>" data-saved="<%= acct.lightning.redirect %>">
+								<button type="submit" class="nc-button nc-button-primary" data-acct-ln-save>Save</button>
+								<button type="button" class="nc-button" data-acct-ln-remove<% if (!acct.lightning.redirect) { %> hidden<% } %>>Stop forwarding</button>
+							</div>
+							<p class="nc-field-hint" data-acct-ln-state aria-live="polite"><%= acct.lightning.redirect ? 'Forwarding is on.' : 'Forwarding is off: payments to your address here have nowhere to go.' %></p>
+						</form>
+					</section>
+					<% } -%>
+
+				</div>
+				<div class="nc-acct-col">
+
+					<% if (hasModule('media')) { -%>
+					<section class="nc-acct-section" aria-labelledby="acct-storage" data-acct-storage>
+						<div class="nc-acct-head">
+							<h2 id="acct-storage">Storage</h2>
+							<% if (storage.files) { %><a class="nc-acct-more" href="/account/files">All files</a><% } %>
+						</div>
+						<p class="nc-acct-usage">
+							<span class="nc-acct-usage-num"><%= bytes(storage.bytes) %></span>
+							<span class="nc-acct-usage-of"><% if (storage.quota) { %>of <%= bytes(storage.quota) %> <% } %>in <%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %></span>
+						</p>
+						<% if (storage.quota) { -%>
+						<div class="nc-acct-meter" role="meter" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= quotaPct %>" data-state="<%= quotaPct >= 100 ? 'full' : quotaPct >= 80 ? 'near' : 'ok' %>"><span style="inline-size: <%= quotaPct %>%"></span></div>
+						<% } -%>
+						<% if (storage.files) { -%>
+						<ul class="nc-acct-thumbs" data-acct-thumbs aria-label="Latest files"></ul>
+						<% } else { -%>
+						<p class="nc-acct-note">Nothing uploaded with this key yet. Files you upload here, or from a Nostr client using this server, show up here.</p>
+						<% } -%>
+						<div class="nc-acct-actions">
+							<% if (storage.files) { %><a class="nc-button nc-button-primary" href="/account/files">Manage files</a><% } %>
+							<a class="nc-button" href="/media">Upload</a>
+						</div>
+					</section>
+					<% } -%>
+
+					<% if (acct.payments) { -%>
+					<section class="nc-acct-section" aria-labelledby="acct-balance">
+						<div class="nc-acct-head"><h2 id="acct-balance">Balance</h2></div>
+						<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-state="<%= acct.balance < 0 ? 'owed' : 'ok' %>"><%= sats(acct.balance) %></span></p>
+						<p class="nc-acct-note">Credit on this server, kept per address. When there is enough of it, it pays for what the server charges, such as paid uploads, instead of an invoice. <% if (acct.balance < 0) { %>A negative balance is an amount still owed.<% } %></p>
+					</section>
+					<% } -%>
+
+				</div>
+			</div>
+
+			<details class="nc-acct-nostr" data-acct-nostr>
+				<summary>
+					<span class="nc-acct-nostr-title">Your Nostr profile</span>
+					<span class="nc-acct-nostr-sub">Name, picture, banner, about, links and relays. Lives on Nostr, not on this server.</span>
+				</summary>
+				<div class="nc-acct-nostr-body">
+					<p class="nc-acct-warn">Publishing signs a new profile with your key and sends it to your relays, so every Nostr client shows it. Only the fields you change are replaced.</p>
+					<p class="nc-acct-signer" data-acct-signer aria-live="polite"></p>
+					<div class="nc-field" data-acct-nsec-row hidden>
+						<label for="acct-nsec">Private key (nsec)</label>
+						<input id="acct-nsec" class="nc-input nc-mono" type="password" autocomplete="off" spellcheck="false" placeholder="nsec1…">
+						<p class="nc-field-hint">Signs here, in this page, and is never sent anywhere. A browser extension (NIP-07) is safer.</p>
+					</div>
+
+					<form class="nc-acct-form" data-pf-form novalidate>
+						<div class="nc-acct-form-grid">
+							<div class="nc-field"><label for="pf-display">Display name</label><input id="pf-display" class="nc-input" name="display_name" type="text" autocomplete="off"></div>
+							<div class="nc-field"><label for="pf-name">Username</label><input id="pf-name" class="nc-input" name="name" type="text" autocomplete="off"></div>
+						</div>
+						<div class="nc-field">
+							<label for="pf-picture">Picture</label>
+							<div class="nc-acct-input-row"><input id="pf-picture" class="nc-input" name="picture" type="url" placeholder="https://"><button type="button" class="nc-button" data-pf-upload="picture">Upload</button></div>
+						</div>
+						<div class="nc-field">
+							<label for="pf-banner">Banner</label>
+							<div class="nc-acct-input-row"><input id="pf-banner" class="nc-input" name="banner" type="url" placeholder="https://"><button type="button" class="nc-button" data-pf-upload="banner">Upload</button></div>
+						</div>
+						<input type="file" accept="image/*,video/*" hidden data-pf-file>
+						<div class="nc-acct-form-grid">
+							<div class="nc-field">
+								<label for="pf-nip05">Nostr address (NIP-05)</label>
+								<input id="pf-nip05" class="nc-input nc-mono" name="nip05" type="text" autocomplete="off" spellcheck="false">
+								<button type="button" class="nc-linkbutton nc-acct-suggest" data-pf-nip05-suggest hidden></button>
+							</div>
+							<div class="nc-field">
+								<label for="pf-lud16">Lightning address (lud16)</label>
+								<input id="pf-lud16" class="nc-input nc-mono" name="lud16" type="text" autocomplete="off" spellcheck="false">
+								<p class="nc-field-hint">Where clients send zaps.<% if (lightningOn) { %> Your address here can forward them: see Lightning payments above.<% } %></p>
+							</div>
+						</div>
+						<div class="nc-field"><label for="pf-website">Website</label><input id="pf-website" class="nc-input" name="website" type="url" placeholder="https://"></div>
+						<div class="nc-field"><label for="pf-about">About</label><textarea id="pf-about" class="nc-input nc-acct-textarea" name="about" rows="4"></textarea></div>
+						<div class="nc-acct-save">
+							<button type="submit" class="nc-button nc-button-primary" data-pf-save>Publish profile</button>
+							<p class="nc-acct-save-state" data-pf-save-state aria-live="polite"></p>
+						</div>
+					</form>
+
+					<details class="nc-acct-adv" data-acct-relays>
+						<summary>Advanced: your relay list</summary>
+						<p class="nc-acct-note">The relays clients read your notes from and send your messages to (NIP-65 and NIP-17 inbox). Publishing replaces both lists.</p>
+						<form class="nc-acct-relay-add" data-rl-add>
+							<label class="nc-sr" for="acct-relay-url">Relay address</label>
+							<input id="acct-relay-url" class="nc-input nc-mono" type="text" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" required>
+							<button type="submit" class="nc-button">Add relay</button>
+						</form>
+						<ul class="nc-rl-list" data-rl-list></ul>
+						<p class="nc-acct-note" data-rl-state aria-live="polite"></p>
+						<div class="nc-acct-save">
+							<button type="button" class="nc-button nc-button-primary" data-rl-save>Publish relay list</button>
+							<p class="nc-acct-save-state" data-rl-save-state aria-live="polite"></p>
+						</div>
+					</details>
+				</div>
+			</details>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
+</html>

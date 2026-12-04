@@ -107,7 +107,7 @@
 .nc-up-resize input:disabled + span { color: var(--ink-muted); }
 .nc-up-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .nc-up-price[data-state="free"] { color: var(--success); }
-.nc-up-price[data-state="due"] { color: var(--line-pay); }
+.nc-up-price[data-state="due"] { color: var(--warning); }
 .nc-up-price[data-state="paid"] { color: var(--success); }
 .nc-up-price[data-state="failed"] { color: var(--danger); }
 .nc-up-price .nc-button { margin-left: var(--space-2); }

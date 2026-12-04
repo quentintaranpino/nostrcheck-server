@@ -31,7 +31,7 @@ const busy = async (button: HTMLButtonElement | null, label: string, work: () =>
 };
 
 // Where to go after signing in: the ?next= page the server sent us here from,
-// else the page the visitor came from on this site, else the profile. Only
+// else the page the visitor came from on this site, else the account page. Only
 // same-site paths, so the link can't send anyone elsewhere.
 const isAuthPage = (path: string): boolean => /^\/(api\/v2\/)?(login|register|logout)(\/|\?|#|$)/.test(path);
 const sameSitePath = (path: string | null): string | null => {
@@ -46,9 +46,9 @@ const afterLoginPage = (): string => {
 	if (next) return next;
 	try {
 		const ref = new URL(document.referrer);
-		if (ref.origin == location.origin) return sameSitePath(ref.pathname + ref.search + ref.hash) ?? '/profile';
+		if (ref.origin == location.origin) return sameSitePath(ref.pathname + ref.search + ref.hash) ?? '/account';
 	} catch { /* no referrer */ }
-	return '/profile';
+	return '/account';
 };
 
 // ── Sign in ────────────────────────────────────────────────────

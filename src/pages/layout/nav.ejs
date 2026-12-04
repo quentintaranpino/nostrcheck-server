@@ -56,7 +56,7 @@
 					<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#user"/></svg>
 				</summary>
 				<div class="nc-nav-menu">
-					<a href="/profile">Profile</a>
+					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>
 					<% if (isAdmin) { -%>
 					<a href="/dashboard">Dashboard</a>
 					<a href="/settings">Settings</a>
@@ -80,7 +80,7 @@
 					<a href="/login">Login</a>
 					<% if (hasModule("register")) { %><a href="/register">Register</a><% } %>
 					<% } else { -%>
-					<a href="/profile">Profile</a>
+					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>
 					<% if (isAdmin) { -%>
 					<a href="/dashboard">Dashboard</a>
 					<a href="/settings">Settings</a>

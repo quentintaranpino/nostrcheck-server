@@ -1,34 +1,30 @@
 <!doctype html>
 <html lang="en">
 <%
-	// Rendered by loadProfilePage (controllers/frontend.ts) for /profile (your
-	// own) and /u/:who (anyone registered here). The server knows the key, the
-	// addresses registered here and the file count; behaviors/profile.ts fills
-	// the rest from Nostr relays: kind 0 (name, picture, banner, about, links),
-	// kind 3 (following), kind 10002/10050 (relays) and kind 1 (notes).
-	// Owners also get file management, relay editing and the profile editor.
+	// Rendered by loadProfilePage (controllers/frontend.ts) for /u/:who and
+	// /profile/:who: the public view of anyone registered here. The server knows
+	// the key, the addresses registered here and the file count;
+	// behaviors/profile.ts fills the rest from Nostr relays: kind 0 (name,
+	// picture, banner, about, links), kind 3 (following), kind 10002/10050
+	// (relays) and kind 1 (notes). The owner manages all of it on /account.
 	const meta = request.session.metadata || {};
-	const owner = !locals.isPublic;
+	const owner = !!locals.isOwner;
 	const usernames = Array.isArray(meta.usernames) ? meta.usernames : [];
 	const first = usernames[0] || { username: '', domain: '' };
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const shortNpub = meta.npub ? meta.npub.slice(0, 14) + '…' + meta.npub.slice(-6) : '';
 	const hue = parseInt(String(meta.pubkey || '0').slice(0, 6), 16) % 360;
-	const icons = asset('icons.svg');
 	const props = JSON.stringify({ source: 'vanity', pubkey: meta.pubkey }).replace(/</g, '\\u003c');
 -%>
 	<%- include('./layout/head', { styles: ['gallery.css', 'profile.css'], islands: ['gallery'] }); %>
 	<body>
-		<%- include('./layout/nav', { active: owner ? 'profile' : '', width: 'wide' }); %>
+		<%- include('./layout/nav', { active: '', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-pf" data-width="wide" data-profile
 			data-pubkey="<%= meta.pubkey %>"
 			data-npub="<%= meta.npub %>"
-			data-owner="<%= owner ? '1' : '' %>"
 			data-username="<%= first.username %>"
 			data-usernames="<%= JSON.stringify(usernames.map(u => u.username + '@' + u.domain)) %>"
-			data-server-lud16="<%= meta.lud16 || '' %>"
-			data-relay="<%= hasModule('relay') ? 'wss://' + locals.serverHost + '/relay' : '' %>"
-			data-payments="<%= owner && hasModule('payments') ? '1' : '' %>">
+			data-server-relay="<%= hasModule('relay') ? 'wss://' + locals.serverHost + '/relay' : '' %>">
 
 			<header class="nc-pf-head" style="--pf-hue: <%= hue %>">
 				<div class="nc-pf-banner" data-pf-banner aria-hidden="true"></div>
@@ -45,7 +41,7 @@
 					<div class="nc-pf-actions">
 						<% if (meta.npub) { %><button type="button" class="nc-button nc-pf-npub" data-copy="<%= meta.npub %>" title="Copy npub"><%= shortNpub %></button><% } %>
 						<button type="button" class="nc-button nc-pf-qr" data-pf-qr aria-label="Show npub as QR code">QR</button>
-						<% if (owner) { %><a class="nc-button nc-button-primary" href="#userSettings" data-pf-edit>Edit profile</a><% } %>
+						<% if (owner) { %><a class="nc-button" href="/account">Manage account</a><% } %>
 					</div>
 				</div>
 
@@ -56,7 +52,6 @@
 					<div><dt>Files</dt><dd><%= Number(meta.hostedFiles || 0).toLocaleString('en') %></dd></div>
 					<div><dt>Following</dt><dd data-pf-following>…</dd></div>
 					<div><dt>Relays</dt><dd data-pf-relays>…</dd></div>
-					<% if (owner && hasModule('payments')) { %><div data-pf-balance-row hidden><dt>Balance</dt><dd data-pf-balance>…</dd></div><% } %>
 				</dl>
 			</header>
 
@@ -64,7 +59,6 @@
 				<button type="button" role="tab" id="tab-nostrNotes" aria-controls="nostrNotes" aria-selected="true" data-pf-tab="nostrNotes">Notes</button>
 				<button type="button" role="tab" id="tab-hostedFiles" aria-controls="hostedFiles" aria-selected="false" tabindex="-1" data-pf-tab="hostedFiles">Files</button>
 				<button type="button" role="tab" id="tab-userRelays" aria-controls="userRelays" aria-selected="false" tabindex="-1" data-pf-tab="userRelays">Relays</button>
-				<% if (owner) { %><button type="button" role="tab" id="tab-userSettings" aria-controls="userSettings" aria-selected="false" tabindex="-1" data-pf-tab="userSettings">Settings</button><% } %>
 			</div>
 
 			<section class="nc-pf-panel" id="nostrNotes" role="tabpanel" aria-labelledby="tab-nostrNotes">
@@ -74,84 +68,15 @@
 			</section>
 
 			<section class="nc-pf-panel" id="hostedFiles" role="tabpanel" aria-labelledby="tab-hostedFiles" hidden>
-				<% if (owner) { -%>
-				<div class="nc-pf-files-bar">
-					<div class="nc-pf-seg" role="group" aria-label="Files view">
-						<button type="button" aria-pressed="true" data-pf-view="manage">Manage</button>
-						<button type="button" aria-pressed="false" data-pf-view="grid">Gallery</button>
-					</div>
-					<a class="nc-button" href="/media">Upload files</a>
-				</div>
-				<div data-pf-manage>
-					<table class="nc-pf-table">
-						<thead><tr><th scope="col"><span class="nc-sr">Preview</span></th><th scope="col">File</th><th scope="col" class="nc-pf-col-hide">Type</th><th scope="col" class="nc-pf-col-hide">Size</th><th scope="col" class="nc-pf-col-hide">Uploaded</th><th scope="col"><span class="nc-sr">Actions</span></th></tr></thead>
-						<tbody data-pf-files></tbody>
-					</table>
-					<p class="nc-pf-state" data-pf-files-state aria-live="polite">Loading your files…</p>
-				</div>
-				<div data-pf-grid hidden>
-					<div data-pf-island data-props='<%- props %>'></div>
-				</div>
-				<% } else { -%>
 				<div data-island="gallery" data-props='<%- props %>'>
 					<noscript><p class="nc-pf-state">The files need JavaScript to load.</p></noscript>
 				</div>
-				<% } -%>
 			</section>
 
 			<section class="nc-pf-panel" id="userRelays" role="tabpanel" aria-labelledby="tab-userRelays" hidden>
-				<% if (owner) { -%>
-				<form class="nc-pf-relay-add" data-pf-relay-add>
-					<label class="nc-sr" for="pf-relay-url">Relay address</label>
-					<input id="pf-relay-url" type="text" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" required>
-					<button type="submit" class="nc-button">Add relay</button>
-				</form>
-				<% } -%>
-				<ul class="nc-pf-relays" data-pf-relay-list></ul>
-				<p class="nc-pf-state" data-pf-relays-state aria-live="polite">Loading relays…</p>
-				<% if (owner) { -%>
-				<div class="nc-pf-save">
-					<button type="button" class="nc-button nc-button-primary" data-pf-relay-save>Save relays</button>
-					<p class="nc-pf-save-state" data-pf-relay-save-state aria-live="polite"></p>
-				</div>
-				<% } -%>
+				<ul class="nc-rl-list" data-rl-list></ul>
+				<p class="nc-pf-state" data-rl-state aria-live="polite"></p>
 			</section>
-
-			<% if (owner) { -%>
-			<section class="nc-pf-panel" id="userSettings" role="tabpanel" aria-labelledby="tab-userSettings" hidden>
-				<form class="nc-pf-form" data-pf-form novalidate>
-					<p class="nc-pf-form-lede">Your profile lives on Nostr, signed with your key. Saving publishes it to your relays, so every client shows the same.</p>
-					<div class="nc-pf-field"><label for="pf-name">Username</label><input id="pf-name" name="name" type="text" autocomplete="off"></div>
-					<div class="nc-pf-field"><label for="pf-display">Display name</label><input id="pf-display" name="display_name" type="text" autocomplete="off"></div>
-					<div class="nc-pf-field">
-						<label for="pf-picture">Profile picture</label>
-						<div class="nc-pf-input-row"><input id="pf-picture" name="picture" type="url" placeholder="https://"><button type="button" class="nc-button" data-pf-upload="picture">Upload</button></div>
-					</div>
-					<div class="nc-pf-field">
-						<label for="pf-banner">Banner</label>
-						<div class="nc-pf-input-row"><input id="pf-banner" name="banner" type="url" placeholder="https://"><button type="button" class="nc-button" data-pf-upload="banner">Upload</button></div>
-					</div>
-					<input type="file" accept="image/*,video/*" hidden data-pf-file>
-					<div class="nc-pf-field">
-						<label for="pf-nip05">Nostr address (NIP-05)</label>
-						<input id="pf-nip05" name="nip05" type="text" autocomplete="off" spellcheck="false">
-						<label class="nc-pf-check"><input type="checkbox" data-pf-lnredirect> Lightning redirect: payments to this address go to your Lightning address</label>
-					</div>
-					<div class="nc-pf-field"><label for="pf-lud16">Lightning address</label><input id="pf-lud16" name="lud16" type="text" autocomplete="off" spellcheck="false"></div>
-					<div class="nc-pf-field"><label for="pf-website">Website</label><input id="pf-website" name="website" type="url" placeholder="https://"></div>
-					<div class="nc-pf-field"><label for="pf-about">About</label><textarea id="pf-about" name="about" rows="4"></textarea></div>
-					<div class="nc-pf-field" data-pf-nsec-row hidden>
-						<label for="pf-nsec">Private key (nsec)</label>
-						<input id="pf-nsec" type="password" autocomplete="off" spellcheck="false" placeholder="nsec1…">
-						<p class="nc-pf-hint">No browser extension found. The key signs in this page and is never sent anywhere.</p>
-					</div>
-					<div class="nc-pf-save">
-						<button type="submit" class="nc-button nc-button-primary" data-pf-save>Save profile</button>
-						<p class="nc-pf-save-state" data-pf-save-state aria-live="polite"></p>
-					</div>
-				</form>
-			</section>
-			<% } -%>
 
 			<dialog class="nc-dialog nc-pf-qr-dialog" data-pf-qr-dialog aria-label="npub QR code">
 				<div class="nc-pf-qr-box" data-pf-qr-box></div>

@@ -21,6 +21,8 @@ interface ViewerItem {
 	dim: string;
 	pubkey: string;
 	created: number;
+	// The viewer's own file: no report form.
+	own?: boolean;
 }
 
 interface ViewerSession {
@@ -213,7 +215,7 @@ const renderWhat = (item: ViewerItem): void => {
 
 const renderAct = (item: ViewerItem): void => {
 	act.replaceChildren();
-	const report = item.sha256 ? reportForm(item) : null;
+	const report = item.sha256 && !item.own ? reportForm(item) : null;
 	if (report) act.append(report);
 
 	const open = el('a', 'nc-button nc-button-primary nc-view-open');

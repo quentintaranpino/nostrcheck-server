@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account/files: every file the signed-in key has here, to find, open,
+	// copy, hide and delete. Rendered by loadAccountPage (controllers/account.ts);
+	// behaviors/account-files.ts pages through GET /api/v2/account/files and
+	// sends the bulk actions to POST /api/v2/account/files.
+	const acct = locals.account || {};
+	const storage = acct.storage || { bytes: 0, files: 0 };
+	const icons = asset('icons.svg');
+	const bytes = (n) => {
+		n = Number(n || 0);
+		if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
+		if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
+		if (n >= 1024) return Math.round(n / 1024) + ' KB';
+		return n + ' B';
+	};
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/nav', { active: 'account', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-acct nc-af" data-width="wide" data-account-files data-pubkey="<%= acct.pubkey %>">
+
+			<header class="nc-af-head">
+				<div>
+					<a class="nc-af-back" href="/account"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-left"/></svg>Your account</a>
+					<h1>Your files</h1>
+					<p class="nc-af-sum" data-af-sum><%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %> · <%= bytes(storage.bytes) %></p>
+				</div>
+				<a class="nc-button" href="/media"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#upload"/></svg>Upload</a>
+			</header>
+
+			<div class="nc-af-bar" role="toolbar" aria-label="Filter and view">
+				<label class="nc-sr" for="af-type">Type</label>
+				<select id="af-type" class="nc-input nc-select" data-af-type>
+					<option value="">All types</option>
+					<option value="image">Images</option>
+					<option value="video">Videos</option>
+					<option value="audio">Audio</option>
+					<option value="other">Other</option>
+				</select>
+				<label class="nc-sr" for="af-sort">Sort</label>
+				<select id="af-sort" class="nc-input nc-select" data-af-sort>
+					<option value="date">Newest first</option>
+					<option value="size">Largest first</option>
+				</select>
+				<span class="nc-af-spacer"></span>
+				<div class="nc-segmented nc-af-seg" role="group" aria-label="View">
+					<button type="button" aria-selected="true" data-af-view="grid">Grid</button>
+					<button type="button" aria-selected="false" data-af-view="list">List</button>
+				</div>
+				<button type="button" class="nc-button nc-button-small" data-af-select aria-pressed="false">Select</button>
+			</div>
+
+			<div class="nc-af-sel" data-af-sel hidden>
+				<span class="nc-af-sel-count" data-af-sel-count aria-live="polite">0 selected</span>
+				<button type="button" class="nc-button nc-button-small" data-af-all>Select page</button>
+				<button type="button" class="nc-button nc-button-small" data-af-act="hide">Hide</button>
+				<button type="button" class="nc-button nc-button-small" data-af-act="show">Show</button>
+				<button type="button" class="nc-button nc-button-small nc-button-danger" data-af-act="delete">Delete</button>
+				<button type="button" class="nc-button nc-button-small" data-af-done>Done</button>
+			</div>
+
+			<p class="nc-af-state" data-af-state aria-live="polite">Loading your files…</p>
+			<div data-af-items></div>
+
+			<nav class="nc-af-pager" data-af-pager aria-label="Pages" hidden>
+				<span data-af-range></span>
+				<div>
+					<button type="button" class="nc-button nc-button-small" data-af-prev>Previous</button>
+					<button type="button" class="nc-button nc-button-small" data-af-next>Next</button>
+				</div>
+			</nav>
+
+			<dialog class="nc-dialog nc-af-dialog" data-af-confirm aria-labelledby="af-confirm-title">
+				<div class="nc-dialog-head"><h2 id="af-confirm-title" data-af-confirm-title>Delete files?</h2></div>
+				<div class="nc-dialog-body">
+					<p>They are removed from this server for good and their links stop working. Copies on other servers, or already saved by clients, are not affected.</p>
+					<form method="dialog" class="nc-af-dialog-actions">
+						<button type="submit" class="nc-button" value="cancel" autofocus>Cancel</button>
+						<button type="submit" class="nc-button nc-button-danger" value="delete" data-af-confirm-go>Delete</button>
+					</form>
+				</div>
+			</dialog>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
+</html>

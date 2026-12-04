@@ -5,7 +5,7 @@
 	// Sign in. behaviors/auth.ts does the work, against the same endpoints as
 	// before: POST /login with a signed NIP-98 event (extension), POST
 	// /login/:pubkey then POST /login {otc} (one-time code by DM), or POST
-	// /login {username, password}. Success goes to /profile.
+	// /login {username, password}. Success goes back where the visitor came from, else /account.
 	const host = locals.siteName || locals.serverHost;
 -%>
 	<body>

@@ -1,0 +1,114 @@
+/**
+ * Talking to Nostr relays from the page: read (REQ until EOSE), publish
+ * (EVENT until OK), reachability and NIP-11 info, and signing with the
+ * browser extension (NIP-07) or an nsec typed in the page. Shared by the
+ * public profile and the account page.
+ */
+import { decode } from 'nostr-tools/nip19';
+
+interface NostrEvent { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string; sig?: string }
+interface Filter { kinds: number[]; authors?: string[]; until?: number; limit?: number }
+interface Kind0 { name?: string; display_name?: string; picture?: string; banner?: string; about?: string; website?: string; lud16?: string; nip05?: string; [key: string]: unknown }
+interface Signer { getPublicKey: () => Promise<string>; signEvent: (event: object) => Promise<object> }
+
+const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://nos.lol', 'wss://purplepag.es'];
+const TIMEOUT_MS = 5000;
+
+const now = (): number => Math.floor(Date.now() / 1000);
+const safeUrl = (value: unknown): string => typeof value == 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(value.trim()) ? value.trim() : '';
+const clean = (value: unknown, max: number): string => typeof value == 'string' ? value.trim().slice(0, max) : '';
+const normRelay = (url: string): string => url.trim().replace(/\/+$/, '');
+const signer = (): Signer | null => (window as unknown as { nostr?: Signer }).nostr || null;
+
+// One socket per relay, closed on EOSE or timeout.
+const queryRelay = (url: string, filter: Filter): Promise<NostrEvent[]> => new Promise(resolve => {
+	const found: NostrEvent[] = [];
+	let socket: WebSocket;
+	try { socket = new WebSocket(url); } catch { resolve(found); return; }
+	const sub = 'nc' + Math.random().toString(36).slice(2, 8);
+	const finish = (): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve(found); };
+	const timer = window.setTimeout(finish, TIMEOUT_MS);
+	socket.addEventListener('open', () => socket.send(JSON.stringify(['REQ', sub, filter])));
+	socket.addEventListener('error', finish);
+	socket.addEventListener('message', message => {
+		let data: unknown;
+		try { data = JSON.parse(String(message.data)); } catch { return; }
+		if (!Array.isArray(data) || data[1] != sub) return;
+		if (data[0] == 'EOSE') { finish(); return; }
+		if (data[0] == 'EVENT' && data[2] && typeof data[2] == 'object') found.push(data[2] as NostrEvent);
+	});
+});
+
+// Every relay at once; events deduplicated by id, newest first.
+const query = async (relays: string[], filter: Filter): Promise<NostrEvent[]> => {
+	const all = await Promise.all([...new Set(relays)].map(url => queryRelay(url, filter)));
+	const seen = new Map<string, NostrEvent>();
+	for (const list of all) for (const event of list) if (event && event.id && !seen.has(event.id)) seen.set(event.id, event);
+	return [...seen.values()].sort((a, b) => b.created_at - a.created_at);
+};
+
+const newest = async (relays: string[], kind: number, author: string): Promise<NostrEvent | null> =>
+	(await query(relays, { kinds: [kind], authors: [author], limit: 1 }))[0] || null;
+
+const publishTo = (url: string, event: NostrEvent): Promise<boolean> => new Promise(resolve => {
+	let socket: WebSocket;
+	try { socket = new WebSocket(url); } catch { resolve(false); return; }
+	const finish = (ok: boolean): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve(ok); };
+	const timer = window.setTimeout(() => finish(false), TIMEOUT_MS);
+	socket.addEventListener('open', () => socket.send(JSON.stringify(['EVENT', event])));
+	socket.addEventListener('error', () => finish(false));
+	socket.addEventListener('message', message => {
+		try {
+			const data = JSON.parse(String(message.data));
+			if (Array.isArray(data) && data[0] == 'OK' && data[1] == event.id) finish(data[2] == true);
+		} catch { /* not for us */ }
+	});
+});
+
+// True when at least one relay accepted it.
+const publish = async (relays: string[], event: NostrEvent): Promise<boolean> =>
+	(await Promise.all([...new Set(relays)].map(url => publishTo(url, event)))).some(Boolean);
+
+const reachable = (url: string): Promise<{ online: boolean, ping: number | null }> => new Promise(resolve => {
+	const start = performance.now();
+	let socket: WebSocket;
+	try { socket = new WebSocket(url); } catch { resolve({ online: false, ping: null }); return; }
+	const finish = (online: boolean): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve({ online, ping: online ? Math.round(performance.now() - start) : null }); };
+	const timer = window.setTimeout(() => finish(false), 3000);
+	socket.addEventListener('open', () => finish(true));
+	socket.addEventListener('error', () => finish(false));
+});
+
+// NIP-11: the relay's name, description and supported NIPs, when it publishes them.
+const relayInfo = async (url: string): Promise<{ name: string, description: string, nips: number[] } | null> => {
+	try {
+		const response = await fetch(url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:'), { headers: { Accept: 'application/nostr+json' }, signal: AbortSignal.timeout(2500) });
+		if (!response.ok) return null;
+		const data = await response.json();
+		return {
+			name: clean(data.name, 80),
+			description: clean(data.description, 280),
+			nips: Array.isArray(data.supported_nips) ? data.supported_nips.filter((n: unknown) => typeof n == 'number').slice(0, 40) : [],
+		};
+	} catch { return null; }
+};
+
+// Signs with the extension, or with an nsec typed in the page (checked against the key).
+const signEvent = async (template: { kind: number, tags: string[][], content: string }, pubkey: string, nsec: string): Promise<NostrEvent> => {
+	const unsigned = { ...template, created_at: now(), pubkey };
+	if (nsec) {
+		const decoded = decode(nsec.trim());
+		if (decoded.type != 'nsec') throw new Error('That is not an nsec key');
+		const { finalizeEvent, getPublicKey } = await import('nostr-tools/pure');
+		if (getPublicKey(decoded.data) != pubkey) throw new Error('That key belongs to another account');
+		return finalizeEvent(unsigned, decoded.data) as NostrEvent;
+	}
+	const extension = signer();
+	if (!extension) throw new Error('No Nostr browser extension found');
+	const signed = await extension.signEvent(unsigned) as NostrEvent;
+	if (!signed || signed.pubkey != pubkey) throw new Error('The extension signed with another key');
+	return signed;
+};
+
+export type { NostrEvent, Filter, Kind0 };
+export { DEFAULT_RELAYS, now, safeUrl, clean, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };
