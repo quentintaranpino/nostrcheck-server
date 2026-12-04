@@ -6,6 +6,8 @@
 
 .nc-acct { padding-top: var(--space-6); }
 .nc-acct :is(a, button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Body copy breaks without a lone last word. */
+.nc-acct :is(.nc-acct-lede, .nc-acct-note, .nc-acct-warn, .nc-acct-empty p, .nc-af-empty p, .nc-dialog-body p, .nc-field-hint) { text-wrap: pretty; }
 
 /* ── Who: a small key circle, the name, the npub ─────────────── */
 .nc-acct-id { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); }
@@ -266,3 +268,5 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 	.nc-af-list .nc-af-col-hide { display: none; }
 	.nc-af-bar .nc-af-spacer { display: none; }
 }
+.nc-acct-note + .nc-acct-actions { margin-top: var(--space-4); }
+.nc-af-list .nc-file-ext { font-size: var(--text-xs); }
