@@ -30,6 +30,27 @@ const busy = async (button: HTMLButtonElement | null, label: string, work: () =>
 	try { await work(); } finally { button.disabled = false; button.textContent = before; }
 };
 
+// Where to go after signing in: the ?next= page the server sent us here from,
+// else the page the visitor came from on this site, else the profile. Only
+// same-site paths, so the link can't send anyone elsewhere.
+const isAuthPage = (path: string): boolean => /^\/(api\/v2\/)?(login|register|logout)(\/|\?|#|$)/.test(path);
+const sameSitePath = (path: string | null): string | null => {
+	if (!path || !path.startsWith('/')) return null;
+	try {
+		const url = new URL(path, location.origin);
+		return url.origin == location.origin && !isAuthPage(url.pathname) ? url.pathname + url.search + url.hash : null;
+	} catch { return null; }
+};
+const afterLoginPage = (): string => {
+	const next = sameSitePath(new URLSearchParams(location.search).get('next'));
+	if (next) return next;
+	try {
+		const ref = new URL(document.referrer);
+		if (ref.origin == location.origin) return sameSitePath(ref.pathname + ref.search + ref.hash) ?? '/profile';
+	} catch { /* no referrer */ }
+	return '/profile';
+};
+
 // ── Sign in ────────────────────────────────────────────────────
 const initLogin = (root: HTMLElement): void => {
 	const msg = root.querySelector<HTMLElement>('[data-auth-msg]');
@@ -38,7 +59,7 @@ const initLogin = (root: HTMLElement): void => {
 	// The legacy form posted to "login" relative to the page, so the NIP-98
 	// "u" tag and the endpoint stay the same path.
 	const endpoint = location.pathname.replace(/\/$/, '');
-	const done = (): void => { location.href = '/profile'; };
+	const done = (): void => { location.href = afterLoginPage(); };
 
 	// Tabs.
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-auth-tab]')];
@@ -88,6 +109,12 @@ const initLogin = (root: HTMLElement): void => {
 			if (codeStep?.hidden) {
 				const key = (keyInput?.value || '').trim();
 				if (!key) { say('Enter your npub or hex public key.'); keyInput?.focus(); return; }
+				// A private key never leaves the browser: it would travel in the URL.
+				if (/^nsec1/i.test(key)) {
+					if (keyInput) keyInput.value = '';
+					say('That is your private key (nsec). Never paste it into a website. Use your public key (npub) here.');
+					return;
+				}
 				const data = await postJson(`${endpoint}/${encodeURIComponent(key)}`, {});
 				if (data.status != 'success') { say(String(data.message || 'Could not send the code.')); return; }
 				const to = root.querySelector<HTMLElement>('[data-otc-to]');
