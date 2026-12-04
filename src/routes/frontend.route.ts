@@ -19,6 +19,7 @@ import { 	loadDashboardPage,
 			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
+import { loadAccountPage, getAccount, getAccountFiles, updateAccountFiles } from "../controllers/account.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
 import { limiter } from "../lib/security/core.js";
@@ -52,6 +53,9 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
 		loadHomePage(req, res, version);
 	});
+
+	// Sends a signed-out visitor to the login page, which brings them back here after.
+	const loginThenBack = (req: express.Request): string => `/login?next=${encodeURIComponent(req.originalUrl)}`;
 
 	// Login page
 	app.get([`/api/${version}/login`, `/login`], limiter(10), async (req, res) => {
@@ -131,7 +135,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	// Dashboard
 	app.get([`/api/${version}/dashboard`, `/dashboard`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
@@ -143,7 +147,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	// Settings
 	app.get([`/api/${version}/settings`, `/settings`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
@@ -152,8 +156,16 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		}
 	});
 
-	// Profile (private and public)
+	// Your account: addresses, Lightning, storage, balance, Nostr profile; and your files
+	app.get([`/account`], limiter(), (req, res) => { loadAccountPage(req, res, "account"); });
+	app.get([`/account/files`], limiter(), (req, res) => { loadAccountPage(req, res, "files"); });
+	app.get(`/api/${version}/account`, limiter(), getAccount);
+	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
+	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);
+
+	// Public profile. Your own, without a name in the URL, is your account page now.
 	app.get([`/api/${version}/profile/:param1?`, `/profile/:param1?`, `/u/:param1?`], limiter(), async (req, res) => {
+		if (!req.params.param1 && req.session.identifier) return res.redirect("/account");
 		if (await isAutoLoginEnabled(req,res)){
 			logger.info("Autologin enabled. Showing alert on frontend", "|", getClientInfo(req).ip)
 		}

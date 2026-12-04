@@ -276,7 +276,9 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
 
     // Public identifier (for vanity URL)
     res.locals.publicIdentifier = identifier;
-    res.locals.isPublic = identifier != req.session.identifier;
+    // The profile is always the public view; the owner manages everything on /account.
+    res.locals.isPublic = true;
+    res.locals.isOwner = identifier == req.session.identifier;
 
     if (req.session.metadata.usernames.length == 0){
         return loadRegisterPage(req,res,version);
