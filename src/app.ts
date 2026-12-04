@@ -39,7 +39,9 @@ app.use(assetsRoute, express.static(assetsDir, { immutable: true, maxAge: "1y", 
 app.use(assetsRoute, (_req, res) => { res.status(404).end(); });
 app.use(express.static('./src/pages/'));
 app.use('/static/js/modules/nostr-tools/', express.static('./node_modules/nostr-tools'));
-app.use(helmet({ contentSecurityPolicy: false }));
+// Same-site navigations keep the full referrer (the login page uses it to send
+// people back where they were); other sites only get the origin.
+app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: "strict-origin-when-cross-origin" } }));
 
 app.use(cors({
   origin: "*",

@@ -53,6 +53,9 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		loadHomePage(req, res, version);
 	});
 
+	// Sends a signed-out visitor to the login page, which brings them back here after.
+	const loginThenBack = (req: express.Request): string => `/login?next=${encodeURIComponent(req.originalUrl)}`;
+
 	// Login page
 	app.get([`/api/${version}/login`, `/login`], limiter(10), async (req, res) => {
 		if (req.session.identifier != null && req.session.identifier != undefined && req.session.identifier != "") {
@@ -131,7 +134,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	// Dashboard
 	app.get([`/api/${version}/dashboard`, `/dashboard`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
@@ -143,7 +146,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	// Settings
 	app.get([`/api/${version}/settings`, `/settings`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{

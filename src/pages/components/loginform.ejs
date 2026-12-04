@@ -68,6 +68,24 @@
 </div>  
 <script src="/static/js/form.js"></script>
 <script>
+// Where to go after signing in: the ?next= page the server sent us here from,
+// else the page the visitor came from on this site, else the profile.
+// Only same-site paths, so the link can't send anyone elsewhere.
+const afterLoginPage = () => {
+  const isLocalPath = (path) => {
+    if (typeof path != "string" || !path.startsWith("/")) return false;
+    try { return new URL(path, window.location.origin).origin == window.location.origin; } catch (e) { return false; }
+  };
+  const isAuthPage = (path) => /^\/(api\/v2\/)?(login|register|logout)(\/|\?|#|$)/.test(path);
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (isLocalPath(next) && !isAuthPage(next)) return next;
+  try {
+    const ref = new URL(document.referrer);
+    const path = ref.pathname + ref.search + ref.hash;
+    if (ref.origin == window.location.origin && !isAuthPage(ref.pathname)) return path;
+  } catch (e) {}
+  return "/profile";
+};
 
 const logIn = async (type, rememberMe, buttonId) =>{
 
@@ -82,7 +100,7 @@ const logIn = async (type, rememberMe, buttonId) =>{
                                       ), 'login').then(response => {
                                         response.json().then(data => {
                                             if (data.status === "success") {
-                                                window.location.href = "/profile";
+                                                window.location.href = afterLoginPage();
                                             } else {
                                                 initAlertModal("#login", data.message);
                                                 document.getElementById(buttonId).innerHTML = buttonText;
@@ -120,7 +138,7 @@ const logIn = async (type, rememberMe, buttonId) =>{
               await fetchServer(loginEvent,'login').then(response => {
                   response.json().then(data => {
                       if (data.status === "success") {
-                          window.location.href = "/profile";
+                          window.location.href = afterLoginPage();
                       } else {
                           initAlertModal("#login", data.message);
                           document.getElementById(buttonId).innerHTML = buttonText;
@@ -147,6 +165,12 @@ const logIn = async (type, rememberMe, buttonId) =>{
 
   const logInOtc = async () => {
   if($("#input-otc-login").attr("data-otc") === "pubkey"){
+    // A private key never leaves the browser: it would travel in the URL.
+    if (/^\s*nsec1/i.test(document.getElementById('input-otc-login').value)) {
+      document.getElementById('input-otc-login').value = '';
+      initAlertModal("#login", "That is your private key (nsec). Never paste it into a website. Use your public key (npub) here.");
+      return;
+    }
     await fetchServer(JSON.stringify({}), `login/${document.getElementById('input-otc-login').value}`).then(response => {
       response.json().then(data => {
         if (data.status === 'success') {
@@ -171,7 +195,7 @@ const logIn = async (type, rememberMe, buttonId) =>{
     await fetchServer(JSON.stringify(data), `login`).then(response => {
       response.json().then(data => {
           if (data.status === 'success') {
-              window.location.href = "/profile";
+              window.location.href = afterLoginPage();
           } else {
               initAlertModal("#login", data.message);
               document.getElementById('otc_submit').innerHTML = buttonText;
