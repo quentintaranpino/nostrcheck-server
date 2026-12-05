@@ -31,12 +31,12 @@ import { loadCdnPage } from "./frontend.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
+import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { logAuditEvent } from "../lib/audit/core.js";
 import { moderateFile } from "../lib/moderation/core.js";
 import { executePlugins } from "../lib/plugins/core.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { addIpInfraction, isIpAllowed } from "../lib/security/ips.js";
-import { isPublicUrl } from "../lib/security/urls.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 
@@ -195,73 +195,85 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 	// Mirror file (Blossom BUD-04 /mirror with a JSON url, BUD-13 POST /<sha256> with a list of sources)
 	if (isMirror) {
-		const sources: string[] = isPathMirror
-			? (typeof req.body === "string" ? req.body : "").split(/\r?\n/).map(l => l.trim()).filter(l => /^https?:\/\//i.test(l)).slice(0, 5)
-			: (req.body?.url ? [String(req.body.url)] : []);
-		if (sources.length == 0) {
-			logger.debug(`uploadMedia - 400 Bad request - Empty URL`, "|", reqInfo.ip);
-			if(version != "v2"){return res.status(400).send({"result": false, "description" : "Empty URL"});}
-
-			const result: ResultMessagev2 = {
-				status: MediaStatus[1],
-				message: "Error mirroring file, empty URL"
-			};
-			res.setHeader("X-Reason", "Error mirroring file, empty URL");
-			return res.status(400).send(result);
+		let sources: string[] = [];
+		if (isPathMirror) {
+			const parsed = parseMirrorSources(req.body, pathHash);
+			if (parsed.status == "error") {
+				logger.debug(`uploadMedia - ${parsed.code} - ${parsed.message}`, "|", reqInfo.ip);
+				res.setHeader("X-Reason", parsed.message);
+				return res.status(parsed.code).send({status: MediaStatus[1], message: parsed.message});
+			}
+			// `as` hints only resolve through server lists this relay already holds (resolveAuthorSources).
+			sources = [...new Set([...parsed.urls, ...(await resolveAuthorSources(parsed.authors))])];
+		} else {
+			const url = typeof req.body?.url == "string" ? req.body.url.trim() : "";
+			let valid = false;
+			try { valid = ["http:", "https:"].includes(new URL(url).protocol); } catch { valid = false; }
+			if (!valid) {
+				logger.debug(`uploadMedia - 400 Bad request - Invalid mirror url`, "|", reqInfo.ip);
+				if(version != "v2"){return res.status(400).send({"result": false, "description" : "Invalid URL"});}
+				res.setHeader("X-Reason", "Invalid url");
+				return res.status(400).send({status: MediaStatus[1], message: "Invalid url"});
+			}
+			sources = [url];
 		}
 
-		// SSRF guard. Distinguish "URL refuses to resolve" (upstream's fault, try the
-		// next source) from "URL points at a private/internal target" (400, the client
-		// is probing). DNS-only failures shouldn't earn an IP infraction.
+		if (sources.length == 0) {
+			res.setHeader("X-Reason", "No source could be resolved");
+			return res.status(502).send({status: MediaStatus[1], message: "No source could be resolved"});
+		}
+
+		// Sources are tried in order until one gives the right bytes. A private target is a
+		// probe (400 and an IP infraction), an oversized blob a 413, the rest is the origin's fault.
+		const maxBytes = getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024;
+		let hashMismatch = false;
 		for (const source of sources) {
-			if (!(await isPublicUrl(source))) {
-				let dnsResolved = false;
-				try {
-					const u = new URL(source);
-					const dnsMod = await import("dns");
-					await dnsMod.promises.lookup(u.hostname);
-					dnsResolved = true;
-				} catch { /* dns failed → unreachable */ }
-				if (!dnsResolved) continue;
+			const fetched = await mirrorFile(source, maxBytes);
+			if (fetched.status == "refused") {
 				logger.warn(`uploadMedia - SSRF attempt on mirror: ${source}`, "|", reqInfo.ip);
 				await addIpInfraction(reqInfo.ip, `SSRF attempt on mirror: ${source}`);
-				res.setHeader("X-Reason", "Refused mirror target");
-				if(version != "v2"){return res.status(400).send({"result": false, "description" : "Refused mirror target"});}
-				return res.status(400).send({status: MediaStatus[1], message: "Refused mirror target"});
+				res.setHeader("X-Reason", fetched.message);
+				if(version != "v2"){return res.status(400).send({"result": false, "description" : fetched.message});}
+				return res.status(400).send({status: MediaStatus[1], message: fetched.message});
 			}
-			file = await mirrorFile(source);
-			if (file) break;
+			if (fetched.status == "invalid") {
+				res.setHeader("X-Reason", fetched.message);
+				return res.status(400).send({status: MediaStatus[1], message: fetched.message});
+			}
+			if (fetched.status == "too_large") {
+				res.setHeader("X-Reason", fetched.message);
+				return res.status(413).send({status: MediaStatus[1], message: fetched.message});
+			}
+			if (fetched.status != "success") continue;
+
+			// BUD-13: only bytes that hash to the path are kept; another source may have them.
+			if (isPathMirror && crypto.createHash("sha256").update(fetched.file.buffer).digest("hex") != pathHash) {
+				hashMismatch = true;
+				continue;
+			}
+			file = fetched.file;
+			break;
 		}
 
-		if (!file && (isPathMirror || version == "v2")) {
-			res.setHeader("X-Reason", "Mirror target unreachable");
-			return res.status(502).send({status: MediaStatus[1], message: "Mirror target unreachable"});
-		}
 		if (!file) {
-			logger.debug(`uploadMedia - 400 Bad request - Empty file`, "|", reqInfo.ip);
-			if(version != "v2"){return res.status(400).send({"result": false, "description" : "Empty file"});}
-
-			const result: ResultMessagev2 = {
-				status: MediaStatus[1],
-				message: "Error mirroring file, empty file"
-			};
-			res.setHeader("X-Reason", "Error mirroring file, empty file");
-			return res.status(400).send(result);
+			const code = hashMismatch ? 409 : 502;
+			const reason = hashMismatch ? "Blob hash mismatch" : "Mirror target unreachable";
+			res.setHeader("X-Reason", reason);
+			if(version != "v2" && !isPathMirror){return res.status(code).send({"result": false, "description" : reason});}
+			return res.status(code).send({status: MediaStatus[1], message: reason});
 		}
 
 		// Mirror auth check happens before download, so the x-tag binding has
-		// to be re-verified now against the actual blob bytes (BUD-04).
+		// to be re-verified now against the actual blob bytes (BUD-04: 409).
 		try {
 			const raw = (req.headers.authorization || "").split(" ")[1];
 			if (raw) {
 				const ev: Event = JSON.parse(Buffer.from(raw, "base64").toString("utf8"));
 				const xTags = ev.tags.filter(t => t[0] === "x").map(t => t[1]);
-				if (xTags.length > 0) {
-					const dlHash = crypto.createHash("sha256").update(file.buffer).digest("hex");
-					if (!xTags.includes(dlHash)) {
-						res.setHeader("X-Reason", "Blob hash mismatch");
-						return res.status(409).send({status: MediaStatus[1], message: "Blob hash mismatch"});
-					}
+				const dlHash = crypto.createHash("sha256").update(file.buffer).digest("hex");
+				if (!xTags.includes(dlHash)) {
+					res.setHeader("X-Reason", "Blob hash mismatch");
+					return res.status(409).send({status: MediaStatus[1], message: "Blob hash mismatch"});
 				}
 			}
 		} catch { /* malformed header was already rejected by parseAuthHeader earlier */ }

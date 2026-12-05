@@ -57,10 +57,11 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 		handle((req, res) => uploadBlossom(req, res, version))
 	);
 
-	// POST /<sha256> (Blossom BUD-13 mirror). Body: source URLs, one per line.
+	// POST /<sha256> (Blossom BUD-13 mirror). Body: sources, one per line. Raw bytes, so
+	// BUD13.ts decodes them as UTF-8 whatever the Content-Type says.
 	app.post(
 		withRoot([`${base}/:id([a-fA-F0-9]{64})(\\.[a-zA-Z0-9._-]{1,15})?`, `/:id([a-fA-F0-9]{64})(\\.[a-zA-Z0-9._-]{1,15})?`]),
-		parseBody(express.text({ type: () => true, limit: "16kb" })),
+		parseBody(express.raw({ type: () => true, limit: "16kb" })),
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
 		handle((req, res) => uploadBlossom(req, res, version))
 	);
