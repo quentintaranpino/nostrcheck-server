@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { Readable } from "stream";
+import { Readable, pipeline } from "stream";
 import path from "path";
 import validator from "validator";
 import fs from "fs";
@@ -1898,7 +1898,11 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
 		res.status(200);
-		stream.pipe(res);
+		// pipeline listens for errors on both ends: a storage read that fails mid-way cuts
+		// this response instead of raising an uncaught 'error' that takes the process down.
+		pipeline(stream, res, (err) => {
+			if (err) logger.warn(`getMediabyURL - Remote file stream ended with an error: ${req.params.filename}: ${err.message}`, "|", reqInfo.ip);
+		});
 
 	}
 
