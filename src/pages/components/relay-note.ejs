@@ -20,7 +20,7 @@
 	const ago = (() => { const s = Math.max(0, Math.floor(Date.now() / 1000) - created); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; })();
 -%>
 <li class="nc-feed-note" data-note-item data-id="<%= n.id %>" data-event="<%= JSON.stringify(n) %>" data-hex="<%= pk %>" data-profile="missing" tabindex="0">
-	<span class="nc-feed-avatar nc-person-avatar" aria-hidden="true"><span class="nc-person-initial"><%= (pk.slice(0, 1) || '?').toUpperCase() %></span></span>
+	<span class="nc-feed-avatar nc-person-avatar" aria-hidden="true"><%- robot(pk) %></span>
 	<div class="nc-feed-body">
 		<p class="nc-feed-meta">
 			<a href="/u/<%= pk %>" class="nc-feed-author" data-field="name"><%= pk.slice(0, 10) %>…<%= pk.slice(-4) %></a>

@@ -38,8 +38,6 @@ const initProfile = (): void => {
 		const nameEl = $('[data-pf-name]');
 		if (nameEl) nameEl.textContent = name;
 		const avatar = $('[data-pf-avatar]');
-		const initial = avatar?.querySelector('.nc-person-initial');
-		if (initial) initial.textContent = name.slice(0, 1).toUpperCase();
 		const picture = safeUrl(profile.picture);
 		if (avatar) {
 			avatar.querySelector('img')?.remove();

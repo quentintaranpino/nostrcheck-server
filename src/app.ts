@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
+import { robot } from "./lib/frontend/robot.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
 // reason, rather than start and serve them broken.
@@ -21,6 +22,7 @@ app.set("view cache", false);
 app.locals.cache = false;   
 app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
+app.locals.robot = robot;
 
 // Client bundle: every file name carries a content hash, so it can be cached
 // forever. A miss ends here instead of walking the whole router.

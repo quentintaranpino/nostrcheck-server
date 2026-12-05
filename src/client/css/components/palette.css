@@ -71,7 +71,7 @@
 	font-weight: 600;
 	color: var(--ink-muted);
 }
-.nc-pal-avatar { border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink); color: var(--ink); font-size: var(--text-sm); }
+.nc-pal-avatar { border-radius: 50%; }
 .nc-pal-thumb { border-radius: var(--radius-sm); }
 .nc-pal-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .nc-pal-thumb-note { font-size: var(--text-lg); }

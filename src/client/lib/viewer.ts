@@ -11,7 +11,7 @@
  * grow while the viewer is open) and, optionally, how to load more of it.
  */
 import { npubEncode } from 'nostr-tools/nip19';
-import { el, icon, iconButton, relative } from './dom.js';
+import { el, icon, iconButton, relative, robotNode } from './dom.js';
 
 interface ViewerItem {
 	url: string;
@@ -192,7 +192,9 @@ const renderWho = (item: ViewerItem): void => {
 	const npub = npubOf(item.pubkey);
 	const link = el('a', 'nc-view-uploader');
 	link.href = `/api/v2/profile/${item.pubkey}`;
-	link.append(el('span', 'nc-view-avatar', (npub.slice(5, 6) || '?').toUpperCase()));
+	const avatar = el('span', 'nc-view-avatar');
+	avatar.append(robotNode(item.pubkey));
+	link.append(avatar);
 	const text = el('span', 'nc-view-uploader-text');
 	text.append(el('span', 'nc-view-uploader-label', 'Uploaded by'), el('span', 'nc-view-npub', npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : item.pubkey.slice(0, 16) + '…'));
 	link.append(text);

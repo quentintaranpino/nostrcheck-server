@@ -7,6 +7,7 @@
  *  - notes open in the shared note viewer (lib/note-viewer.ts).
  * Arrow keys move through the results, Enter opens, Esc closes.
  */
+import { robotNode } from './dom.js';
 import { openViewer, extOf } from './viewer.js';
 import type { ViewerItem } from './viewer.js';
 
@@ -86,7 +87,9 @@ const render = (q: string, data: SearchResult): void => {
 		users.forEach((user, i) => {
 			const row = option(`pal-u-${i}`);
 			row.dataset.href = `/u/${user.hex}`;
-			row.append(el('span', 'nc-pal-avatar', (user.username || '?').slice(0, 1).toUpperCase()));
+			const avatar = el('span', 'nc-pal-avatar');
+			avatar.append(robotNode(user.hex || user.username));
+			row.append(avatar);
 			const text = el('span', 'nc-pal-text');
 			text.append(el('span', 'nc-pal-title', user.username), el('span', 'nc-pal-sub', `${user.username}@${user.domain}`));
 			row.append(text);

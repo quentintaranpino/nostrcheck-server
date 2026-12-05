@@ -6,6 +6,7 @@
  * Rows built here match components/relay-note.ejs, so the note viewer opens
  * them the same way (data-note-item + data-event, delegated on the list).
  */
+import { robotNode } from '../lib/dom.js';
 import { fillProfiles } from './profile-fill.js';
 
 interface RelayNote { id: number; event_id: string; pubkey: string; created_at: number; content: string; kind: number; tags: string | string[][] }
@@ -58,7 +59,7 @@ const renderNote = (note: RelayNote): HTMLLIElement => {
 	li.dataset.profile = 'missing';
 
 	const avatar = el('span', 'nc-feed-avatar nc-person-avatar');
-	avatar.append(el('span', 'nc-person-initial', (pk.slice(0, 1) || '?').toUpperCase()));
+	avatar.append(robotNode(pk));
 	avatar.setAttribute('aria-hidden', 'true');
 
 	const body = el('div', 'nc-feed-body');

@@ -11,7 +11,7 @@
 
 /* ── Who: a small key circle, the name, the npub ─────────────── */
 .nc-acct-id { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); }
-.nc-person-avatar.nc-acct-avatar { width: 4rem; height: 4rem; flex: none; font-size: var(--text-xl); font-family: var(--font-display); }
+.nc-person-avatar.nc-acct-avatar { width: 4rem; height: 4rem; flex: none; }
 .nc-acct-names { min-width: 0; }
 .nc-acct-names h1 { margin: 0; overflow-wrap: anywhere; }
 .nc-acct-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; font-size: var(--text-sm); }
@@ -366,7 +366,7 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 
 @media (max-width: 760px) {
 	.nc-acct-id { gap: var(--space-3); }
-	.nc-person-avatar.nc-acct-avatar { width: 3rem; height: 3rem; font-size: var(--text-lg); }
+	.nc-person-avatar.nc-acct-avatar { width: 3rem; height: 3rem; }
 	.nc-acct-addr { align-items: start; }
 	.nc-af-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
 	.nc-af-list .nc-af-col-hide { display: none; }

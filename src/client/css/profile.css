@@ -33,9 +33,7 @@
 .nc-person-avatar.nc-pf-avatar {
 	width: clamp(5.5rem, 12vw, 8.5rem);
 	height: clamp(5.5rem, 12vw, 8.5rem);
-	font-size: clamp(2rem, 4vw, 3rem);
-	box-shadow: 0 0 0 4px var(--bg), inset 0 0 0 2px var(--ink);
-	font-family: var(--font-display);
+	box-shadow: 0 0 0 4px var(--bg);
 }
 .nc-pf-names { min-width: 0; padding-bottom: var(--space-1); }
 .nc-pf-names h1 {

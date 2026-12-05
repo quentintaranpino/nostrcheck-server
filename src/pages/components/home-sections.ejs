@@ -89,7 +89,7 @@
 			<% if (body.text) { %><p class="nc-note-text"><%= body.text.slice(0, 400) %></p><% } else { %><p class="nc-note-text nc-note-only">Picture</p><% } %>
 			<p class="nc-note-meta">
 				<a href="/u/<%= pk %>" class="nc-note-author<%= n.authorName ? '' : ' nc-mono' %>" data-hex="<%= pk %>"<% if (!n.authorName) { %> data-profile="missing"<% } %>>
-					<span class="nc-person-avatar" aria-hidden="true"><span class="nc-person-initial"><%= (n.authorName || '?').slice(0, 1).toUpperCase() %></span><% if (n.authorPicture) { %><img src="<%= n.authorPicture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
+					<span class="nc-person-avatar" aria-hidden="true"><%- robot(pk) %><% if (n.authorPicture) { %><img src="<%= n.authorPicture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
 					<span data-field="name"><%= n.authorName || (pk.slice(0, 10) + '…' + pk.slice(-4)) %></span>
 				</a>
 				<span aria-hidden="true">·</span>
@@ -113,7 +113,7 @@
 		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
 		<li><a class="nc-person-card" href="/api/v2/profile/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
 			<span class="nc-person-avatar" aria-hidden="true">
-				<span class="nc-person-initial"><%= (title || '?').slice(0, 1).toUpperCase() %></span>
+				<%- robot(u.hex) %>
 				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
 			</span>
 			<span class="nc-person-card-name" data-field="name"><%= title %></span>

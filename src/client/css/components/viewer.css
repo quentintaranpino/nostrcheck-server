@@ -90,8 +90,7 @@
 	height: 40px;
 	flex-shrink: 0;
 	border-radius: 50%;
-	border: 2px solid var(--ink);
-	font-weight: 600;
+	overflow: hidden;
 }
 .nc-view-uploader-text { display: flex; flex-direction: column; min-width: 0; }
 .nc-view-uploader-label { font-size: var(--text-sm); color: var(--ink-muted); }

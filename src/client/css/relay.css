@@ -85,11 +85,8 @@
 	width: 36px;
 	height: 36px;
 	border-radius: 50%;
-	box-shadow: inset 0 0 0 2px var(--ink);
 	background: var(--surface);
 	overflow: hidden;
-	font-size: var(--text-sm);
-	font-weight: 600;
 }
 .nc-feed-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .nc-feed-body { min-width: 0; }

@@ -8,7 +8,7 @@
  *   act   - open in a Nostr client, copy note id, copy author.
  */
 import { decode, neventEncode, noteEncode, npubEncode } from 'nostr-tools/nip19';
-import { el, icon, iconButton, relative } from './dom.js';
+import { el, icon, iconButton, relative, robotNode } from './dom.js';
 import { loadProfiles } from './profiles.js';
 
 interface NoteItem {
@@ -129,7 +129,8 @@ const fact = (label: string, value: string | Node): HTMLElement => {
 const renderWho = (item: NoteItem, name: string, picture: string): void => {
 	const link = el('a', 'nc-view-uploader');
 	link.href = `/u/${item.pubkey}`;
-	const avatar = el('span', 'nc-view-avatar', (name || '?').slice(0, 1).toUpperCase());
+	const avatar = el('span', 'nc-view-avatar');
+	avatar.append(robotNode(item.pubkey));
 	if (picture) {
 		const img = el('img');
 		img.src = picture; img.alt = ''; img.referrerPolicy = 'no-referrer';

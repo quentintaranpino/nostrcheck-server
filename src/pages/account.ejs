@@ -71,7 +71,7 @@
 
 			<header class="nc-acct-id">
 				<span class="nc-person-avatar nc-acct-avatar" data-acct-avatar aria-hidden="true">
-					<span class="nc-person-initial"><%= (first ? first.username : '?').slice(0, 1).toUpperCase() %></span>
+					<%- robot(acct.pubkey) %>
 				</span>
 				<div class="nc-acct-names">
 					<h1 data-acct-name><%= first ? first.username : 'Your account' %></h1>

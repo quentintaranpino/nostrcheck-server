@@ -1,6 +1,7 @@
 /**
  * Small DOM helpers shared by the client modules (viewer, note viewer).
  */
+import { robot } from '../../lib/frontend/robot.js';
 
 const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
 	const node = document.createElement(name);
@@ -31,6 +32,13 @@ const iconButton = (className: string, label: string, name: string, text = ''): 
 	return button;
 };
 
+// The default avatar as a node: the same robot the server draws for that key.
+const robotNode = (seed: string): Element => {
+	// Parsed as XML, not as an HTML string: the robot is well-formed SVG.
+	const doc = new DOMParser().parseFromString(robot(seed), 'image/svg+xml');
+	return document.importNode(doc.documentElement, true);
+};
+
 // "3 hours ago", in the visitor's language.
 const relative = (seconds: number): string => {
 	const diff = seconds - Date.now() / 1000;
@@ -40,4 +48,4 @@ const relative = (seconds: number): string => {
 	return format.format(0, 'minute');
 };
 
-export { el, icon, iconButton, relative, spriteUrl };
+export { el, icon, iconButton, relative, robotNode, spriteUrl };

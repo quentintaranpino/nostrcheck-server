@@ -2,7 +2,7 @@
  * Any server-rendered person whose profile this relay doesn't have
  * (data-profile="missing" with data-hex) gets its name, picture and bio from
  * a few public relays: [data-field="name"], [data-field="about"],
- * .nc-person-avatar and .nc-person-initial inside it.
+ * and the picture over the robot in .nc-person-avatar.
  */
 import { loadProfiles } from '../lib/profiles.js';
 import type { Profile } from '../lib/profiles.js';
@@ -22,8 +22,6 @@ const applyProfile = (card: HTMLElement, profile: Profile): void => {
 		img.src = profile.picture;
 		avatar.append(img);
 	}
-	const initial = card.querySelector<HTMLElement>('.nc-person-initial');
-	if (initial && profile.name) initial.textContent = profile.name.slice(0, 1).toUpperCase();
 	card.removeAttribute('data-profile');
 };
 
@@ -38,10 +36,15 @@ const fillProfiles = (cards: HTMLElement[]): void => {
 };
 
 const initProfileFill = (): void => {
-	// error doesn't bubble: listen in the capture phase for every avatar at once.
+	// A picture that fails to load leaves the robot under it showing. error
+	// doesn't bubble: listen in the capture phase for every avatar at once.
 	document.addEventListener('error', event => {
 		if (event.target instanceof HTMLImageElement && event.target.closest('.nc-person-avatar')) event.target.remove();
 	}, true);
+	// The ones that failed before this script ran never reach that listener.
+	for (const img of document.querySelectorAll<HTMLImageElement>('.nc-person-avatar img')) {
+		if (img.complete && img.naturalWidth == 0) img.remove();
+	}
 	fillProfiles([...document.querySelectorAll<HTMLElement>('[data-profile="missing"][data-hex]')]);
 };
 

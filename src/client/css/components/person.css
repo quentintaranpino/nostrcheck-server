@@ -1,5 +1,5 @@
-/* A person's avatar: an initial in a ring, a photo painted over it when
-   there is one. Shared by the directory and the home. */
+/* A person's avatar: their robot (lib/frontend/robot.ts), a photo painted
+   over it when there is one. Shared by every page that shows people. */
 .nc-person-avatar {
 	position: relative;
 	display: inline-grid;
@@ -7,14 +7,11 @@
 	width: 32px;
 	height: 32px;
 	border-radius: 50%;
-	/* The ring marks an initial; a photo paints over it. */
-	box-shadow: inset 0 0 0 2px var(--ink);
 	background: var(--surface);
 	overflow: hidden;
-	font-size: var(--text-sm);
-	font-weight: 600;
 }
-.nc-person-avatar img {
+.nc-robot { display: block; width: 100%; height: 100%; }
+.nc-person-avatar :is(img, .nc-robot) {
 	position: absolute;
 	inset: 0;
 	width: 100%;

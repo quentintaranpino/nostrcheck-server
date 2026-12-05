@@ -30,7 +30,7 @@
 				<div class="nc-pf-banner" data-pf-banner aria-hidden="true"></div>
 				<div class="nc-pf-id">
 					<span class="nc-person-avatar nc-pf-avatar" data-pf-avatar aria-hidden="true">
-						<span class="nc-person-initial"><%= (first.username || '?').slice(0, 1).toUpperCase() %></span>
+						<%- robot(meta.pubkey || first.username) %>
 					</span>
 					<div class="nc-pf-names">
 						<h1 data-pf-name><%= first.username || shortNpub %></h1>
