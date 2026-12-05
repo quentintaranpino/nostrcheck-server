@@ -2222,9 +2222,10 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 
 	// Blossom matches the blob by hash (the served one first, then the upload hash of a
 	// transformed file) or stored filename, never by row id: MySQL would coerce a hash
-	// starting with digits to a number. The row id lookup stays for NIP-96 / NIP-98.
+	// starting with digits to a number. The row id lookup stays for NIP-96 / NIP-98, and
+	// only for an all-digits id, for the same reason.
 	const idHash = req.params.id.split(".")[0].toLowerCase();
-	const byId = eventHeader.kind != BUDKinds.BUD11_auth;
+	const byId = eventHeader.kind != BUDKinds.BUD11_auth && /^\d+$/.test(req.params.id);
 	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash"],
 												"mediafiles",
 												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
