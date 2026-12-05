@@ -21,12 +21,18 @@ const limiter = (limit:number = 0, message?: ResultMessagev2, windowMS:number = 
    
     if (!message)  message = { status: "error", message: "Rate limit exceeded. Try again in a few minutes."};
 
+    const reason = message.message;
     return rateLimit({
         windowMs: windowMS, 
         limit: limit, 
         standardHeaders: 'draft-7',
         message: message,
         legacyHeaders: false, 
+        // Blossom clients read the reason from X-Reason (BUD-01).
+        handler: (_req, res, _next, options) => {
+            res.setHeader("X-Reason", reason);
+            res.status(options.statusCode).send(options.message);
+        },
     })
 }
 

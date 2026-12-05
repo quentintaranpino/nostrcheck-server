@@ -58,11 +58,19 @@ describe("Blossom upload auth (BUD-11 binding)", () => {
 		expect(res.status).toEqual(401);
 	});
 
-	test("409 when x tag does not match blob", async () => {
+	test("401 when x tag does not match blob", async () => {
 		const sk = generateSecretKey();
 		const url = `${BASE}/upload`;
 		const event = signBud11(sk, "upload", [["x", "a".repeat(64)]]);
 		const res = await fetch(url, { method: "PUT", headers: { Authorization: authHeader(event), "Content-Type": "image/png" }, body: png });
+		expect(res.status).toEqual(401);
+	});
+
+	test("409 when X-SHA-256 does not match the body", async () => {
+		const sk = generateSecretKey();
+		const url = `${BASE}/upload`;
+		const event = signBud11(sk, "upload", [["x", fileHash]]);
+		const res = await fetch(url, { method: "PUT", headers: { Authorization: authHeader(event), "Content-Type": "image/png", "X-SHA-256": "a".repeat(64) }, body: png });
 		expect(res.status).toEqual(409);
 	});
 
@@ -141,8 +149,8 @@ describe("Blossom BUD-11 hardening (new rules)", () => {
 	});
 
 	// HEAD /upload pre-flight declares the intended blob via X-SHA-256. The auth `x` tag
-	// must include that same hash (BUD-11 cross-check) — mismatch is 409 Conflict.
-	test("HEAD /upload returns 409 when X-SHA-256 header disagrees with the x tag", async () => {
+	// must include that same hash (BUD-11 cross-check) — mismatch is invalid auth (401).
+	test("HEAD /upload returns 401 when X-SHA-256 header disagrees with the x tag", async () => {
 		const sk = generateSecretKey();
 		const url = `${BASE}/upload`;
 		const event = signBud11(sk, "upload", [["x", fileHash]]);
@@ -155,7 +163,7 @@ describe("Blossom BUD-11 hardening (new rules)", () => {
 				"x-content-type": "image/png",
 			},
 		});
-		expect(res.status).toEqual(409);
+		expect(res.status).toEqual(401);
 	});
 
 });
@@ -359,7 +367,7 @@ describe("HEAD /media (BUD-05 pre-flight)", () => {
 		expect(res.status).not.toEqual(401);
 	});
 
-	test("HEAD /media returns 409 when X-SHA-256 disagrees with x tag", async () => {
+	test("HEAD /media returns 401 when X-SHA-256 disagrees with x tag", async () => {
 		const sk = generateSecretKey();
 		const event = signBud11(sk, "media", [["x", fileHash]]);
 		const res = await fetch(`${BASE}/media`, {
@@ -371,7 +379,7 @@ describe("HEAD /media (BUD-05 pre-flight)", () => {
 				"x-content-type": "image/png",
 			},
 		});
-		expect(res.status).toEqual(409);
+		expect(res.status).toEqual(401);
 	});
 
 });

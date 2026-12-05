@@ -54,6 +54,10 @@ const blobLookup = (hash: string): { where: string, values: string[] } => {
 	return { where: "(hash = ? OR original_hash = ?) ORDER BY (hash = ?) DESC, id DESC", values: [hash, hash, hash] };
 };
 
+// Auth failures that are server policy (403) rather than a bad token (401): the token is
+// valid but its pubkey is banned, inactive or not allowed here (isPubkeyValid).
+const isPolicyRefusal = (message: string): boolean => /pubkey is not valid/i.test(message);
+
 // X-Reason of a banned blob on Blossom routes.
 const BLOCKED_REASON = "Blocked for legal reasons";
 
@@ -98,6 +102,35 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		return res.status(400).send({status: MediaStatus[1], message: "url query parameter not allowed on PUT /<sha256>"});
 	}
 
+	// BUD-13: the path segment is the lowercase hex sha256 itself, no extension.
+	if (pathHash != "" && !/^[a-f0-9]{64}$/.test(req.path.split("/").pop() || "")) {
+		logger.debug(`uploadMedia - 400 Bad request - Malformed sha256 path: ${req.path}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", "Path must be a lowercase hex sha256 without extension");
+		return res.status(400).send({status: MediaStatus[1], message: "Path must be a lowercase hex sha256 without extension"});
+	}
+
+	// Content checks on the received body come before auth: a body that doesn't hash to
+	// what the request claims is a 409 (BUD-02 X-SHA-256, BUD-13 path), whatever the token says.
+	const rawFile = mode === "blossom" && !isMirror && Array.isArray(req.files) && req.files.length > 0 ? req.files[0] : null;
+	if (rawFile) {
+		const bodyHash = crypto.createHash("sha256").update(rawFile.buffer).digest("hex");
+		const xSha256 = Array.isArray(req.headers["x-sha-256"]) ? req.headers["x-sha-256"][0] : req.headers["x-sha-256"];
+		if (xSha256 !== undefined && !/^[a-f0-9]{64}$/.test(xSha256)) {
+			res.setHeader("X-Reason", "Malformed X-SHA-256 header");
+			return res.status(400).send({status: MediaStatus[1], message: "Malformed X-SHA-256 header"});
+		}
+		if (xSha256 !== undefined && xSha256 != bodyHash) {
+			logger.debug(`uploadMedia - 409 Conflict - X-SHA-256 does not match the body: ${xSha256} <> ${bodyHash}`, "|", reqInfo.ip);
+			res.setHeader("X-Reason", "X-SHA-256 does not match the request body");
+			return res.status(409).send({status: MediaStatus[1], message: "X-SHA-256 does not match the request body"});
+		}
+		if (pathHash != "" && rawFile.buffer.length > 0 && bodyHash != pathHash) {
+			logger.debug(`uploadMedia - 409 Conflict - Body does not match the path: ${pathHash} <> ${bodyHash}`, "|", reqInfo.ip);
+			res.setHeader("X-Reason", "Blob hash mismatch");
+			return res.status(409).send({status: MediaStatus[1], message: "Blob hash mismatch"});
+		}
+	}
+
 	// Check if authorization header is valid. The Blossom `t` tag must be the verb
 	// of the endpoint (BUD-11 table): `media` for PUT /media, `upload` for every
 	// other upload, PUT /mirror included (BUD11.ts maps the mirror endpoint to it).
@@ -111,9 +144,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	const eventHeader = await parseAuthHeader(req, authEndpoint, false, false, false);
 	if (eventHeader.status != "success") {
 		if(version != "v2"){return res.status(401).send({"result": false, "description" : eventHeader.message});}
-		// Hash mismatches are a content conflict, not an auth problem (BUD-02).
-		const isHashMismatch = /hash mismatch|x tag does not match/i.test(eventHeader.message);
-		const code = isHashMismatch ? 409 : 401;
+		// A valid signature from a pubkey this server refuses (banned, ...) is policy: 403.
+		// Everything else, x tags that don't cover the blob included, is invalid auth: 401 (BUD-11).
+		const code = isPolicyRefusal(eventHeader.message) ? 403 : 401;
 		const result : ResultMessagev2 = {
 			status: MediaStatus[1],
 			message: eventHeader.message
@@ -146,7 +179,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 				message: "public uploads not allowed",
 			};
 			res.setHeader("X-Reason", "public uploads not allowed");
-			return res.status(401).send(result);
+			return res.status(403).send(result);
 		}
 		logger.info(`uploadMedia - pubkey not registered, uploading as guest | `, reqInfo.ip);
 	}
@@ -302,7 +335,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// File mime type. If not allowed reject the upload.
 	filedata.originalmime = await getFileMimeType(file);
 	if (filedata.originalmime == "") {
-		logger.warn(`uploadMedia - 400 Bad request - file type not detected or not allowed: ${file.mimetype}`, "|", reqInfo.ip);
+		logger.warn(`uploadMedia - 415 Unsupported Media Type - file type not detected or not allowed: ${file.mimetype}`, "|", reqInfo.ip);
 		if(version != "v2"){return res.status(400).send({"result": false, "description" : "file type not detected or not allowed"});}
 
 		const result: ResultMessagev2 = {
@@ -310,7 +343,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			message: `file type not detected or not allowed, mime: ${file.mimetype}`,
 		};
 		res.setHeader("X-Reason", `file type not detected or not allowed, mime: ${file.mimetype}`);
-		return res.status(400).send(result);
+		return res.status(415).send(result);
 	}
 	logger.debug(`uploadMedia - mime: ${filedata.originalmime} | `, reqInfo.ip);
 
@@ -385,9 +418,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 	// Plugins engine execution
 	if (await executePlugins({module: "media", pubkey: filedata.pubkey, filename: filedata.filename, ip: reqInfo.ip}, req.hostname ) == false) {
-		logger.info(`uploadMedia - 401 Unauthorized - Not authorized`, "|", reqInfo.ip);
+		logger.info(`uploadMedia - 403 Forbidden - Refused by a plugin`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Not authorized");
-		return res.status(401).send({"status": "error", "message": "Not authorized"});
+		return res.status(403).send({"status": "error", "message": "Not authorized"});
 	}
 
 	// Standard media conversions
@@ -916,7 +949,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 		if (listType == "Blossom" && req.headers.authorization !== undefined) {
 			logger.debug(`getMediaList - Invalid authorization header: ${eventHeader.message}`, "|", reqInfo.ip);
 			res.setHeader("X-Reason", eventHeader.message);
-			return res.status(401).send({status: "error", message: eventHeader.message});
+			return res.status(isPolicyRefusal(eventHeader.message) ? 403 : 401).send({status: "error", message: eventHeader.message});
 		}
   		logger.debug(`getMediaList - No auth, public files ${pubkey ? "for pubkey: " + pubkey : ""}`);
   		eventHeader.pubkey = "";
@@ -929,6 +962,15 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 	for (const key of ["count", "limit"] as const) {
 		const raw = req.query[key];
 		if (raw !== undefined && (Array.isArray(raw) || !/^\d+$/.test(String(raw)) || Number(raw) <= 0)) {
+			res.setHeader("X-Reason", `Invalid ${key} parameter`);
+			return res.status(400).send({status: "error", message: `Invalid ${key} parameter`});
+		}
+	}
+
+	// since / until are unix timestamps (up to the last date JS can hold). Anything else used to reach new Date(NaN) and throw.
+	for (const key of ["since", "until"] as const) {
+		const raw = req.query[key];
+		if (raw !== undefined && (Array.isArray(raw) || !/^\d+$/.test(String(raw)) || Number(raw) > 8640000000000)) {
 			res.setHeader("X-Reason", `Invalid ${key} parameter`);
 			return res.status(400).send({status: "error", message: `Invalid ${key} parameter`});
 		}
@@ -2153,7 +2195,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 			message: eventHeader.message
 		}
 		res.setHeader("X-Reason", eventHeader.message);
-		return res.status(401).send(result);
+		return res.status(isPolicyRefusal(eventHeader.message) ? 403 : 401).send(result);
 
 	}
 
@@ -2290,15 +2332,13 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const headEndpoint = (req.originalUrl || "").includes('/media') && !(req.originalUrl || "").includes('/upload') ? "media" : "upload";
 	const eventHeader = await parseAuthHeader(req, headEndpoint, false, false, false);
 	if (eventHeader.status != "success") {
-		// Hash mismatches are a content conflict, not an auth problem (BUD-02).
-		const isHashMismatch = /hash mismatch|x tag does not match/i.test(eventHeader.message);
-		const code = isHashMismatch ? 409 : 401;
+		// An x tag that doesn't cover X-SHA-256 is invalid auth (401, BUD-11 table), a refused pubkey is policy (403).
 		const result : ResultMessagev2 = {
 			status: MediaStatus[1],
 			message: eventHeader.message
 		}
 		res.setHeader("X-Reason", eventHeader.message);
-		return res.status(code).send(result);
+		return res.status(isPolicyRefusal(eventHeader.message) ? 403 : 401).send(result);
 
 	}
 
@@ -2307,6 +2347,13 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	if (isBanned) {
 		logger.warn(`headUpload - 403 Forbidden - Pubkey banned: ${eventHeader.pubkey}`, "|", reqInfo.ip);
 		res.header("X-Reason", "Pubkey banned");
+		return res.status(403).send();
+	}
+
+	// Same rule as the upload itself: guests only when public uploads are allowed.
+	if (await isPubkeyRegistered(eventHeader.pubkey) == false && getConfig(req.hostname, ["media", "allowPublicUploads"]) == false) {
+		logger.info(`headUpload - 403 Forbidden - public uploads not allowed`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", "public uploads not allowed");
 		return res.status(403).send();
 	}
 
@@ -2340,7 +2387,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	// Check if the MIME type is allowed
 	if(!(await getAllowedMimeTypes()).includes(type)){
 		res.setHeader("X-Reason", "Filetype not allowed");
-		return res.status(400).send();
+		return res.status(415).send();
 	}
 
 	// Check if the file hash is banned
@@ -2428,7 +2475,14 @@ const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 		}
 	}
 
-	// Persist the report. Duplicates of the same event_id are silently dropped.
+	// The same report sent again is not an error: it is already here (idempotent 200).
+	const known = await dbMultiSelect(["id"], "events", "event_id = ?", [(req.body as Event).id], true);
+	if (known.length > 0) {
+		logger.info(`reportBlob - Report already stored: ${(req.body as Event).id}`, "|", reqInfo.ip);
+		return res.status(200).send({status: "success", message: "Report accepted"});
+	}
+
+	// Persist the report.
 	const stored = await saveBlobReport(req.body as Event, req);
 	if (!stored) {
 		logger.warn(`reportBlob - Report not stored for event: ${(req.body as Event).id} | ${reqInfo.ip}`);

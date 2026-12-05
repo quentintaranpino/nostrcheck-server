@@ -41,6 +41,7 @@
 - Blossom uploads are deduplicated server-wide: a blob already stored answers 200 and is still added to the uploader's list.
 - HEAD /<sha256> runs the same checks and sends the same headers as GET; banned blobs answer 403 on Blossom routes.
 - Blossom uploads whose processing fails answer 422 and leave no temp file or half-made row behind; an unpaid 402 no longer leaves its temp file, the paid retry answers 201.
+- Blossom status codes per spec: 403 for policy refusals, 415 for disallowed types, 409 when X-SHA-256 or the path doesn't match the body, 400 for a malformed sha256 path or since/until, 200 for a repeated report; X-Reason on every error (413, 429, body parsing, 404).
 
 ## 0.7.0
 
