@@ -6,7 +6,7 @@ vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ setNX
 vi.mock("../lib/authorization.js", () => ({ isPubkeyValid: vi.fn(async () => true) }));
 vi.mock("../lib/security/ips.js", () => ({ getClientInfo: () => ({ ip: "127.0.0.1" }) }));
 
-import { isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayKey } from "../lib/blossom/BUD11.js";
+import { isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey } from "../lib/blossom/BUD11.js";
 
 describe("BUD-11 token checks", () => {
 
@@ -46,10 +46,22 @@ describe("BUD-11 token checks", () => {
 		expect(isServerTagValid([["server", ""]], hosts)).toBe(false);
 	});
 
-	test("replay key is scoped to method and URL", () => {
+	test("replay target: lowercase, no base prefix, extension or query", () => {
+		const sha = "B".repeat(64);
+		const lower = "b".repeat(64);
+		expect(getReplayTarget(`/${sha}`)).toEqual(`/${lower}`);
+		expect(getReplayTarget(`/${lower}.pdf`)).toEqual(`/${lower}`);
+		expect(getReplayTarget(`/api/v2/media/${lower}.png`)).toEqual(`/${lower}`);
+		expect(getReplayTarget("/api/v2/media/upload")).toEqual("/upload");
+		expect(getReplayTarget("/upload/", { x: "1" })).toEqual("/upload");
+		expect(getReplayTarget("/api/v2/media")).toEqual("/media");
+		expect(getReplayTarget("/media")).toEqual("/media");
+		expect(getReplayTarget(`/list/${lower}`, { cursor: "1", limit: "5", since: "9" })).toEqual(`/list/${lower}?cursor=1&limit=5`);
+	});
+
+	test("replay key is scoped to method and target", () => {
 		const id = "a".repeat(64);
 		expect(getReplayKey(id, "DELETE", "/" + "1".repeat(64))).not.toEqual(getReplayKey(id, "DELETE", "/" + "2".repeat(64)));
-		expect(getReplayKey(id, "GET", "/list/p?cursor=1")).not.toEqual(getReplayKey(id, "GET", "/list/p?cursor=2"));
 		expect(getReplayKey(id, "PUT", "/upload")).not.toEqual(getReplayKey(id, "HEAD", "/upload"));
 		expect(getReplayKey(id, "PUT", "/upload")).toEqual(getReplayKey(id, "PUT", "/upload"));
 		expect(getReplayKey(id, "PUT", "/upload").startsWith(`auth:seen:${id}:`)).toBe(true);

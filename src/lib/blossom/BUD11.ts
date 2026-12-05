@@ -70,18 +70,41 @@ const isServerTagValid = (tags: string[][], hosts: string[]): boolean => {
 	return serverTags.some(value => DOMAIN_NAME.test(value) && allowed.has(stripCdn(value)));
 };
 
+// Read verbs: BUD-11 lets a token be reused until it expires (clients poll /list with one).
+const REPLAY_FREE_VERBS = new Set(["list", "get"]);
+
 /**
- * Anti-replay key for an auth event. Scoped to the request method and URL, so
- * one token can still cover several blobs (multiple `x` tags) or several pages
- * of a list, but the same request can't be sent twice.
+ * Normalised target of a request for the anti-replay key: lowercase, without the
+ * /api/vN/media prefix, the file extension or the query string, so the same blob
+ * reached through another spelling is the same target. /list keeps its page
+ * (cursor, limit).
+ *
+ * @param path - The request path, without query string.
+ * @param query - The parsed query string.
+ * @returns The target, e.g. `/upload`, `/<sha256>`, `/list/<pubkey>?cursor=<sha256>`.
+ */
+const getReplayTarget = (path: string, query: Record<string, unknown> = {}): string => {
+	let target = (path || "").toLowerCase().replace(/\/+$/, "").replace(/^\/api\/v\d+\/media(?=\/|$)/, "") || "/media";
+	target = target.replace(/^(.*\/[^/.]+)\.[^/]*$/, "$1");
+	if (target.startsWith("/list/")) {
+		const page = ["cursor", "limit"].filter(key => typeof query[key] == "string").map(key => `${key}=${String(query[key]).toLowerCase()}`).join("&");
+		if (page != "") target += `?${page}`;
+	}
+	return target;
+};
+
+/**
+ * Anti-replay key for an auth event, scoped to the request method and target, so
+ * one token can still cover several blobs (multiple `x` tags) but the same
+ * request can't be sent twice.
  *
  * @param eventId - The auth event id.
  * @param method - The request method.
- * @param url - The request URL, path and query.
+ * @param target - The normalised target (getReplayTarget).
  * @returns The Redis key.
  */
-const getReplayKey = (eventId: string, method: string, url: string): string => {
-	const scope = crypto.createHash("sha256").update(`${method} ${url}`).digest("hex").substring(0, 32);
+const getReplayKey = (eventId: string, method: string, target: string): string => {
+	const scope = crypto.createHash("sha256").update(`${method} ${target}`).digest("hex").substring(0, 32);
 	return `auth:seen:${eventId}:${scope}`;
 };
 
@@ -248,13 +271,21 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		}
 	}
 
+	// The replay memory lasts MAX_REPLAY_TTL at most, so a write token older than that
+	// would be usable again however far its `expiration` is.
+	const checkReplay = !REPLAY_FREE_VERBS.has(requiredVerb);
+	if (checkReplay && Math.floor(Date.now() / 1000) - authevent.created_at > MAX_REPLAY_TTL) {
+		logger.warn(`isBUD11AuthValid - Auth event older than the replay window: ${authevent.id} | ${getClientInfo(req).ip}`);
+		return {status: "error", message: "Auth event is too old", authkey: "", pubkey: "", kind: 0};
+	}
+
 	// Anti-replay: reject if the same event.id was already used for this same request
-	// (method + URL) before its expiration. TTL is capped so a far-future `expiration`
+	// (method + target) before its expiration. TTL is capped so a far-future `expiration`
 	// can't pin the key indefinitely. HEAD requests are skipped: BUD-06 pre-flight reuses
-	// the same auth event for the subsequent PUT.
-	if (req.method !== "HEAD") {
+	// the same auth event for the subsequent PUT. Read verbs are skipped too.
+	if (checkReplay && req.method !== "HEAD") {
 		const ttl = Math.min(MAX_REPLAY_TTL, Math.max(1, expiration - Math.floor(Date.now() / 1000)));
-		const seen = await redisCore.setNX(getReplayKey(authevent.id, req.method, req.originalUrl || req.url), "1", ttl);
+		const seen = await redisCore.setNX(getReplayKey(authevent.id, req.method, getReplayTarget(req.path, req.query as Record<string, unknown>)), "1", ttl);
 		if (!seen) {
 			logger.info(`isBUD11AuthValid - Auth event already used (replay): ${authevent.id} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "Auth event already used", authkey: "", pubkey: "", kind: 0};
@@ -265,4 +296,4 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
     return {status: "success", message: "Auth header is valid", authkey: "", pubkey: authevent.pubkey, kind: +authevent.kind};
 }
 
-export { isBUD11AuthValid, isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayKey };
+export { isBUD11AuthValid, isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey };
