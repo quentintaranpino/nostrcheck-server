@@ -26,7 +26,7 @@ import { checkTransaction, updateAccountId } from "../lib/payments/core.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
-import { parseRangeHeader } from "../lib/blossom/BUD01.js";
+import { getBlossomRoute, parseRangeHeader } from "../lib/blossom/BUD01.js";
 import { loadCdnPage } from "./frontend.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
@@ -1684,10 +1684,12 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		if (isBanned && adminRequest == true) {adminOnly = true}
 		if (isBanned && adminRequest == false) {
 			logger.debug(`getMediabyURL - 403 Forbidden - ${req.url} | File is banned: ${filedata[0].original_hash}`, reqInfo.ip);
-			// Blossom routes answer a refusal by policy with 403 (BUD-01); legacy URLs keep 451.
-			res.setHeader("X-Reason", isBlossomLookup ? BLOCKED_REASON : "File is banned");
+			// Blossom routes (GET /<sha256> at the root) answer a refusal by policy with 403 (BUD-01);
+			// NIP-96 and legacy URLs keep 451.
+			const isBlossomRoute = isBlossomLookup && getBlossomRoute(req.path) != null;
+			res.setHeader("X-Reason", isBlossomRoute ? BLOCKED_REASON : "File is banned");
 			res.setHeader('X-Original-Content-Type', fileType);
-			return sendUnavailable(res, isBlossomLookup ? 403 : 451);
+			return sendUnavailable(res, isBlossomRoute ? 403 : 451);
 		}
 
 		// Held (guest upload through Tor) and not reviewed yet: same answer as an
