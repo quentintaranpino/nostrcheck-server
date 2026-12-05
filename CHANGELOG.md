@@ -36,6 +36,7 @@
 - Optional sync of IP bans to a Cloudflare IP list (`security.cloudflare`), so banned addresses are blocked at the edge. Needs a WAF custom rule `ip.src in $<listName>` with action Block.
 - Blossom OPTIONS answers each endpoint with its own Allow / Access-Control-Allow-Methods list; unsupported methods get 405.
 - Range requests work for every file type; a reversed or malformed range serves the whole file, 416 only past the end.
+- Blossom auth follows BUD-11 to the letter: exact t verb, created_at in the past, server tag as a bare domain, x tag on /mirror, no 60 s token age; anti-replay scoped to the request so multi-x tokens and /list pages work.
 
 ## 0.7.0
 

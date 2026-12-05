@@ -309,8 +309,7 @@ describe("BUD-05 Media Optimization (PUT /media)", () => {
 	test("Transform produces a descriptor whose sha256/size differ from the original (post-transform bytes)", async () => {
 		const sk = generateSecretKey();
 		const { bytes, sha256 } = await makePng(77, 88, 99);
-		// PUT /media accepts t=upload as alias (server-side normalization)
-		const event = signBud11(sk, "upload", [["x", sha256]]);
+		const event = signBud11(sk, "media", [["x", sha256]]);
 		const res = await fetch(`${BASE}/media`, { method: "PUT", headers: { Authorization: authHeader(event), "Content-Type": "image/png" }, body: bytes });
 		expect([200, 201]).toContain(res.status);
 		const body = await res.json();
@@ -325,12 +324,20 @@ describe("BUD-05 Media Optimization (PUT /media)", () => {
 	test("Descriptor URL is fetchable immediately after PUT /media (sync flow)", async () => {
 		const sk = generateSecretKey();
 		const { bytes, sha256 } = await makePng(100, 110, 120);
-		const event = signBud11(sk, "upload", [["x", sha256]]);
+		const event = signBud11(sk, "media", [["x", sha256]]);
 		const upload = await fetch(`${BASE}/media`, { method: "PUT", headers: { Authorization: authHeader(event), "Content-Type": "image/png" }, body: bytes });
 		expect([200, 201]).toContain(upload.status);
 		const body = await upload.json();
 		const get = await fetch(body.url);
 		expect(get.status).toEqual(200);
+	});
+
+	test("PUT /media refuses a t=upload token", async () => {
+		const sk = generateSecretKey();
+		const { bytes, sha256 } = await makePng(130, 140, 150);
+		const event = signBud11(sk, "upload", [["x", sha256]]);
+		const res = await fetch(`${BASE}/media`, { method: "PUT", headers: { Authorization: authHeader(event), "Content-Type": "image/png" }, body: bytes });
+		expect(res.status).toEqual(401);
 	});
 
 });

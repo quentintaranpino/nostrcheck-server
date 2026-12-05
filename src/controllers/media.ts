@@ -69,9 +69,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		return res.status(400).send({status: MediaStatus[1], message: "url query parameter not allowed on PUT /<sha256>"});
 	}
 
-	// Check if authorization header is valid. The Blossom `t` tag must match the
-	// requested verb: `mirror` for PUT /mirror (BUD-04), `media` for PUT /media
-	// (BUD-05), `upload` for PUT /upload or POST /media (BUD-02 / NIP-96).
+	// Check if authorization header is valid. The Blossom `t` tag must be the verb
+	// of the endpoint (BUD-11 table): `media` for PUT /media, `upload` for every
+	// other upload, PUT /mirror included (BUD11.ts maps the mirror endpoint to it).
 	const authEndpoint = pathHash != ""
 		? "upload"
 		: req.originalUrl.endsWith('/mirror')
@@ -808,13 +808,21 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 	// Get pubkey from request
 	const pubkey = (req.params.pubkey || (req as any).params?.param2 || req.query.pubkey || "").toString();
 
-	// Check if authorization header is valid
-	const eventHeader = await parseAuthHeader(req, "list", false, true, true);
+	// Check if authorization header is valid. A signed request only has to come from
+	// the owner (guests can upload, so they can list what they uploaded); the session
+	// cookie still needs a registered account.
+	const eventHeader = await parseAuthHeader(req, "list", false, req.headers.authorization === undefined, true);
 	if (eventHeader.status != "success") {
 		if (listType == "NIP96") {
 			return res.status(401).send({ result: false, description: eventHeader.message });
 		}
-  		logger.debug(`getMediaList - Invalid auth, fallback to public files ${pubkey ? "for pubkey: " + pubkey : ""}`);
+		// A token that was sent and doesn't validate is an error, not an anonymous request (BUD-12).
+		if (listType == "Blossom" && req.headers.authorization !== undefined) {
+			logger.debug(`getMediaList - Invalid authorization header: ${eventHeader.message}`, "|", reqInfo.ip);
+			res.setHeader("X-Reason", eventHeader.message);
+			return res.status(401).send({status: "error", message: eventHeader.message});
+		}
+  		logger.debug(`getMediaList - No auth, public files ${pubkey ? "for pubkey: " + pubkey : ""}`);
   		eventHeader.pubkey = "";
 	}
 
