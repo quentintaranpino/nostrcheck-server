@@ -22,17 +22,20 @@ const prepareFile = async (t: MediaJob): Promise<void> =>{
 
 	logger.info(`prepareFile - Processing file, queue size = ${requestQueue.length() +1}`);
 
+	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an error.
 	if (!Array.isArray(t.req.files) || t.req.files.length == 0) {
 		logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);
-		return;
+		throw new Error("File is empty");
 	}
-	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);return;}
+	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);throw new Error("File is empty");}
+	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);throw new Error("File mimetype is empty");}
+	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);throw new Error("File type is empty");}
+	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);throw new Error("File pubkey is empty");}
 
 	logger.info(`prepareFile - Processing file ${t.req.files[0].originalname} | ${getClientInfo(t.req).ip}`);
-	await processFile(t.req.files[0], t.filedata, 0);
+	if (await processFile(t.req.files[0], t.filedata, 0) == false) {
+		throw new Error("Media could not be processed");
+	}
 
 }
 // Create the fastq queue for media tasks
@@ -77,7 +80,12 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 
 		if (options.originalmime.startsWith("image")) {
 
-			await initImageConversionEngine(options);
+			if (await initImageConversionEngine(options) == false) {
+				await deleteLocalFile(options.conversionInputPath);
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
+				reject("Error converting image");
+				return;
+			}
 			if (await finalizeFileProcessing(options)) {
 				logger.info(`processFile - File processed successfully: ${options.filename} ${options.filesize} bytes`);
 				resolve(true);
@@ -107,8 +115,7 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 			.on("error", async (err) => {
 				logger.warn(`processFile - Error converting file: ${options.filename}, retry: ${retry}/5, with error ${err}`);
 				retry++
-				await new Promise((resolve) => setTimeout(resolve, 3000));
-				if (!await deleteLocalFile(options.conversionInputPath)){reject(err);}
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
 
 				if (retry > 5){
 					logger.error(`processFile - Error converting file after 5 retries: ${inputFile.originalname}`);
@@ -116,10 +123,18 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 					if (!errorstate) {
 						logger.error(`processFile - Could not update table mediafiles, id: ${options.fileid}, status: error`);
 					}
-					resolve(err);
+					await deleteLocalFile(options.conversionInputPath);
+					reject(err);
+					return;
 				}
-				processFile(inputFile, options, retry);
-				resolve(err);
+
+				// The input stays on disk for the retry, which decides the outcome of this attempt.
+				await new Promise((resolve) => setTimeout(resolve, 3000));
+				if (await processFile(inputFile, options, retry)) {
+					resolve(true);
+				} else {
+					reject(err);
+				}
 
 			})
 			.on("codecData", (data) => {
@@ -199,7 +214,7 @@ const initVideoConversionEngine = (file: FileData) => {
     return ffmpegEngine;
 }
 
-async function initImageConversionEngine(file: FileData) {
+async function initImageConversionEngine(file: FileData): Promise<boolean> {
 	
 	try {
 		await sharp(file.conversionInputPath, {"animated": true, limitInputPixels: getConfig(null, ["media", "maxInputPixels"])} )
@@ -213,9 +228,11 @@ async function initImageConversionEngine(file: FileData) {
 		.webp({ quality: 80, loop: 0 }) 
 		.toFile(file.conversionOutputPath);
 
+		return true;
   
 	} catch (error) {
 		logger.error(`initImageConversionEngine - Error converting image: ${file.filename}`, error);
+		return false;
 	}
 
 }

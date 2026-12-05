@@ -40,6 +40,7 @@
 - PUT /media descriptors carry the hash of the converted file, and GET / HEAD / DELETE work on it. Old links with the upload hash keep working.
 - Blossom uploads are deduplicated server-wide: a blob already stored answers 200 and is still added to the uploader's list.
 - HEAD /<sha256> runs the same checks and sends the same headers as GET; banned blobs answer 403 on Blossom routes.
+- Blossom uploads whose processing fails answer 422 and leave no temp file or half-made row behind; an unpaid 402 no longer leaves its temp file, the paid retry answers 201.
 
 ## 0.7.0
 

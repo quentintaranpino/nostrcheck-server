@@ -19,7 +19,7 @@ import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { isTorExit } from "../lib/security/tor.js";
-import { getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
+import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { Transaction } from "../interfaces/payments.js";
 import { checkTransaction, updateAccountId } from "../lib/payments/core.js";
@@ -292,6 +292,13 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		tenant: req.hostname,
 	};
 
+	// Temp files of this upload. Removed on every exit that doesn't hand them to the processing queue.
+	const dropTmpFiles = async () => {
+		for (const tmp of [filedata.conversionInputPath, filedata.conversionOutputPath]) {
+			if (tmp != "" && fs.existsSync(tmp)) await deleteLocalFile(tmp);
+		}
+	};
+
 	// File mime type. If not allowed reject the upload.
 	filedata.originalmime = await getFileMimeType(file);
 	if (filedata.originalmime == "") {
@@ -511,6 +518,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 				filedata.blurhash = await generateBlurhash(filedata.conversionInputPath);
 
 				if (filedata.blurhash == "") {
+					await dropTmpFiles();
 					if(version != "v2"){return res.status(500).send({"result": false, "description" : "File could not be processed"});}
 
 					const result: ResultMessagev2 = {
@@ -563,6 +571,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		filedata.fileid = insertResult.toString();
 		if (insertResult == 0) {
 			logger.error(`uploadMedia - Error inserting file to database`, "|", reqInfo.ip);
+			await dropTmpFiles();
 			if(version != "v2"){return res.status(500).send({"result": false, "description" : "Error inserting file to database"});}
 			const result: ResultMessagev2 = {
 				status: MediaStatus[1],
@@ -600,6 +609,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			const result = await updateAccountId(req.hostname, pubkey, Number(filedata.transaction_id));
 			if (result == false) {
 				logger.error(`uploadMedia - Error updating transactionid for file`, filedata.fileid, "|", reqInfo.ip);
+				await dropTmpFiles();
+				res.setHeader("X-Reason", "Internal server error");
 				return res.status(500).send({"status": "error", "message": "Error updating transactionid for file"});
 			}
 		}
@@ -643,6 +654,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			if (lightningProof.status == "valid") transaction.isPaid = true;
 			if (lightningProof.status == "invalid") {
 				logger.info(`uploadMedia - 400 Bad request - ${lightningProof.reason}`, "|", reqInfo.ip);
+				await dropTmpFiles();
 				res.setHeader("X-Reason", lightningProof.reason);
 				return res.status(400).send({"status": "error", "message": lightningProof.reason});
 			}
@@ -657,9 +669,12 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			res.setHeader("X-Reason", `Invoice (${transaction.satoshi}) for hash: ${filedata.originalhash}`);
 		}
 
-		// If the file is not paid, and we don't allow upaid uploads, we return an error message and a 402 status code with the payment request
+		// If the file is not paid, and we don't allow upaid uploads, we return an error message and a 402 status code with the payment request.
+		// The row stays: the invoice is bound to it (transactions.comments) and the paid retry of the
+		// same upload finds it, stores the file and answers 201. The temp file goes, the retry resends the body.
 		if (getConfig(req.hostname, ["payments", "allowUnpaidUploads"]) == false && transaction.isPaid == false) {
 			logger.info(`uploadMedia - 402 Payment required - Payment required`, "|", reqInfo.ip);
+			await dropTmpFiles();
 			return res.send({"status": "error", "message": "Payment required"});
 		}
 	}
@@ -675,10 +690,14 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			try {
 				await requestQueue.push(t);
 			} catch (err) {
+				// Nothing was stored: drop what this request left behind, the row included
+				// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
 				logger.error(`uploadMedia - Error processing Blossom upload: ${err}`, "|", reqInfo.ip);
-				const result: ResultMessagev2 = { status: MediaStatus[1], message: "Processing failed" };
-				res.setHeader("X-Reason", "Processing failed");
-				return res.status(500).send(result);
+				await dropTmpFiles();
+				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id"], [filedata.fileid]);
+				const result: ResultMessagev2 = { status: MediaStatus[1], message: "Media could not be processed" };
+				res.setHeader("X-Reason", "Media could not be processed");
+				return res.status(422).send(result);
 			}
 		} else {
 			filedata.description = "File enqueued for processing";
