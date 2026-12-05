@@ -76,4 +76,41 @@ const blossomMethods = (req: Request, res: Response, next: NextFunction): void =
 	next();
 };
 
-export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods };
+type RangeResult =
+	| { status: "full" }
+	| { status: "partial", start: number, end: number }
+	| { status: "unsatisfiable" };
+
+/**
+ * Parses a Range header against a blob size (RFC 9110 14.2, single range only).
+ * Anything malformed, multi-range or with start > end is ignored and the blob
+ * goes out whole, as the RFC allows. Only a start at or past the end of the
+ * blob is unsatisfiable (416).
+ *
+ * @param range - The Range header value.
+ * @param size - The blob size in bytes.
+ * @returns full, partial (inclusive start/end, end clamped to size - 1) or unsatisfiable.
+ */
+const parseRangeHeader = (range: string | undefined, size: number): RangeResult => {
+
+	if (range == undefined || range == "") return { status: "full" };
+
+	const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+	if (!match || (match[1] == "" && match[2] == "")) return { status: "full" };
+
+	// Suffix range: the last N bytes.
+	if (match[1] == "") {
+		const suffix = Number(match[2]);
+		if (suffix == 0 || size == 0) return { status: "unsatisfiable" };
+		return { status: "partial", start: Math.max(0, size - suffix), end: size - 1 };
+	}
+
+	const start = Number(match[1]);
+	const end = match[2] == "" ? size - 1 : Number(match[2]);
+	if (match[2] != "" && start > end) return { status: "full" };
+	if (start >= size) return { status: "unsatisfiable" };
+
+	return { status: "partial", start, end: Math.min(end, size - 1) };
+};
+
+export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods, parseRangeHeader };

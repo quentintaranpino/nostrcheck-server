@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from "vitest";
 import { Request, Response } from "express";
 
-import { blossomMethods, getBlossomRoute } from "../lib/blossom/BUD01.js";
+import { blossomMethods, getBlossomRoute, parseRangeHeader } from "../lib/blossom/BUD01.js";
 
 // Unit tests: no running server needed. The middleware runs against stub req/res.
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553";
@@ -71,6 +71,38 @@ describe("BUD-01 feature discovery", () => {
 		expect(run("GET", "/media").next).toHaveBeenCalled();
 		expect(run("OPTIONS", "/api/v2/register").next).toHaveBeenCalled();
 		expect(run("PATCH", "/api/v2/media/1/visibility/0").next).toHaveBeenCalled();
+	});
+
+});
+
+describe("BUD-01 range requests", () => {
+
+	test("no header or garbage serves the whole blob", () => {
+		expect(parseRangeHeader(undefined, 1000)).toEqual({ status: "full" });
+		expect(parseRangeHeader("", 1000)).toEqual({ status: "full" });
+		expect(parseRangeHeader("bytes=-", 1000)).toEqual({ status: "full" });
+		expect(parseRangeHeader("items=0-10", 1000)).toEqual({ status: "full" });
+		expect(parseRangeHeader("bytes=abc-10", 1000)).toEqual({ status: "full" });
+		expect(parseRangeHeader("bytes=0-1,5-6", 1000)).toEqual({ status: "full" });
+	});
+
+	test("start greater than end is ignored, never a negative length", () => {
+		expect(parseRangeHeader("bytes=500-100", 1000)).toEqual({ status: "full" });
+	});
+
+	test("valid ranges, end clamped to the last byte", () => {
+		expect(parseRangeHeader("bytes=0-99", 1000)).toEqual({ status: "partial", start: 0, end: 99 });
+		expect(parseRangeHeader("bytes=900-", 1000)).toEqual({ status: "partial", start: 900, end: 999 });
+		expect(parseRangeHeader("bytes=900-5000", 1000)).toEqual({ status: "partial", start: 900, end: 999 });
+		expect(parseRangeHeader("bytes=-100", 1000)).toEqual({ status: "partial", start: 900, end: 999 });
+		expect(parseRangeHeader("bytes=-5000", 1000)).toEqual({ status: "partial", start: 0, end: 999 });
+	});
+
+	test("416 only when the start is past the end of the blob", () => {
+		expect(parseRangeHeader("bytes=1000-", 1000)).toEqual({ status: "unsatisfiable" });
+		expect(parseRangeHeader("bytes=1000-2000", 1000)).toEqual({ status: "unsatisfiable" });
+		expect(parseRangeHeader("bytes=-0", 1000)).toEqual({ status: "unsatisfiable" });
+		expect(parseRangeHeader("bytes=999-999", 1000)).toEqual({ status: "partial", start: 999, end: 999 });
 	});
 
 });

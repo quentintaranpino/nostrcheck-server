@@ -2,7 +2,7 @@ import fastq, { queueAsPromised } from "fastq";
 import ffmpeg from "fluent-ffmpeg";
 import fs from "fs";
 
-import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes, VideoHeaderRange } from "../interfaces/media.js";
+import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes } from "../interfaces/media.js";
 import { logger } from "./logger.js";
 import { connect, dbMultiSelect, dbUpdate } from "./database/core.js";
 import {fileTypeFromBuffer} from 'file-type';
@@ -495,32 +495,6 @@ const getFileSize = (path:string, options:FileData) :number => {
 }
 
 
-const readRangeHeader = (range : string | undefined, totalLength : number ): VideoHeaderRange => {
-
-	if (range == null || range.length == 0 || range == undefined)
-		return { Start: 0, End: totalLength - 1};
-
-	const array = range.split(/bytes=([0-9]*)-([0-9]*)/);
-	const start = parseInt(array[1]);
-	const end = parseInt(array[2]);
-	const result = {
-		Start: isNaN(start) ? 0 : start,
-		End: isNaN(end) ? (totalLength - 1) : end
-	};
-
-	if (!isNaN(start) && isNaN(end)) {
-		result.Start = start;
-		result.End = totalLength - 1;
-	}
-
-	if (isNaN(start) && !isNaN(end)) {
-		result.Start = totalLength - end;
-		result.End = totalLength - 1;
-	}
-
-	return result;
-}
-
 const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 	try{
 		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
@@ -746,7 +720,6 @@ export {processFile,
 		GetFileTags,
 		getMediaDimensions, 
 		standardMediaConversion, 
-		readRangeHeader, 
 		prepareLegacMediaEvent,
 		getExtension,
 		getMimeType,

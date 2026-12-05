@@ -35,6 +35,7 @@
 - Docker: multi-stage image that runs as `node` with a healthcheck; `compose.yml` publishes the app on `127.0.0.1:3000` and waits for MariaDB.
 - Optional sync of IP bans to a Cloudflare IP list (`security.cloudflare`), so banned addresses are blocked at the edge. Needs a WAF custom rule `ip.src in $<listName>` with action Block.
 - Blossom OPTIONS answers each endpoint with its own Allow / Access-Control-Allow-Methods list; unsupported methods get 405.
+- Range requests work for every file type; a reversed or malformed range serves the whole file, 416 only past the end.
 
 ## 0.7.0
 

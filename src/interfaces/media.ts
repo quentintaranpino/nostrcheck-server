@@ -95,11 +95,6 @@ interface MediaJob {
 	filedata: FileData;
 }
 
-interface VideoHeaderRange {
-	Start: number;
-	End: number;
-}
-
 const faviconPaths: readonly string[] = [
 	"/favicon.ico",
 	"/favicon-32x32.png",
@@ -122,6 +117,5 @@ export {
 	UploadStatus,
 	UploadMode,
 	MediaStatus,
-	VideoHeaderRange,
 	faviconPaths
 };

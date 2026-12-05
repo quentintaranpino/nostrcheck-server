@@ -9,7 +9,7 @@ import { Event } from "nostr-tools";
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
-import { getUploadType, getFileMimeType, standardMediaConversion, readRangeHeader, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
+import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { requestQueue } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
@@ -26,6 +26,7 @@ import { checkTransaction, updateAccountId } from "../lib/payments/core.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
+import { parseRangeHeader } from "../lib/blossom/BUD01.js";
 import { loadCdnPage } from "./frontend.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
@@ -1234,7 +1235,6 @@ const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, 
 		return res.end();
 	}
 
-	const prefix = mime.split("/")[0];
 	const size = buffer.length;
 
 	if (noCache) {
@@ -1247,41 +1247,50 @@ const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, 
 
 	res.setHeader("Content-Type", mime);
 
-	if (prefix === "video" || prefix === "audio") {
-		res.setHeader("Accept-Ranges", "bytes");
+	const range = applyRange(req, res, size, statusCode);
+	if (range == null) return res.end();
 
-		if (req.headers.range) {
-			const range = readRangeHeader(req.headers.range, size);
+	const stream = new Readable();
+	stream.push(range.start == 0 && range.end == size - 1 ? buffer : buffer.subarray(range.start, range.end + 1));
+	stream.push(null);
+	return stream.pipe(res);
+};
 
-			if (range.Start >= size || range.End >= size) {
-				res.status(416).setHeader("Content-Range", `bytes */${size}`);
-				return res.end();
-			}
+/**
+ * Sets status, Content-Length and Content-Range for a response of `size` bytes,
+ * honouring the request Range header for every type (BUD-01). A response with
+ * a forced status (402 QR, ...) always goes out whole.
+ * @param req - The request object.
+ * @param res - The response object.
+ * @param size - The size of the body in bytes.
+ * @param statusCode - Forced HTTP status, if any.
+ * @returns The inclusive window to send, or null after answering 416.
+ */
+const applyRange = (req: Request, res: Response, size: number, statusCode?: number): { start: number, end: number } | null => {
 
-			const contentLength = range.End - range.Start + 1;
-			const chunk = buffer.slice(range.Start, range.End + 1);
+	res.setHeader("Accept-Ranges", "bytes");
 
-			res.status(statusCode ?? 206); 
-			res.setHeader("Content-Range", `bytes ${range.Start}-${range.End}/${size}`);
-			res.setHeader("Content-Length", contentLength);
+	const range = statusCode === undefined ? parseRangeHeader(req.headers.range, size) : { status: "full" as const };
 
-			const stream = new Readable();
-			stream.push(chunk);
-			stream.push(null);
-			return stream.pipe(res);
-		}
+	if (range.status == "unsatisfiable") {
+		res.status(416);
+		res.setHeader("Content-Range", `bytes */${size}`);
+		res.setHeader("X-Reason", "Range not satisfiable");
+		res.setHeader("Cache-Control", "no-store");
+		res.removeHeader("CDN-Cache-Control");
+		return null;
+	}
 
-		res.status(statusCode ?? 200); 
-		res.setHeader("Content-Length", size);
-		const stream = new Readable();
-		stream.push(buffer);
-		stream.push(null);
-		return stream.pipe(res);
+	if (range.status == "partial") {
+		res.status(206);
+		res.setHeader("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
+		res.setHeader("Content-Length", range.end - range.start + 1);
+		return { start: range.start, end: range.end };
 	}
 
 	res.status(statusCode ?? 200);
 	res.setHeader("Content-Length", size);
-	return res.send(buffer);
+	return { start: 0, end: size - 1 };
 };
 
 /**
@@ -1317,8 +1326,6 @@ const serveFile = (req: Request, res: Response, filePath: string, size: number, 
 		return res.end();
 	}
 
-	const prefix = mime.split("/")[0];
-
 	if (noCache) {
 		res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
 		res.setHeader("Expires", "0");
@@ -1331,36 +1338,9 @@ const serveFile = (req: Request, res: Response, filePath: string, size: number, 
 
 	res.setHeader("Content-Type", mime);
 
-	let start = 0;
-	let end = size - 1;
-
-	if (prefix == "video" || prefix == "audio") {
-		res.setHeader("Accept-Ranges", "bytes");
-
-		if (req.headers.range) {
-			const range = readRangeHeader(req.headers.range, size);
-
-			if (range.Start >= size || range.End >= size) {
-				res.status(416).setHeader("Content-Range", `bytes */${size}`);
-				return res.end();
-			}
-
-			// A malformed suffix range (bytes=-N with N greater than the file) makes
-			// readRangeHeader return a negative Start, and createReadStream refuses it.
-			start = range.Start < 0 ? 0 : range.Start;
-			end = range.End;
-
-			res.status(statusCode ?? 206);
-			res.setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
-			res.setHeader("Content-Length", end - start + 1);
-		} else {
-			res.status(statusCode ?? 200);
-			res.setHeader("Content-Length", size);
-		}
-	} else {
-		res.status(statusCode ?? 200);
-		res.setHeader("Content-Length", size);
-	}
+	const range = applyRange(req, res, size, statusCode);
+	if (range == null) return res.end();
+	const { start, end } = range;
 
 	// Only the requested window is read from disk, the rest of the file never reaches RAM.
 	let stream : fs.ReadStream;
