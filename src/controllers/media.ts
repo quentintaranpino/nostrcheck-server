@@ -58,6 +58,9 @@ const blobLookup = (hash: string): { where: string, values: string[] } => {
 // valid but its pubkey is banned, inactive or not allowed here (isPubkeyValid).
 const isPolicyRefusal = (message: string): boolean => /pubkey is not valid/i.test(message);
 
+// Longest a mirror request may spend downloading, across all its sources.
+const MIRROR_DEADLINE_MS = 120000;
+
 // X-Reason of a banned blob on Blossom routes.
 const BLOCKED_REASON = "Blocked for legal reasons";
 
@@ -220,9 +223,12 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		// Sources are tried in order until one gives the right bytes. A private target is a
 		// probe (400 and an IP infraction), an oversized blob a 413, the rest is the origin's fault.
 		const maxBytes = getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024;
+		// One deadline for the whole mirror, every source and redirect included.
+		const deadline = AbortSignal.timeout(MIRROR_DEADLINE_MS);
 		let hashMismatch = false;
 		for (const source of sources) {
-			const fetched = await mirrorFile(source, maxBytes);
+			if (deadline.aborted) break;
+			const fetched = await mirrorFile(source, maxBytes, deadline);
 			if (fetched.status == "refused") {
 				logger.warn(`uploadMedia - SSRF attempt on mirror: ${source}`, "|", reqInfo.ip);
 				await addIpInfraction(reqInfo.ip, `SSRF attempt on mirror: ${source}`);
@@ -251,7 +257,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 		if (!file) {
 			const code = hashMismatch ? 409 : 502;
-			const reason = hashMismatch ? "Blob hash mismatch" : "Mirror target unreachable";
+			const reason = hashMismatch ? "Blob hash mismatch" : deadline.aborted ? "Mirror timed out" : "Mirror target unreachable";
 			res.setHeader("X-Reason", reason);
 			if(version != "v2" && !isPathMirror){return res.status(code).send({"result": false, "description" : reason});}
 			return res.status(code).send({status: MediaStatus[1], message: reason});

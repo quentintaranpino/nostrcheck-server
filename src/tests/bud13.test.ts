@@ -10,6 +10,7 @@ vi.mock("../lib/database/core.js", () => ({
 
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
+import { isPrivateIPv6 } from "../lib/security/urls.js";
 
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553";
 const author = "ec4425ff5e9446080d2f70440188e3ca5d6da8713db7bdeef73d0ed54d9093f0";
@@ -79,6 +80,26 @@ describe("BUD-04 mirror fetch", () => {
 		expect((await mirrorFile("http://[::1]/x", 1024)).status).toEqual("refused");
 		expect((await mirrorFile("http://169.254.169.254/latest/meta-data", 1024)).status).toEqual("refused");
 		expect((await mirrorFile("http://localhost:3000/x", 1024)).status).toEqual("refused");
+		expect((await mirrorFile("http://[::ffff:7f00:1]/x", 1024)).status).toEqual("refused");
+		expect((await mirrorFile("http://[::ffff:a9fe:a9fe]/latest/meta-data", 1024)).status).toEqual("refused");
+		expect((await mirrorFile("http://[64:ff9b::a00:1]/x", 1024)).status).toEqual("refused");
+	});
+
+	test("IPv6 forms carrying a private IPv4 are private", () => {
+		for (const ip of ["::1", "::", "fe80::1", "fd00::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe",
+			"::7f00:1", "::127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "2002:7f00:1::1", "2002:c0a8:101::", "[::ffff:10.1.2.3]", "not-an-ip"]) {
+			expect(isPrivateIPv6(ip), ip).toBe(true);
+		}
+	});
+
+	test("public IPv6 and IPv6 forms carrying a public IPv4 are not", () => {
+		for (const ip of ["2606:4700:4700::1111", "2400:d400:11:19::2", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"]) {
+			expect(isPrivateIPv6(ip), ip).toBe(false);
+		}
+	});
+
+	test("an expired deadline stops the mirror before any request", async () => {
+		expect(await mirrorFile("https://example.com/x", 1024, AbortSignal.abort())).toEqual({ status: "unreachable", message: "Mirror timed out" });
 	});
 
 });

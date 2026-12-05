@@ -28,24 +28,53 @@ const isPrivateIPv4 = (ip: string): boolean => {
 	return false;
 };
 
+// The eight 16-bit groups of an IPv6 address (`::` expanded, a trailing dotted
+// IPv4 turned into two groups), or null when it isn't one.
+const expandIPv6 = (ip: string): number[] | null => {
+	let value = ip.toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
+	if (isIP(value) != 6) return null;
+	const dotted = value.match(/(\d+\.\d+\.\d+\.\d+)$/);
+	if (dotted) {
+		const [a, b, c, d] = dotted[1].split(".").map(Number);
+		value = value.substring(0, value.length - dotted[1].length) + ((a << 8) | b).toString(16) + ":" + ((c << 8) | d).toString(16);
+	}
+	const [head, tail] = value.includes("::") ? value.split("::") : [value, null];
+	const headGroups = head ? head.split(":") : [];
+	const tailGroups = tail ? tail.split(":") : [];
+	const fill = tail === null ? [] : new Array(8 - headGroups.length - tailGroups.length).fill("0");
+	const groups = [...headGroups, ...fill, ...tailGroups].map(group => parseInt(group, 16));
+	return groups.length == 8 && groups.every(group => Number.isInteger(group)) ? groups : null;
+};
+
+// IPv4 address carried in two IPv6 groups.
+const groupsToIPv4 = (high: number, low: number): string => `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
+
 /**
  * Returns true if a given IPv6 address points to a private/internal range.
- * Handles loopback, link-local, unique local, multicast, and IPv4-mapped.
+ * Handles loopback, unspecified, link-local, unique local, multicast, and every
+ * form that carries an IPv4 address (mapped ::ffff:0:0/96, compatible ::/96,
+ * NAT64 64:ff9b::/96, 6to4 2002::/16, Teredo 2001::/32), whose IPv4 part is
+ * checked with isPrivateIPv4. Unparseable input counts as private.
  */
 const isPrivateIPv6 = (ip: string): boolean => {
-	const lc = ip.toLowerCase();
+	const g = expandIPv6(ip);
+	if (g == null) return true;
 
-	if (lc == "::1" || lc == "::") return true;                     // loopback / unspecified
-	if (lc.startsWith("fe8") || lc.startsWith("fe9") ||
-	    lc.startsWith("fea") || lc.startsWith("feb")) return true;   // link-local fe80::/10
-	if (lc.startsWith("fc") || lc.startsWith("fd")) return true;     // unique local fc00::/7
-	if (lc.startsWith("ff")) return true;                            // multicast ff00::/8
+	const zeros = (from: number, to: number) => g.slice(from, to).every(group => group == 0);
 
-	// IPv4-mapped ::ffff:a.b.c.d — check the v4 part
-	if (lc.startsWith("::ffff:")) {
-		const v4 = lc.substring(7);
-		if (isIP(v4) == 4) return isPrivateIPv4(v4);
-	}
+	if (zeros(0, 8)) return true;                                   // unspecified ::
+	if (zeros(0, 7) && g[7] == 1) return true;                      // loopback ::1
+	if ((g[0] & 0xffc0) == 0xfe80) return true;                     // link-local fe80::/10
+	if ((g[0] & 0xfe00) == 0xfc00) return true;                     // unique local fc00::/7
+	if ((g[0] & 0xff00) == 0xff00) return true;                     // multicast ff00::/8
+	if (g[0] == 0x0100 && zeros(1, 4)) return true;                 // discard-only 100::/64
+
+	// Forms with an IPv4 address inside: the IPv4 decides.
+	if (zeros(0, 5) && g[5] == 0xffff) return isPrivateIPv4(groupsToIPv4(g[6], g[7]));               // mapped
+	if (zeros(0, 6)) return isPrivateIPv4(groupsToIPv4(g[6], g[7]));                                 // compatible
+	if (g[0] == 0x64 && g[1] == 0xff9b && zeros(2, 6)) return isPrivateIPv4(groupsToIPv4(g[6], g[7])); // NAT64
+	if (g[0] == 0x2002) return isPrivateIPv4(groupsToIPv4(g[1], g[2]));                              // 6to4
+	if (g[0] == 0x2001 && g[1] == 0) return isPrivateIPv4(groupsToIPv4(g[6] ^ 0xffff, g[7] ^ 0xffff)); // Teredo client
 
 	return false;
 };

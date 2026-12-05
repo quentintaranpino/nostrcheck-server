@@ -34,9 +34,9 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 };
 
 // One GET, no redirects followed: the caller checks every hop.
-const requestOnce = (url: URL): Promise<http.IncomingMessage> => new Promise((resolve, reject) => {
+const requestOnce = (url: URL, signal?: AbortSignal): Promise<http.IncomingMessage> => new Promise((resolve, reject) => {
 	const client = url.protocol == "https:" ? https : http;
-	const request = client.get(url, { lookup: publicLookup, timeout: FETCH_TIMEOUT_MS, headers: { "Accept": "*/*", "User-Agent": "nostrcheck-server" } }, resolve);
+	const request = client.get(url, { lookup: publicLookup, timeout: FETCH_TIMEOUT_MS, signal, headers: { "Accept": "*/*", "User-Agent": "nostrcheck-server" } }, resolve);
 	request.on("timeout", () => request.destroy(new Error("Timeout")));
 	request.on("error", reject);
 });
@@ -49,10 +49,11 @@ const requestOnce = (url: URL): Promise<http.IncomingMessage> => new Promise((re
  *
  * @param url - The source URL.
  * @param maxBytes - Largest blob accepted, in bytes.
+ * @param signal - Overall deadline shared by every source and hop of the request.
  * @returns The downloaded file, or why it couldn't be: invalid (400), refused (400,
  * private target), too_large (413) or unreachable (502).
  */
-const mirrorFile = async (url: string, maxBytes: number): Promise<MirrorResult> => {
+const mirrorFile = async (url: string, maxBytes: number, signal?: AbortSignal): Promise<MirrorResult> => {
 
 	let current: URL;
 	try {
@@ -66,6 +67,8 @@ const mirrorFile = async (url: string, maxBytes: number): Promise<MirrorResult> 
 
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 
+		if (signal?.aborted) return { status: "unreachable", message: "Mirror timed out" };
+
 		// IP literals never reach the resolver: check them here.
 		const host = current.hostname.replace(/^\[|\]$/g, "");
 		const literal = isIP(host);
@@ -76,7 +79,7 @@ const mirrorFile = async (url: string, maxBytes: number): Promise<MirrorResult> 
 
 		let response: http.IncomingMessage;
 		try {
-			response = await requestOnce(current);
+			response = await requestOnce(current, signal);
 		} catch (err: any) {
 			if (err?.code == REFUSED_TARGET) {
 				logger.warn(`mirrorFile - Refused private target: ${current.href}`);
