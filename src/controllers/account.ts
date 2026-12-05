@@ -10,6 +10,7 @@ import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
 import { checkTransaction, formatAccountNumber, getBalance } from "../lib/payments/core.js";
 import { Transaction } from "../interfaces/payments.js";
+import { AccountAddress, AccountSummary } from "../interfaces/account.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 
 /**
@@ -18,17 +19,6 @@ import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
  * they call. Everything is scoped to the signed-in key; nothing here reads
  * another account.
  */
-
-interface AccountAddress { id: number; username: string; domain: string; active: boolean; registered: number; balance: number; current: boolean }
-interface AccountSummary {
-	pubkey: string;
-	npub: string;
-	addresses: AccountAddress[];
-	lightning: { enabled: boolean; redirect: string };
-	storage: { bytes: number; files: number; quota: number | null };
-	balance: number;
-	payments: boolean;
-}
 
 // The page sizes the file manager offers, and its cap.
 const FILES_PAGE = 60;
@@ -72,11 +62,13 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 		npub: await hextoNpub(pubkey),
 		addresses,
 		lightning: { enabled: isModuleEnabled("lightning", host), redirect: await getLightningAddress(pubkey) },
-		// No storage quota exists yet. When paid storage lands this carries the
-		// limit in bytes and the page shows the meter against it.
+		// No storage quota exists yet. When paid storage lands this carries a
+		// StorageQuota and the page shows the meter and the notices from it.
 		storage: { bytes, files, quota: null },
 		balance: addresses.reduce((sum, address) => sum + address.balance, 0),
 		payments,
+		// Deposits and paying storage from the balance have no endpoint yet; the page hides both.
+		capabilities: { deposit: false, payWithBalance: false },
 	};
 };
 

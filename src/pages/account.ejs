@@ -3,12 +3,18 @@
 <%
 	// /account, the signed-in key's home: what this server holds for it.
 	// Rendered by loadAccountPage (controllers/account.ts) with the summary in
-	// locals.account; behaviors/account.ts runs the Lightning form, the latest
-	// files, the name and picture from Nostr, and the Nostr profile editor.
+	// locals.account; behaviors/account.ts runs the add-funds flow and paying
+	// storage from the balance, the Lightning form, the name and picture from
+	// Nostr, and the Nostr profile editor.
 	const acct = locals.account || {};
 	const addresses = Array.isArray(acct.addresses) ? acct.addresses : [];
 	const storage = acct.storage || { bytes: 0, files: 0, quota: null };
+	// Deposits and paying from the balance need the payments module as well as the endpoint.
+	const caps = acct.capabilities || {};
+	const canDeposit = !!acct.payments && !!caps.deposit;
+	const canPayBalance = !!acct.payments && !!caps.payWithBalance;
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const icons = asset('icons.svg');
 	const npub = String(acct.npub || '');
 	const shortNpub = npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : '';
 	const first = addresses[0];
@@ -20,9 +26,39 @@
 		if (n >= 1024) return Math.round(n / 1024) + ' KB';
 		return n + ' B';
 	};
+	const GB = 1073741824;
+	// Quota sizes are whole GB most of the time: "5 GB", not "5.00 GB".
+	const size = (n) => n % GB == 0 ? (n / GB) + ' GB' : bytes(n);
 	const day = (s) => s ? new Date(s * 1000).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-	const quotaPct = storage.quota ? Math.min(100, Math.round(storage.bytes / storage.quota * 100)) : 0;
 	const lightningOn = acct.lightning && acct.lightning.enabled && addresses.length > 0;
+	const showStorage = hasModule('media');
+	const showBalance = !!acct.payments;
+
+	// Quota state, only when the server sends one (StorageQuota in interfaces/account.ts).
+	// The meter runs to whichever is larger, the limit or what is used, so an
+	// excess shows as its own segment past the free tier tick.
+	const quota = storage.quota;
+	const plan = quota ? (() => {
+		const limit = quota.free + quota.extra;
+		const used = Number(storage.bytes || 0);
+		const scale = Math.max(limit, used) || 1;
+		const pct = (n) => Math.round(Math.max(0, n) / scale * 1000) / 10;
+		const over = used > limit;
+		return {
+			limit, used, over,
+			short: over && quota.due > acct.balance,
+			canPay: over && canPayBalance && quota.due > 0 && quota.due <= acct.balance,
+			// Near the limit warns on the free tier only: right after paying for extra it would be noise.
+			tone: over ? 'over' : !quota.extra && used >= limit * 0.8 ? 'near' : 'ok',
+			now: Math.min(100, Math.round(used / (limit || 1) * 100)),
+			base: pct(Math.min(used, quota.free)),
+			extra: pct(Math.min(used, limit) - quota.free),
+			excess: pct(used - limit),
+			tick: scale > quota.free ? pct(quota.free) : null,
+			buyGb: Math.ceil((used - limit) / GB),
+			of: quota.extra ? 'your ' + size(limit) : 'the free ' + size(quota.free),
+		};
+	})() : null;
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
 	<body>
@@ -46,7 +82,120 @@
 				</div>
 			</header>
 
-			<div class="nc-acct-grid">
+			<% if (showStorage || showBalance) { -%>
+			<section class="nc-acct-plan" aria-label="Storage and balance" data-acct-plan<% if (plan) { %> data-tone="<%= plan.tone %>" data-due="<%= quota.due %>"<% if (plan.canPay) { %> data-can-pay<% } %><% } %>>
+				<div class="nc-acct-plan-top" data-acct-swap="notice"<% if (!plan || plan.tone == 'ok') { %> hidden<% } %>>
+					<% if (plan && plan.tone != 'ok') { -%>
+					<div class="nc-acct-notice" data-tone="<%= plan.tone %>">
+						<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#alert"/></svg>
+						<% if (plan.tone == 'near') { -%>
+						<div><p><strong><%= plan.now %>% of <%= quota.extra ? 'your ' + size(plan.limit) : 'your free ' + size(quota.free) %> is used.</strong></p><p class="nc-acct-notice-sub">Past <%= size(plan.limit) %>, extra storage costs <%= sats(quota.pricePerGbMonth) %> per GB per month.</p></div>
+						<% } else { -%>
+						<div><p><strong>You're <%= bytes(plan.used - plan.limit) %> over <%= plan.of %>.</strong></p><p class="nc-acct-notice-sub">Uploads are paused until the extra storage is paid. Your files stay online. <%= plan.buyGb %> extra GB <%= plan.buyGb == 1 ? 'costs' : 'cost' %> <%= sats(quota.due) %> per month.<% if (plan.short) { %> Your balance has <%= sats(Math.max(0, acct.balance)) %>.<% } %></p></div>
+						<% } -%>
+						<div class="nc-acct-actions">
+							<% if (plan.canPay) { %><button type="button" class="nc-button nc-button-small nc-button-primary" data-plan-pay>Pay <%= sats(quota.due) %> with balance</button><% } %>
+							<% if (plan.short && canDeposit) { %><button type="button" class="nc-button nc-button-small nc-button-primary" data-plan-open aria-controls="acct-flow" aria-expanded="false">Add funds</button><% } %>
+							<a class="nc-button nc-button-small" href="/account/files?sort=size">Free up space</a>
+						</div>
+					</div>
+					<% } -%>
+				</div>
+
+				<% if (showStorage) { -%>
+				<div class="nc-acct-plan-cell" data-acct-swap="storage">
+					<div class="nc-acct-head"><h2 id="acct-storage">Storage</h2></div>
+					<p class="nc-acct-usage">
+						<span class="nc-acct-usage-num"><%= bytes(storage.bytes) %></span>
+						<span class="nc-acct-usage-of"><% if (plan) { %>of <%= size(plan.limit) %> <% } %>in <%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %></span>
+					</p>
+					<% if (plan) { -%>
+					<div class="nc-acct-meter" role="meter" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= plan.now %>" aria-valuetext="<%= bytes(plan.used) %> of <%= size(plan.limit) %>" data-tone="<%= plan.tone %>">
+						<span class="nc-acct-meter-base" style="inline-size: <%= plan.base %>%"></span><span class="nc-acct-meter-extra" style="inline-size: <%= plan.extra %>%"></span><span class="nc-acct-meter-over" style="inline-size: <%= plan.excess %>%"></span>
+						<% if (plan.tick != null) { %><i class="nc-acct-meter-tick" style="inset-inline-start: calc(<%= plan.tick %>% - 1px)"></i><% } %>
+					</div>
+					<p class="nc-acct-meter-sub">
+						<span class="nc-acct-meter-left"><%= plan.over ? bytes(plan.used - plan.limit) + ' over ' + (quota.extra ? 'your ' + size(plan.limit) : 'the free tier') : bytes(plan.limit - plan.used) + ' left' %></span>
+						<span><%= quota.extra ? size(quota.free) + ' free + ' + size(quota.extra) + ' extra' : 'Free tier: ' + size(quota.free) %></span>
+					</p>
+					<% } -%>
+					<% if (!storage.files) { -%>
+					<p class="nc-acct-note">Nothing uploaded with this key yet. Files you upload here, or from a Nostr client using this server, show up here.</p>
+					<% } -%>
+					<div class="nc-acct-actions">
+						<% if (storage.files) { %><a class="nc-button nc-button-primary" href="/account/files">Manage files</a><% } %>
+						<a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media">Upload</a>
+					</div>
+				</div>
+				<% } -%>
+
+				<% if (showBalance) { -%>
+				<div class="nc-acct-plan-cell" data-acct-swap="balance">
+					<div class="nc-acct-head"><h2 id="acct-balance">Balance</h2></div>
+					<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-acct-balance="<%= Number(acct.balance || 0) %>" data-state="<%= acct.balance < 0 ? 'owed' : 'ok' %>"><%= sats(acct.balance) %></span></p>
+					<p class="nc-acct-note">Pays for extra storage and paid uploads, only when you press Pay.<% if (acct.balance < 0) { %> A negative balance is an amount still owed.<% } %></p>
+					<% if (canDeposit) { %><div class="nc-acct-actions"><button type="button" class="nc-button" data-plan-open aria-controls="acct-flow" aria-expanded="false">Add funds</button></div><% } %>
+				</div>
+				<% } -%>
+
+				<p class="nc-acct-plan-info" data-acct-swap="info"<% if (!quota || !quota.extra) { %> hidden<% } %>><% if (quota && quota.extra) { %><strong><%= size(quota.extra) %> extra<% if (quota.paidUntil) { %>, paid until <%= new Date(quota.paidUntil).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) %><% } %>.</strong> <%= sats(Math.ceil(quota.extra / GB) * quota.pricePerGbMonth) %> per month. We ask before each renewal; nothing renews on its own.<% } %></p>
+
+				<% if (canDeposit) { -%>
+				<div class="nc-acct-flow" id="acct-flow" data-plan-flow hidden>
+					<div class="nc-acct-flow-head">
+						<h3 class="nc-acct-flow-title" tabindex="-1" data-flow-title>Add funds</h3>
+						<ol class="nc-acct-steps" aria-label="Steps"><li data-flow-step="amount">Amount</li><li data-flow-step="invoice">Invoice</li><li data-flow-step="paid">Paid</li></ol>
+					</div>
+
+					<form class="nc-acct-flow-pane" data-flow-pane="amount" novalidate>
+						<div class="nc-acct-amount">
+							<div>
+								<span class="nc-field-label" id="acct-amount-label">Amount</span>
+								<div class="nc-acct-presets" role="group" aria-labelledby="acct-amount-label">
+									<% for (const preset of [5000, 10000, 21000, 50000]) { %><button type="button" class="nc-acct-preset" data-flow-preset="<%= preset %>" aria-pressed="<%= preset == 10000 %>"><%= preset.toLocaleString('en') %></button><% } %>
+								</div>
+							</div>
+							<div>
+								<label class="nc-field-label" for="acct-amount-other">Other amount</label>
+								<div class="nc-acct-custom"><input id="acct-amount-other" class="nc-input" type="text" inputmode="numeric" autocomplete="off" placeholder="1,000 minimum" data-flow-custom><span>sats</span></div>
+							</div>
+						</div>
+						<p class="nc-field-hint nc-acct-flow-error" data-flow-error aria-live="polite"></p>
+						<p class="nc-acct-note">Credit stays on this server and pays for extra storage and paid uploads. Nothing is charged until you press Pay.</p>
+						<div class="nc-acct-actions">
+							<button type="submit" class="nc-button nc-button-primary" data-flow-create><span>Create invoice for <span data-flow-amount>10,000</span> sats</span></button>
+							<button type="button" class="nc-button" data-plan-close>Cancel</button>
+						</div>
+					</form>
+
+					<div class="nc-acct-flow-pane nc-acct-inv" data-flow-pane="invoice" hidden>
+						<div class="nc-acct-qr" data-flow-qr role="img" aria-label="Lightning invoice QR code"></div>
+						<div class="nc-acct-inv-body">
+							<p class="nc-acct-inv-amt"><span data-flow-amount>10,000</span> sats</p>
+							<div class="nc-acct-inv-str"><code class="nc-mono" data-flow-invoice></code><button type="button" class="nc-button nc-button-small" data-copy="" data-flow-copy>Copy</button></div>
+							<div class="nc-acct-actions">
+								<a class="nc-button nc-button-primary" href="#" data-flow-open>Open in wallet</a>
+								<button type="button" class="nc-button" data-flow-back>Change amount</button>
+							</div>
+							<p class="nc-acct-wait" data-flow-wait><span class="nc-acct-pulse" aria-hidden="true"></span><span data-flow-wait-text>Waiting for payment.</span></p>
+						</div>
+					</div>
+
+					<div class="nc-acct-flow-pane nc-acct-done" data-flow-pane="paid" hidden>
+						<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#check-circle"/></svg>
+						<div><p class="nc-acct-done-title"><span data-flow-amount>10,000</span> sats added</p><p class="nc-acct-note">Your balance is now <span data-flow-balance></span>.</p></div>
+						<div class="nc-acct-actions">
+							<button type="button" class="nc-button nc-button-primary" data-plan-pay data-flow-pay hidden></button>
+							<button type="button" class="nc-button" data-plan-close data-flow-done>Done</button>
+						</div>
+					</div>
+				</div>
+				<% } -%>
+				<p class="nc-acct-plan-state" data-plan-state aria-live="polite"></p>
+			</section>
+			<% } -%>
+
+			<div class="nc-acct-grid<% if (lightningOn) { %> nc-acct-grid-two<% } %>">
 				<div class="nc-acct-col">
 
 					<section class="nc-acct-section" aria-labelledby="acct-addresses">
@@ -80,7 +229,10 @@
 						<% } -%>
 					</section>
 
-					<% if (lightningOn) { -%>
+				</div>
+				<% if (lightningOn) { -%>
+				<div class="nc-acct-col">
+
 					<section class="nc-acct-section" aria-labelledby="acct-lightning" data-acct-lightning>
 						<div class="nc-acct-head"><h2 id="acct-lightning">Lightning payments</h2></div>
 						<p class="nc-acct-lede">Sats sent to <strong><%= addresses.length == 1 ? addresses[0].username + '@' + addresses[0].domain : 'any of your addresses' %></strong> are forwarded to your own Lightning address. Saved on this server; nothing is published to Nostr.</p>
@@ -94,45 +246,9 @@
 							<p class="nc-field-hint" data-acct-ln-state aria-live="polite"><%= acct.lightning.redirect ? 'Forwarding is on.' : 'Forwarding is off: payments to your address here have nowhere to go.' %></p>
 						</form>
 					</section>
-					<% } -%>
 
 				</div>
-				<div class="nc-acct-col">
-
-					<% if (hasModule('media')) { -%>
-					<section class="nc-acct-section" aria-labelledby="acct-storage" data-acct-storage>
-						<div class="nc-acct-head">
-							<h2 id="acct-storage">Storage</h2>
-							<% if (storage.files) { %><a class="nc-acct-more" href="/account/files">All files</a><% } %>
-						</div>
-						<p class="nc-acct-usage">
-							<span class="nc-acct-usage-num"><%= bytes(storage.bytes) %></span>
-							<span class="nc-acct-usage-of"><% if (storage.quota) { %>of <%= bytes(storage.quota) %> <% } %>in <%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %></span>
-						</p>
-						<% if (storage.quota) { -%>
-						<div class="nc-acct-meter" role="meter" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= quotaPct %>" data-state="<%= quotaPct >= 100 ? 'full' : quotaPct >= 80 ? 'near' : 'ok' %>"><span style="inline-size: <%= quotaPct %>%"></span></div>
-						<% } -%>
-						<% if (storage.files) { -%>
-						<ul class="nc-acct-thumbs" data-acct-thumbs aria-label="Latest files"></ul>
-						<% } else { -%>
-						<p class="nc-acct-note">Nothing uploaded with this key yet. Files you upload here, or from a Nostr client using this server, show up here.</p>
-						<% } -%>
-						<div class="nc-acct-actions">
-							<% if (storage.files) { %><a class="nc-button nc-button-primary" href="/account/files">Manage files</a><% } %>
-							<a class="nc-button" href="/media">Upload</a>
-						</div>
-					</section>
-					<% } -%>
-
-					<% if (acct.payments) { -%>
-					<section class="nc-acct-section" aria-labelledby="acct-balance">
-						<div class="nc-acct-head"><h2 id="acct-balance">Balance</h2></div>
-						<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-state="<%= acct.balance < 0 ? 'owed' : 'ok' %>"><%= sats(acct.balance) %></span></p>
-						<p class="nc-acct-note">Credit on this server, kept per address. When there is enough of it, it pays for what the server charges, such as paid uploads, instead of an invoice. <% if (acct.balance < 0) { %>A negative balance is an amount still owed.<% } %></p>
-					</section>
-					<% } -%>
-
-				</div>
+				<% } -%>
 			</div>
 
 			<details class="nc-acct-nostr" data-acct-nostr>

@@ -1,0 +1,29 @@
+interface AccountAddress { id: number; username: string; domain: string; active: boolean; registered: number; balance: number; current: boolean }
+
+// Paid storage for a key. Sizes in bytes, prices in sats.
+interface StorageQuota {
+	free: number;				// what every key gets
+	extra: number;				// paid on top of free, valid until paidUntil
+	paidUntil: string | null;	// ISO date the paid extra lapses, null if none
+	pricePerGbMonth: number;
+	due: number;				// what it costs to cover the current excess
+}
+
+// What the account page may offer. Off until the server side exists.
+interface AccountCapabilities {
+	deposit: boolean;			// POST /api/v2/account/deposit
+	payWithBalance: boolean;	// POST /api/v2/account/storage/pay
+}
+
+interface AccountSummary {
+	pubkey: string;
+	npub: string;
+	addresses: AccountAddress[];
+	lightning: { enabled: boolean; redirect: string };
+	storage: { bytes: number; files: number; quota: StorageQuota | null };
+	balance: number;
+	payments: boolean;
+	capabilities: AccountCapabilities;
+}
+
+export { AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };

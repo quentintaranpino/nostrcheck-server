@@ -1,20 +1,232 @@
 /**
  * Your account (/account). The server renders the addresses, storage and
  * balance; this adds:
+ *   - the plan band: adding funds over Lightning (amount, invoice, paid) and
+ *     paying extra storage from the balance, both behind a button press;
  *   - the name and picture from the key's Nostr profile (kind 0);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
- *   - the latest files as thumbnails, from GET /api/v2/account/files;
  *   - when "Your Nostr profile" is opened, the kind 0 editor and the relay
  *     list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
  *     browser extension or an nsec typed in the page.
  */
 import { el } from '../lib/dom.js';
-import { fileDate, fileKind } from '../lib/file-facts.js';
 import { DEFAULT_RELAYS, clean, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
 
-interface FileRow { sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number }
+// ── Plan band: add funds and pay storage from the balance ─────────────
+// POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
+// POST /api/v2/account/storage/pay { amount } -> { status, message }; amount is the due the page showed, so a stale page can't pay a different sum.
+interface Deposit { status: string; message?: string; payment_request: string; payment_hash: string; expires_at: number }
 
-const THUMBS = 8;
+const MIN_DEPOSIT = 1000;
+const POLL_MS = 3000;
+
+const mountPlan = (plan: HTMLElement): void => {
+	const flow = plan.querySelector<HTMLElement>('[data-plan-flow]');
+	const state = plan.querySelector<HTMLElement>('[data-plan-state]');
+	const say = (text: string, kind = ''): void => { if (state) { state.textContent = text; if (kind) state.dataset.state = kind; else delete state.dataset.state; } };
+	const sats = (n: number): string => `${n.toLocaleString('en')} sats`;
+	const reason = (error: unknown): string => error instanceof Error ? error.message : 'the server did not answer';
+	const post = async (url: string, body: object): Promise<Record<string, unknown>> => {
+		const response = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		const data = await response.json().catch(() => ({}));
+		if (data.status != 'success') throw new Error(data.message || `The server answered ${response.status}`);
+		return data;
+	};
+
+	// After a payment the server renders the band again and the changed parts
+	// are swapped in: numbers, meter and notices keep one template, the EJS.
+	const refresh = async (): Promise<void> => {
+		const response = await fetch(location.pathname + location.search, { credentials: 'include' });
+		if (!response.ok) throw new Error(`The server answered ${response.status}`);
+		const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+		const fresh = doc.querySelector<HTMLElement>('[data-acct-plan]');
+		if (!fresh) return;
+		for (const name of ['tone', 'due', 'canPay'] as const) {
+			if (fresh.dataset[name] != undefined) plan.dataset[name] = fresh.dataset[name];
+			else delete plan.dataset[name];
+		}
+		for (const part of plan.querySelectorAll<HTMLElement>('[data-acct-swap]')) {
+			const next = fresh.querySelector(`[data-acct-swap="${part.dataset.acctSwap}"]`);
+			if (next) part.replaceWith(document.importNode(next, true));
+		}
+		syncOpeners();
+	};
+	const balance = (): number => Number(plan.querySelector<HTMLElement>('[data-acct-balance]')?.dataset.acctBalance) || 0;
+
+	// Paying is always a button press with the sum on it; nothing is charged on its own.
+	const pay = async (button: HTMLButtonElement): Promise<void> => {
+		const due = Number(plan.dataset.due) || 0;
+		if (!due) return;
+		button.disabled = true;
+		say('Paying…');
+		try {
+			await post('/api/v2/account/storage/pay', { amount: due });
+			closeFlow();
+			await refresh();
+			say(`Paid ${sats(due)} from your balance. Uploads are on again.`, 'ok');
+		} catch (error) {
+			say(`Not paid: ${reason(error)}.`, 'bad');
+			button.disabled = false;
+		}
+	};
+
+	// ── Add funds ──
+	const form = flow?.querySelector<HTMLFormElement>('[data-flow-pane="amount"]');
+	const custom = flow?.querySelector<HTMLInputElement>('[data-flow-custom]');
+	const create = flow?.querySelector<HTMLButtonElement>('[data-flow-create]');
+	const qr = flow?.querySelector<HTMLElement>('[data-flow-qr]');
+	const code = flow?.querySelector<HTMLElement>('[data-flow-invoice]');
+	const copy = flow?.querySelector<HTMLButtonElement>('[data-flow-copy]');
+	const open = flow?.querySelector<HTMLAnchorElement>('[data-flow-open]');
+	const back = flow?.querySelector<HTMLButtonElement>('[data-flow-back]');
+	const waitText = flow?.querySelector<HTMLElement>('[data-flow-wait-text]');
+	const payButton = flow?.querySelector<HTMLButtonElement>('[data-flow-pay]');
+	const doneButton = flow?.querySelector<HTMLButtonElement>('[data-flow-done]');
+	const title = flow?.querySelector<HTMLElement>('[data-flow-title]');
+	const flowError = flow?.querySelector<HTMLElement>('[data-flow-error]');
+	// Amount and invoice errors show under the fields, not at the foot of the band.
+	const sayFlow = (text: string): void => { if (flowError) flowError.textContent = text; };
+	let amount = Number(flow?.querySelector<HTMLElement>('[data-flow-preset][aria-pressed="true"]')?.dataset.flowPreset) || 0;
+	let ticker = 0;
+	let poll = 0;
+
+	const syncOpeners = (): void => {
+		for (const opener of plan.querySelectorAll('[data-plan-open]')) opener.setAttribute('aria-expanded', String(!!flow && !flow.hidden));
+	};
+	const stop = (): void => { window.clearInterval(ticker); window.clearInterval(poll); };
+	const setAmount = (n: number): void => {
+		amount = n;
+		for (const node of flow?.querySelectorAll('[data-flow-amount]') || []) node.textContent = n > 0 ? n.toLocaleString('en') : '…';
+	};
+	const show = (step: 'amount' | 'invoice' | 'paid'): void => {
+		if (!flow) return;
+		for (const pane of flow.querySelectorAll<HTMLElement>('[data-flow-pane]')) pane.hidden = pane.dataset.flowPane != step;
+		for (const item of flow.querySelectorAll<HTMLElement>('[data-flow-step]')) {
+			if (item.dataset.flowStep == step) item.setAttribute('aria-current', 'step');
+			else item.removeAttribute('aria-current');
+		}
+	};
+	const openFlow = (): void => {
+		if (!flow) return;
+		stop();
+		show('amount');
+		sayFlow('');
+		flow.hidden = false;
+		syncOpeners();
+		say('');
+		flow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		title?.focus({ preventScroll: true });
+	};
+	const closeFlow = (): void => {
+		if (!flow) return;
+		stop();
+		flow.hidden = true;
+		syncOpeners();
+	};
+
+	const showInvoice = async (deposit: Deposit): Promise<void> => {
+		if (!flow) return;
+		delete flow.dataset.expired;
+		if (code) code.textContent = deposit.payment_request;
+		if (copy) { copy.dataset.copy = deposit.payment_request; copy.hidden = false; }
+		if (open) { open.href = `lightning:${deposit.payment_request}`; open.hidden = false; }
+		if (back) back.textContent = 'Change amount';
+		show('invoice');
+		title?.focus({ preventScroll: true });
+		if (qr) {
+			qr.hidden = false;
+			qr.replaceChildren();
+			try {
+				// CommonJS package: its functions sit on the default export.
+				const mod = await import('qrcode');
+				const QR = (mod as unknown as { default?: typeof mod }).default || mod;
+				qr.innerHTML = await QR.toString(deposit.payment_request.toUpperCase(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+			} catch (error) { console.error('account - QR code failed', error); qr.hidden = true; }
+		}
+
+		// Countdown to the invoice's expiry; once it lapses, a new one is a click away.
+		const expires = Number(deposit.expires_at) * 1000;
+		const tick = (): void => {
+			const left = Math.max(0, Math.round((expires - Date.now()) / 1000));
+			if (left > 0) {
+				if (waitText) waitText.textContent = `Waiting for payment. Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`;
+				return;
+			}
+			stop();
+			flow.dataset.expired = '';
+			if (waitText) waitText.textContent = 'This invoice expired. Nothing was charged.';
+			if (open) open.hidden = true;
+			if (copy) copy.hidden = true;
+			if (back) back.textContent = 'New invoice';
+		};
+		tick();
+		ticker = window.setInterval(tick, 1000);
+
+		poll = window.setInterval(async () => {
+			try {
+				const response = await fetch(`/api/v2/payments/invoices/${encodeURIComponent(deposit.payment_request)}`);
+				const data = await response.json();
+				if (data && data.invoice && data.invoice.isPaid == true) await paid();
+			} catch { /* next tick tries again */ }
+		}, POLL_MS);
+	};
+
+	const paid = async (): Promise<void> => {
+		stop();
+		try { await refresh(); } catch { /* the confirmation still stands; a reload shows the new numbers */ }
+		const due = Number(plan.dataset.due) || 0;
+		const balanceNode = flow?.querySelector('[data-flow-balance]');
+		if (balanceNode) balanceNode.textContent = sats(balance());
+		// Still over the quota and now able to pay: offer it, it is the reason they topped up.
+		const canPay = plan.dataset.canPay != undefined && due > 0;
+		if (payButton) { payButton.hidden = !canPay; payButton.disabled = false; payButton.textContent = `Pay ${sats(due)} with balance`; }
+		if (doneButton) doneButton.textContent = canPay ? 'Not now' : 'Done';
+		show('paid');
+		title?.focus({ preventScroll: true });
+	};
+
+	form?.addEventListener('submit', async event => {
+		event.preventDefault();
+		if (!create) return;
+		if (!(amount >= MIN_DEPOSIT)) {
+			custom?.setAttribute('aria-invalid', 'true');
+			sayFlow(`The minimum is ${sats(MIN_DEPOSIT)}.`);
+			custom?.focus();
+			return;
+		}
+		create.disabled = true;
+		sayFlow('');
+		try {
+			const deposit = await post('/api/v2/account/deposit', { amount }) as unknown as Deposit;
+			if (!deposit.payment_request) throw new Error('No invoice came back');
+			await showInvoice(deposit);
+		} catch (error) {
+			sayFlow(`No invoice: ${reason(error)}.`);
+		} finally { create.disabled = false; }
+	});
+	custom?.addEventListener('input', () => {
+		custom.removeAttribute('aria-invalid');
+		sayFlow('');
+		const n = parseInt(custom.value.replace(/\D/g, ''), 10) || 0;
+		for (const preset of flow?.querySelectorAll('[data-flow-preset]') || []) preset.setAttribute('aria-pressed', 'false');
+		setAmount(n);
+	});
+
+	plan.addEventListener('click', event => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button');
+		if (!button || !plan.contains(button)) return;
+		if (button.matches('[data-plan-pay]')) pay(button);
+		else if (button.matches('[data-plan-open]')) openFlow();
+		else if (button.matches('[data-plan-close]')) closeFlow();
+		else if (button.matches('[data-flow-back]')) { stop(); show('amount'); custom?.focus(); }
+		else if (button.dataset.flowPreset) {
+			for (const preset of flow?.querySelectorAll('[data-flow-preset]') || []) preset.setAttribute('aria-pressed', String(preset == button));
+			if (custom) { custom.value = ''; custom.removeAttribute('aria-invalid'); }
+			setAmount(Number(button.dataset.flowPreset));
+		}
+	});
+	flow?.addEventListener('keydown', event => { if (event.key == 'Escape' && flow.querySelector('[data-flow-pane="amount"]:not([hidden])')) closeFlow(); });
+};
 
 const initAccount = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-account]');
@@ -106,42 +318,9 @@ const initAccount = (): void => {
 		});
 	}
 
-	// ── Latest files ───────────────────────────────────────────────────
-	const thumbs = $('[data-acct-thumbs]');
-	if (thumbs) {
-		(async () => {
-			try {
-				const response = await fetch(`/api/v2/account/files?limit=${THUMBS}`, { credentials: 'include' });
-				const data = await response.json();
-				if (!Array.isArray(data.files)) return;
-				const files: FileRow[] = data.files;
-				for (const [index, file] of files.entries()) {
-					const li = el('li');
-					const link = el('a', 'nc-file');
-					link.href = '/account/files';
-					link.setAttribute('aria-label', `Open ${fileKind(file.type)} from ${fileDate(file.uploaded)}`);
-					if (/^image\//.test(file.type)) {
-						const img = el('img');
-						img.src = file.url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-						img.addEventListener('error', () => { img.remove(); link.classList.add('nc-file-doc'); link.append(el('span', 'nc-file-ext', fileKind(file.type))); });
-						link.append(img);
-					} else {
-						link.classList.add('nc-file-doc');
-						link.append(el('span', 'nc-file-ext', fileKind(file.type)));
-					}
-					// Open the file in the viewer; the link stays for no-JS and new tabs.
-					link.addEventListener('click', async event => {
-						if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-						event.preventDefault();
-						const { openViewer, extOf } = await import('../lib/viewer.js');
-						openViewer({ items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true })) }, index);
-					});
-					li.append(link);
-					thumbs.append(li);
-				}
-			} catch { /* the count above still says what is there */ }
-		})();
-	}
+	// ── Plan band ─────────────────────────────────────────────────────
+	const plan = $('[data-acct-plan]');
+	if (plan) mountPlan(plan);
 
 	// ── Your Nostr profile: loaded the first time it is opened ─────────
 	const nostr = $<HTMLDetailsElement>('[data-acct-nostr]');

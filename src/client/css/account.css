@@ -19,10 +19,10 @@
 .nc-acct-npub { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--text-sm); cursor: copy; }
 .nc-acct-npub:hover, .nc-acct-npub[data-copied] { color: var(--ink); }
 
-/* ── Two columns: who you are on the left, what you keep here on the right ── */
+/* ── Below the band: addresses on the left, Lightning on the right ── */
 .nc-acct-grid { display: grid; gap: 0 var(--space-7); }
 @media (min-width: 900px) {
-	.nc-acct-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+	.nc-acct-grid-two { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
 }
 .nc-acct-section { padding: var(--space-5) 0 var(--space-6); border-top: 1px solid var(--border-subtle); }
 .nc-acct-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
@@ -63,21 +63,119 @@
 .nc-acct-ln-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nc-acct-ln-row .nc-input { flex: 1 1 16rem; }
 
+/* ── The plan band: storage and balance in one tinted strip ─── */
+/* The one framed block on the page: it holds the numbers that cost money,
+   and the add-funds flow opens inside it rather than in a dialog. */
+.nc-acct-plan { display: grid; margin-bottom: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); }
+.nc-acct-plan[data-tone="over"] { border-color: color-mix(in oklch, var(--danger) 55%, transparent); }
+.nc-acct-plan-top { border-bottom: 1px solid var(--border-subtle); }
+/* Cells are columns so the buttons of storage and balance sit on one line. */
+.nc-acct-plan-cell { display: flex; flex-direction: column; min-width: 0; padding: var(--space-4); }
+.nc-acct-plan-cell + .nc-acct-plan-cell { border-top: 1px solid var(--border-subtle); }
+.nc-acct-plan-cell .nc-acct-head { margin-bottom: var(--space-3); }
+.nc-acct-plan-cell .nc-acct-usage { margin-bottom: var(--space-3); }
+.nc-acct-plan-cell .nc-acct-note { margin-top: 0; }
+.nc-acct-plan .nc-acct-plan-cell .nc-acct-actions { margin-top: auto; padding-top: var(--space-4); }
+.nc-acct-plan-info { grid-column: 1 / -1; margin: 0; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-acct-plan-info strong { color: var(--ink); font-weight: 600; }
+.nc-acct-plan-state { grid-column: 1 / -1; margin: 0; padding: 0 var(--space-4) var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-acct-plan-state:empty { display: none; }
+.nc-acct-plan-state[data-state="ok"] { color: var(--success); }
+.nc-acct-plan-state[data-state="bad"] { color: var(--danger); }
+@media (min-width: 760px) {
+	.nc-acct-plan { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); margin-bottom: var(--space-6); }
+	.nc-acct-plan-top { grid-column: 1 / -1; }
+	.nc-acct-plan-cell { padding: var(--space-5); }
+	.nc-acct-plan-cell + .nc-acct-plan-cell { border-top: 0; border-left: 1px solid var(--border-subtle); }
+	/* Only one of storage and balance: it takes the whole band. */
+	.nc-acct-plan-cell:only-of-type { grid-column: 1 / -1; }
+	.nc-acct-plan-info, .nc-acct-plan-state { padding-inline: var(--space-5); }
+}
+
+/* Notices: near the limit (warning) and over it (danger). Full border and a tint. */
+.nc-acct-notice { --tone: var(--warning); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: color-mix(in oklch, var(--tone) 9%, transparent); line-height: var(--leading-snug); }
+.nc-acct-notice[data-tone="over"] { --tone: var(--danger); }
+.nc-acct-notice > .nc-icon { margin-top: 2px; font-size: 1.125rem; color: var(--tone); }
+.nc-acct-notice p { margin: 0; }
+.nc-acct-notice strong { font-weight: 600; }
+.nc-acct-notice-sub { margin-top: var(--space-1) !important; max-width: 68ch; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-acct-notice .nc-acct-actions { grid-column: 2; margin-top: var(--space-1); }
+@media (min-width: 760px) {
+	.nc-acct-notice { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding-inline: var(--space-5); }
+	.nc-acct-notice > .nc-icon { align-self: start; margin-top: 3px; }
+	.nc-acct-notice .nc-acct-actions { grid-column: 3; margin-top: 0; justify-content: flex-end; }
+}
+
 /* ── Storage ───────────────────────────────────────────────── */
 .nc-acct-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-4); }
 .nc-acct-usage-num { font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-2xl); font-weight: 650; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; line-height: 1; }
 .nc-acct-usage-num[data-state="owed"] { color: var(--danger); }
 .nc-acct-usage-of { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-/* The quota meter: only drawn once the server sets a quota. */
-.nc-acct-meter { height: 6px; margin: 0 0 var(--space-4); border-radius: 3px; background: var(--surface); overflow: hidden; }
-.nc-acct-meter span { display: block; height: 100%; background: var(--accent); transition: inline-size var(--dur-base) var(--ease-out); }
-.nc-acct-meter[data-state="near"] span { background: var(--warning); }
-.nc-acct-meter[data-state="full"] span { background: var(--danger); }
-.nc-acct-thumbs { list-style: none; margin: 0 0 var(--space-4); padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
-.nc-acct-thumbs:empty { display: none; }
-.nc-acct-thumbs li { aspect-ratio: 1; min-width: 0; }
-.nc-acct-thumbs .nc-file { border-radius: var(--radius-sm); }
+/* The quota meter: the free tier, the paid extra and any excess as three
+   segments, with a tick where the free tier ends. Only drawn with a quota. */
+.nc-acct-meter { position: relative; display: flex; height: 10px; border-radius: 2px; background: color-mix(in oklch, var(--ink) 12%, transparent); }
+.nc-acct-meter span { display: block; height: 100%; transition: inline-size var(--dur-base) var(--ease-out); }
+.nc-acct-meter-base { background: var(--accent); border-radius: 2px 0 0 2px; }
+.nc-acct-meter-extra { background: color-mix(in oklch, var(--accent) 55%, var(--bg)); }
+.nc-acct-meter-over { background: var(--danger); }
+.nc-acct-meter[data-tone="near"] .nc-acct-meter-base { background: var(--warning); }
+.nc-acct-meter-tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.nc-acct-meter-sub { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-acct-meter-left { color: var(--ink); }
+.nc-acct-plan[data-tone="over"] .nc-acct-meter-left { color: var(--danger); font-weight: 600; }
+.nc-acct-meter + .nc-acct-meter-sub + .nc-acct-note { margin-top: var(--space-3); }
 .nc-acct-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ── Add funds: amount, invoice, paid, inside the band ─────── */
+.nc-acct-flow { grid-column: 1 / -1; display: grid; gap: var(--space-4); padding: var(--space-4); border-top: 1px solid var(--border-subtle); border-radius: 0 0 var(--radius-lg) var(--radius-lg); background: color-mix(in oklch, var(--surface-raised) 60%, var(--surface)); }
+.nc-acct-flow-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-4); }
+.nc-acct-flow-title { margin: 0; font-size: var(--text-base); font-weight: 600; line-height: var(--leading-snug); }
+.nc-acct-flow-title:focus { outline: none; }
+.nc-acct-steps { display: flex; gap: var(--space-3); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-acct-steps li { display: flex; align-items: center; gap: var(--space-3); }
+.nc-acct-steps li + li::before { content: ""; width: 16px; height: 1px; background: var(--border); }
+.nc-acct-steps li[aria-current="step"] { color: var(--ink); font-weight: 600; }
+.nc-acct-flow-pane { display: grid; gap: var(--space-4); }
+.nc-acct-flow-pane .nc-acct-note { margin: 0; }
+.nc-acct-flow-error { margin: calc(var(--space-2) * -1) 0 0; color: var(--danger); }
+.nc-acct-flow-error:empty { display: none; }
+.nc-acct-amount { display: grid; gap: var(--space-4); }
+.nc-acct-amount .nc-field-label { display: block; margin-bottom: var(--space-1); }
+.nc-acct-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.nc-acct-preset { min-height: 44px; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--ink); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.nc-acct-preset:hover { border-color: var(--ink-muted); background: var(--surface-raised); }
+.nc-acct-preset[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 1px var(--accent); }
+.nc-acct-custom { display: flex; align-items: center; gap: var(--space-2); }
+.nc-acct-custom .nc-input { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.nc-acct-custom span { color: var(--ink-muted); }
+.nc-acct-inv { align-items: start; }
+.nc-acct-qr { justify-self: start; width: 184px; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: #fff; line-height: 0; }
+.nc-acct-qr svg { display: block; width: 100%; height: auto; }
+.nc-acct-flow[data-expired] .nc-acct-qr { opacity: 0.25; }
+.nc-acct-inv-body { display: grid; gap: var(--space-3); min-width: 0; align-content: start; }
+.nc-acct-inv-amt { margin: 0; font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-xl); font-weight: 650; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; line-height: 1.1; }
+.nc-acct-inv-str { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.nc-acct-inv-str code { flex: 1; min-width: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg); font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-acct-wait { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-acct-pulse { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warning); animation: nc-acct-pulse 1.6s var(--ease-out) infinite; }
+.nc-acct-flow[data-expired] .nc-acct-pulse { animation: none; background: var(--ink-muted); }
+@keyframes nc-acct-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--warning) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
+.nc-acct-done { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); align-items: start; }
+.nc-acct-done > .nc-icon { margin-top: 2px; font-size: 1.75rem; color: var(--success); }
+.nc-acct-done p { margin: 0; }
+.nc-acct-done-title { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nc-acct-done .nc-acct-actions { grid-column: 1 / -1; margin-top: var(--space-2); }
+@media (min-width: 760px) {
+	.nc-acct-flow { padding: var(--space-5); }
+	.nc-acct-amount { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: end; }
+	.nc-acct-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.nc-acct-inv { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-5); }
+	.nc-acct-done .nc-acct-actions { grid-column: 2; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.nc-acct-pulse { animation: none; }
+	.nc-acct-meter span { transition: none; }
+}
 
 /* ── Your Nostr profile: folded away, it's the rare job ───────── */
 .nc-acct-nostr { margin-top: var(--space-2); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
@@ -263,7 +361,6 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 	.nc-acct-id { gap: var(--space-3); }
 	.nc-person-avatar.nc-acct-avatar { width: 3rem; height: 3rem; font-size: var(--text-lg); }
 	.nc-acct-addr { align-items: start; }
-	.nc-acct-thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 	.nc-af-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
 	.nc-af-list .nc-af-col-hide { display: none; }
 	.nc-af-bar .nc-af-spacer { display: none; }
