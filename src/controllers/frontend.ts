@@ -587,20 +587,19 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     };
     const budDescriptions: Record<string, string> = {
         "01": "Server requirements and blob retrieval",
-        "02": "Blob upload and management",
-        "03": "User server list",
-        "04": "Mirror blobs from another server",
-        "07": "Paid uploads (Lightning)",
+        "02": "Blob upload and blob descriptor",
+        "04": "Mirror blobs from another server (unrecommended)",
         "05": "Media optimization",
         "06": "Upload requirements",
-        "08": "Nostr file metadata events",
+        "07": "Paid uploads (Lightning)",
+        "08": "NIP-94 tags in blob descriptors",
         "09": "Blob reports",
         "11": "Nostr authorization (kind 24242)",
-        "12": "Blob listing with cursor pagination",
+        "12": "Blob list and delete",
         "13": "Upload and mirror by hash path",
     };
     res.locals.docsNips = supported_nips.map(n => ({ num: n, label: String(n).padStart(2, "0"), desc: nipDescriptions[n] || "" }));
-    res.locals.docsBuds = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "11", "12", "13"].map(b => ({ num: b, desc: budDescriptions[b] || "" }));
+    res.locals.docsBuds = ["01", "02", "04", "05", "06", "07", "08", "09", "11", "12", "13"].map(b => ({ num: b, desc: budDescriptions[b] || "" }));
     res.locals.docsLightning = isModuleEnabled("payments", req.hostname);
     res.locals.docsMediaEnabled = docsMediaEnabled;
     res.locals.docsRelayEnabled = docsRelayEnabled;

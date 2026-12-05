@@ -178,17 +178,16 @@ See multi-tenancy [here](https://github.com/quentintaranpino/nostrcheck-server/w
 ## Supported Blossom BUD's
 
 - [x] BUD01 - Server requirements and blob retrieval
-- [x] BUD02 - Blob upload and management
-- [x] BUD03 - User Server List
-- [x] BUD04 - Mirroring blobs (deprecated upstream)
+- [x] BUD02 - Blob upload and blob descriptor
+- [x] BUD04 - Mirroring blobs (unrecommended upstream, use BUD13 POST /<sha256>)
 - [x] BUD05 - Media Optimization
 - [x] BUD06 - Upload requirements
 - [x] BUD07 - Payment required
-- [x] BUD08 - Nostr File Metadata Tags
+- [x] BUD08 - NIP-94 tags in blob descriptors
 - [x] BUD09 - Blob Report
 - [x] BUD11 - Nostr Authorization
-- [x] BUD12 - Blob listing (cursor pagination)
-- [x] BUD13 - Upload and mirror by hash path
+- [x] BUD12 - Blob list and delete
+- [x] BUD13 - Upload and mirror by hash path. `blossom:` sources resolve `xs` hints, and `as` only through kind 10063 server lists already stored on this server's relay
 
 ### BUD07 payments
 

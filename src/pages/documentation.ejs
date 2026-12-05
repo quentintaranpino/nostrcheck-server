@@ -43,7 +43,7 @@
                 <code class="docs-endpoint-url" data-value="<%= ep.blossom %>"><%= ep.blossom %></code>
                 <span class="btn btn-sm btn-outline-secondary pe-none"><i class="fa-solid fa-copy"></i></span>
               </div>
-              <div class="docs-endpoint-meta"><span class="docs-method">HTTPS</span> Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>PUT /mirror</code>, <code>DELETE /&lt;sha256&gt;</code>. Auth via BUD-11 (Nostr-signed event header).</div>
+              <div class="docs-endpoint-meta"><span class="docs-method">HTTPS</span> Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Auth via BUD-11 (Nostr-signed event header).</div>
             </div>
             <% } %>
             <% if (ep.nip05) { %>

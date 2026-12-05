@@ -34,15 +34,16 @@
 - Updater: checks that the update can be applied before stopping the server, keeps the previous commit as `refs/nostrcheck/pre-update-<date>`, `--backup-db`. Installer and updater logs moved to `/var/log`.
 - Docker: multi-stage image that runs as `node` with a healthcheck; `compose.yml` publishes the app on `127.0.0.1:3000` and waits for MariaDB.
 - Optional sync of IP bans to a Cloudflare IP list (`security.cloudflare`), so banned addresses are blocked at the edge. Needs a WAF custom rule `ip.src in $<listName>` with action Block.
-- Blossom OPTIONS answers each endpoint with its own Allow / Access-Control-Allow-Methods list; unsupported methods get 405.
-- Range requests work for every file type; a reversed or malformed range serves the whole file, 416 only past the end.
-- Blossom auth follows BUD-11 to the letter: exact t verb, created_at in the past, server tag as a bare domain, x tag on /mirror, no 60 s token age; anti-replay scoped to the request so multi-x tokens and /list pages work.
-- PUT /media descriptors carry the hash of the converted file, and GET / HEAD / DELETE work on it. Old links with the upload hash keep working.
-- Blossom uploads are deduplicated server-wide: a blob already stored answers 200 and is still added to the uploader's list.
-- HEAD /<sha256> runs the same checks and sends the same headers as GET; banned blobs answer 403 on Blossom routes.
-- Blossom uploads whose processing fails answer 422 and leave no temp file or half-made row behind; an unpaid 402 no longer leaves its temp file, the paid retry answers 201.
-- Blossom status codes per spec: 403 for policy refusals, 415 for disallowed types, 409 when X-SHA-256 or the path doesn't match the body, 400 for a malformed sha256 path or since/until, 200 for a repeated report; X-Reason on every error (413, 429, body parsing, 404).
-- Mirroring (POST /<sha256>, PUT /mirror) validates every source line and blossom: URI (xs hints, as via kind 10063 on our relay), caps the download at the upload size limit, and checks every redirect hop against private addresses on the address actually connected to.
+- Blossom OPTIONS advertises each endpoint's own methods; unsupported methods get 405.
+- Range requests for every file type; malformed ranges serve the whole file, 416 only past the end.
+- Strict BUD-11 auth: exact t verb, created_at in the past, bare-domain server tag, x tag on /mirror, no 60 s age limit; anti-replay per request.
+- PUT /media descriptors use the hash of the converted file; GET / HEAD / DELETE work on it, old upload-hash links still served.
+- Server-wide Blossom dedup: an existing blob answers 200 and still lands in the uploader's list.
+- HEAD /<sha256> matches GET (checks and headers); banned blobs answer 403 on Blossom routes.
+- Failed media processing answers 422 and cleans up; unpaid 402 leaves no temp file, the paid retry answers 201.
+- Blossom status codes per spec (403 policy, 415 type, 409 hash mismatch, 400 malformed path or since/until, 200 repeated report) and X-Reason on every error.
+- Mirroring validates every source and blossom: URI, caps the download size and checks each redirect hop against private addresses.
+- Docs list every Blossom endpoint; BUD-03 no longer claimed, BUD-04 marked unrecommended.
 
 ## 0.7.0
 
