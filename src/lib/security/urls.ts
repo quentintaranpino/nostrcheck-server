@@ -118,4 +118,4 @@ const isPublicUrl = async (rawUrl: string): Promise<boolean> => {
 	}
 };
 
-export { isPublicUrl };
+export { isPublicUrl, isPrivateIPv4, isPrivateIPv6 };

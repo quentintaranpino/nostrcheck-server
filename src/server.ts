@@ -50,6 +50,11 @@ const startServer = async () => {
     registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
     startDiagnostics();
 
+    // Banned IPs to the Cloudflare list (security.cloudflare). In the background:
+    // it waits on the Cloudflare API and must not hold the startup.
+    const { syncCloudflareList } = await import("./lib/security/cloudflare.js");
+    syncCloudflareList();
+
     // Audit notification sweeper. After the database is up, so the first pass
     // can requeue whatever the previous run left pending.
     const { initAudit } = await import("./lib/audit/core.js");

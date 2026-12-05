@@ -266,6 +266,13 @@ const defaultConfig = {
 		"relay" : {
 			"maxMessageMinute": 150,
 		},
+		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
+		"cloudflare" : {
+			"enabled": false,
+			"apiToken": "",
+			"accountId": "",
+			"listName": "nostrcheck_banned",
+		},
 	},
 	// Outbound notices only. The audit log itself is always written: it is the
 	// record of what happened, not a feature you turn off.

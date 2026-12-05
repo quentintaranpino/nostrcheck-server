@@ -71,6 +71,59 @@
       overridable: false
     }) %>
 
+    <h4 class="mt-4">Cloudflare</h4>
+    <p>
+      Mirrors every active IP ban to a Cloudflare account IP list, so banned addresses are stopped at the edge and never reach
+      the server. Only for servers behind Cloudflare. Bans keep working in the server either way; if Cloudflare fails it is only logged.
+    </p>
+    <p>
+      One-time manual step: in the Cloudflare dashboard, <b>Security &rarr; WAF &rarr; Custom rules</b>, create a rule with the expression
+      <code>ip.src in $<%= globalCfg.cloudflare?.listName || "nostrcheck_banned" %></code> and action <b>Block</b>. Without it the list exists but blocks nothing.
+      The list is created on the first sync if it doesn't exist. Free, Pro and Business plans allow 10,000 items across all lists; the newest bans are kept.
+    </p>
+
+    <%- include('field', {
+      type: "checkbox",
+      name: "security.cloudflare.enabled",
+      label: "Sync IP bans to Cloudflare",
+      description: "Full sync at startup and once a day; each ban and unban is pushed as it happens.",
+      value: globalCfg.cloudflare?.enabled,
+      globalValue: globalCfg.cloudflare?.enabled,
+      overridable: false
+    }) %>
+
+    <%- include('field', {
+      type: "text",
+      name: "security.cloudflare.accountId",
+      label: "Cloudflare account ID",
+      description: "Shown in the dashboard URL: dash.cloudflare.com/<account id>.",
+      value: globalCfg.cloudflare?.accountId,
+      globalValue: globalCfg.cloudflare?.accountId,
+      placeholder: "32 hex characters",
+      overridable: false
+    }) %>
+
+    <%- include('field', {
+      type: "password",
+      name: "security.cloudflare.apiToken",
+      label: "Cloudflare API token",
+      description: "API token with a single permission: Account > Account Filter Lists > Edit.",
+      value: globalCfg.cloudflare?.apiToken,
+      globalValue: globalCfg.cloudflare?.apiToken,
+      overridable: false
+    }) %>
+
+    <%- include('field', {
+      type: "text",
+      name: "security.cloudflare.listName",
+      label: "Cloudflare list name",
+      description: "Lowercase letters, numbers and underscores, up to 50 characters. The WAF rule references it as $name.",
+      value: globalCfg.cloudflare?.listName,
+      globalValue: globalCfg.cloudflare?.listName,
+      placeholder: "nostrcheck_banned",
+      overridable: false
+    }) %>
+
     <div class="col-12 col-md-3 mb-5 mt-4 pb-5 pb-lg-0 mb-lg-2">
       <button class="btn btn-lg mb-4 btn-primary w-100" name="Submit" type="button" onclick="saveSettings()">Save</button>
     </div>

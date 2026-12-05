@@ -7,6 +7,7 @@ import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
+import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -137,6 +138,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
                     await redisCore.set(redisKeyIp, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    // Blocked at the edge too when enabled; queued, so a Cloudflare failure can't stop the ban.
+                    cloudflareBanIp(result[0].ip);
                     break;
                 }
                 case "events": {
@@ -169,6 +172,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
                     await redisCore.del(redisKeyIp);
+                    cloudflareUnbanIp(result[0].ip);
                     break;
                 }
                 case "events": {
