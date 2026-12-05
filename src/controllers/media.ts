@@ -26,7 +26,7 @@ import { checkTransaction, updateAccountId } from "../lib/payments/core.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
-import { getBlossomRoute, parseRangeHeader } from "../lib/blossom/BUD01.js";
+import { getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
 import { loadCdnPage } from "./frontend.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
@@ -134,13 +134,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Check if authorization header is valid. The Blossom `t` tag must be the verb
 	// of the endpoint (BUD-11 table): `media` for PUT /media, `upload` for every
 	// other upload, PUT /mirror included (BUD11.ts maps the mirror endpoint to it).
-	const authEndpoint = pathHash != ""
-		? "upload"
-		: req.originalUrl.endsWith('/mirror')
-		? "mirror"
-		: (req.method === "PUT" && (req.originalUrl.endsWith('/media') || /\/media\b/.test(req.originalUrl)))
-			? "media"
-			: "upload";
+	const authEndpoint = pathHash != "" ? "upload" : getUploadEndpoint(req.method, req.path);
 	const eventHeader = await parseAuthHeader(req, authEndpoint, false, false, false);
 	if (eventHeader.status != "success") {
 		if(version != "v2"){return res.status(401).send({"result": false, "description" : eventHeader.message});}
@@ -2343,7 +2337,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	logger.info(`headUpload - Request from:`, reqInfo.ip);
 
 	// Pre-flight verb depends on which endpoint we were routed to.
-	const headEndpoint = (req.originalUrl || "").includes('/media') && !(req.originalUrl || "").includes('/upload') ? "media" : "upload";
+	const headEndpoint = getUploadEndpoint(req.method, req.path);
 	const eventHeader = await parseAuthHeader(req, headEndpoint, false, false, false);
 	if (eventHeader.status != "success") {
 		// An x tag that doesn't cover X-SHA-256 is invalid auth (401, BUD-11 table), a refused pubkey is policy (403).

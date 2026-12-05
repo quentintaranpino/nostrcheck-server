@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from "vitest";
 import { Request, Response } from "express";
 
-import { blossomMethods, getBlossomRoute, parseRangeHeader } from "../lib/blossom/BUD01.js";
+import { blossomMethods, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
 
 // Unit tests: no running server needed. The middleware runs against stub req/res.
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553";
@@ -103,6 +103,30 @@ describe("BUD-01 range requests", () => {
 		expect(parseRangeHeader("bytes=1000-2000", 1000)).toEqual({ status: "unsatisfiable" });
 		expect(parseRangeHeader("bytes=-0", 1000)).toEqual({ status: "unsatisfiable" });
 		expect(parseRangeHeader("bytes=999-999", 1000)).toEqual({ status: "partial", start: 999, end: 999 });
+	});
+
+});
+
+describe("BUD-11 endpoint of an upload request", () => {
+
+	// The `t` verb follows from this. Development mode skips the `t` check, so it is tested here.
+	test("media only on the media endpoint itself", () => {
+		expect(getUploadEndpoint("PUT", "/media")).toEqual("media");
+		expect(getUploadEndpoint("HEAD", "/media")).toEqual("media");
+		expect(getUploadEndpoint("PUT", "/api/v2/media")).toEqual("media");
+		expect(getUploadEndpoint("PUT", "/api/v2/media/")).toEqual("media");
+	});
+
+	test("upload everywhere else, mirror on /mirror", () => {
+		expect(getUploadEndpoint("PUT", "/upload")).toEqual("upload");
+		expect(getUploadEndpoint("HEAD", "/upload")).toEqual("upload");
+		expect(getUploadEndpoint("PUT", "/api/v2/media/upload")).toEqual("upload");
+		expect(getUploadEndpoint("HEAD", "/api/v2/media/upload")).toEqual("upload");
+		expect(getUploadEndpoint("PUT", `/${hash}`)).toEqual("upload");
+		expect(getUploadEndpoint("PUT", `/api/v2/media/${hash}`)).toEqual("upload");
+		expect(getUploadEndpoint("POST", "/api/v2/media")).toEqual("upload");
+		expect(getUploadEndpoint("PUT", "/mirror")).toEqual("mirror");
+		expect(getUploadEndpoint("PUT", "/api/v2/media/mirror")).toEqual("mirror");
 	});
 
 });

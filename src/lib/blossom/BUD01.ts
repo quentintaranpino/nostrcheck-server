@@ -76,6 +76,23 @@ const blossomMethods = (req: Request, res: Response, next: NextFunction): void =
 	next();
 };
 
+/**
+ * BUD-11 endpoint of an upload request, which decides the `t` verb its token needs.
+ * `media` only for PUT / HEAD on the media endpoint itself (`/media`, or the bare
+ * `/api/vN/media` base); /mirror is `mirror` (verb `upload`); everything else,
+ * `/upload`, `/api/vN/media/upload` and `/<sha256>` included, is `upload`.
+ *
+ * @param method - The request method.
+ * @param path - The request path, without query string.
+ * @returns upload, media or mirror.
+ */
+const getUploadEndpoint = (method: string, path: string): "upload" | "media" | "mirror" => {
+	const target = (path || "").replace(/\/+$/, "");
+	if (/\/mirror$/.test(target)) return "mirror";
+	if ((method == "PUT" || method == "HEAD") && /^(\/api\/v\d+)?\/media$/.test(target)) return "media";
+	return "upload";
+};
+
 type RangeResult =
 	| { status: "full" }
 	| { status: "partial", start: number, end: number }
@@ -113,4 +130,4 @@ const parseRangeHeader = (range: string | undefined, size: number): RangeResult 
 	return { status: "partial", start, end: Math.min(end, size - 1) };
 };
 
-export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods, parseRangeHeader };
+export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods, getUploadEndpoint, parseRangeHeader };
