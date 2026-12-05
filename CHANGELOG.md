@@ -37,6 +37,9 @@
 - Blossom OPTIONS answers each endpoint with its own Allow / Access-Control-Allow-Methods list; unsupported methods get 405.
 - Range requests work for every file type; a reversed or malformed range serves the whole file, 416 only past the end.
 - Blossom auth follows BUD-11 to the letter: exact t verb, created_at in the past, server tag as a bare domain, x tag on /mirror, no 60 s token age; anti-replay scoped to the request so multi-x tokens and /list pages work.
+- PUT /media descriptors carry the hash of the converted file, and GET / HEAD / DELETE work on it. Old links with the upload hash keep working.
+- Blossom uploads are deduplicated server-wide: a blob already stored answers 200 and is still added to the uploader's list.
+- HEAD /<sha256> runs the same checks and sends the same headers as GET; banned blobs answer 403 on Blossom routes.
 
 ## 0.7.0
 

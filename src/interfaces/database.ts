@@ -107,6 +107,8 @@ const mediafilesTableFields: MediafilesTableStructure = {
 		"INDEX idx_filename_hash_pubkey (filename, original_hash, pubkey)",
 		"INDEX idx_filename (filename)",
 		"INDEX idx_original_hash (original_hash)",
+		// Blossom looks blobs up by the hash of the served bytes (GET / HEAD / DELETE /<sha256>).
+		"INDEX idx_hash (hash)",
 		"INDEX idx_filename_original_hash (filename, original_hash)",
 		"INDEX idx_localPath (localPath)",
 		"INDEX idx_checked (checked)",

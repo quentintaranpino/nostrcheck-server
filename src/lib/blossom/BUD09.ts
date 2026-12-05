@@ -117,14 +117,17 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 		// ones were affected, who uploaded them and what their state was.
 		let affected: any[] = [];
 		try {
-			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active"], "mediafiles", "original_hash = ?", [blobHash], false);
+			// A transformed file is served (and reported) under its final hash, stored under the upload one.
+			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
 		} catch (error) {
 			logger.error(`saveBlobReport - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
 		}
 
 		if (tagType == "csam") {
 			try {
-				const updated = await dbUpdate("mediafiles", {"active": 0}, ["original_hash"], [blobHash]);
+				const updatedOriginal = await dbUpdate("mediafiles", {"active": 0}, ["original_hash"], [blobHash]);
+				const updatedServed = await dbUpdate("mediafiles", {"active": 0}, ["hash"], [blobHash]);
+				const updated = updatedOriginal || updatedServed;
 				if (updated) {
 					logger.warn(`saveBlobReport - CSAM report received, auto-hid mediafile rows for blob ${blobHash} | reporter: ${reportEvent.pubkey} | ${getClientInfo(req).ip}`);
 

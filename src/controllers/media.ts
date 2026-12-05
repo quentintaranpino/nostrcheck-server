@@ -32,6 +32,7 @@ import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { logAuditEvent } from "../lib/audit/core.js";
+import { moderateFile } from "../lib/moderation/core.js";
 import { executePlugins } from "../lib/plugins/core.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { addIpInfraction, isIpAllowed } from "../lib/security/ips.js";
@@ -40,6 +41,34 @@ import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 
 const redisCore = await initRedis(0, false);
+
+/**
+ * Where clause for the rows that can answer a Blossom request for a hash
+ * (GET / HEAD /<sha256>). The row whose served bytes hash to the request comes first.
+ */
+const blobLookup = (hash: string): { where: string, values: string[] } => {
+	// TENTATIVE: `OR original_hash = ?` keeps links published with the upload hash of a
+	// transformed file (PUT /media, NIP-96) serving the converted bytes, as they did before
+	// the descriptor switched to the final hash. To go strict (404 for those), drop the OR
+	// and its value: `hash = ?` with [hash].
+	return { where: "(hash = ? OR original_hash = ?) ORDER BY (hash = ?) DESC, id DESC", values: [hash, hash, hash] };
+};
+
+// X-Reason of a banned blob on Blossom routes.
+const BLOCKED_REASON = "Blocked for legal reasons";
+
+/**
+ * What stops a stored file from being served, checked the same way by GET and HEAD:
+ * the file or its uploader banned, held for review (guest upload through Tor), inactive.
+ */
+const getServeState = async (row: any): Promise<{ banned: boolean, held: boolean, inactive: boolean }> => {
+	let banned = await isEntityBanned(row.id, "mediafiles");
+	const pubkeyId = await dbMultiSelect(["id"], "registered", "hex = ?", [row.pubkey], true);
+	if (!banned && pubkeyId.length > 0 && (await isEntityBanned(pubkeyId[0].id, "registered") == true)) {banned = true}
+	// Unregistered uploaders are banned by hex (same cache key), not by a registered row.
+	if (!banned && row.pubkey && (await isEntityBanned(row.pubkey, "registered") == true)) {banned = true}
+	return { banned, held: row.held == "1" && row.checked != "1", inactive: row.active != "1" };
+};
 
 const uploadMedia = async (req: Request, res: Response, version: string, mode: UploadMode): Promise<Response> => {
 
@@ -354,8 +383,6 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		return res.status(401).send({"status": "error", "message": "Not authorized"});
 	}
 
-	filedata.url = (eventHeader.kind == BUDKinds.BUD11_auth || req.method == "PUT") ? getFileUrl(filedata.filename, undefined, req.hostname) : getFileUrl(filedata.filename, pubkey, req.hostname);
-
 	// Standard media conversions
 	standardMediaConversion(filedata, file);
 	
@@ -366,13 +393,19 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	let processFile = true;
 	let insertfiledb = true;
 	let makeBlurhash = true;
+	// 201 only when the bytes are new to the server (BUD-02 / BUD-13), whoever uploaded them before.
+	let isNewBlob = true;
+	// Stored file of another uploader this upload is recorded against (server-wide dedup).
+	let sharedFile: any = null;
 
-	// Check if the (file SHA256 hash and pubkey) is already on the database, if exist (and the upload is media type) we return the existing file URL
+	// Check if the blob is already on the server, uploaded by anyone. Untransformed uploads
+	// match any row serving the same bytes; transformed ones the same conversion of the
+	// same input. The uploader's own row comes first.
 	const sameFiles = await dbMultiSelect(
-										["id", "hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid"],
+										["id", "pubkey", "hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid", "localPath"],
 										"mediafiles ", 
-										"original_hash = ? and pubkey = ? ",
-										[filedata.originalhash, pubkey],
+										"(original_hash = ? or hash = ?) ORDER BY (pubkey = ?) DESC, id DESC",
+										[filedata.originalhash, filedata.originalhash, pubkey],
 										false);
 
 	if (sameFiles && sameFiles.length != 0) {
@@ -381,10 +414,27 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		for (const f of sameFiles) {		
 			const { filename, hash } = f;
 			if (filedata.no_transform == true) {
-				filedata.filename == filename && filedata.hash == hash ? dbFile = f : null;
+				hash == filedata.originalhash ? dbFile = f : null;
 			}else{
 				filedata.filename == filename ? dbFile = f : null;
-			}				
+			}
+			if (dbFile) break;
+		}
+
+		// Bans go by upload hash: the converted bytes of a banned file, uploaded as a blob of
+		// their own, would otherwise come back attached to the banned file.
+		if (dbFile && await isEntityBanned(dbFile.id, "mediafiles")) {
+			logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
+			if(version != "v2"){return res.status(403).send({"result": false, "description" : "SHA-256 hash banned"});}
+			res.setHeader("X-Reason", "SHA-256 hash banned");
+			return res.status(403).send({status: MediaStatus[1], message: "SHA-256 hash banned"});
+		}
+
+		if (dbFile && await getFilePath(dbFile.filename) == "") {
+			logger.warn(`uploadMedia - File already in database but not found on storage server, processing as new file`, "|", reqInfo.ip);
+			dbFile = dbFile.pubkey == pubkey ? dbFile : null;
+		} else if (dbFile) {
+			isNewBlob = false;
 		}
 
 		if (dbFile) {
@@ -392,6 +442,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			if (version == "v1"){filedata.status = JSON.parse(JSON.stringify(UploadStatus[2]));}
 			if (version == "v2"){filedata.status = JSON.parse(JSON.stringify(MediaStatus[0]));}
 			filedata.fileid = dbFile.id;
+			filedata.filename = dbFile.filename;
 			filedata.hash = dbFile.hash;
 			filedata.magnet = dbFile.magnet;
 			filedata.blurhash = dbFile.blurhash;
@@ -421,16 +472,24 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			}
 			filedata.transaction_id = dbFile.transactionid;
 			
-			processFile = false; 
+			processFile = isNewBlob;
 			insertfiledb = false;
 			makeBlurhash = false;
 
-			if (await getFilePath(filedata.filename) == "") {
-				logger.warn(`uploadMedia - File already in database but not found on storage server, processing as new file`, "|", reqInfo.ip);
-				processFile = true;
+			// Stored by someone else: record this uploader's own row so it shows in
+			// their /list and they can delete it. The bytes are not stored twice.
+			if (dbFile.pubkey != pubkey) {
+				sharedFile = dbFile;
+				insertfiledb = true;
+				filedata.fileid = "";
+				filedata.transaction_id = "";
 			}
 		}
 	}
+
+	// After the dedup above, which may have switched to the stored filename. Blossom
+	// descriptors rebuild it from the final hash (prepareBlobDescriptor).
+	filedata.url = (eventHeader.kind == BUDKinds.BUD11_auth || req.method == "PUT") ? getFileUrl(filedata.filename, undefined, req.hostname) : getFileUrl(filedata.filename, pubkey, req.hostname);
 
 	// Write temp file to disk (for ffmpeg and blurhash)
 	if (processFile){
@@ -528,6 +587,13 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			filehash: filedata.originalhash,
 			details: {filename: filedata.filename, mime: filedata.originalmime, filesize: filedata.filesize, mediatype: filedata.media_type, no_transform: filedata.no_transform, endpoint: req.originalUrl || req.path},
 		});
+
+		// Same bytes as another uploader's file: the new row points at the stored file
+		// and goes through moderation like any other upload.
+		if (sharedFile) {
+			if (sharedFile.localPath) await dbUpdate("mediafiles", {"localPath": sharedFile.localPath}, ["id"], [filedata.fileid]);
+			moderateFile("mediafiles", filedata.fileid, filedata.tenant);
+		}
 
 		// Update accountid in ledger and transactions tables.
 		if (filedata.transaction_id != "") {
@@ -635,8 +701,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Blossom response
 	if (mode === "blossom") {
 		const returnmessage: BlobDescriptor = await prepareBlobDescriptor(filedata);
-		// BUD-02 / BUD-13: 201 when the blob is new, 200 when it was already stored.
-		res.status(insertfiledb ? 201 : 200);
+		// BUD-02 / BUD-13: 201 when the blob is new to the server, 200 when it was already stored.
+		res.status(isNewBlob ? 201 : 200);
 		return res.json(returnmessage);
 	}
 
@@ -667,7 +733,7 @@ const getMedia = async (req: Request, res: Response, version:string) => {
 
 }
 
-const headMedia = async (req: Request, res: Response): Promise<Response> => {
+const headMedia = async (req: Request, res: Response): Promise<Response | void> => {
 
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
@@ -696,38 +762,53 @@ const headMedia = async (req: Request, res: Response): Promise<Response> => {
 		return res.status(400).send();
 	}
 
+	// Same lookup, checks and headers as GET /<sha256> (BUD-01: HEAD is GET without the body).
+	res.set("Cross-Origin-Resource-Policy", "cross-origin");
+	res.setHeader("Content-Security-Policy", "script-src 'none'; object-src 'none';");
+
 	// Check if file exist on database
-	const fileData = await dbMultiSelect(["id", "filesize", "hash", "original_hash", "mimetype", "active"], "mediafiles", "original_hash = ?", [hash], true);
+	const lookup = blobLookup(hash);
+	const fileData = await dbMultiSelect(["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid"], "mediafiles", lookup.where, lookup.values, true);
 	if (fileData.length == 0) {
 		logger.info(`headMedia - 404 Not found - file not found in database: ${hash}`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", "File not found on storage server");	
-		return res.status(404).send();
+		res.setHeader("X-Reason", "Blob not found");
+		return sendUnavailable(res, 404);
 	}
 
 	// Banned before storage: a banned hash has to answer "banned" whether or not
 	// the bytes are still there. Deleting the object of a banned file is normal
-	// housekeeping, and it must not turn a 451 into a 404.
-	if (await isEntityBanned(fileData[0].id, "mediafiles")) {
-		logger.warn(`headMedia - 451 Unavailable For Legal Reasons - file is banned: ${hash}`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", "File is banned");
-		return res.status(451).send();
+	// housekeeping, and it must not turn a 403 into a 404.
+	const rowState = await getServeState(fileData[0]);
+	if (rowState.banned) {
+		logger.warn(`headMedia - 403 Forbidden - file is banned: ${hash}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", BLOCKED_REASON);
+		return sendUnavailable(res, 403);
+	}
+	if (rowState.held) {
+		logger.info(`headMedia - 404 Not found - file held for review: ${hash}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", "File pending review");
+		return sendUnavailable(res, 404);
+	}
+	// An inactive file must not be confirmed either, or a HEAD still leaks its existence, size and mimetype.
+	if (rowState.inactive) {
+		logger.info(`headMedia - 404 Not found - file not active: ${hash}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", "File not found");
+		return sendUnavailable(res, 404);
 	}
 
 	// Check if file exist on storage server
-	const filePath = await getFilePath(hash);
+	const filePath = await getFilePath(fileData[0].filename);
 	if (filePath == "") {
 		logger.info(`headMedia - 404 Not found - file not found on storage server: ${hash}`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", "File not found on storage server");	
-		return res.status(404).send();
+		res.setHeader("X-Reason", "File not found");
+		return sendUnavailable(res, 404);
 	}
- 
+
 	// Payment required ?
-	if (await isModuleEnabled("payments", req.hostname)) {
-		const transactionId = (await dbMultiSelect(["transactionid"], "mediafiles", fileData[0].hash != fileData[0].original_hash ? "original_hash = ?" : "hash = ?", [hash], true))[0]?.transactionid || "" ;
-		
+	if (isModuleEnabled("payments", req.hostname)) {
 		const transaction = await checkTransaction(
 			req.hostname,
-			transactionId,
+			fileData[0].transactionid || "",
 			"",
 			"mediafiles",
 			fileData[0].hash != fileData[0].original_hash ? (Number(fileData[0].filesize)/3) : (Number(fileData[0].filesize)),
@@ -744,27 +825,23 @@ const headMedia = async (req: Request, res: Response): Promise<Response> => {
 		}
 	}
 
-	// Same rule getMediabyURL applies: an inactive file must not be confirmed either,
-	// or a HEAD still leaks its existence, size and mimetype.
-	if (fileData[0].active != "1") {
-		logger.info(`headMedia - 404 Not found - file not active: ${hash}`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", "File not found on storage server");
-		return res.status(404).send();
-	}
-
-	// Set headers
-	const mime = fileData[0].mimetype || "application/octet-stream";
-	let size = Number(fileData[0].filesize) || 0;
-	if (!size) {
+	// Set headers. Size from disk when the file is local, the length GET sends.
+	const ext = path.extname(fileData[0].filename).slice(1);
+	const mime = fileData[0].mimetype || (await getMimeType(ext)) || "application/octet-stream";
+	const isLocal = getConfig(req.hostname, ["storage", "type"]) == "local";
+	let size = 0;
+	if (isLocal) {
 		try {
-		const st = await fs.promises.stat(filePath);
-		size = st.size;
+			size = (await fs.promises.stat(filePath)).size;
 		} catch { /* no-op */ }
 	}
+	if (!size) size = Number(fileData[0].filesize) || 0;
 	res.setHeader("Content-Type", mime);
-	if (size) res.setHeader("Content-Length", String(size));
-	res.setHeader("Accept-Ranges", "bytes");
-	res.setHeader("ETag", `"${hash}"`);
+	res.setHeader("Content-Length", String(size));
+	if (isLocal) res.setHeader("Accept-Ranges", "bytes");
+	res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+	res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+	res.setHeader("ETag", `"${fileData[0].hash || hash}"`);
 
 	logger.info(`headMedia - File found successfully: ${hash}`, "|", reqInfo.ip);
 
@@ -979,8 +1056,8 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 			blurhash: e.blurhash,
 			no_transform: e.hash == e.original_hash ? true : false,
 			media_type: "",
-			originalmime: e.mimetype != '' ? e.mimetype : await getMimeType(e.filename.split('.').pop() || '') || '',
-			mimetype: e.mimetype != '' ? e.mimetype : await getMimeType(e.filename.split('.').pop() || '') || '',
+			originalmime: e.mimetype ? e.mimetype : (await getMimeType(e.filename.split('.').pop() || '')) || 'application/octet-stream',
+			mimetype: e.mimetype ? e.mimetype : (await getMimeType(e.filename.split('.').pop() || '')) || 'application/octet-stream',
 			status: "success",
 			description: "",
 			outputoptions: "",
@@ -1468,6 +1545,13 @@ const getMediabyURL = async (req: Request, res: Response) => {
 	// Default filetype
 	let fileType : string = "application/octet-stream";
 
+	// Blossom-style request: no pubkey segment, the filename is a sha256 with an optional extension.
+	const blossomHash = (req.params.filename || "").split(".")[0].toLowerCase();
+	const isBlossomLookup = !req.params.pubkey && /^[a-f0-9]{64}$/.test(blossomHash);
+
+	// Hash of the served bytes, for the ETag. Known after the lookup below, or from the cache.
+	let servedHash = "";
+
 	// Check if the file is cached, if not, we check the database for the file.
 	const cachedStatus = await redisCore.get(req.params.filename + "-" + req.params.pubkey);
 	if (cachedStatus === null || cachedStatus === undefined) {
@@ -1483,23 +1567,28 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		// Filename URL compatibility. Blossom compatibility (filename.ext or filename)
+		let orderBy = " ORDER BY id DESC";
 		if(!req.params.pubkey) {
 			whereFields = "(filename = ? OR original_hash = ?)";
 			whereValues = [req.params.filename, req.params.filename];
 		}
 
+		// Blossom GET /<sha256>(.ext): the hash names the blob, the extension doesn't matter (BUD-01).
+		if (isBlossomLookup) {
+			const lookup = blobLookup(blossomHash);
+			whereFields = lookup.where;
+			whereValues = lookup.values;
+			orderBy = "";
+		}
+
 		const filedata = await dbMultiSelect(
 											["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked"],
 											"mediafiles",
-											whereFields  + " ORDER BY id DESC",
+											whereFields + orderBy,
 											whereValues,
 											true);
 		if (filedata[0] == undefined || filedata[0] == null) {
 			logger.debug(`getMediabyURL - 404 Not found - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
-			// Blossom GET /<sha256> requires a real 404, not a banner-as-200. Detect
-			// Blossom-style requests (no pubkey segment, filename is a 64-char hex
-			// hash) and respond plain. Legacy gallery URLs keep the banner UX.
-			const isBlossomLookup = !req.params.pubkey && /^[a-f0-9]{64}/i.test(req.params.filename || "");
 			if (isBlossomLookup) {
 				res.setHeader("X-Reason", "Blob not found");
 				return sendUnavailable(res, 404);
@@ -1517,30 +1606,28 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		fileType = filedata[0].mimetype || (await getMimeType(ext)) || "application/octet-stream";
 		res.setHeader("Content-Type", fileType);
 
-		let isBanned = await isEntityBanned(filedata[0].id, "mediafiles");
-		const pubkeyId = await dbMultiSelect(["id"], "registered", "hex = ?", [filedata[0].pubkey], true);
-		if (pubkeyId.length > 0 && (await isEntityBanned(pubkeyId[0].id, "registered") == true)) {isBanned = true}
-		// Unregistered uploaders are banned by hex (same cache key), not by a registered row.
-		if (!isBanned && filedata[0].pubkey && (await isEntityBanned(filedata[0].pubkey, "registered") == true)) {isBanned = true}
+		const rowState = await getServeState(filedata[0]);
+		const isBanned = rowState.banned;
 		if (isBanned && adminRequest == true) {adminOnly = true}
 		if (isBanned && adminRequest == false) {
 			logger.debug(`getMediabyURL - 403 Forbidden - ${req.url} | File is banned: ${filedata[0].original_hash}`, reqInfo.ip);
-			res.setHeader("X-Reason", "File is banned");
+			// Blossom routes answer a refusal by policy with 403 (BUD-01); legacy URLs keep 451.
+			res.setHeader("X-Reason", isBlossomLookup ? BLOCKED_REASON : "File is banned");
 			res.setHeader('X-Original-Content-Type', fileType);
-			return sendUnavailable(res, 451);
+			return sendUnavailable(res, isBlossomLookup ? 403 : 451);
 		}
 
 		// Held (guest upload through Tor) and not reviewed yet: same answer as an
 		// inactive file. Admins still see it, so it can be reviewed.
-		const heldForReview = filedata[0].held == "1" && filedata[0].checked != "1";
-		if ((filedata[0].active != "1" || heldForReview) && adminRequest == true) {adminOnly = true}
+		const heldForReview = rowState.held;
+		if ((rowState.inactive || heldForReview) && adminRequest == true) {adminOnly = true}
 		if (heldForReview && adminRequest == false) {
 			logger.debug(`getMediabyURL - File held for review - ${req.url}`, "|", reqInfo.ip);
 			res.setHeader("X-Reason", "File pending review");
 			res.setHeader('X-Original-Content-Type', fileType);
 			return sendUnavailable(res, 404);
 		}
-		if (filedata[0].active != "1" && adminRequest == false) {
+		if (rowState.inactive && adminRequest == false) {
 			logger.debug(`getMediabyURL - 401 File not active - ${req.url}`, "returning not found media file |", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
 			res.setHeader("X-Reason", "File not found");
 			res.setHeader('X-Original-Content-Type', fileType);
@@ -1592,11 +1679,16 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			return serveBuffer(req, res, qrCode.buffer, qrCode.type, true, 402);
 		}
 		
+		servedHash = filedata[0].hash || "";
+
+		// The value is the served hash (for the ETag of cached hits); "0" still means inactive.
 		if (!adminRequest && loggedPubkey == "") {
-			await redisCore.set(req.params.filename + "-" + req.params.pubkey, "1", {EX: getConfig(req.hostname, ["redis", "expireTime"])});
+			await redisCore.set(req.params.filename + "-" + req.params.pubkey, servedHash || "1", {EX: getConfig(req.hostname, ["redis", "expireTime"])});
 		}
 
 	}
+
+	if (cachedStatus && /^[a-f0-9]{64}$/.test(cachedStatus)) servedHash = cachedStatus;
 
 	if (cachedStatus === "0") {
 		logger.debug(`getMediabyURL -  401 File not active - ${req.url}`, "returning not found media file |", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
@@ -1676,6 +1768,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		// A banned, inactive or unpaid file only reaches an admin. Never let a shared cache keep it.
+		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
 		return serveFile(req, res, fileName, fileSize, fileType, reqInfo.ip, adminOnly);
 
 	} else if (mediaLocation == "remote") {
@@ -1713,12 +1806,23 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			} else {
 				this.push(Buffer.from(value));
 			}
-			});
+			}).catch((err) => { this.destroy(err); });
 		}
 		});
 
 		logger.debug(`getMediabyURL - Media file found successfully (pipe from remote server): ${req.url}`, "|", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
+		// Same headers HEAD sends (BUD-01): the length the storage reports for the object.
 		res.setHeader('Content-Type', fileType);
+		const remoteLength = remoteFile.headers.get("content-length");
+		if (remoteLength && !remoteFile.headers.get("content-encoding")) res.setHeader("Content-Length", remoteLength);
+		if (adminOnly) {
+			res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+		} else {
+			res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+			res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+		}
+		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
+		res.status(200);
 		stream.pipe(res);
 
 	}
@@ -2037,10 +2141,15 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	
 	logger.info(`deleteMedia - Request from:`, reqInfo.ip);
 
+	// Blossom matches the blob by hash (the served one first, then the upload hash of a
+	// transformed file) or stored filename, never by row id: MySQL would coerce a hash
+	// starting with digits to a number. The row id lookup stays for NIP-96 / NIP-98.
+	const idHash = req.params.id.split(".")[0].toLowerCase();
+	const byId = eventHeader.kind != BUDKinds.BUD11_auth;
 	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash"],
 												"mediafiles",
-												"pubkey = ? and (filename = ? OR original_hash = ? or id = ?)",
-												[eventHeader.pubkey, req.params.id, req.params.id, req.params.id],
+												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
+												byId ? [eventHeader.pubkey, idHash, idHash, req.params.id, req.params.id, idHash] : [eventHeader.pubkey, idHash, idHash, req.params.id, idHash],
 												true);
 	if (selectedFile.length == 0) {
 		logger.warn("RES Delete Mediafile -> 404 Not found", eventHeader.pubkey, req.params.id, "|", reqInfo.ip);
@@ -2292,7 +2401,8 @@ const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 	// At least one x tag must reference a hash we actually host.
 	const xHashes = (req.body as Event).tags.filter(t => t[0] === "x" && /^[a-f0-9]{64}$/i.test(t[1])).map(t => t[1].toLowerCase());
 	if (xHashes.length > 0) {
-		const found = await dbMultiSelect(["id"], "mediafiles", "original_hash IN (" + xHashes.map(() => "?").join(",") + ")", xHashes, false);
+		const placeholders = xHashes.map(() => "?").join(",");
+		const found = await dbMultiSelect(["id"], "mediafiles", `(original_hash IN (${placeholders}) OR hash IN (${placeholders}))`, [...xHashes, ...xHashes], false);
 		if (!found || found.length === 0) {
 			res.setHeader("X-Reason", "No referenced blob exists on this server");
 			return res.status(400).send({status: "error", message: "No referenced blob exists on this server"});
