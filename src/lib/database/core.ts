@@ -3,14 +3,32 @@ import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
 import { registerGauge } from "../diagnostics.js";
 
-let pool: Pool | undefined;
+// Two pools: the relay (boot load, every REQ, bulk inserts) used to take all
+// 20 connections and leave the web waiting minutes behind its queue. Now each
+// side has its own, and neither can starve the other.
+type PoolName = "core" | "relay";
+const pools: Record<PoolName, Pool | undefined> = { core: undefined, relay: undefined };
 let retry: number = 0;
 
+// A full queue fails at once ("Queue limit reached.") instead of keeping the
+// request waiting until the client or the watchdog gives up.
+const poolLimits: Record<PoolName, { connectionLimit: number, queueLimit: number }> = {
+	core:  { connectionLimit: 20, queueLimit: 200 },
+	relay: { connectionLimit: 10, queueLimit: 1000 },
+};
+
+// Tables that belong to the relay go to its pool.
+const relayTables = ["events", "eventtags", "eventmetadata", "jobstate"];
+const poolFor = (table: string): PoolName => relayTables.includes(table) ? "relay" : "core";
+
 // Pool usage for the memstats line: a full pool (free 0, queue > 0) stalls every request that queries.
-const corePool = (): any => (pool as any)?.pool;
-registerGauge("db.all", () => corePool()?._allConnections?.length ?? 0);
-registerGauge("db.free", () => corePool()?._freeConnections?.length ?? 0);
-registerGauge("db.queue", () => corePool()?._connectionQueue?.length ?? 0);
+const poolState = (name: PoolName): any => (pools[name] as any)?.pool;
+for (const name of ["core", "relay"] as PoolName[]) {
+	const prefix = name == "core" ? "db" : "db.relay";
+	registerGauge(`${prefix}.all`, () => poolState(name)?._allConnections?.length ?? 0);
+	registerGauge(`${prefix}.free`, () => poolState(name)?._freeConnections?.length ?? 0);
+	registerGauge(`${prefix}.queue`, () => poolState(name)?._connectionQueue?.length ?? 0);
+}
 
 const connOptions : ConnectionOptions = {
 	host: process.env.DATABASE_HOST || getConfig(null, ["database", "host"]),
@@ -18,37 +36,44 @@ const connOptions : ConnectionOptions = {
 	password: process.env.DATABASE_PASSWORD || getConfig(null, ["database", "password"]),
 	database: process.env.DATABASE_DATABASE || getConfig(null, ["database", "database"]),
 	waitForConnections: true,
-	connectionLimit: 20,
 	// mysql2 caches prepared statements per connection (16000 by default) and
 	// never closes them. Queries with a variable number of placeholders make a
 	// new statement each time, so 20 connections ran MariaDB into its global
 	// max_prepared_stmt_count (16382) and every query failed. Evicted entries
-	// are closed, so this keeps the whole pool under 10000.
-	maxPreparedStatements: 500,
+	// are closed, so this keeps both pools (30 connections) under 9000.
+	maxPreparedStatements: 300,
 	connectTimeout: 5000,
 	enableKeepAlive: true,
 	keepAliveInitialDelay: 60000,
 };
 
-const connect = async (source: string): Promise<Pool> => {
+const connect = async (source: string, name: PoolName = "core"): Promise<Pool> => {
 
-	if (pool) {
+	const current = pools[name];
+	if (current) {
 		try {
-			const conn = await pool.getConnection();
+			const conn = await current.getConnection();
 			conn.release();
-			return pool
+			return current
 		} catch (error) {
-			logger.warn("Pool is not functional, recreating...");
-			pool = undefined;
+			// A full queue is load, not a broken pool: recreating it would leave
+			// the old connections open. The query itself fails in the caller.
+			if (String(error).includes("Queue limit reached")) {
+				logger.warn(`connect - ${name} pool queue full: ${source}`);
+				return current;
+			}
+			logger.warn(`Pool ${name} is not functional, recreating...`);
+			pools[name] = undefined;
 		}
 	}
 
 	try {
-		pool = await createPool(connOptions);
+		const pool = await createPool({ ...connOptions, ...poolLimits[name] });
+		pools[name] = pool;
 
 		const conn = await pool.getConnection();
 		conn.release();
-		logger.info(`Created a new connection pool from ${source}`);
+		logger.info(`Created a new ${name} connection pool from ${source}`);
 		retry = 0;
 		return pool;
 	} catch (error) {
@@ -61,7 +86,7 @@ const connect = async (source: string): Promise<Pool> => {
 
 		logger.warn(`Retrying to connect... Attempt ${retry}/3`);
 		await new Promise((resolve) => setTimeout(resolve, 10000));
-		return await connect(source);
+		return await connect(source, name);
 	}
 
 };
@@ -88,7 +113,7 @@ const dbUpdate = async (
 		return false;
 	}
   
-	const pool = await connect("dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName);
+	const pool = await connect("dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
   
 	try {
 
@@ -145,7 +170,7 @@ const dbInsert = async (tableName: string, fields: string[], values: (string | n
 		return 0;
 	}
 
-	const pool = await connect("dbInsert:" + tableName);
+	const pool = await connect("dbInsert:" + tableName, poolFor(tableName));
 	try{
 		const [dbFileInsert] = await pool.execute(
 			"INSERT INTO " + tableName + " (" + fields.join(", ") + ") VALUES (" + Array(fields.length).fill("?").join(", ") + ")",
@@ -237,7 +262,7 @@ const dbMultiSelect = async (queryFields: string[], fromStatement: string, where
  */
 const dbSimpleSelect = async (table:string, query:string, extraCommand : string = "", params: (string | number)[] = []): Promise<string> =>{
 
-	const pool = await connect("dbSimpleSelect " + table);
+	const pool = await connect("dbSimpleSelect " + table, poolFor(table));
 
 	try{
 		if (extraCommand != "") {
@@ -272,7 +297,7 @@ const dbDelete = async (tableName: string, whereFieldNames: string[], whereField
     return false;
   }
 
-  const pool = await connect("dbDelete:" + tableName);
+  const pool = await connect("dbDelete:" + tableName, poolFor(tableName));
 
   let deleteStatement: string;
   let params: (string | number)[];
@@ -337,7 +362,7 @@ const dbUpsert = async (tableName: string, data: Record<string, string | number 
     `;
 
 	const values = columns.map(col => data[col]);
-	const pool = await connect("dbUpsert:" + tableName);
+	const pool = await connect("dbUpsert:" + tableName, poolFor(tableName));
 
 	try {
 		const [result] = await pool.execute(sql, values);
@@ -364,7 +389,7 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
 
 	if (valuesArray.length === 0) return 0;
 
-  const pool = await connect("bulkInsert:" + table);
+  const pool = await connect("bulkInsert:" + table, poolFor(table));
   const placeholdersPerRow = columns.length;
   const maxRowsPerChunk = Math.floor(1000 / Math.max(1, placeholdersPerRow));
   let totalInserted = 0;

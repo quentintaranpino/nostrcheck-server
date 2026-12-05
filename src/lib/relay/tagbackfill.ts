@@ -130,7 +130,7 @@ const sleepMeasuringLag = async (ms: number): Promise<number> => {
 };
 
 const readJob = async (): Promise<{ paused: boolean, done: boolean, state: TagBackfillState } | null> => {
-  const pool = await connect("tagBackfill");
+  const pool = await connect("tagBackfill", "relay");
   const [rows] = await pool.execute("SELECT paused, done, state FROM jobstate WHERE name = ?", [TAG_BACKFILL_JOB]);
   const row = (rows as { paused: number, done: number, state: string | null }[])[0];
   if (!row) return null;
@@ -138,7 +138,7 @@ const readJob = async (): Promise<{ paused: boolean, done: boolean, state: TagBa
 };
 
 const saveJob = async (state: TagBackfillState, done: boolean): Promise<void> => {
-  const pool = await connect("tagBackfill");
+  const pool = await connect("tagBackfill", "relay");
   await pool.execute("UPDATE jobstate SET state = ?, done = ? WHERE name = ?", [JSON.stringify(state), done ? 1 : 0, TAG_BACKFILL_JOB]);
 };
 
@@ -146,7 +146,7 @@ const saveJob = async (state: TagBackfillState, done: boolean): Promise<void> =>
 // READ COMMITTED keeps it from locking the gap after the last id (where new tags are inserted)
 // and the events rows it reads.
 const runBatch = async (from: number, to: number): Promise<{ updated: number, orphans: number }> => {
-  const pool = await connect("tagBackfill");
+  const pool = await connect("tagBackfill", "relay");
   const conn = await pool.getConnection();
   try {
     if (readCommitted) await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
@@ -171,7 +171,7 @@ const pollTagCreatedIndex = async (): Promise<void> => {
   try {
     while (!indexReady) {
       try {
-        const pool = await connect("tagBackfill");
+        const pool = await connect("tagBackfill", "relay");
         const [rows] = await pool.execute("SHOW INDEXES FROM eventtags WHERE Key_name = ?", [TAG_CREATED_INDEX]);
         const parts = Array.isArray(rows) ? rows as { Column_name: string, Sub_part: number | null }[] : [];
         // A prefix on tag_value (an old definition, or one the server cut to fit the row
@@ -196,7 +196,7 @@ const pollTagCreatedIndex = async (): Promise<void> => {
 
 const runBackfill = async (): Promise<void> => {
 
-  const pool = await connect("tagBackfill");
+  const pool = await connect("tagBackfill", "relay");
   await pool.execute("INSERT IGNORE INTO jobstate (name, state) VALUES (?, ?)", [TAG_BACKFILL_JOB, JSON.stringify(emptyState())]);
   const job = await readJob();
   if (!job) throw new Error("jobstate row not found");

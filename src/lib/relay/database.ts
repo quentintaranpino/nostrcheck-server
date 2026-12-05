@@ -252,7 +252,7 @@ const selectEventsDB = async (where: string, params: (string | number)[], limit:
 
   let dbResult: unknown;
   if (options.throwOnError) {
-    const pool = await connect("selectEventsDB");
+    const pool = await connect("selectEventsDB", "relay");
     [dbResult] = await pool.execute(query, params);
   } else {
     dbResult = await dbSimpleSelect("events", query, "", params);
@@ -340,7 +340,7 @@ const selectByTagCreated = async (filter: Filter, tag: DrivingTag, createdBefore
 
   const since = filter.since !== undefined && isU32(filter.since) ? filter.since : 0;
   const deadline = Date.now() + ARCHIVE_STATEMENT_SECONDS * 1000;
-  const pool = await connect("selectByTagCreated");
+  const pool = await connect("selectByTagCreated", "relay");
   const seen = new Set<string>();
   const found: MetadataEvent[] = [];
   const newestFirst = (a: MetadataEvent, b: MetadataEvent) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1);
@@ -486,7 +486,7 @@ const getArchivedIdsDB = async (filter: Filter, createdBefore: number, limit: nu
   if (!clause) return [];
   return withArchiveSlots(client, waitMs, null, async () => {
     try {
-      const pool = await connect("getArchivedIdsDB");
+      const pool = await connect("getArchivedIdsDB", "relay");
       const toRecords = (rows: unknown) =>
         (rows as { event_id: string, pubkey: string, created_at: number }[]).map(row => ({ id: row.event_id, pubkey: row.pubkey, created_at: Number(row.created_at) }));
 
@@ -561,7 +561,7 @@ const getNewestReplaceableDB = async (pubkey: string, kind: number, tenantid?: n
  */
 const deactivateSupersededDB = async (event: MetadataEvent, tenantid?: number): Promise<number> => {
   try {
-    const pool = await connect("deactivateSupersededDB");
+    const pool = await connect("deactivateSupersededDB", "relay");
     let query = "UPDATE events SET active = 0, comments = 'superseded' WHERE pubkey = ? AND kind = ? AND active = 1 AND created_at < ? AND event_id <> ?";
     const params: (string | number)[] = [event.pubkey, event.kind, event.created_at, event.id];
     if (tenantid !== undefined) {
@@ -640,7 +640,7 @@ const deleteEventRowsDB = async (pool: Pool, ids: string[]): Promise<number> => 
 const deleteAddressDB = async (address: EventAddress, until: number, tenantid?: number): Promise<number> => {
   if (!isHex64(address.pubkey) || !isU32(until)) return 0;
   try {
-    const pool = await connect("deleteAddressDB");
+    const pool = await connect("deleteAddressDB", "relay");
     const params: (string | number)[] = [address.pubkey, address.kind, until];
     let where = "e.pubkey = ? AND e.kind = ? AND e.created_at <= ?";
     if (tenantid !== undefined) {
@@ -690,7 +690,7 @@ const vanishPubkeyDB = async (pubkey: string, until: number, tenantid?: number):
   vanishRunning.add(key);
   let deleted = 0;
   try {
-    const pool = await connect("vanishPubkeyDB");
+    const pool = await connect("vanishPubkeyDB", "relay");
     const tenantWhere = tenantid !== undefined ? " AND e.tenantid = ?" : "";
     const params: (string | number)[] = tenantid !== undefined ? [pubkey, until, tenantid] : [pubkey, until];
     const selects = [
@@ -733,7 +733,7 @@ const getVanishedUntil = async (pubkey: string, tenantid?: number): Promise<numb
   if (cached !== null) return cached;
   if (!isHex64(pubkey)) return 0;
   try {
-    const pool = await connect("getVanishedUntil");
+    const pool = await connect("getVanishedUntil", "relay");
     const params: (string | number)[] = [pubkey];
     let query = "SELECT MAX(created_at) AS newest FROM events WHERE pubkey = ? AND kind = 62";
     if (tenantid !== undefined) {
@@ -758,7 +758,7 @@ const getStoredEventIds = async (ids: string[]): Promise<Set<string>> => {
   const found = new Set<string>();
   if (ids.length === 0) return found;
   try {
-    const pool = await connect("getStoredEventIds");
+    const pool = await connect("getStoredEventIds", "relay");
     for (let i = 0; i < ids.length; i += 1000) {
       const batch = ids.slice(i, i + 1000);
       const [rows] = await pool.execute(`SELECT event_id FROM events WHERE event_id IN (${batch.map(() => "?").join(",")})`, batch);
