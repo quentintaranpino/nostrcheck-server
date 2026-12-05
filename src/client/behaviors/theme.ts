@@ -12,6 +12,8 @@ const readSaved = (): string | null => {
  * Theme toggle. Reads and writes the same localStorage key and the same
  * data-bs-theme attribute as the legacy pages, so the choice survives a jump
  * between both. The first paint is handled by the inline script in the head.
+ * A switch by hand grows the new theme from the button as a circle; the
+ * first paint and following the OS switch at once.
  */
 const initTheme = (): void => {
 
@@ -28,11 +30,29 @@ const initTheme = (): void => {
 
 	paint(root.getAttribute('data-bs-theme') == 'light' ? 'light' : 'dark');
 
-	button?.addEventListener('click', () => {
-		const next: Theme = root.getAttribute('data-bs-theme') == 'dark' ? 'light' : 'dark';
-		paint(next);
-		try { localStorage.setItem('theme', next); } catch { /* private mode */ }
-	});
+	// View Transitions snapshot the page, so the reveal is one clip-path on the
+	// new snapshot instead of a colour transition on every element. No support
+	// or reduced motion: the switch is instant.
+	const reveal = (next: Theme): void => {
+		const swap = (): void => {
+			paint(next);
+			try { localStorage.setItem('theme', next); } catch { /* private mode */ }
+		};
+		const doc = document as Document & { startViewTransition?: (update: () => void) => { ready: Promise<void> } };
+		if (!doc.startViewTransition || !button || matchMedia('(prefers-reduced-motion: reduce)').matches) { swap(); return; }
+		const box = button.getBoundingClientRect();
+		const x = box.left + box.width / 2;
+		const y = box.top + box.height / 2;
+		const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+		doc.startViewTransition(swap).ready.then(() => {
+			root.animate(
+				{ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+				{ duration: 450, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', pseudoElement: '::view-transition-new(root)' }
+			);
+		}).catch(() => { /* skipped transition: the theme is already swapped */ });
+	};
+
+	button?.addEventListener('click', () => reveal(root.getAttribute('data-bs-theme') == 'dark' ? 'light' : 'dark'));
 
 	// Follow the OS while the user hasn't picked a side, same as legacy.
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
