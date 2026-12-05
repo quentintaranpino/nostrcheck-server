@@ -63,7 +63,9 @@ const updateLocalConfigKey = async (key: string, value: string | number | boolea
 
         currentPart[keyParts[keyParts.length - 1]] = value;
 
-        console.debug("Updating config file: " + localPath + " with key: " + key + " and value: ", value);
+        // Tokens, keys and passwords never reach the console (it ends up in the journal).
+        const secret = /token|key|secret|password|nsec/i.test(key);
+        console.debug("Updating config file: " + localPath + " with key: " + key + " and value: ", secret ? "[redacted]" : value);
         fs.copyFileSync(localPath, localPath + ".bak");
         fs.writeFileSync(localPath, JSON.stringify(LocalConfig, null, 4));
 

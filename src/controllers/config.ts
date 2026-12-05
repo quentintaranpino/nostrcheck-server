@@ -14,7 +14,7 @@ const checkConfigNecessaryKeys = async () : Promise<void> => {
 		if (value === undefined || value === "") {
 			const envKey = key.toUpperCase().replace(/\./g, '_');
 			value = process.env[envKey];
-			console.debug(envKey, process.env[envKey])
+			console.debug(envKey, /token|key|secret|password|nsec/i.test(envKey) ? "[redacted]" : process.env[envKey])
 			if (value === undefined || value === "") {
 				missingFields.push(key);
 			}
