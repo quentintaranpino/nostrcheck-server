@@ -77,9 +77,15 @@ html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
 	transition: color var(--dur-fast) var(--ease-out);
 }
 .nc-nav-icon:hover { color: var(--ink); }
-.nc-nav-icon .nc-icon-moon { display: none; }
-html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-sun { display: none; }
-html[data-bs-theme="dark"] .nc-nav-icon .nc-icon-moon { display: block; }
+/* Theme toggle: sun and moon share one cell; the leaving one turns away and
+   the other turns in. The head script sets the theme before first paint, so
+   nothing animates on load. */
+[data-theme-toggle] { display: inline-grid; }
+[data-theme-toggle] > .nc-icon { grid-area: 1 / 1; transition: transform 360ms var(--ease-out), opacity 200ms var(--ease-out); }
+[data-theme-toggle] .nc-icon-moon,
+html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-sun { opacity: 0; transform: rotate(-90deg) scale(0.5); }
+html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { [data-theme-toggle] > .nc-icon { transition: none; } }
 
 /* Each module link carries its service line: the 3px rule under the bar on
    the current page and on hover. Other links rule in ink. */

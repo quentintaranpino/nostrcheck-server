@@ -50,10 +50,6 @@ code, kbd, .nc-mono { font-family: var(--font-mono); }
 
 [hidden] { display: none !important; }
 
-/* Theme switch (behaviors/theme.ts): the new snapshot is uncovered by a growing
-   circle, so the browser's default cross-fade between snapshots is off. */
-::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-
 .nc-icon {
 	width: 1em;
 	height: 1em;
