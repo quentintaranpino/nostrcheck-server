@@ -327,6 +327,9 @@ const deleteBannedObjects = async (originId: number, actor?: string, source?: st
 	};
 };
 
+// The reload in flight, shared by every caller that finds the cache empty.
+let bannedLoad: Promise<void> | null = null;
+
 /**
  * Checks if an entity is banned.
  * @param id - The ID of the entity to check.
@@ -344,10 +347,17 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
 
     if (id === "" || table === "") return true;
 
-    // If the cache is empty, we need to fill it with the database status
+    // If the cache is empty, we need to fill it with the database status. One
+    // load at a time: when banned:cache expired every request started its own
+    // full reload (thousands of queries each), the DB queue never drained and
+    // the flag was never set again, so the web stopped answering.
     if (await redisCore.get("banned:cache") === null) {
-        await loadBannedEntities();
-        return await isEntityBanned(id, table);
+        if (!bannedLoad) bannedLoad = loadBannedEntities().finally(() => { bannedLoad = null; });
+        try {
+            await bannedLoad;
+        } catch (error) {
+            logger.error(`isEntityBanned - Cannot load banned entities: ${error}`);
+        }
     }
 
     const redisKey = `banned:${table}:${id}`;
