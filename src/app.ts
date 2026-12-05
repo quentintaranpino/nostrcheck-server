@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
+import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
 // reason, rather than start and serve them broken.
@@ -42,20 +43,15 @@ app.use('/static/js/modules/nostr-tools/', express.static('./node_modules/nostr-
 // people back where they were); other sites only get the origin.
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: "strict-origin-when-cross-origin" } }));
 
+// Blossom endpoints answer OPTIONS with their own method list and refuse the
+// rest with 405 (BUD-01). Before cors(), which ends every preflight itself.
+app.use(blossomMethods);
+
 app.use(cors({
   origin: "*",
   methods: "GET,HEAD,PUT,POST,DELETE,OPTIONS",
-  allowedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,X-Content-Transform,*",
-  exposedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,*",
-  maxAge: 86400,
-}));
-
-// BUD-12: clients detect list/delete support from Allow as well as the CORS methods.
-app.options("*", (_req, res, next) => { res.setHeader("Allow", "GET,HEAD,PUT,POST,DELETE,OPTIONS"); next(); }, cors({
-  origin: "*",
-  methods: "GET,HEAD,PUT,POST,DELETE,OPTIONS",
-  allowedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,X-Content-Transform,*",
-  exposedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,*",
+  allowedHeaders: CORS_ALLOWED_HEADERS,
+  exposedHeaders: CORS_EXPOSED_HEADERS,
   maxAge: 86400,
 }));
 
