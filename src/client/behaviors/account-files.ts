@@ -1,9 +1,10 @@
 /**
  * Your files (/account/files): pages of 60 from GET /api/v2/account/files,
  * filtered by type and sorted by date or size, as a grid or a list. A file
- * opens in the shared viewer; its link copies in one click. "Select" turns
- * the tiles into checkboxes for hiding, showing or deleting many at once
- * (POST /api/v2/account/files), deletion confirmed once in a dialog.
+ * opens in the shared viewer; its link copies in one click. One file is
+ * hidden, shown or deleted from the viewer or its list row; many at once by
+ * selecting them: "Select", a tile's checkbox, or a long press on a tile
+ * (POST /api/v2/account/files). Every deletion is confirmed in a dialog.
  * The filter, sort, view and page live in the URL, so a reload or the back
  * button lands on the same page.
  */
@@ -14,6 +15,8 @@ interface OwnFile { id: number; sha256: string; url: string; type: string; size:
 interface Page { total: number; page: number; limit: number; files: OwnFile[] }
 
 const LIMIT = 60;
+// A press this long on a tile selects it; shorter is a click that opens it.
+const LONG_PRESS = 450;
 
 const initAccountFiles = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-account-files]');
@@ -62,11 +65,39 @@ const initAccountFiles = (): void => {
 		button.setAttribute('aria-label', `Open ${kind(file.type)} from ${dateText(file.uploaded)}`);
 		if (/^image\//.test(file.type)) {
 			const img = el('img');
-			img.src = file.url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+			img.src = file.url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
 			img.addEventListener('error', () => { img.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
 			button.append(img);
 		} else button.append(el('span', 'nc-file-ext', kind(file.type)));
-		button.addEventListener('click', () => { if (selecting) toggle(file); else openViewer(index); });
+		// Long press selects (and enters selection); moving cancels it, as a
+		// scroll does, and the click that follows a long press is swallowed.
+		let timer = 0;
+		let held = false;
+		let touch = false;
+		let start = { x: 0, y: 0 };
+		const cancel = (): void => { window.clearTimeout(timer); timer = 0; };
+		button.addEventListener('pointerdown', event => {
+			if (event.button != 0) return;
+			held = false;
+			touch = event.pointerType != 'mouse';
+			start = { x: event.clientX, y: event.clientY };
+			cancel();
+			timer = window.setTimeout(() => {
+				timer = 0;
+				held = true;
+				if (!selecting) setSelecting(true, false);
+				toggle(file, true);
+				navigator.vibrate?.(10);
+			}, LONG_PRESS);
+		});
+		button.addEventListener('pointermove', event => { if (timer && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel(); });
+		for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, cancel);
+		// No callout menu on a touch hold; right click with a mouse stays.
+		button.addEventListener('contextmenu', event => { if (touch || held) event.preventDefault(); });
+		button.addEventListener('click', event => {
+			if (held) { held = false; event.preventDefault(); return; }
+			if (selecting) toggle(file); else openViewer(index);
+		});
 		return button;
 	};
 
@@ -101,12 +132,44 @@ const initAccountFiles = (): void => {
 		return button;
 	};
 
+	// Hide / show and delete for one file, as icon buttons in its list row.
+	const rowActions = (file: OwnFile): HTMLButtonElement[] => {
+		const hidden = file.visibility != 1;
+		const hide = el('button', 'nc-af-copy');
+		hide.type = 'button';
+		hide.dataset.afRow = 'hide';
+		hide.title = hidden ? 'Show in public listings' : 'Hide from public listings';
+		hide.setAttribute('aria-label', hide.title);
+		hide.append(icon(hidden ? 'eye' : 'eye-off'));
+		hide.addEventListener('click', async () => {
+			hide.disabled = true;
+			if (await actOne(file, hidden ? 'show' : 'hide')) items.querySelector<HTMLButtonElement>(`[data-sha="${file.sha256}"] [data-af-row="hide"]`)?.focus();
+			else hide.disabled = false;
+		});
+		const del = el('button', 'nc-af-copy nc-af-delete');
+		del.type = 'button';
+		del.title = 'Delete';
+		del.setAttribute('aria-label', 'Delete this file');
+		del.append(icon('trash'));
+		del.addEventListener('click', async () => {
+			del.disabled = true;
+			if (!(await actOne(file, 'delete'))) del.disabled = false;
+		});
+		return [hide, del];
+	};
+
 	const checkbox = (file: OwnFile): HTMLInputElement => {
 		const box = el('input', 'nc-af-check');
 		box.type = 'checkbox';
 		box.checked = selected.has(file.sha256);
 		box.setAttribute('aria-label', `Select ${kind(file.type)} from ${dateText(file.uploaded)}`);
-		box.addEventListener('change', () => toggle(file, box.checked));
+		// Ticking one is enough to start selecting; no need for "Select" first.
+		box.addEventListener('change', () => {
+			// Read it first: entering selection repaints every checkbox from the set.
+			const on = box.checked;
+			if (on && !selecting) setSelecting(true, false);
+			toggle(file, on);
+		});
 		return box;
 	};
 
@@ -128,6 +191,7 @@ const initAccountFiles = (): void => {
 	const row = (file: OwnFile, index: number): HTMLTableRowElement => {
 		const tr = el('tr');
 		tr.dataset.sha = file.sha256;
+		if (file.visibility != 1) tr.dataset.hidden = '';
 		tr.setAttribute('aria-selected', selected.has(file.sha256) ? 'true' : 'false');
 		const check = el('td', 'nc-af-col-check'); check.append(checkbox(file));
 		const preview = el('td'); preview.append(thumb(file, index));
@@ -137,7 +201,7 @@ const initAccountFiles = (): void => {
 		what.append(label, badges(file));
 		const size = el('td', 'nc-af-num', formatSize(file.size));
 		const date = el('td', 'nc-af-num nc-af-col-hide', dateText(file.uploaded));
-		const act = el('td', 'nc-af-col-act'); act.append(copyButton(file));
+		const act = el('td', 'nc-af-col-act'); act.append(copyButton(file), ...rowActions(file));
 		tr.append(check, preview, what, size, date, act);
 		return tr;
 	};
@@ -148,7 +212,7 @@ const initAccountFiles = (): void => {
 		if (view.mode == 'list') {
 			const table = el('table', 'nc-af-list');
 			const head = el('thead');
-			head.innerHTML = '<tr><th scope="col" class="nc-af-col-check"><span class="nc-sr">Selected</span></th><th scope="col"><span class="nc-sr">Preview</span></th><th scope="col">File</th><th scope="col">Size</th><th scope="col" class="nc-af-col-hide">Uploaded</th><th scope="col" class="nc-af-col-act"><span class="nc-sr">Link</span></th></tr>';
+			head.innerHTML = '<tr><th scope="col" class="nc-af-col-check"><span class="nc-sr">Selected</span></th><th scope="col"><span class="nc-sr">Preview</span></th><th scope="col">File</th><th scope="col">Size</th><th scope="col" class="nc-af-col-hide">Uploaded</th><th scope="col" class="nc-af-col-act"><span class="nc-sr">Actions</span></th></tr>';
 			const body = el('tbody');
 			files.forEach((file, i) => body.append(row(file, i)));
 			table.append(head, body);
@@ -212,7 +276,12 @@ const initAccountFiles = (): void => {
 
 	const openViewer = async (index: number): Promise<void> => {
 		const { openViewer: open, extOf } = await import('../lib/viewer.js');
-		open({ items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true })) }, index);
+		const find = (sha256: string): OwnFile | undefined => files.find(f => f.sha256 == sha256);
+		open({
+			items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true, hidden: f.visibility != 1 })),
+			setHidden: async (item, hidden) => { const file = find(item.sha256); return file ? actOne(file, hidden ? 'hide' : 'show') : false; },
+			remove: async item => { const file = find(item.sha256); return file ? actOne(file, 'delete') : false; },
+		}, index);
 	};
 
 	// ── Selection ──────────────────────────────────────────────────────
@@ -226,11 +295,13 @@ const initAccountFiles = (): void => {
 			if (box) box.checked = on;
 		}
 	};
+	// Unticking the last one leaves selection.
 	const toggle = (file: OwnFile, on = !selected.has(file.sha256)): void => {
 		if (on) selected.add(file.sha256); else selected.delete(file.sha256);
+		if (!on && selected.size == 0 && selecting) { setSelecting(false); return; }
 		updateSelection();
 	};
-	const setSelecting = (on: boolean): void => {
+	const setSelecting = (on: boolean, focus = true): void => {
 		selecting = on;
 		selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
 		selectToggle.hidden = on;
@@ -238,13 +309,14 @@ const initAccountFiles = (): void => {
 		if (!on) selected.clear();
 		root.toggleAttribute('data-selecting', on);
 		updateSelection();
-		if (on) selBar.querySelector<HTMLButtonElement>('[data-af-all]')?.focus();
+		if (on && focus) selBar.querySelector<HTMLButtonElement>('[data-af-all]')?.focus();
 	};
 	selectToggle.addEventListener('click', () => setSelecting(true));
 	$('[data-af-done]')?.addEventListener('click', () => { setSelecting(false); selectToggle.focus(); });
 	$('[data-af-all]')?.addEventListener('click', () => {
 		const all = files.every(f => selected.has(f.sha256));
 		for (const f of files) { if (all) selected.delete(f.sha256); else selected.add(f.sha256); }
+		if (selected.size == 0) { setSelecting(false); selectToggle.focus(); return; }
 		updateSelection();
 	});
 	root.addEventListener('keydown', event => { if (event.key == 'Escape' && selecting && !confirm.open) setSelecting(false); });
@@ -283,19 +355,57 @@ const initAccountFiles = (): void => {
 		if (files.length) state.textContent = message; else state.prepend(el('p', '', message));
 	};
 	for (const button of selBar.querySelectorAll<HTMLButtonElement>('[data-af-act]')) {
-		button.addEventListener('click', () => {
+		button.addEventListener('click', async () => {
 			const action = button.dataset.afAct || '';
 			if (action != 'delete') { run(action); return; }
-			const title = $('[data-af-confirm-title]');
-			const go = $('[data-af-confirm-go]');
-			const n = selected.size;
-			if (title) title.textContent = `Delete ${n.toLocaleString('en')} ${n == 1 ? 'file' : 'files'}?`;
-			if (go) go.textContent = `Delete ${n.toLocaleString('en')} ${n == 1 ? 'file' : 'files'}`;
-			confirm.returnValue = '';
-			confirm.showModal();
+			if (await confirmDelete(selected.size)) run('delete');
 		});
 	}
-	confirm.addEventListener('close', () => { if (confirm.returnValue == 'delete') run('delete'); });
+
+	// The delete dialog, worded for one file or many. Opens over the viewer too.
+	const confirmDelete = (n: number): Promise<boolean> => new Promise(resolve => {
+		const title = $('[data-af-confirm-title]');
+		const go = $('[data-af-confirm-go]');
+		const body = $('[data-af-confirm-body]');
+		const count = `${n.toLocaleString('en')} ${n == 1 ? 'file' : 'files'}`;
+		if (title) title.textContent = n == 1 ? 'Delete this file?' : `Delete ${count}?`;
+		if (go) go.textContent = n == 1 ? 'Delete' : `Delete ${count}`;
+		if (body) body.textContent = n == 1
+			? 'It is removed from this server for good and its link stops working. Copies on other servers, or already saved by clients, are not affected.'
+			: 'They are removed from this server for good and their links stop working. Copies on other servers, or already saved by clients, are not affected.';
+		confirm.returnValue = '';
+		confirm.addEventListener('close', () => resolve(confirm.returnValue == 'delete'), { once: true });
+		confirm.showModal();
+	});
+
+	// One file hidden, shown or deleted (viewer, list row), the page updated
+	// in place. Resolves to whether the server did it.
+	const actOne = async (file: OwnFile, action: 'hide' | 'show' | 'delete'): Promise<boolean> => {
+		if (action == 'delete' && !(await confirmDelete(1))) return false;
+		try {
+			const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids: [file.sha256] }) });
+			const data = await response.json().catch(() => ({}));
+			if (!Array.isArray(data.done) || !data.done.includes(file.sha256)) throw new Error(data.failed?.[0]?.message || data.message || `The server answered ${response.status}`);
+		} catch (error) {
+			state.textContent = `Not changed: ${error instanceof Error ? error.message : 'the server did not answer'}.`;
+			return false;
+		}
+		if (action == 'delete') {
+			files = files.filter(f => f != file);
+			total = Math.max(0, total - 1);
+			selected.delete(file.sha256);
+			refreshSummary();
+			state.textContent = 'Deleted 1 file.';
+			// The page ran out: fetch it again, which also pulls the next page's files in.
+			if (files.length == 0) load();
+		} else {
+			file.visibility = action == 'show' ? 1 : 0;
+			state.textContent = action == 'hide' ? 'Hidden from public listings. The link still works.' : 'Shown in public listings again.';
+		}
+		render();
+		updateSelection();
+		return true;
+	};
 
 	// The count and size in the header, after deleting.
 	const refreshSummary = async (): Promise<void> => {

@@ -4,7 +4,8 @@
  * three fixed zones so it has the same shape wherever it was opened from:
  *   who   - position in the list, close, the uploader;
  *   what  - one summary line and every detail row ("—" when unknown);
- *   act   - open original, copy link / hash, download, report; pinned.
+ *   act   - open original, copy link / hash, download, report; pinned. On
+ *           the owner's own files, hide / show and delete instead of report.
  *
  * The caller hands a session: a function that returns the current list (it can
  * grow while the viewer is open) and, optionally, how to load more of it.
@@ -23,6 +24,8 @@ interface ViewerItem {
 	created: number;
 	// The viewer's own file: no report form.
 	own?: boolean;
+	// Own file kept out of the public listings.
+	hidden?: boolean;
 }
 
 interface ViewerSession {
@@ -31,6 +34,11 @@ interface ViewerSession {
 	more?: () => void;
 	// Whether there is nothing left to load; without it the list is complete.
 	exhausted?: () => boolean;
+	// Own files: hide / show and delete from the viewer. Each resolves to
+	// whether it was done (the page confirms a delete), and the list it
+	// hands back from items() already reflects it.
+	setHidden?: (item: ViewerItem, hidden: boolean) => Promise<boolean>;
+	remove?: (item: ViewerItem) => Promise<boolean>;
 }
 
 const IMAGE_EXT = ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'];
@@ -239,6 +247,8 @@ const renderAct = (item: ViewerItem): void => {
 	download.append(icon('download'), el('span', '', 'Download'));
 	quiet.append(download);
 
+	const own = ownActions(item);
+
 	const foot = el('div', 'nc-view-foot');
 	if (report) {
 		const toggle = iconButton('nc-view-report-toggle', 'Report this file', 'flag', 'Report');
@@ -251,7 +261,37 @@ const renderAct = (item: ViewerItem): void => {
 	keys.append(el('kbd', '', '←'), el('kbd', '', '→'), document.createTextNode(' browse  '), el('kbd', '', 'Esc'), document.createTextNode(' close'));
 	foot.append(keys);
 
-	act.append(open, quiet, foot);
+	act.append(open, quiet);
+	if (own) act.append(own);
+	act.append(foot);
+};
+
+// The owner's controls, when the page passed both handlers in the session.
+const ownActions = (item: ViewerItem): HTMLElement | null => {
+	const current = session;
+	if (!item.own || !current || !current.setHidden || !current.remove) return null;
+	const { setHidden, remove } = current;
+	const box = el('div', 'nc-view-own');
+	if (item.hidden) box.append(el('p', 'nc-view-own-note', 'Hidden from public listings. The link still works.'));
+	const row = el('div', 'nc-view-quiet');
+	const hide = iconButton('nc-view-action', item.hidden ? 'Show in public listings' : 'Hide from public listings', item.hidden ? 'eye' : 'eye-off', item.hidden ? 'Show' : 'Hide');
+	const del = iconButton('nc-view-action nc-view-delete', 'Delete this file', 'trash', 'Delete');
+	hide.addEventListener('click', async () => {
+		hide.disabled = true;
+		if (await setHidden(item, !item.hidden)) { show(viewing); act.querySelector<HTMLButtonElement>('.nc-view-own .nc-view-action')?.focus(); }
+		else hide.disabled = false;
+	});
+	del.addEventListener('click', async () => {
+		del.disabled = true;
+		if (!(await remove(item))) { del.disabled = false; return; }
+		// The next file slides into this place; none left, the viewer closes.
+		const items = current.items();
+		if (items.length == 0) dialog?.close();
+		else show(Math.min(viewing, items.length - 1));
+	});
+	row.append(hide, del);
+	box.append(row);
+	return box;
 };
 
 const show = (index: number): void => {

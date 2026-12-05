@@ -289,22 +289,27 @@
 }
 .nc-af-thumb img, .nc-af-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .nc-af-thumb .nc-file-ext { position: static; }
-.nc-af-tile[data-hidden] .nc-af-thumb img, .nc-af-tile[data-hidden] .nc-af-thumb video { opacity: 0.4; }
+.nc-af-tile[data-hidden] .nc-af-thumb img, .nc-af-tile[data-hidden] .nc-af-thumb video, .nc-af-list tr[data-hidden] .nc-af-thumb img { opacity: 0.4; }
 .nc-af[data-selecting] .nc-af-thumb { cursor: pointer; }
+/* A long press selects: no callout menu, no text selection, no image drag. */
+.nc-af-thumb { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
 .nc-af-tile[aria-selected="true"] .nc-af-thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
 .nc-af-check {
 	position: absolute;
 	top: var(--space-2);
 	left: var(--space-2);
 	z-index: 1;
-	display: none;
+	display: block;
+	opacity: 0;
 	width: 22px;
 	height: 22px;
 	margin: 0;
 	accent-color: var(--accent);
 	cursor: pointer;
 }
-.nc-af[data-selecting] .nc-af-check { display: block; }
+/* The checkbox shows on hover or focus, once ticked, while selecting, and always on touch. */
+.nc-af-tile:hover .nc-af-check, .nc-af-check:focus-visible, .nc-af-check:checked, .nc-af[data-selecting] .nc-af-check { opacity: 1; }
+@media (pointer: coarse) { .nc-af-check { opacity: 1; } }
 .nc-af-badges { position: absolute; right: var(--space-1); top: var(--space-1); z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; pointer-events: none; }
 .nc-af-badge {
 	padding: 0 var(--space-1);
@@ -335,6 +340,9 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 }
 .nc-af-copy:hover, .nc-af-copy[data-copied] { color: var(--ink); border-color: var(--border); }
 .nc-af-copy[data-copied] { color: var(--success); }
+.nc-af-copy:disabled { opacity: 0.5; cursor: progress; }
+.nc-af-copy[data-af-row], .nc-af-delete { cursor: pointer; }
+.nc-af-delete:hover { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 55%, transparent); }
 
 /* List: one row per file, the same facts in columns. */
 .nc-af-list { width: 100%; margin-top: var(--space-4); border-collapse: collapse; font-size: var(--text-sm); }
@@ -342,8 +350,7 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-list td { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
 .nc-af-list tr[aria-selected="true"] td { background: color-mix(in oklch, var(--accent) 10%, transparent); }
 .nc-af-list .nc-af-thumb { width: 3rem; }
-.nc-af-list .nc-af-check { position: static; display: none; }
-.nc-af[data-selecting] .nc-af-list .nc-af-check { display: block; }
+.nc-af-list .nc-af-check { position: static; opacity: 1; }
 .nc-af-list .nc-af-badges { position: static; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
 .nc-af-list .nc-af-badge { border: 1px solid var(--border); background: none; }
 .nc-af-num { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
@@ -363,6 +370,8 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 	.nc-acct-addr { align-items: start; }
 	.nc-af-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
 	.nc-af-list .nc-af-col-hide { display: none; }
+	/* Three row buttons have to fit a phone: tighter cells. */
+	.nc-af-list :is(th, td) { padding-inline: var(--space-1); }
 	.nc-af-bar .nc-af-spacer { display: none; }
 }
 .nc-acct-note + .nc-acct-actions { margin-top: var(--space-4); }
