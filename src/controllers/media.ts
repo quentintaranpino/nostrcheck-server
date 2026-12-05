@@ -54,6 +54,52 @@ const blobLookup = (hash: string): { where: string, values: string[] } => {
 	return { where: "(hash = ? OR original_hash = ?) ORDER BY (hash = ?) DESC, id DESC", values: [hash, hash, hash] };
 };
 
+// Rows of one blob looked at per request. A blob has a handful (one per uploader).
+const BLOB_ROWS_LIMIT = 20;
+
+// Waiting for payment: the row has an invoice and it isn't paid.
+const isRowUnpaid = async (row: any, tenant: string): Promise<boolean> => {
+	if (!isModuleEnabled("payments", tenant) || !row.transactionid || row.transactionid == "0") return false;
+	const transaction = await dbMultiSelect(["paid"], "transactions", "id = ?", [row.transactionid], true);
+	return transaction.length > 0 && transaction[0].paid != "1";
+};
+
+/**
+ * Resolves a Blossom request for a hash against every row of the blob, not only the
+ * newest. One banned row (by id, by hash or by its uploader) bans the blob for
+ * everyone; otherwise the first row that can be served (active, not held for review,
+ * not waiting for payment) answers, so a held Tor re-upload or an unpaid copy can't
+ * hide a good public one. Without such a row, the best match answers and its state
+ * gives the refusal. Used by GET and HEAD.
+ *
+ * @param hash - The requested sha256.
+ * @param fields - The mediafiles fields the caller needs.
+ * @param tenant - The request hostname.
+ * @returns The row to answer from and its serve state, or null when no row matches.
+ */
+const resolveBlob = async (hash: string, fields: string[], tenant: string): Promise<{ row: any, state: ServeState } | null> => {
+	const lookup = blobLookup(hash);
+	const queryFields = [...new Set([...fields, "id", "pubkey", "hash", "original_hash", "active", "held", "checked", "transactionid"])];
+	const rows = await dbMultiSelect(queryFields, "mediafiles", lookup.where, lookup.values, false, `LIMIT ${BLOB_ROWS_LIMIT}`);
+	if (rows.length == 0) return null;
+
+	let banned = await isEntityBanned(hash, "mediafiles");
+	for (const row of rows) {
+		if (banned) break;
+		banned = (await getServeState(row)).banned;
+	}
+
+	let chosen = rows[0];
+	for (const row of rows) {
+		if (row.active == "1" && !(row.held == "1" && row.checked != "1") && !(await isRowUnpaid(row, tenant))) {
+			chosen = row;
+			break;
+		}
+	}
+
+	return { row: chosen, state: { banned, held: chosen.held == "1" && chosen.checked != "1", inactive: chosen.active != "1" } };
+};
+
 // Auth failures that are server policy (403) rather than a bad token (401): the token is
 // valid but its pubkey is banned, inactive or not allowed here (isPubkeyValid).
 const isPolicyRefusal = (message: string): boolean => /pubkey is not valid/i.test(message);
@@ -64,12 +110,21 @@ const MIRROR_DEADLINE_MS = 120000;
 // X-Reason of a banned blob on Blossom routes.
 const BLOCKED_REASON = "Blocked for legal reasons";
 
+interface ServeState {
+	banned: boolean;
+	held: boolean;
+	inactive: boolean;
+}
+
 /**
  * What stops a stored file from being served, checked the same way by GET and HEAD:
  * the file or its uploader banned, held for review (guest upload through Tor), inactive.
  */
-const getServeState = async (row: any): Promise<{ banned: boolean, held: boolean, inactive: boolean }> => {
+const getServeState = async (row: any): Promise<ServeState> => {
 	let banned = await isEntityBanned(row.id, "mediafiles");
+	// Bans are also cached by hash; an empty value would read as banned.
+	if (!banned && row.original_hash) banned = await isEntityBanned(row.original_hash, "mediafiles");
+	if (!banned && row.hash) banned = await isEntityBanned(row.hash, "mediafiles");
 	const pubkeyId = await dbMultiSelect(["id"], "registered", "hex = ?", [row.pubkey], true);
 	if (!banned && pubkeyId.length > 0 && (await isEntityBanned(pubkeyId[0].id, "registered") == true)) {banned = true}
 	// Unregistered uploaders are banned by hex (same cache key), not by a registered row.
@@ -454,28 +509,34 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// match any row serving the same bytes; transformed ones the same conversion of the
 	// same input. The uploader's own row comes first.
 	const sameFiles = await dbMultiSelect(
-										["id", "pubkey", "hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid", "localPath"],
+										["id", "pubkey", "hash", "original_hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid", "localPath", "active", "held", "checked"],
 										"mediafiles ", 
 										"(original_hash = ? or hash = ?) ORDER BY (pubkey = ?) DESC, id DESC",
 										[filedata.originalhash, filedata.originalhash, pubkey],
-										false);
+										false,
+										`LIMIT ${BLOB_ROWS_LIMIT}`);
 
 	if (sameFiles && sameFiles.length != 0) {
 	
-		let dbFile = null;
-		for (const f of sameFiles) {		
-			const { filename, hash } = f;
-			if (filedata.no_transform == true) {
-				hash == filedata.originalhash ? dbFile = f : null;
-			}else{
-				filedata.filename == filename ? dbFile = f : null;
-			}
+		// Rows holding these same stored bytes. The uploader's own comes first; among other
+		// uploaders' rows a servable one (active, not held for review, not waiting for payment).
+		const candidates = sameFiles.filter(f => filedata.no_transform == true ? f.hash == filedata.originalhash : f.filename == filedata.filename);
+		let dbFile = candidates.find(f => f.pubkey == pubkey) || null;
+		for (const f of candidates) {
 			if (dbFile) break;
+			if (f.active == "1" && !(f.held == "1" && f.checked != "1") && !(await isRowUnpaid(f, req.hostname))) dbFile = f;
 		}
+		if (!dbFile && candidates.length > 0) dbFile = candidates[0];
 
-		// Bans go by upload hash: the converted bytes of a banned file, uploaded as a blob of
-		// their own, would otherwise come back attached to the banned file.
-		if (dbFile && await isEntityBanned(dbFile.id, "mediafiles")) {
+		// Any banned row bans the bytes, as GET does (resolveBlob). Bans go by upload hash: the
+		// converted bytes of a banned file, uploaded as a blob of their own, would otherwise come
+		// back attached to the banned file.
+		let sameBytesBanned = false;
+		for (const f of sameFiles) {
+			if (sameBytesBanned) break;
+			sameBytesBanned = (await getServeState(f)).banned;
+		}
+		if (sameBytesBanned) {
 			logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
 			if(version != "v2"){return res.status(403).send({"result": false, "description" : "SHA-256 hash banned"});}
 			res.setHeader("X-Reason", "SHA-256 hash banned");
@@ -669,7 +730,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		const preimage = lightningHeader && /^[0-9a-fA-F]{64}$/.test(lightningHeader.trim()) ? lightningHeader.trim().toLowerCase() : undefined;
 
 		// Find transaction_id from mediafiles table
-		filedata.transaction_id = (await dbMultiSelect(["transactionid"], "mediafiles", filedata.no_transform ? "hash = ?" : "original_hash = ?", [filedata.hash], true))[0]?.transactionid || "";
+		// Only this uploader's rows: another uploader's invoice for the same bytes is not theirs.
+		filedata.transaction_id = (await dbMultiSelect(["transactionid"], "mediafiles", filedata.no_transform ? "hash = ? and pubkey = ?" : "original_hash = ? and pubkey = ?", [filedata.no_transform ? filedata.hash : filedata.originalhash, filedata.pubkey], true))[0]?.transactionid || "";
 
 		// If not exist, find an existing transaction with the same paymenthash and get the transaction_id
 		if (filedata.transaction_id == "" && preimage != undefined) filedata.transaction_id  = (await dbMultiSelect(["id"], "transactions", "paymenthash = ?", [await hashString(preimage, "preimage")], true))[0]?.id || "";
@@ -766,7 +828,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	if (mode === "blossom") {
 		const returnmessage: BlobDescriptor = await prepareBlobDescriptor(filedata);
 		// BUD-02 / BUD-13: 201 when the blob is new to the server, 200 when it was already stored.
-		res.status(isNewBlob ? 201 : 200);
+		// An unpaid upload accepted anyway (allowUnpaidUploads) keeps its 402 and invoice headers.
+		if (res.statusCode != 402) res.status(isNewBlob ? 201 : 200);
 		return res.json(returnmessage);
 	}
 
@@ -831,9 +894,9 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	res.setHeader("Content-Security-Policy", "script-src 'none'; object-src 'none';");
 
 	// Check if file exist on database
-	const lookup = blobLookup(hash);
-	const fileData = await dbMultiSelect(["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid"], "mediafiles", lookup.where, lookup.values, true);
-	if (fileData.length == 0) {
+	const blob = await resolveBlob(hash, ["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid"], req.hostname);
+	const fileData = blob ? [blob.row] : [];
+	if (blob == null) {
 		logger.info(`headMedia - 404 Not found - file not found in database: ${hash}`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Blob not found");
 		return sendUnavailable(res, 404);
@@ -842,7 +905,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	// Banned before storage: a banned hash has to answer "banned" whether or not
 	// the bytes are still there. Deleting the object of a banned file is normal
 	// housekeeping, and it must not turn a 403 into a 404.
-	const rowState = await getServeState(fileData[0]);
+	const rowState = blob.state;
 	if (rowState.banned) {
 		logger.warn(`headMedia - 403 Forbidden - file is banned: ${hash}`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", BLOCKED_REASON);
@@ -1640,26 +1703,27 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		// Filename URL compatibility. Blossom compatibility (filename.ext or filename)
-		let orderBy = " ORDER BY id DESC";
+		const orderBy = " ORDER BY id DESC";
 		if(!req.params.pubkey) {
 			whereFields = "(filename = ? OR original_hash = ?)";
 			whereValues = [req.params.filename, req.params.filename];
 		}
 
-		// Blossom GET /<sha256>(.ext): the hash names the blob, the extension doesn't matter (BUD-01).
-		if (isBlossomLookup) {
-			const lookup = blobLookup(blossomHash);
-			whereFields = lookup.where;
-			whereValues = lookup.values;
-			orderBy = "";
-		}
+		const fileFields = ["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked"];
 
-		const filedata = await dbMultiSelect(
-											["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked"],
-											"mediafiles",
-											whereFields + orderBy,
-											whereValues,
-											true);
+		// Blossom GET /<sha256>(.ext): the hash names the blob, the extension doesn't matter (BUD-01),
+		// and every row of the blob decides together (resolveBlob).
+		let filedata: any[] = [];
+		let blobState: ServeState | null = null;
+		if (isBlossomLookup) {
+			const blob = await resolveBlob(blossomHash, fileFields, req.hostname);
+			if (blob) {
+				filedata = [blob.row];
+				blobState = blob.state;
+			}
+		} else {
+			filedata = await dbMultiSelect(fileFields, "mediafiles", whereFields + orderBy, whereValues, true);
+		}
 		if (filedata[0] == undefined || filedata[0] == null) {
 			logger.debug(`getMediabyURL - 404 Not found - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
 			if (isBlossomLookup) {
@@ -1679,7 +1743,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		fileType = filedata[0].mimetype || (await getMimeType(ext)) || "application/octet-stream";
 		res.setHeader("Content-Type", fileType);
 
-		const rowState = await getServeState(filedata[0]);
+		const rowState = blobState || await getServeState(filedata[0]);
 		const isBanned = rowState.banned;
 		if (isBanned && adminRequest == true) {adminOnly = true}
 		if (isBanned && adminRequest == false) {
