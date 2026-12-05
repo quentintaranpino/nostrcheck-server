@@ -44,7 +44,10 @@ const startServer = async () => {
     await loadAPIs(app, server);
 
     // Memory and event loop stats in the log (logger.memoryLogSeconds).
-    const { startDiagnostics } = await import("./lib/diagnostics.js");
+    const { startDiagnostics, registerGauge } = await import("./lib/diagnostics.js");
+    const { openRequests } = await import("./app.js");
+    registerGauge("http.open", () => openRequests.size);
+    registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
     startDiagnostics();
 
     // Audit notification sweeper. After the database is up, so the first pass

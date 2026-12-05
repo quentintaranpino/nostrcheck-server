@@ -1,6 +1,5 @@
 import cors from "cors";
 import express from "express";
-import { registerGauge } from "./lib/diagnostics.js";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 
@@ -24,9 +23,9 @@ app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
 
 // Requests still waiting for an answer and the age of the oldest, for the memstats line.
-const openRequests = new Map<object, number>();
-registerGauge("http.open", () => openRequests.size);
-registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
+export const openRequests = new Map<object, number>();
+// The gauges are registered in server.ts: importing diagnostics here would load
+// the logger before the config, and it would start with its defaults.
 app.use((req, res, next) => {
 	openRequests.set(req, Date.now());
 	res.once("close", () => openRequests.delete(req));
