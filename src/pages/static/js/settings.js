@@ -136,7 +136,7 @@ const saveSettingsFile = async (settingName, restore = false) => {
         form.append(settingName, field.files[0]);
     }
 
-    const response = await fetch("admin/updatesettingsfile", {
+    const response = await fetch("/api/v2/admin/updatesettingsfile", {
         method: "POST",
         body: form
     });

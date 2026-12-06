@@ -28,6 +28,7 @@ import { getClientInfo } from "../lib/security/ips.js";
 import { faviconPaths } from "../interfaces/media.js";
 import { NIP11Data } from "../controllers/nostr.js";
 import { isModuleEnabled } from "../lib/config/core.js";
+import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
 
@@ -144,15 +145,20 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		}
 	});
 
-	// Settings
-	app.get([`/api/${version}/settings`, `/settings`], limiter(), async (req, res) => {
+	// Settings: one section per URL. A wrong or missing section goes to the first one.
+	app.get([`/api/${version}/settings`, `/settings`, `/settings/:section`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
 			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
+			const section = req.params.section || "";
+			if (section != "legacy" && getSettingsSection(section) == null) {
+				const domain = typeof req.query.domain === "string" && req.query.domain != "" ? `?domain=${encodeURIComponent(req.query.domain)}` : "";
+				return res.redirect(`/settings/${defaultSettingsSection}${domain}`);
+			}
 			if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-			loadSettingsPage(req,res,version);
+			loadSettingsPage(req,res,version,section);
 		}
 	});
 

@@ -1,0 +1,74 @@
+<%
+	// One block per page under appearance.pages. The list comes from the config
+	// itself, so a page added there gets its fields here without touching this file.
+	const cfg = locals.domainConfig?.appearance?.pages || {};
+	const globalCfg = locals.globalConfig?.appearance?.pages || {};
+	const names = { home: "Home", login: "Login", register: "Register", gallery: "Gallery", directory: "Directory", tools: "Tools", dashboard: "Dashboard", settings: "Settings", docs: "Docs", tos: "Terms of Service", privacy: "Privacy", legal: "Legal", profile: "Profile", cdn: "Upload", relay: "Relay" };
+	const titleHints = { tools: "{server.host} — Nostr tools", tos: "{server.host} — Terms of Service", privacy: "{server.host} — Privacy Policy", cdn: "{server.host} — CDN" };
+	// Copy of the fields only some pages have.
+	const extras = {
+		pageTitle: { label: "Page title", description: "Main heading of the page.", placeholder: { home: "Welcome to {server.host}", relay: "{server.host} relay" } },
+		pageSubtitle: { label: "Page subtitle", description: "Line under the heading.", placeholder: { home: "Be sovereign over your data", relay: "Latest public notes from the community" } },
+		intro: { label: "Intro paragraph", description: "Plain text under the subtitle. Two or three factual sentences about what this offers: it is what crawlers and AI assistants read.", placeholder: { home: "Public Nostr server: relay, identity verification, NIP-96 and Blossom media hosting. Free to use, fully self-hostable, open source.", relay: "An open Nostr relay supporting the major NIPs. Open to read for anyone; publishing requires a registered Nostr address. Self-hostable and open source." }, textarea: true },
+	};
+	// /converter only redirects to /tools now; its entry stays in old configs.
+	const skip = ["converter"];
+	const pages = Object.keys(globalCfg).filter(key => !skip.includes(key) && globalCfg[key] != null && typeof globalCfg[key] == "object");
+	const label = (key) => names[key] || key.charAt(0).toUpperCase() + key.slice(1);
+-%>
+<p class="nc-set-lede">Title, description and indexing of each page. <code>{server.host}</code> is replaced by the domain the page is served on.</p>
+
+<nav class="nc-set-jump" aria-label="Pages">
+	<% for (const key of pages) { -%>
+	<a href="#page-<%= key %>"><%= label(key) %></a>
+	<% } -%>
+</nav>
+
+<% for (const key of pages) {
+	const page = cfg[key] || {};
+	const globalPage = globalCfg[key] || {};
+-%>
+<h2 class="nc-set-group" id="page-<%= key %>"><%= label(key) %></h2>
+<%- include('../field', {
+	type: "text",
+	name: `appearance.pages.${key}.title`,
+	label: "SEO title",
+	description: "Browser tab and search results.",
+	value: page.title,
+	globalValue: globalPage.title,
+	placeholder: titleHints[key] || `{server.host} — ${label(key)}`,
+	required: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: `appearance.pages.${key}.description`,
+	label: "SEO description",
+	description: "Summary shown under the title in search results.",
+	value: page.description,
+	globalValue: globalPage.description,
+	placeholder: "Self-hosted nostrcheck-server instance",
+	required: true
+}) %>
+<%- include('../field', {
+	type: "checkbox",
+	name: `appearance.pages.${key}.noindex`,
+	label: "Noindex",
+	description: "Ask search engines not to index this page.",
+	value: page.noindex,
+	globalValue: globalPage.noindex,
+	overridable: true
+}) %>
+<% for (const extra of Object.keys(extras)) { if (!(extra in globalPage)) continue; -%>
+<%- include('../field', {
+	type: extras[extra].textarea ? "textarea" : "text",
+	name: `appearance.pages.${key}.${extra}`,
+	label: extras[extra].label,
+	description: extras[extra].description,
+	value: page[extra],
+	globalValue: globalPage[extra],
+	placeholder: extras[extra].placeholder[key] || "",
+	rows: 4,
+	overridable: true
+}) %>
+<% } -%>
+<% } -%>

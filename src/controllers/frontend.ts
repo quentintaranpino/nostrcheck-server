@@ -8,6 +8,7 @@ import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLog
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
+import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
@@ -120,7 +121,15 @@ const loadDashboardPage = async (req: Request, res: Response, version:string): P
     res.render("dashboard.ejs", {request: req});
 };
 
-const loadSettingsPage = async (req: Request, res: Response, version: string): Promise<Response | void> => {
+/**
+ * Renders a section of the settings area, or the legacy single-page settings.
+ * @param req - The request object. `?domain=` picks the tenant whose overrides are edited.
+ * @param res - The response object.
+ * @param version - API version, for the log line.
+ * @param section - Slug of the section (see lib/frontend/admin.ts), or "legacy" for the old page.
+ * @returns Promise resolving once the page is sent.
+ */
+const loadSettingsPage = async (req: Request, res: Response, version: string, section: string = "legacy"): Promise<Response | void> => {
 
 	if (!isModuleEnabled("frontend", req.hostname)) {
         logger.info("Attempt to access a non-active module:", "frontend", "|", "IP:", getClientInfo(req).ip);
@@ -196,6 +205,12 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
     setAuthCookie(res, req.cookies.authkey);
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
   
+    if (section == "legacy") return res.render("settings-legacy.ejs", { request: req });
+
+    // The v8 admin shell: one section per URL
+    res.locals.settingsSection = getSettingsSection(section);
+    res.locals.adminNav = settingsNav(section, res.locals.availableModules, domain);
+    res.locals.noindex = true;
     res.render("settings.ejs", { request: req });
 
 };

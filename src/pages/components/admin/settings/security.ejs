@@ -1,0 +1,66 @@
+<%
+	const globalCfg = locals.globalConfig?.security || {};
+	const selectedDomain = locals.selectedDomain || null;
+-%>
+<p class="nc-set-lede">Rate limits per client, and what a banned file is replaced with.</p>
+<p class="nc-set-note" data-tone="warning"><b>Change this only if you know what you are doing.</b> The server has to be <b>restarted</b> for a new limit to apply.</p>
+
+<%- include('../field', {
+	type: "number",
+	name: "security.maxDefaultRequestMinute",
+	label: "Default requests per minute",
+	description: "Requests per minute allowed on any endpoint without a limit of its own.",
+	value: globalCfg.maxDefaultRequestMinute,
+	globalValue: globalCfg.maxDefaultRequestMinute,
+	placeholder: "ex. 60",
+	required: true,
+	overridable: false
+}) %>
+
+<h2 class="nc-set-group">File server</h2>
+<%- include('../field', {
+	type: "number",
+	name: "security.media.maxUploadsMinute",
+	label: "Max uploads per minute",
+	description: "Uploads per minute allowed on every file server endpoint.",
+	value: globalCfg.media?.maxUploadsMinute,
+	globalValue: globalCfg.media?.maxUploadsMinute,
+	placeholder: "ex. 10",
+	required: true,
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "file",
+	name: "media.file.banned",
+	label: "Banned banner",
+	description: "Image served in place of a banned media file.",
+	previewSrc: `/static/resources/media-file-banned.webp${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
+	previewSize: { width: 220, height: 220 },
+	overridable: true
+}) %>
+
+<h2 class="nc-set-group">Register</h2>
+<%- include('../field', {
+	type: "number",
+	name: "security.register.maxRegisterDay",
+	label: "Max registrations per day",
+	description: "Registrations allowed per day.",
+	value: globalCfg.register?.maxRegisterDay,
+	globalValue: globalCfg.register?.maxRegisterDay,
+	placeholder: "ex. 10",
+	required: true,
+	overridable: false
+}) %>
+
+<h2 class="nc-set-group">Relay</h2>
+<%- include('../field', {
+	type: "number",
+	name: "security.relay.maxMessageMinute",
+	label: "Max relay messages per minute",
+	description: "Relay messages allowed per minute.",
+	value: globalCfg.relay?.maxMessageMinute,
+	globalValue: globalCfg.relay?.maxMessageMinute,
+	placeholder: "ex. 300",
+	required: true,
+	overridable: false
+}) %>
