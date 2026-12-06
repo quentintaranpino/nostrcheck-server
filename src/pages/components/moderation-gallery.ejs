@@ -259,6 +259,12 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
   .mod-grid.mod-safety-blur .mod-tile.is-pending .mod-media { filter: blur(14px); }
   .mod-grid.mod-safety-blur .mod-tile.is-pending:hover .mod-media { filter: none; }
 
+  /* A banned file is covered as soon as the ban lands, in every view, with no
+     hover reveal: once judged, nobody needs to see it again. The viewer still
+     opens it for a recategorisation. */
+  .mod-tile.is-banned .mod-media,
+  .mod-tile.is-banned canvas.mod-placeholder { filter: blur(24px) brightness(0.35); }
+
   .mod-fallback {
     width: 100%;
     height: 100%;
