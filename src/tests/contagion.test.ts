@@ -20,7 +20,7 @@ describe("Moderation contagion", () => {
 		expect(isFlaggingVerdict("0")).toBe(false);
 		expect(isFlaggingVerdict("1")).toBe(true);
 		expect(isFlaggingVerdict("2")).toBe(true);
-		expect(isFlaggingVerdict("99")).toBe(true);
+		expect(isFlaggingVerdict("99")).toBe(false);
 	});
 
 	test("pubkey and public IP are both followed", () => {

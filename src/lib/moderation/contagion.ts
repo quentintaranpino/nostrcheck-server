@@ -81,7 +81,8 @@ const getContagionWindow = (uploaded: Date, now: Date): ContagionWindow => {
  *
  * @param code - Moderation category code ("0" is SAFE).
  */
-const isFlaggingVerdict = (code: string): boolean => String(code) != "0";
+// "99" is the engine failing or timing out, not a verdict on the file.
+const isFlaggingVerdict = (code: string): boolean => String(code) != "0" && String(code) != "99";
 
 /**
  * Splits the candidate files by their audit trail. A file qualifies when the
