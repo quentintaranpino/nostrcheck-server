@@ -219,7 +219,7 @@
 .nc-set-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
 .nc-set-preview { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: oklch(0.97 0.004 var(--hue)); }
 .nc-set-preview[data-dark] { background: oklch(0.2 0.01 var(--hue)); }
-.nc-set-preview img { display: block; max-width: 100%; height: auto; }
+.nc-set-preview img { display: block; max-width: 100%; max-height: 140px; width: auto; height: auto; }
 .nc-set-file-pick { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; flex: 1 1 12rem; }
 .nc-set-file-pick input[type="file"] { width: 100%; min-width: 0; max-width: 100%; font: inherit; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-set-file-pick input[type="file"]::file-selector-button {
