@@ -352,4 +352,4 @@ const recategorizeMediaBan = async (mediaId: number, category: string, reason: s
 	return { previous, message };
 };
 
-export { cascadeMediaBan, undoCascade, recategorizeMediaBan, CASCADE_CATEGORIES };
+export { cascadeMediaBan, undoCascade, recategorizeMediaBan, CASCADE_CATEGORIES, isPublicIp, isCloudflareEdge };
