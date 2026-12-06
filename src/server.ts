@@ -44,10 +44,17 @@ const startServer = async () => {
     await loadAPIs(app, server);
 
     // Memory and event loop stats in the log (logger.memoryLogSeconds).
-    const { startDiagnostics, registerGauge } = await import("./lib/diagnostics.js");
+    const { startDiagnostics, registerGauge, startStallWatch } = await import("./lib/diagnostics.js");
     const { openRequests } = await import("./app.js");
     registerGauge("http.open", () => openRequests.size);
     registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
+    // The requests already running when the loop stopped: oldest first, path only.
+    startStallWatch((since) => [...openRequests.entries()]
+        .filter(([, start]) => start <= since)
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, 5)
+        .map(([req, start]) => `${(req as any).method} ${String((req as any).originalUrl || "").split("?")[0].slice(0, 80)} (${since - start}ms)`)
+        .join(", "));
     startDiagnostics();
 
     // Banned IPs to the Cloudflare list (security.cloudflare). In the background:

@@ -1,4 +1,4 @@
-import { monitorEventLoopDelay } from "perf_hooks";
+import { monitorEventLoopDelay, PerformanceObserver } from "perf_hooks";
 import { logger } from "./logger.js";
 import { getConfig } from "./config/core.js";
 
@@ -49,4 +49,36 @@ const startDiagnostics = (): void => {
 	}, 20 * 60 * 1000).unref();
 };
 
-export { registerGauge, startDiagnostics, logMemoryStats };
+// Stall watch. loopMax says how long the worst block of an interval was, not
+// when it happened or who was running. A 200 ms tick that arrives a second late
+// logs the block with the requests that were open when it started, and a GC
+// observer tells a long collection apart from our own code.
+const STALL_TICK = 200;
+const STALL_LOG_MS = 1000;
+const GC_LOG_MS = 300;
+
+const startStallWatch = (describeOpen: (since: number) => string): void => {
+	let last = Date.now();
+	setInterval(() => {
+		const now = Date.now();
+		const blocked = now - last - STALL_TICK;
+		last = now;
+		if (blocked < STALL_LOG_MS) return;
+		let open = "";
+		try { open = describeOpen(now - blocked); } catch { open = "?"; }
+		logger.warn(`stall - event loop blocked ${blocked}ms | open: ${open || "none"}`);
+	}, STALL_TICK).unref();
+
+	try {
+		const gcWatch = new PerformanceObserver(list => {
+			for (const entry of list.getEntries()) {
+				if (entry.duration >= GC_LOG_MS) logger.warn(`stall - garbage collection took ${Math.round(entry.duration)}ms`);
+			}
+		});
+		gcWatch.observe({ entryTypes: ["gc"] });
+	} catch (error) {
+		logger.warn(`startStallWatch - GC observer not available: ${error}`);
+	}
+};
+
+export { registerGauge, startDiagnostics, logMemoryStats, startStallWatch };
