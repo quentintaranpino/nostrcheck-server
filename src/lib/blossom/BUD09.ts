@@ -29,9 +29,9 @@ import { logAuditEvent } from "../audit/core.js";
 const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<ResultMessagev2> => {
 
 	// Check if event is valid (id, sig, basic shape). created_at must be in the
-	// past, with no maximum age: a report can be signed long before it is sent.
+	// past (30 s of clock skew), with no maximum age: a report can be signed long before it is sent.
 	try {
-		const isValid = (await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 0)).status === "success";
+		const isValid = (await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 30)).status === "success";
 		if (!isValid) {
 			logger.warn(`isBUD09ReportValid - Report event is not valid`, "|", getClientInfo(req).ip);
 			return {status: "error", message: "Report event is not valid"};

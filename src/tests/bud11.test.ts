@@ -10,12 +10,12 @@ import { isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, g
 
 describe("BUD-11 token checks", () => {
 
-	test("created_at must be in the past, with no future allowance and no maximum age", () => {
+	test("created_at allows 30 s of clock skew and no maximum age", () => {
 		const now = 1_800_000_000;
 		expect(isCreatedAtValid(now, now)).toBe(true);
 		expect(isCreatedAtValid(now - 3600 * 24 * 30, now)).toBe(true);
-		expect(isCreatedAtValid(now + 1, now)).toBe(false);
-		expect(isCreatedAtValid(now + 30, now)).toBe(false);
+		expect(isCreatedAtValid(now + 30, now)).toBe(true);
+		expect(isCreatedAtValid(now + 31, now)).toBe(false);
 		expect(isCreatedAtValid(Number.NaN, now)).toBe(false);
 	});
 

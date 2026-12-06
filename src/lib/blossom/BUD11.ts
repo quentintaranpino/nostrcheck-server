@@ -28,19 +28,23 @@ const ENDPOINT_VERBS: Record<string, string> = { mirror: "upload" };
 // A `server` tag is a lowercase domain name, nothing else (no scheme, port, path or list).
 const DOMAIN_NAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 
+// Seconds a client clock may run ahead of ours.
+const CLOCK_SKEW = 30;
+
 // Our own cdn. subdomain and the bare domain are the same server.
 const stripCdn = (host: string): string => (host || "").toLowerCase().replace(/^cdn\./, "");
 
 /**
- * Checks the BUD-11 rule for created_at: it MUST be in the past. No allowance
- * for clocks ahead and no maximum age, the `expiration` tag bounds the token.
+ * Checks the BUD-11 rule for created_at: it MUST be in the past. Clients with a
+ * clock slightly ahead get CLOCK_SKEW seconds; no maximum age, the `expiration`
+ * tag bounds the token.
  *
  * @param createdAt - The event created_at.
  * @param now - Current unix time in seconds.
- * @returns True when created_at is an integer not after now.
+ * @returns True when created_at is an integer not after now + CLOCK_SKEW.
  */
 const isCreatedAtValid = (createdAt: number, now: number): boolean => {
-	return Number.isInteger(createdAt) && createdAt <= now;
+	return Number.isInteger(createdAt) && createdAt <= now + CLOCK_SKEW;
 };
 
 /**
