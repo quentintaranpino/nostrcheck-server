@@ -1,15 +1,13 @@
 import { Filter, matchFilter, Event } from "nostr-tools";
 import workerpool from "workerpool";
 
-import { createFilterHash, decodeChunkHeaders, decodeEvent } from "../utils.js";
+import { createFilterHash, decodeEvent } from "../utils.js";
 import { MetadataEvent, SharedChunk, StoredEventsResult } from "../../../interfaces/relay.js";
 import { RedisService } from "../../redis/core.js";
 import { initGlobalConfig } from "../../config/core.js";
 import { initRedis } from "../../redis/client.js";
 
 const FILTER_RESULT_TTL = 120;
-const HEADER_TTL_ACTIVE  = 300;
-const HEADER_TTL_INACTIVE = 1800;
 
 let redisWorker: RedisService | null = null;
 
@@ -35,60 +33,105 @@ const initWorker = async (): Promise<void> => {
 
 };
 
+// Event header layout in a chunk (see encodeEvent): created_at, index, contentSize and kind
+// (4 bytes each), then pubkey (32), sig (64) and id (32).
+const HEADER_KIND_OFFSET = 12;
+const HEADER_PUBKEY_OFFSET = 16;
+const HEADER_ID_OFFSET = 112;
+
+type HexKeys = Map<number, Uint8Array[]>;
+
+interface HeaderFilter {
+  kinds: Set<number> | null;
+  authors: HexKeys | null;
+  ids: HexKeys | null;
+}
+
+interface HeaderMatches {
+  offsets: number[];
+  times: number[];
+}
+
 /**
- * Generates a cache key for a shared memory chunk.
+ * Indexes 32-byte hex values (pubkeys, ids) by their first 4 bytes, to compare them with
+ * the bytes of a chunk without building a string per event.
  *
- * @param chunk - SharedChunk object.
- * @returns A string representing the cache key.
+ * @param values - Hex strings of a filter. Anything that isn't 64 lowercase hex characters
+ * can't match a stored event and is left out.
+ * @returns The keys by their first 4 bytes.
  */
-const getChunkCacheKey = (chunk: SharedChunk): string => {
-  return `${chunk.timeRange.min}-${chunk.timeRange.max}-${chunk.indexMap.length}`;
+const buildHexKeys = (values: string[]): HexKeys => {
+  const keys: HexKeys = new Map();
+  for (const value of values) {
+    if (typeof value != "string" || !/^[0-9a-f]{64}$/.test(value)) continue;
+    const bytes = new Uint8Array(Buffer.from(value, "hex"));
+    const head = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
+    const list = keys.get(head);
+    if (list) list.push(bytes);
+    else keys.set(head, [bytes]);
+  }
+  return keys;
 };
 
 /**
- * Retrieves event headers from a shared memory chunk.
- * If the headers are cached, they are retrieved from the cache.
- * 
- * @param chunk - SharedChunk object.
- * @param redisClient - Redis client object.
- * @returns A promise that resolves to an array of event headers.
+ * Prepares the part of a filter that the event headers can answer: kinds, authors and ids.
+ *
+ * @param filter - Filter object.
+ * @returns The header filter, with null for the fields the filter doesn't restrict.
  */
-const getCachedEventHeaders = async (
-  chunk: SharedChunk
-): Promise<{
-  offset: number;
-  header: {
-    created_at: number;
-    kind: number;
-    pubkey: string;
-    id: string;
+const buildHeaderFilter = (filter: Filter): HeaderFilter => {
+  return {
+    kinds: filter.kinds ? new Set(filter.kinds) : null,
+    authors: filter.authors && filter.authors.length > 0 ? buildHexKeys(filter.authors) : null,
+    ids: filter.ids && filter.ids.length > 0 ? buildHexKeys(filter.ids) : null,
   };
-}[]> => {
-  if (!redisWorker) {
-    return [];
-  }
-  const cacheKey = `chunkheaders:${getChunkCacheKey(chunk)}`;
-    const cachedHeaders = await redisWorker.get(cacheKey);
-    if (cachedHeaders) {
-      return JSON.parse(cachedHeaders) as {
-        offset: number;
-        header: {
-          created_at: number;
-          kind: number;
-          pubkey: string;
-          id: string;
-        };
-      }[];
-    }
+};
 
-  const headers = decodeChunkHeaders(chunk);
-
-  if (chunk.isActive) {
-    await redisWorker.set(cacheKey, JSON.stringify(headers), { EX: HEADER_TTL_ACTIVE });
-  } else {
-    await redisWorker.set(cacheKey, JSON.stringify(headers), { EX: HEADER_TTL_INACTIVE });
+const hasHexKey = (keys: HexKeys, view: DataView, bytes: Uint8Array, offset: number): boolean => {
+  const candidates = keys.get(view.getUint32(offset, true));
+  if (!candidates) return false;
+  for (const key of candidates) {
+    let i = 4;
+    while (i < 32 && key[i] == bytes[offset + i]) i++;
+    if (i == 32) return true;
   }
-  return headers;
+  return false;
+};
+
+/**
+ * Finds the events of a chunk whose header matches the filter, reading the shared buffer
+ * in place. The headers used to come decoded from Redis, about 7 MB of JSON per chunk to
+ * fetch and parse on every read, which alone used up the time a REQ is given.
+ *
+ * @param chunk - SharedChunk object.
+ * @param headerFilter - Kinds, authors and ids to match.
+ * @param since - Oldest created_at to keep.
+ * @param until - Newest created_at to keep.
+ * @returns The offset and created_at of every match, in chunk order.
+ */
+const scanChunkHeaders = (
+  chunk: SharedChunk,
+  headerFilter: HeaderFilter,
+  since: number,
+  until: number
+): HeaderMatches => {
+  const offsets: number[] = [];
+  const times: number[] = [];
+  const view = new DataView(chunk.buffer);
+  const bytes = new Uint8Array(chunk.buffer);
+  const { kinds, authors, ids } = headerFilter;
+
+  for (let i = 0; i < chunk.indexMap.length; i++) {
+    const offset = chunk.indexMap[i];
+    const created_at = view.getInt32(offset, true);
+    if (created_at < since || created_at > until) continue;
+    if (kinds && !kinds.has(view.getInt32(offset + HEADER_KIND_OFFSET, true))) continue;
+    if (authors && !hasHexKey(authors, view, bytes, offset + HEADER_PUBKEY_OFFSET)) continue;
+    if (ids && !hasHexKey(ids, view, bytes, offset + HEADER_ID_OFFSET)) continue;
+    offsets.push(offset);
+    times.push(created_at);
+  }
+  return { offsets, times };
 };
 
 /**
@@ -111,22 +154,15 @@ const scanRecentChunks = async (
   const since = now - maxAgeSeconds;
 
   const recentChunks = chunks.filter(chunk => chunk.timeRange.max >= since);
+  const headerFilter = buildHeaderFilter(filter);
 
   const eventsArrays = await Promise.all(
     recentChunks.map(async (chunk) => {
-      const headers = await getCachedEventHeaders(chunk);
       const view = new DataView(chunk.buffer);
-
-      const filteredHeaders = headers.filter(({ header }) => {
-        if (header.created_at < since) return false;
-        if (filter.kinds && !filter.kinds.includes(header.kind)) return false;
-        if (filter.authors && filter.authors.length > 0 && !filter.authors.includes(header.pubkey)) return false;
-        if (filter.ids && filter.ids.length > 0 && !filter.ids.includes(header.id)) return false;
-        return true;
-      });
+      const candidates = scanChunkHeaders(chunk, headerFilter, since, Infinity);
 
       const decodedEvents = await Promise.all(
-        filteredHeaders.map(async ({ offset }) => {
+        candidates.offsets.map(async (offset) => {
           const { event } = await decodeEvent(chunk.buffer, view, offset);
           return event;
         })
@@ -155,6 +191,7 @@ const scanRecentChunks = async (
  * @param segmentSince - Start time of the segment.
  * @param segmentUntil - End time of the segment.
  * @param searchQuery - Search query string.
+ * @param candidatesOf - Header matches of a chunk for this filter, scanned once per call.
  * 
  * @returns A promise that resolves to an array of events.
  */
@@ -164,6 +201,7 @@ const processSegment = async (
   segmentSince: number, 
   segmentUntil: number,
   searchQuery: string | null,
+  candidatesOf: (chunk: SharedChunk) => HeaderMatches,
   tenantid?: number
 ): Promise<{ event: MetadataEvent; score: number }[]> => {
   const segmentResults: { event: MetadataEvent; score: number }[] = [];
@@ -173,19 +211,14 @@ const processSegment = async (
   });
 
   for (const chunk of segmentChunks) {
-    const headers = await getCachedEventHeaders(chunk);
+    const { offsets, times } = candidatesOf(chunk);
+    if (offsets.length == 0) continue;
     const view = new DataView(chunk.buffer);
 
-    const filteredHeaders = headers.filter(({ header }) => {
-      if (header.created_at < segmentSince || header.created_at > segmentUntil) return false;
-      if (filter.kinds && !filter.kinds.includes(header.kind)) return false;
-      if (filter.authors && filter.authors.length > 0 && !filter.authors.includes(header.pubkey)) return false;
-      if (filter.ids && filter.ids.length > 0 && !filter.ids.includes(header.id)) return false;
-      return true;
-    });
+    const segmentOffsets = offsets.filter((_, i) => times[i] >= segmentSince && times[i] <= segmentUntil);
 
     const decodedEvents = await Promise.all(
-      filteredHeaders.map(({ offset }) => decodeEvent(chunk.buffer, view, offset))
+      segmentOffsets.map((offset) => decodeEvent(chunk.buffer, view, offset))
     );
 
     for (const { event } of decodedEvents) {
@@ -311,6 +344,18 @@ const _getEvents = async (
       });
     }
 
+    // Each chunk spans more than one day segment: its headers are scanned once per filter.
+    const headerFilter = buildHeaderFilter(filter);
+    const chunkCandidates = new Map<SharedChunk, HeaderMatches>();
+    const candidatesOf = (chunk: SharedChunk): HeaderMatches => {
+      let matches = chunkCandidates.get(chunk);
+      if (!matches) {
+        matches = scanChunkHeaders(chunk, headerFilter, since, until);
+        chunkCandidates.set(chunk, matches);
+      }
+      return matches;
+    };
+
     let accumulatedResults: { event: MetadataEvent; score: number }[] = [];
     // No segments (since >= until) means nothing was read at all.
     let scannedAll = segments.length > 0;
@@ -320,7 +365,7 @@ const _getEvents = async (
         scannedAll = false;
         break;
       }
-      const segResults = await processSegment(filter, chunks, seg.segmentSince, seg.segmentUntil, searchQuery, tenantId);
+      const segResults = await processSegment(filter, chunks, seg.segmentSince, seg.segmentUntil, searchQuery, candidatesOf, tenantId);
       accumulatedResults = accumulatedResults.concat(segResults);
       if (accumulatedResults.length >= effectiveLimit) {
         if (index < segments.length - 1) scannedAll = false;
