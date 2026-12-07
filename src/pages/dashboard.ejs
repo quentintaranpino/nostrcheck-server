@@ -3,12 +3,10 @@
 <%
 	// /dashboard is the overview of the server; /dashboard/<section> is one table
 	// of its data. Rendered by loadDashboardPage (controllers/frontend.ts). What a
-	// table holds comes from lib/frontend/dashboard.ts and is drawn by the
-	// "dashboard" island (src/client/islands/dashboard).
-	const table = locals.dashboardTable || null;
-	const islandProps = JSON.stringify(table
-		? { table, categories: locals.dashboardBanCategories || [] }
-		: { modules: locals.dashboardModules || [], version: locals.version || "", relayMemoryDays: locals.relayMemoryDays || 0 });
+	// page holds (table, figures, charts) comes from lib/frontend/dashboard.ts as
+	// dashboardProps and is drawn by the "dashboard" island (src/client/islands/dashboard).
+	const table = locals.dashboardProps?.table || null;
+	const islandProps = JSON.stringify(locals.dashboardProps || {});
 -%>
 <%- include('./layout/head', { styles: ['admin.css', 'dashboard.css'], islands: ['dashboard'] }) %>
 <body>

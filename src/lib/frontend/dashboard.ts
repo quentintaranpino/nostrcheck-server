@@ -59,6 +59,40 @@ interface DashTable {
 	poll: number;
 }
 
+// Where a figure comes from. "status" and "relay" are one request each for all
+// their figures; a "count" is a query of its own, asked for every N beats.
+type DashMetricSource =
+	| { from: "status" | "relay"; field: string }
+	| { from: "count"; module: string; action: string; field: string; show: "total" | "both"; fieldLabel: string; every: number };
+
+interface DashMetric {
+	key: string;
+	// Id of the card that showed it in the old dashboard (components/dashcards.ejs).
+	card: string;
+	label: string;
+	unit?: string;
+	// A fixed line under the figure, for what the number does not cover.
+	note?: string;
+	// Section the figure links to from the overview, and whose page shows it on top.
+	section?: string;
+	// More sections that show it on top.
+	also?: string[];
+	source: DashMetricSource;
+}
+
+interface DashMetricGroup {
+	label: string;
+	// Module that has to be active; "" for always.
+	module: string;
+	metrics: DashMetric[];
+}
+
+interface DashTrend {
+	module: string;
+	section: string;
+	chart: DashChart;
+}
+
 interface DashSection {
 	slug: string;
 	label: string;
@@ -305,6 +339,111 @@ const getDashboardSection = (slug: string): DashSection | null => {
 	return dashboardSections.find(section => section.slug == slug) || null;
 };
 
+const count = (module: string, field: string, every: number, action: string = "count", show: "total" | "both" = "both", fieldLabel: string = "checked"): DashMetricSource => {
+	return { from: "count", module, action, field, show, fieldLabel, every };
+};
+
+/**
+ * Every figure of the dashboard, grouped as the overview shows them. One per
+ * card of the old dashboard; check:dashboard compares the two.
+ * @param modules - Names of the active modules of the host.
+ * @param memoryDays - relay.memoryDays: how many days of events the relay keeps in memory, 0 for all.
+ * @returns The groups whose module is active.
+ */
+const dashboardMetrics = (modules: string[], memoryDays: number = 0): DashMetricGroup[] => {
+
+	const groups: DashMetricGroup[] = [
+		{
+			label: "Server", module: "", metrics: [
+				{ key: "uptime", card: "serverUptime", label: "Uptime", source: { from: "status", field: "uptime" } },
+				{ key: "ram", card: "serverRam", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
+				{ key: "cpu", card: "serverCPU", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
+				{ key: "warnings", card: "logHistory", label: "Warnings logged", section: "logs", source: count("logger", "", 2, "countWarning", "total") },
+			],
+		},
+		{
+			label: "People", module: "nostraddress", metrics: [
+				{ key: "users", card: "registeredCount", label: "Users", section: "users", source: count("nostraddress", "checked", 12) },
+				{ key: "domains", card: "domainsCount", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
+			],
+		},
+		{
+			label: "Media", module: "media", metrics: [
+				{ key: "files", card: "mediaCount", label: "Files", section: "files", source: count("media", "checked", 12) },
+				{ key: "queue", card: "moderationQueue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
+			],
+		},
+		{
+			label: "Payments", module: "payments", metrics: [
+				{ key: "transactions", card: "paymentsCount", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
+				{ key: "unpaid", card: "unpaidTransactionsBalance", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
+				{ key: "balance", card: "serverBalance", label: "Server balance", unit: "sats", also: ["payments"], source: count("payments", "", 12, "serverBalance", "total") },
+			],
+		},
+		{
+			label: "Relay", module: "relay", metrics: [
+				{ key: "events", card: "relayEventsDB", label: "Events", section: "relay", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
+				{ key: "connections", card: "relayWebsocketConnections", label: "Connections", section: "connections", also: ["relay"], source: { from: "relay", field: "websocketConnections" } },
+				{ key: "workers", card: "relayworkerCount", label: "Workers", also: ["relay"], source: { from: "relay", field: "workerCount" } },
+				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
+				// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
+				{ key: "memory", card: "relayMemoryUsage", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["relay"], source: { from: "relay", field: "usedMemory" } },
+				{ key: "queue-events", card: "relayQueueLength", label: "Queue, events", also: ["relay"], source: { from: "relay", field: "queueLength" } },
+				{ key: "queue-heavy", card: "relayQueueHeavyLength", label: "Queue, heavy", also: ["relay"], source: { from: "relay", field: "heavyTasksLength" } },
+				{ key: "queue-light", card: "relayQueueLightLength", label: "Queue, light", also: ["relay"], source: { from: "relay", field: "lightTasksLength" } },
+				{ key: "pending", card: "relayPendingEvents", label: "Pending writes", also: ["relay"], source: { from: "relay", field: "pendingEvents" } },
+				{ key: "pending-delete", card: "relayPendingDeleteEvents", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
+			],
+		},
+		{
+			label: "Lightning", module: "lightning", metrics: [
+				{ key: "lightning", card: "lightningCount", label: "Redirects", section: "lightning", source: count("lightning", "id", 12, "count", "total") },
+			],
+		},
+	];
+
+	return groups.filter(group => group.module == "" || modules.includes(group.module));
+};
+
+/**
+ * The figures a section shows above its table: the ones about that data.
+ * @param slug - The section.
+ * @param modules - Names of the active modules of the host.
+ * @param memoryDays - relay.memoryDays.
+ * @returns The figures, in overview order.
+ */
+const dashboardSectionMetrics = (slug: string, modules: string[], memoryDays: number = 0): DashMetric[] => {
+	return dashboardMetrics(modules, memoryDays).flatMap(group => group.metrics).filter(metric => metric.section == slug || (metric.also || []).includes(slug));
+};
+
+/**
+ * The charts of the dashboard: the ones under each table, also shown together on the overview.
+ * @param context - Active modules of the host.
+ * @returns One entry per table that has a chart.
+ */
+const dashboardTrends = (context: DashContext): DashTrend[] => {
+	const trends: DashTrend[] = [];
+	for (const section of dashboardSections) {
+		if (!context.modules.includes(section.module)) continue;
+		const table = dashboardTable(section.slug, context);
+		if (table && table.chart) trends.push({ module: table.module, section: section.slug, chart: table.chart });
+	}
+	return trends;
+};
+
+/**
+ * What the "dashboard" island needs to draw a page.
+ * @param slug - The section, "" for the overview.
+ * @param context - Active modules of the host.
+ * @param memoryDays - relay.memoryDays.
+ * @param version - Version of the server, shown on the overview.
+ * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart.
+ */
+const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number, version: string): Record<string, unknown> => {
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays), trends: dashboardTrends(context), version };
+	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
+};
+
 /**
  * Builds the side bar of the dashboard: the overview, then every section whose module is active.
  * @param current - Slug of the section being shown, "" for the overview.
@@ -334,5 +473,5 @@ const dashboardNav = (current: string, modules: string[]): AdminNavGroup[] => {
 	return groups;
 };
 
-export { dashboardSections, dashboardBanCategories, dashboardTable, getDashboardSection, dashboardNav };
-export type { DashCellKind, DashColumn, DashFilter, DashChart, DashTable, DashSection, DashContext };
+export { dashboardSections, dashboardBanCategories, dashboardTable, dashboardMetrics, dashboardSectionMetrics, dashboardTrends, dashboardPageProps, getDashboardSection, dashboardNav };
+export type { DashCellKind, DashColumn, DashFilter, DashChart, DashTable, DashSection, DashContext, DashMetric, DashMetricGroup, DashMetricSource, DashTrend };

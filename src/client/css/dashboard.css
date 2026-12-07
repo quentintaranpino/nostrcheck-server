@@ -138,10 +138,19 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 .nc-dash-form-row .nc-set-switch { min-height: 32px; }
 .nc-dash-dialog .nc-dash-hint { margin-top: var(--space-3); }
 
+/* The figures of a section, above its table. */
+.nc-strip { margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+
+/* The charts of every section, side by side under the figures. */
+.nc-ov-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 0 var(--space-6); }
+.nc-ov-trends .nc-trend { max-width: none; margin-top: var(--space-2); }
+
 /* ── Trend ─────────────────────────────────────────────────── */
-.nc-trend { max-width: 60rem; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.nc-trend { container-type: inline-size; max-width: 60rem; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
 .nc-trend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
 .nc-trend-head h2 { margin: 0; font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
+.nc-trend-head h2 a { color: inherit; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.nc-trend-head h2 a:hover { text-decoration-color: var(--ink); }
 .nc-trend .nc-segmented button { min-height: 28px; }
 .nc-trend-share { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .nc-trend-share strong { color: var(--ink); font-weight: 600; }
@@ -178,10 +187,12 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 	.nc-dt-range { flex-basis: 100%; }
 	.nc-dash-form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 	.nc-trend-plot svg, .nc-trend-wait { height: 140px; }
-	/* One label in three: all of them don't fit under narrow bars. */
-	.nc-trend-axis span[data-minor] { visibility: hidden; }
 }
 @media (prefers-reduced-motion: no-preference) {
 	.nc-ov-figure dd[data-wait], .nc-dt-wait span, .nc-trend-wait { animation: nc-dash-wait 1.6s ease-in-out infinite alternate; }
+}
+/* One label in three: all of them don't fit under narrow bars. */
+@container (max-width: 38rem) {
+	.nc-trend-axis span[data-minor] { visibility: hidden; }
 }
 @keyframes nc-dash-wait { from { opacity: 1; } to { opacity: 0.45; } }

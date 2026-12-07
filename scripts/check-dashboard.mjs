@@ -3,8 +3,9 @@
 // The old page declared each table in src/pages/components/tables/*.ejs; the
 // new one in src/lib/frontend/dashboard.ts. This reads both and fails when a
 // table of the old page has no section, a column is missing or changed what
-// can be edited or whether it starts hidden, an action is gone, or a chart
-// counts something else.
+// can be edited or whether it starts hidden, an action is gone, a chart
+// counts something else or is not on the overview, or a card of the old
+// dashboard (components/dashcards.ejs) has no figure reading the same thing.
 import ejs from 'ejs';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
@@ -16,7 +17,7 @@ if (!existsSync(path.join(root, 'dist/lib/frontend/dashboard.js'))) {
 	console.error('check-dashboard - dist/ is missing: run tsc first');
 	process.exit(1);
 }
-const { dashboardSections, dashboardTable } = await import(pathToFileURL(path.join(root, 'dist/lib/frontend/dashboard.js')).href);
+const { dashboardSections, dashboardTable, dashboardMetrics, dashboardSectionMetrics, dashboardTrends } = await import(pathToFileURL(path.join(root, 'dist/lib/frontend/dashboard.js')).href);
 
 // Old partial -> sections it held, by the id of each table.
 const LEGACY = ['users', 'invites', 'domains', 'lightning', 'files', 'filetypes', 'reports', 'payments', 'security', 'auditlog', 'relay', 'logger'];
@@ -135,10 +136,47 @@ for (const table of tables) {
 	if (table && !legacyTables.some(old => old.tableId == table.id)) problems.push(`${table.id} is a new table the old dashboard didn't have`);
 }
 
+// The overview shows every chart the old page had under a table.
+const trends = dashboardTrends(context);
+for (const old of legacyCharts) {
+	if (!trends.some(trend => trend.module == old.datakey && trend.chart.field == old.monthField)) problems.push(`the chart of ${old.datakey} is not on the overview`);
+}
+
+// The cards on top of the old dashboard: one figure each, reading the same thing.
+const legacyCards = [];
+{
+	const file = path.join(root, 'src/pages/components/dashcards.ejs');
+	const source = readFileSync(file, 'utf8').replace(/include\('\.\/dashcard',/g, '__card(').replace(/include\('\.\/loading'[^)]*\)/g, "''");
+	ejs.render(source, { locals, ...locals, __card: (options) => { legacyCards.push(options); return ''; } }, { filename: file });
+}
+const metrics = dashboardMetrics(every, 90).flatMap(group => group.metrics);
+for (const card of legacyCards) {
+	const metric = metrics.find(item => item.card == card.dashcardId);
+	if (!metric) { problems.push(`the card ${card.dashcardId} ("${card.dashcardName}") has no figure`); continue; }
+	const source = metric.source;
+	// A card with action "status" read one field of /admin/status, or of /relay/status for the relay.
+	const same = card.action == 'status'
+		? source.from == (card.dashcardDataKey == 'relay' ? 'relay' : 'status') && source.field == card.field
+		: source.from == 'count' && source.module == card.dashcardDataKey && source.action == card.action && source.field == card.field;
+	if (!same) problems.push(`the figure "${metric.label}" reads ${JSON.stringify(source)}, the card ${card.dashcardId} read ${card.dashcardDataKey} / ${card.action} / ${card.field}`);
+	// A doughnut on the card was the part of the total with the field set: the figure prints it.
+	if (card.icon == 'doughnut' && source.from == 'count' && source.show != 'both') problems.push(`the figure "${metric.label}" dropped the part the card ${card.dashcardId} drew as a doughnut`);
+}
+for (const metric of metrics) {
+	if (!legacyCards.some(card => card.dashcardId == metric.card)) problems.push(`the figure "${metric.label}" has no card in the old dashboard`);
+}
+// A section keeps on top the figures about its data, as the old cards stayed over every tab.
+for (const section of dashboardSections) {
+	const own = metrics.filter(metric => metric.source.from == 'count' ? metric.source.module == section.module && metric.section == section.slug : false);
+	const shown = dashboardSectionMetrics(section.slug, every, 90);
+	for (const metric of own) if (!shown.some(item => item.key == metric.key)) problems.push(`section ${section.slug} does not show its figure "${metric.label}"`);
+}
+if (dashboardSectionMetrics('relay', every, 90).length < metrics.filter(metric => metric.source.from == 'relay').length) problems.push('the relay section does not show every relay figure');
+
 for (const note of notes) console.log(`  note  ${note}`);
 if (problems.length > 0) {
 	console.error(`check-dashboard - ${problems.length} problems:`);
 	for (const problem of problems) console.error(`  ${problem}`);
 	process.exit(1);
 }
-console.log(`check-dashboard - ${legacyTables.length} tables, ${columns} columns, ${actions} actions and ${legacyCharts.length} charts of the old dashboard are in the new one`);
+console.log(`check-dashboard - ${legacyTables.length} tables, ${columns} columns, ${actions} actions, ${legacyCharts.length} charts and ${legacyCards.length} cards of the old dashboard are in the new one`);

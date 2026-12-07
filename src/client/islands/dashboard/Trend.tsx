@@ -3,7 +3,7 @@ import { getJson } from '../../lib/dash-api.js';
 import { bucketSeries } from '../../lib/dash-format.js';
 import type { DashChart } from '../../../lib/frontend/dashboard.js';
 
-type TrendProps = { module: string; chart: DashChart };
+type TrendProps = { module: string; chart: DashChart; href?: string };
 type Bucket = 'week' | 'month' | 'year';
 type Point = { label: string; count: number };
 type Share = { total: number; part: number; approximate: boolean };
@@ -24,11 +24,12 @@ const ceiling = (max: number): number => {
 };
 
 /**
- * Under a table: how many rows came in per week, month or year, as bars, and
- * what part of the total has the table's main flag. The counts scan the whole
+ * Under a table, and on the overview with a link to it: how many rows came in
+ * per week, month or year, as bars, and what part of the total has the table's main flag. The counts scan the whole
  * table, so they are asked for only once this scrolls into view.
  */
-const Trend = ({ module, chart }: TrendProps) => {
+const Trend = ({ module, chart, href }: TrendProps) => {
+	const titleId = `trend-${module}`;
 	const [bucket, setBucket] = useState<Bucket>(chart.bucket);
 	const [points, setPoints] = useState<Point[] | null>(null);
 	const [share, setShare] = useState<Share | null>(null);
@@ -76,23 +77,25 @@ const Trend = ({ module, chart }: TrendProps) => {
 	const percent = share && share.total > 0 ? Math.min(100, Math.round(share.part / share.total * 100)) : 0;
 
 	return (
-		<section class="nc-trend" ref={root} aria-labelledby="trend-title">
+		<section class="nc-trend" ref={root} aria-labelledby={titleId}>
 			<div class="nc-trend-head">
-				<h2 id="trend-title">{chart.name} per {bucket}</h2>
+				<h2 id={titleId}>{href ? <a href={href}>{chart.name}</a> : chart.name} per {bucket}</h2>
 				<div class="nc-segmented" role="group" aria-label="Group by">
 					{BUCKETS.map(option => <button key={option} type="button" aria-pressed={bucket == option} onClick={() => { setAt(-1); setBucket(option); }}>{option[0].toUpperCase() + option.slice(1)}</button>)}
 				</div>
 			</div>
 
-			{share && share.total > 0 && (
-				<p class="nc-trend-share">
-					<span class="nc-trend-meter" aria-hidden="true"><span style={{ width: `${percent}%` }}></span></span>
-					<span><strong>{share.part.toLocaleString('en')}</strong> of {share.approximate ? 'about ' : ''}{share.total.toLocaleString('en')} {chart.shareLabel} ({percent}%)</span>
-				</p>
-			)}
+			<p class="nc-trend-share" data-wait={share ? undefined : ''}>
+				{share && share.total > 0 && (
+					<>
+						<span class="nc-trend-meter" aria-hidden="true"><span style={{ width: `${percent}%` }}></span></span>
+						<span><strong>{share.part.toLocaleString('en')}</strong> of {share.approximate ? 'about ' : ''}{share.total.toLocaleString('en')} {chart.shareLabel} ({percent}%)</span>
+					</>
+				)}
+			</p>
 
 			{failure != '' && <p class="nc-dash-hint" data-state="bad">Could not load the counts: {failure}</p>}
-			{failure == '' && points == null && <div class="nc-trend-wait" aria-hidden="true"></div>}
+			{failure == '' && points == null && <div class="nc-trend-wait" role="status"><span class="nc-sr">Loading the chart</span></div>}
 			{points != null && failure == '' && (
 				<figure class="nc-trend-figure">
 					<div class="nc-trend-plot">
@@ -118,10 +121,13 @@ const Trend = ({ module, chart }: TrendProps) => {
 					<figcaption class="nc-trend-read">
 						{focus ? <><strong>{focus.count.toLocaleString('en')}</strong> in {focus.label}</> : <><strong>{sum.toLocaleString('en')}</strong> in the last {points.length} {bucket}s</>}
 					</figcaption>
-					<table class="nc-sr">
-						<caption>{chart.name} per {bucket}</caption>
-						<tbody>{points.map((point, index) => <tr key={index}><th scope="row">{point.label}</th><td>{point.count}</td></tr>)}</tbody>
-					</table>
+					{/* In a box: a table takes the height of its rows whatever its own says. */}
+					<div class="nc-sr">
+						<table>
+							<caption>{chart.name} per {bucket}</caption>
+							<tbody>{points.map((point, index) => <tr key={index}><th scope="row">{point.label}</th><td>{point.count}</td></tr>)}</tbody>
+						</table>
+					</div>
 				</figure>
 			)}
 		</section>

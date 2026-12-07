@@ -9,7 +9,7 @@ import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
-import { dashboardBanCategories, dashboardNav, dashboardTable, getDashboardSection } from "../lib/frontend/dashboard.js";
+import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
@@ -136,10 +136,11 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     const known = getDashboardSection(section);
     if (section != "" && (known == null || !modules.includes(known.module))) return res.redirect("/dashboard");
 
-    res.locals.dashboardModules = modules;
-    res.locals.relayMemoryDays = Number(getConfig(null, ["relay", "memoryDays"])) || 0;
-    res.locals.dashboardTable = section != "" ? dashboardTable(section, { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true }) : null;
-    res.locals.dashboardBanCategories = dashboardBanCategories;
+    res.locals.dashboardProps = dashboardPageProps(
+        section,
+        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
+        Number(getConfig(null, ["relay", "memoryDays"])) || 0,
+        res.locals.version || "");
     res.locals.adminNav = dashboardNav(section, modules);
     res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
