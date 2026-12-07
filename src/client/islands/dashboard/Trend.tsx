@@ -85,7 +85,8 @@ const Trend = ({ module, chart, href }: TrendProps) => {
 				</div>
 			</div>
 
-			<p class="nc-trend-share" data-wait={share ? undefined : ''}>
+			<p class="nc-trend-share">
+				{!share && <span class="nc-skel" style={{ width: '24ch' }}>&nbsp;</span>}
 				{share && share.total > 0 && (
 					<>
 						<span class="nc-trend-meter" aria-hidden="true"><span style={{ width: `${percent}%` }}></span></span>
@@ -95,7 +96,18 @@ const Trend = ({ module, chart, href }: TrendProps) => {
 			</p>
 
 			{failure != '' && <p class="nc-dash-hint" data-state="bad">Could not load the counts: {failure}</p>}
-			{failure == '' && points == null && <div class="nc-trend-wait" role="status"><span class="nc-sr">Loading the chart</span></div>}
+			{/* The same boxes as the chart, empty: nothing moves when the counts arrive. */}
+			{failure == '' && points == null && (
+				<div class="nc-trend-figure" role="status">
+					<span class="nc-sr">Loading the chart</span>
+					<div class="nc-trend-plot" aria-hidden="true">
+						<div class="nc-trend-scale"><span>&nbsp;</span></div>
+						<div class="nc-trend-wait nc-skel"></div>
+						<div class="nc-trend-axis"><span>&nbsp;</span></div>
+					</div>
+					<p class="nc-trend-read" aria-hidden="true"><span class="nc-skel" style={{ width: '18ch' }}>&nbsp;</span></p>
+				</div>
+			)}
 			{points != null && failure == '' && (
 				<figure class="nc-trend-figure">
 					<div class="nc-trend-plot">

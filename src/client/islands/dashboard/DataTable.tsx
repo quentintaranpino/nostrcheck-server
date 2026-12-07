@@ -344,7 +344,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			</p>
 
 			<div class="nc-dt-scroll">
-				<table class="nc-dt-table" aria-busy={loading}>
+				<table class="nc-dt-table" aria-busy={loading} data-stale={loading && page != null ? '' : undefined}>
 					<caption class="nc-sr">{table.title}</caption>
 					<thead>
 						<tr>
@@ -355,8 +355,14 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 						</tr>
 					</thead>
 					<tbody>
-						{page == null && loading && [0, 1, 2, 3, 4, 5].map(i => (
-							<tr key={`wait-${i}`} class="nc-dt-wait" aria-hidden="true"><td colSpan={columns.length + 3}><span></span></td></tr>
+						{/* Before the first page: as many rows as will come, each cell a bar, so the table is its final size from the start. */}
+						{page == null && loading && Array.from({ length: query.limit }, (_, i) => (
+							<tr key={`wait-${i}`} class="nc-dt-wait" aria-hidden="true">
+								{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" disabled tabIndex={-1} /></td>}
+								<td><span class="nc-skel" style={{ width: '4ch' }}>&nbsp;</span></td>
+								{columns.map((column, at) => <td key={column.field} data-narrow={column.narrow ? '' : undefined}><span class="nc-skel" style={{ width: `${3 + (i * 5 + at * 3) % 7}ch` }}>&nbsp;</span></td>)}
+								<td class="nc-dt-more"></td>
+							</tr>
 						))}
 						{rows.map((row, index) => {
 							const key = keyOf(row, index);
@@ -402,7 +408,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 			<div class="nc-dt-foot">
 				<p class="nc-dt-range">
-					{page == null ? '' : page.total == 0 ? countOf(0, table.object) : `${first.toLocaleString('en')}–${last.toLocaleString('en')} of ${countOf(page.total, table.object)}`}
+					{page == null ? (failure == '' ? <span class="nc-skel" style={{ width: '14ch' }}>&nbsp;</span> : '') : page.total == 0 ? countOf(0, table.object) : `${first.toLocaleString('en')}–${last.toLocaleString('en')} of ${countOf(page.total, table.object)}`}
 					{page != null && page.totalNotFiltered > page.total && <span> · {page.totalNotFiltered.toLocaleString('en')} without filters</span>}
 				</p>
 				<label class="nc-dt-size">Rows
