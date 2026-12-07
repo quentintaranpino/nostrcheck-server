@@ -1,0 +1,204 @@
+import { describe, it, expect, afterAll, beforeAll } from "vitest";
+import { Event, Filter, matchFilter } from "nostr-tools";
+import { MetadataEvent } from "../src/interfaces/relay.js";
+import { StoreEnv } from "../src/interfaces/relaystore.js";
+import { isAddressableKind, isReplaceableKind } from "../src/lib/relay/store/keys.js";
+import { getAuthorKinds, queryEvents } from "../src/lib/relay/store/query.js";
+import { putEvent, putEvents } from "../src/lib/relay/store/write.js";
+import { closeTempStores, createRandom, makeEvent, openTempStore, pick, randomHex } from "./relay-store-helpers.js";
+
+afterAll(closeTempStores);
+
+// Newest first, lowest id first on the same created_at (NIP-01).
+const byNewest = (a: Event, b: Event): number => b.created_at - a.created_at || (a.id < b.id ? -1 : 1);
+
+// What a relay that checks every event one by one would answer.
+const bruteForce = (events: Event[], filters: Filter[], maxLimit: number): { ids: string[], more: boolean } => {
+	const merged = new Map<string, Event>();
+	let more = false;
+	for (const filter of filters) {
+		const limit = Math.min(filter.limit ?? maxLimit, maxLimit);
+		const matches = events.filter(event => matchFilter(filter, event)).sort(byNewest);
+		if (matches.length > limit) more = true;
+		for (const event of matches.slice(0, limit)) merged.set(event.id, event);
+	}
+	const all = Array.from(merged.values()).sort(byNewest);
+	if (all.length > maxLimit) more = true;
+	return { ids: all.slice(0, maxLimit).map(event => event.id), more };
+};
+
+describe("relay store queries against brute force", () => {
+
+	const SEED = 20261207;
+	const random = createRandom(SEED);
+	const pubkeys = Array.from({ length: 12 }, () => randomHex(random));
+	const kinds = [0, 1, 1, 1, 3, 6, 7, 1059, 10002, 30023, 30078];
+	const topics = ["nostr", "bitcoin", "Nostr", ""];
+	const dTags = ["", "a", "b"];
+	// Few distinct timestamps, so limits keep falling in the middle of a tie.
+	const BASE = 1700000000;
+	const SPAN = 400;
+	let store: StoreEnv;
+	const live = new Map<string, MetadataEvent>();
+
+	beforeAll(async () => {
+		store = openTempStore();
+		const addresses = new Map<string, MetadataEvent>();
+		const batch: MetadataEvent[] = [];
+		for (let i = 0; i < 3000; i++) {
+			const kind = pick(random, kinds);
+			const tags: string[][] = [];
+			if (isAddressableKind(kind)) tags.push(["d", pick(random, dTags)]);
+			if (random() < 0.5) tags.push(["p", pick(random, pubkeys)]);
+			if (random() < 0.3) tags.push(["p", pick(random, pubkeys)]);
+			if (random() < 0.4) tags.push(["t", pick(random, topics)]);
+			if (random() < 0.3 && batch.length > 0) tags.push(["e", pick(random, batch).id, "wss://relay.example"]);
+			const event = makeEvent({ pubkey: pick(random, pubkeys), kind, created_at: BASE + Math.floor(random() * SPAN), tags, tenantid: random() < 0.8 ? 1 : 2 }, random);
+			batch.push(event);
+
+			// The reference keeps the same single version per address as the store.
+			if (isReplaceableKind(kind) || isAddressableKind(kind)) {
+				const key = `${kind}:${event.pubkey}:${isAddressableKind(kind) ? tags[0][1] : ""}`;
+				const current = addresses.get(key);
+				if (current && (current.created_at > event.created_at || (current.created_at == event.created_at && current.id <= event.id))) continue;
+				if (current) live.delete(current.id);
+				addresses.set(key, event);
+			}
+			live.set(event.id, event);
+		}
+		for (let i = 0; i < batch.length; i += 500) await putEvents(store, batch.slice(i, i + 500), { scope: 0, enforce: false });
+	}, 60000);
+
+	const some = <T>(values: T[], max: number): T[] => {
+		const count = 1 + Math.floor(random() * max);
+		return Array.from({ length: count }, () => pick(random, values));
+	};
+
+	const randomFilter = (): Filter => {
+		const filter: Filter = {};
+		const events = Array.from(live.values());
+		const shape = random();
+		if (shape < 0.2) {
+			filter.ids = some(events, 30).map(event => event.id);
+			if (random() < 0.3) filter.ids.push(randomHex(random));
+			if (random() < 0.3) filter.kinds = some(kinds, 3);
+		} else {
+			filter.authors = some(pubkeys, random() < 0.2 ? 12 : 3);
+			if (random() < 0.2) filter.authors.push(randomHex(random));
+			if (random() < 0.6) filter.kinds = some(kinds, 4);
+		}
+		if (random() < 0.3) filter.since = BASE + Math.floor(random() * SPAN);
+		if (random() < 0.3) filter.until = BASE + Math.floor(random() * SPAN);
+		if (random() < 0.7) filter.limit = 1 + Math.floor(random() * (random() < 0.5 ? 10 : 200));
+		return filter;
+	};
+
+	it("holds exactly the live events", () => {
+		expect(store.ev.getCount()).toBe(live.size);
+		const all = queryEvents(store, [{ authors: pubkeys }], 100000);
+		expect(all.events.length).toBe(live.size);
+		expect(all.complete).toBe(true);
+	});
+
+	it(`answers ids and authors filters like brute force (seed ${SEED})`, () => {
+		const events = Array.from(live.values());
+		const plans = new Set<string>();
+		for (let i = 0; i < 1500; i++) {
+			const filters = random() < 0.8 ? [randomFilter()] : [randomFilter(), randomFilter()];
+			const maxLimit = random() < 0.2 ? 20 : 500;
+			const expected = bruteForce(events, filters, maxLimit);
+			const result = queryEvents(store, filters, maxLimit);
+			const context = JSON.stringify({ filters, maxLimit });
+			expect(result.status, context).toBe("success");
+			expect(result.events.map(event => event.id), context).toEqual(expected.ids);
+			expect(result.more, context).toBe(expected.more);
+			expect(result.complete, context).toBe(!expected.more);
+			result.plans.forEach(plan => plans.add(plan));
+		}
+		expect(Array.from(plans).sort()).toEqual(["authors", "authors+kinds", "ids", "none"].sort());
+	});
+
+	it("gives the same answer when the cursor cap forces a wider plan", () => {
+		const events = Array.from(live.values());
+		for (let i = 0; i < 200; i++) {
+			const filter = randomFilter();
+			if (filter.ids) continue;
+			const expected = bruteForce(events, [filter], 500);
+			const result = queryEvents(store, [filter], 500, { maxCursors: 1 });
+			expect(result.events.map(event => event.id), JSON.stringify(filter)).toEqual(expected.ids);
+			expect(result.more).toBe(expected.more);
+		}
+	});
+
+	it("serves only the tenant's events when asked to", () => {
+		const events = Array.from(live.values()).filter(event => event.tenantid == 2);
+		for (let i = 0; i < 100; i++) {
+			const filter = randomFilter();
+			const expected = bruteForce(events, [filter], 500);
+			const result = queryEvents(store, [filter], 500, { tenantid: 2 });
+			expect(result.events.map(event => event.id), JSON.stringify(filter)).toEqual(expected.ids);
+		}
+	});
+
+	it("finds the kinds of an author by skipping", () => {
+		for (const pubkey of pubkeys) {
+			const expected = Array.from(new Set(Array.from(live.values()).filter(event => event.pubkey == pubkey).map(event => event.kind))).sort((a, b) => a - b);
+			expect(getAuthorKinds(store, pubkey)).toEqual(expected);
+		}
+		expect(getAuthorKinds(store, randomHex(random))).toEqual([]);
+	});
+});
+
+describe("relay store query semantics", () => {
+
+	const pk = "3c9849383bdea883b0bd16fece1ed36d37e37cdde3ce43b17ea4e9192ec11289";
+
+	it("cuts a tie at the limit by lowest id and says there is more", async () => {
+		const store = openTempStore();
+		const ids = ["c", "a", "e", "b", "d"].map(letter => letter.repeat(64));
+		// Stored in an order that is not the id order.
+		for (const id of ids) await putEvent(store, makeEvent({ id, pubkey: pk, created_at: 500 }), { scope: 0, enforce: false });
+		await putEvent(store, makeEvent({ id: "f".repeat(64), pubkey: pk, created_at: 600 }), { scope: 0, enforce: false });
+
+		const result = queryEvents(store, [{ authors: [pk], limit: 3 }], 100);
+		expect(result.events.map(event => event.id[0])).toEqual(["f", "a", "b"]);
+		expect(result.more).toBe(true);
+		expect(result.complete).toBe(false);
+
+		const all = queryEvents(store, [{ authors: [pk], limit: 6 }], 100);
+		expect(all.events.map(event => event.id[0])).toEqual(["f", "a", "b", "c", "d", "e"]);
+		expect(all.more).toBe(false);
+		expect(all.complete).toBe(true);
+	});
+
+	it("treats since and until as inclusive and an empty list as no match", async () => {
+		const store = openTempStore();
+		for (const created_at of [100, 200, 300]) await putEvent(store, makeEvent({ pubkey: pk, created_at }), { scope: 0, enforce: false });
+		const at = (filter: Filter): number[] => queryEvents(store, [filter], 100).events.map(event => event.created_at);
+		expect(at({ authors: [pk], since: 200 })).toEqual([300, 200]);
+		expect(at({ authors: [pk], until: 200 })).toEqual([200, 100]);
+		expect(at({ authors: [pk], since: 200, until: 200 })).toEqual([200]);
+		expect(at({ authors: [pk], since: 201, until: 199 })).toEqual([]);
+		expect(at({ authors: [] })).toEqual([]);
+		expect(at({ ids: [] })).toEqual([]);
+		expect(at({ authors: [pk], kinds: [] })).toEqual([]);
+		expect(queryEvents(store, [{ authors: [pk], limit: 0 }], 100).events).toEqual([]);
+	});
+
+	it("says what it can't answer yet instead of answering wrong", async () => {
+		const store = openTempStore();
+		await putEvent(store, makeEvent({ pubkey: pk }), { scope: 0, enforce: false });
+		expect(queryEvents(store, [{ authors: [pk], search: "hello" }], 100).status).toBe("unsupported");
+	});
+
+	it("stops at the time budget without claiming to be complete", async () => {
+		const store = openTempStore();
+		const batch = Array.from({ length: 500 }, () => makeEvent({ pubkey: pk }));
+		await putEvents(store, batch, { scope: 0, enforce: false });
+		const result = queryEvents(store, [{ authors: [pk] }], 5000, { budgetMs: -1 });
+		expect(result.status).toBe("success");
+		expect(result.events.length).toBeLessThan(500);
+		expect(result.more).toBe(false);
+		expect(result.complete).toBe(false);
+	});
+});
