@@ -14,6 +14,19 @@ const banCategoryTags = [
     { name: 'OTHER',         severity: 'secondary', description: 'Anything the categories above do not cover' },
 ];
 
+// Bootstrap gives every modal the same z-index, so one opened from inside another
+// (ban from the media viewer) lands behind it when it comes earlier in the DOM.
+// Lift it and its backdrop over whatever is open, and drop that when it closes.
+const stackOverOpenModal = (element) => {
+    const $element = $(element);
+    $element.css('z-index', '');
+    if ($('.modal.show').not(element).length == 0) return;
+    $element.css('z-index', 1065);
+    // Native listeners: the callers clear their jQuery handlers with .off() on every open.
+    element.addEventListener('shown.bs.modal', () => $('.modal-backdrop').last().css('z-index', 1060), { once: true });
+    element.addEventListener('hidden.bs.modal', () => $element.css('z-index', ''), { once: true });
+};
+
 const initConfirmModal = async (objectId, ids, action, objectName, value = null, enableEditText = false) => {
 
     var alert = new bootstrap.Modal($(objectId + '-confirm-modal'));
@@ -97,6 +110,7 @@ const initConfirmModal = async (objectId, ids, action, objectName, value = null,
         $(objectId + '-confirm-modal .modal-title').empty();
         $(objectId + '-confirm-modal .modal-title').append('Confirm <i class="fa-solid fa-circle-question"></i> ');
     })
+    stackOverOpenModal(alert._element);
     alert.show();
 
     let result = await new Promise((resolve) => {
