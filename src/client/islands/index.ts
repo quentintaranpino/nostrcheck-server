@@ -7,6 +7,7 @@ const islands: Record<string, () => Promise<{ mount: Mount }>> = {
 	gallery: () => import('./gallery/index.js'),
 	settings: () => import('./settings/index.js'),
 	dashboard: () => import('./dashboard/index.js'),
+	moderation: () => import('./moderation/index.js'),
 };
 
 const readProps = (el: HTMLElement): Record<string, unknown> => {

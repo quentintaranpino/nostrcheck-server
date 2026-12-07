@@ -5,10 +5,12 @@
 	// of its data. Rendered by loadDashboardPage (controllers/frontend.ts). What a
 	// page holds (table, figures, charts) comes from lib/frontend/dashboard.ts as
 	// dashboardProps and is drawn by the "dashboard" island (src/client/islands/dashboard).
+	// The moderation queue is its own island and sheet: only its page pays for them.
 	const table = locals.dashboardProps?.table || null;
+	const moderation = locals.dashboardProps?.moderation == true;
 	const islandProps = JSON.stringify(locals.dashboardProps || {});
 -%>
-<%- include('./layout/head', { styles: ['admin.css', 'dashboard.css'], islands: ['dashboard'] }) %>
+<%- include('./layout/head', { styles: moderation ? ['admin.css', 'dashboard.css', 'moderation.css'] : ['admin.css', 'dashboard.css'], islands: [moderation ? 'moderation' : 'dashboard'] }) %>
 <body>
 	<%- include('./layout/admin-nav', {
 		area: 'dashboard',
@@ -17,12 +19,15 @@
 	}) %>
 		<div class="nc-dash" data-dashboard>
 			<header class="nc-set-head">
-				<h1><%= table ? table.title : "Overview" %></h1>
+				<h1><%= moderation ? "Moderation" : table ? table.title : "Overview" %></h1>
+				<% if (moderation) { -%>
+				<p class="nc-set-lede">The hosted files, to review by looking. NSFW marks a file as reviewed and keeps it out of the public listings; it stays reachable by its direct URL. Deactivate or ban it to take it down. The <a href="/dashboard/legacy">previous page</a> stays until this one is signed off.</p>
+				<% } -%>
 				<% if (table && table.description) { -%>
 				<p class="nc-set-lede"><%= table.description %></p>
 				<% } -%>
 			</header>
-			<div data-island="dashboard" data-props="<%= islandProps %>">
+			<div data-island="<%= moderation ? 'moderation' : 'dashboard' %>" data-props="<%= islandProps %>">
 				<noscript><p class="nc-set-note" data-tone="warning">The dashboard needs JavaScript.</p></noscript>
 			</div>
 		</div>

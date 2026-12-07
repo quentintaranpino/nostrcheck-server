@@ -69,7 +69,8 @@ let columns = 0;
 let actions = 0;
 
 for (const section of dashboardSections) {
-	if (!tables.some(table => table && table.slug == section.slug)) problems.push(`section ${section.slug} has no table`);
+	// The moderation queue is the one section that is not a table.
+	if (section.slug != 'moderation' && !tables.some(table => table && table.slug == section.slug)) problems.push(`section ${section.slug} has no table`);
 }
 
 for (const old of legacyTables) {
@@ -173,10 +174,39 @@ for (const section of dashboardSections) {
 }
 if (dashboardSectionMetrics('relay', every, 90).length < metrics.filter(metric => metric.source.from == 'relay').length) problems.push('the relay section does not show every relay figure');
 
+// The moderation queue (islands/moderation) against the gallery and the viewer it replaces:
+// the same buckets, the same endpoints, the same keys, the same things to do to a selection.
+const read = (file) => readFileSync(path.join(root, file), 'utf8');
+const oldGallery = read('src/pages/components/moderation-gallery.ejs');
+const oldViewer = read('src/pages/static/js/modal.js');
+const queue = read('src/client/islands/moderation/Queue.tsx');
+const viewer = read('src/client/islands/moderation/Viewer.tsx');
+const tile = read('src/client/islands/moderation/Tile.tsx');
+const select = (id) => [...(new RegExp(`<select id="${id}"[^>]*>([^]*?)</select>`).exec(oldGallery)?.[1] || '').matchAll(/<option value="([^"]*)"/g)].map(match => match[1]);
+const statuses = select('moderationGallery-status');
+if (statuses.length == 0) problems.push('moderation: the buckets of the old gallery could not be read');
+for (const status of statuses) if (!queue.includes(`['${status}', `)) problems.push(`moderation: the bucket "${status}" is gone`);
+for (const lens of select('moderationGallery-mimetype')) if (!queue.includes(`['${lens}', `)) problems.push(`moderation: the type lens "${lens}" is gone`);
+for (const size of select('moderationGallery-size')) if (!queue.includes(`<option value="${size}">`)) problems.push(`moderation: the tile size ${size} is gone`);
+for (const speed of select('moderationGallery-speed')) if (!queue.includes(`'${speed}'`)) problems.push(`moderation: the speed ${speed} is gone`);
+const oldEndpoints = new Set([...oldGallery.matchAll(/\/api\/v2\/admin\/(\w+)/g)].map(match => match[1]));
+for (const endpoint of oldEndpoints) if (!queue.includes(`/${endpoint}`)) problems.push(`moderation: /admin/${endpoint} is not called any more`);
+const oldBulk = [...oldGallery.matchAll(/id="moderationGallery-bulk-([a-z]+)"[^>]*>(?:<i [^>]*><\/i>)?([^<]*)</g)].filter(match => match[1] != 'close').map(match => match[2].trim());
+const bulkNow = queue.slice(queue.indexOf('nc-mod-bulk'), queue.indexOf('nc-dt-notice'));
+const renamed = { 'Recategorize': 'Change category' };
+for (const label of oldBulk) if (!bulkNow.includes(`>${renamed[label] || label}<`)) problems.push(`moderation: the selection lost "${label}"`);
+const oldTile = [...oldGallery.matchAll(/\{ kind: '(\w+)'/g)].map(match => match[1]);
+for (const kind of oldTile) if (!tile.includes(`act('${kind == 'zoom' ? 'open' : kind}')`)) problems.push(`moderation: a card lost its "${kind}" button`);
+const oldKeys = [...oldViewer.matchAll(/e\.(?:key|code) === '(\w+)'/g)].map(match => match[1]).filter(key => key.length > 1 || key == key.toLowerCase());
+if (oldKeys.length < 7) problems.push('moderation: the keys of the old viewer could not be read');
+for (const key of oldKeys) if (!viewer.includes(`'${key}'`)) problems.push(`moderation: the viewer lost the key ${key}`);
+const oldStores = [...oldGallery.matchAll(/const store\w+ = '(\w+)'/g)].map(match => match[1]);
+for (const name of oldStores) if (!queue.includes(`'${name}'`)) problems.push(`moderation: the preference ${name} is not read any more`);
+
 for (const note of notes) console.log(`  note  ${note}`);
 if (problems.length > 0) {
 	console.error(`check-dashboard - ${problems.length} problems:`);
 	for (const problem of problems) console.error(`  ${problem}`);
 	process.exit(1);
 }
-console.log(`check-dashboard - ${legacyTables.length} tables, ${columns} columns, ${actions} actions, ${legacyCharts.length} charts and ${legacyCards.length} cards of the old dashboard are in the new one`);
+console.log(`check-dashboard - ${legacyTables.length} tables, ${columns} columns, ${actions} actions, ${legacyCharts.length} charts and ${legacyCards.length} cards of the old dashboard are in the new one; moderation keeps ${statuses.length} buckets, ${oldEndpoints.size} endpoints, ${oldBulk.length} selection actions, ${oldTile.length} card buttons and ${oldKeys.length} keys`);

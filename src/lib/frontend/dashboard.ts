@@ -116,6 +116,8 @@ const dashboardSections: DashSection[] = [
 	{ slug: "files", label: "Files", group: "Media", module: "media" },
 	{ slug: "filetypes", label: "File types", group: "Media", module: "media" },
 	{ slug: "reports", label: "Reports", group: "Media", module: "media" },
+	// Not a table: the queue of files to review, drawn by the "moderation" island.
+	{ slug: "moderation", label: "Moderation", group: "Media", module: "media" },
 	{ slug: "payments", label: "Transactions", group: "Payments", module: "payments" },
 	{ slug: "security", label: "IP addresses", group: "Safety", module: "security" },
 	{ slug: "banned", label: "Banned", group: "Safety", module: "security" },
@@ -437,10 +439,11 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @param context - Active modules of the host.
  * @param memoryDays - relay.memoryDays.
  * @param version - Version of the server, shown on the overview.
- * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart.
+ * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number, version: string): Record<string, unknown> => {
 	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays), trends: dashboardTrends(context), version };
+	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
 };
 
@@ -465,10 +468,6 @@ const dashboardNav = (current: string, modules: string[]): AdminNavGroup[] => {
 		}
 		group.items.push({ slug: section.slug, label: section.label, group: section.group, href: `/dashboard/${section.slug}`, current: section.slug == current, off: false });
 	}
-
-	// The moderation queue is rebuilt in its own phase: until then it is the old one.
-	const media = groups.find(g => g.label == "Media");
-	if (media) media.items.push({ slug: "legacy", label: "Moderation", group: "Media", href: "/dashboard/legacy", current: false, off: false, note: "old page" });
 
 	return groups;
 };
