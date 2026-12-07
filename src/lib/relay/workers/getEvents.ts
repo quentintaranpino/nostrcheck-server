@@ -34,10 +34,14 @@ const initWorker = async (): Promise<void> => {
 };
 
 // Event header layout in a chunk (see encodeEvent): created_at, index, contentSize and kind
-// (4 bytes each), then pubkey (32), sig (64) and id (32).
+// (4 bytes each), then pubkey (32), sig (64) and id (32). The size of the tags (4 bytes)
+// and the tags as JSON follow.
 const HEADER_KIND_OFFSET = 12;
 const HEADER_PUBKEY_OFFSET = 16;
 const HEADER_ID_OFFSET = 112;
+const HEADER_SIZE = 144;
+// Above this many values a tag filter is left to matchFilter alone.
+const TAG_NEEDLES_MAX = 32;
 
 type HexKeys = Map<number, Uint8Array[]>;
 
@@ -45,6 +49,7 @@ interface HeaderFilter {
   kinds: Set<number> | null;
   authors: HexKeys | null;
   ids: HexKeys | null;
+  tags: Buffer[][] | null;
 }
 
 interface HeaderMatches {
@@ -74,7 +79,32 @@ const buildHexKeys = (values: string[]): HexKeys => {
 };
 
 /**
- * Prepares the part of a filter that the event headers can answer: kinds, authors and ids.
+ * Byte sequences that the stored tags of an event must contain to match the tag filters
+ * (#e, #p, #t...). Tags are stored as JSON.stringify(event.tags), so a tag ["p", value]
+ * is always written as the text `["p","value"` followed by its closing bracket or more items.
+ * It only rules events out: the ones it keeps still go through matchFilter.
+ *
+ * @param filter - Filter object.
+ * @returns One list of sequences per tag filter (any of them is enough), or null when
+ * there is nothing safe to look for.
+ */
+const buildTagNeedles = (filter: Filter): Buffer[][] | null => {
+  const groups: Buffer[][] = [];
+  let total = 0;
+  for (const [key, values] of Object.entries(filter)) {
+    if (key[0] != "#" || !values) continue;
+    if (!Array.isArray(values) || values.some(value => typeof value != "string")) return null;
+    total += values.length;
+    if (total > TAG_NEEDLES_MAX) return null;
+    const name = key.slice(1);
+    groups.push(values.map(value => Buffer.from(JSON.stringify([name, value]).slice(0, -1), "utf8")));
+  }
+  return groups.length > 0 ? groups : null;
+};
+
+/**
+ * Prepares the part of a filter that can be answered without decoding the event: kinds,
+ * authors and ids from the header, and tag values from the raw tags.
  *
  * @param filter - Filter object.
  * @returns The header filter, with null for the fields the filter doesn't restrict.
@@ -84,6 +114,7 @@ const buildHeaderFilter = (filter: Filter): HeaderFilter => {
     kinds: filter.kinds ? new Set(filter.kinds) : null,
     authors: filter.authors && filter.authors.length > 0 ? buildHexKeys(filter.authors) : null,
     ids: filter.ids && filter.ids.length > 0 ? buildHexKeys(filter.ids) : null,
+    tags: buildTagNeedles(filter),
   };
 };
 
@@ -102,9 +133,11 @@ const hasHexKey = (keys: HexKeys, view: DataView, bytes: Uint8Array, offset: num
  * Finds the events of a chunk whose header matches the filter, reading the shared buffer
  * in place. The headers used to come decoded from Redis, about 7 MB of JSON per chunk to
  * fetch and parse on every read, which alone used up the time a REQ is given.
+ * Tag filters are checked on the raw tags too: decoding every event of the range to look
+ * at its tags took longer than a REQ is given, so #p, #e and #t never got past a few weeks.
  *
  * @param chunk - SharedChunk object.
- * @param headerFilter - Kinds, authors and ids to match.
+ * @param headerFilter - Kinds, authors, ids and tag values to match.
  * @param since - Oldest created_at to keep.
  * @param until - Newest created_at to keep.
  * @returns The offset and created_at of every match, in chunk order.
@@ -119,7 +152,8 @@ const scanChunkHeaders = (
   const times: number[] = [];
   const view = new DataView(chunk.buffer);
   const bytes = new Uint8Array(chunk.buffer);
-  const { kinds, authors, ids } = headerFilter;
+  const { kinds, authors, ids, tags } = headerFilter;
+  const raw = tags ? Buffer.from(chunk.buffer) : null;
 
   for (let i = 0; i < chunk.indexMap.length; i++) {
     const offset = chunk.indexMap[i];
@@ -128,6 +162,11 @@ const scanChunkHeaders = (
     if (kinds && !kinds.has(view.getInt32(offset + HEADER_KIND_OFFSET, true))) continue;
     if (authors && !hasHexKey(authors, view, bytes, offset + HEADER_PUBKEY_OFFSET)) continue;
     if (ids && !hasHexKey(ids, view, bytes, offset + HEADER_ID_OFFSET)) continue;
+    if (tags && raw) {
+      const tagsStart = offset + HEADER_SIZE + 4;
+      const stored = raw.subarray(tagsStart, tagsStart + view.getUint32(offset + HEADER_SIZE, true));
+      if (!tags.every(needles => needles.some(needle => stored.includes(needle)))) continue;
+    }
     offsets.push(offset);
     times.push(created_at);
   }
