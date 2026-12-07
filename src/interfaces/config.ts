@@ -328,6 +328,21 @@ const defaultConfig = {
 		"workers": 2,
 		"isolated": false,
 		"memoryDays": 90,
+		// Where relay events live: "mysql" (memory chunks + MySQL), "shadow" (the same, with
+		// LMDB written and compared next to it), "lmdb" or "lmdb-only".
+		"storage": "mysql",
+		"lmdb": {
+			"path": "data/relay-lmdb",
+			// Only used when the store is created.
+			"pageSize": 8192,
+			"maxCursors": 4096,
+			// Fraction of the REQs compared against LMDB in shadow mode.
+			"shadowSample": 0.01,
+			// Fraction of the REQ filters written to logs/relay-filters.ndjson (0 = off).
+			"filterSample": 0,
+			// Below this free space the store stops taking events.
+			"minFreeMB": 2048,
+		},
 		// Public WebSocket URL shown on the pages. Empty means wss://relay.<host>.
 		"url": "",
 	},

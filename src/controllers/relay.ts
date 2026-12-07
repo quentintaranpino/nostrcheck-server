@@ -29,6 +29,7 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
+import { initRelayStore, sampleReqFilters, shadowCompareReq, shadowPutEvents } from "../lib/relay/store/shadow.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import crypto from "crypto";
@@ -36,6 +37,8 @@ import crypto from "crypto";
 await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
+// LMDB store (relay.storage): written next to the current engine, nothing is served from it yet.
+initRelayStore();
 const authSessions: WeakMap<WebSocket, string> = new WeakMap();
 
 // NIP-04 / NIP-17: direct messages and gift wraps are only served to the parties of the
@@ -669,9 +672,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       return;
     }
     eventStore.pendingArchive.set(event.id, event);
+    shadowPutEvents([event], isIsolated ? event.tenantid : 0);
     await socketSafeSend(socket, ["OK", event.id, true, returnMessage]);
     return;
   }
+
+  // The LMDB store takes it as it is, before the content is compressed for the chunks.
+  shadowPutEvents([event], isIsolated ? event.tenantid : 0);
 
   // Save the event to memory
   event = await compressEvent(event);
@@ -1051,6 +1058,7 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
   if (type === "COUNT" && await handleCount(socket, subId, clientFilters)) return;
 
   try {
+   const servedStart = Date.now();
    // A discard is only the whole answer for filters by ids or authors.
    const memory: StoredEventsResult = memoryDiscard
      ? { events: [], more: false, complete: clientFilters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0)) }
@@ -1059,6 +1067,10 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    const tenantFilter = isIsolated ? socket.reqInfo.domainId : undefined;
    const withArchive = await addArchivedEvents(clientFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = addPendingEvents(clientFilters, withArchive, maxLimit, tenantFilter);
+   if (type === "REQ") {
+     sampleReqFilters(clientFilters);
+     shadowCompareReq(clientFilters, maxLimit, tenantFilter, stored, Date.now() - servedStart);
+   }
    const eventsList = stored.events.filter(event => canReadEvent(socket, event));
 
    // NIP-67 hint for the EOSE: "more" when a limit left matching events out, "finish" when
