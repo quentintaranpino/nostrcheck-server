@@ -140,8 +140,7 @@ const defaultConfig = {
 		"host": "127.0.0.1",
 		"user": "",
 		"password": "",
-		"database": "",
-		"droptables": false
+		"database": ""
 	},
 	"redis": {
 		"host": "127.0.0.1",
@@ -319,7 +318,6 @@ const defaultConfig = {
 			"restricted_writes": false,
 			"created_at_lower_limit": 94608000,
 			"created_at_upper_limit": 300,
-			"max_time_range": 5184000,
 		},
 		"language_tags": ["en", "es"],
 		"tags": [],
@@ -366,12 +364,6 @@ const defaultConfig = {
 							"noindex": false
 			},
 			"tools":     { 	"title": "{server.host} — Nostr tools",
-							"description": "",
-							"noindex": false
-			},
-			// Kept so existing installs don't lose the value; /converter now
-			// 301s to /tools.
-			"converter": { 	"title": "{server.host} — Converter",
 							"description": "",
 							"noindex": false
 			},
