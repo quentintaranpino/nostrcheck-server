@@ -73,6 +73,21 @@ const sendAuthChallenge = async (socket: ExtendedWebSocket): Promise<void> => {
   await socketSafeSend(socket, ["AUTH", socket.challenge]);
 };
 
+const RATE_LIMITED_PARSE_MAX = 8192;
+const rateLimitedReply = (data: WebSocket.RawData): unknown[] | null => {
+  try {
+    const text = Buffer.isBuffer(data) ? data : typeof data === "string" ? Buffer.from(data) : null;
+    if (!text || text.length > RATE_LIMITED_PARSE_MAX) return null;
+    const message = JSON.parse(text.toString("utf8"));
+    if (!Array.isArray(message) || typeof message[1] !== "string" && typeof message[1] !== "object") return null;
+    if ((message[0] == "REQ" || message[0] == "COUNT") && typeof message[1] === "string") return ["CLOSED", message[1], "rate-limited: too many messages"];
+    if (message[0] == "EVENT" && message[1] && typeof message[1].id === "string") return ["OK", message[1].id, false, "rate-limited: too many messages"];
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket.RawData, req: IncomingMessage) => {
 
   
@@ -84,7 +99,11 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
   const burst = Math.max(20, ratePerSec * 2);
   const { ok, overflows } = checkWSConnectionRate(`${socket.reqInfo.domain}:${socket.reqInfo.ip}`, ratePerSec, burst);
   if (!ok) {
-    await socketSafeSend(socket, ["NOTICE", "rate-limited: too many messages"]);
+    // NIP-01: a dropped REQ or COUNT gets its CLOSED and a dropped EVENT its OK false, or the
+    // client keeps waiting for an EOSE that never comes. Only small messages are looked at:
+    // parsing a flood of big ones is what the limit is there to avoid.
+    const dropped = rateLimitedReply(data);
+    await socketSafeSend(socket, dropped ?? ["NOTICE", "rate-limited: too many messages"]);
     if (overflows === 1 || overflows % 5 === 0) {
       socket.reqInfo = await isIpAllowed(req, maxMessageMinute); 
       if (socket.reqInfo.banned) {
@@ -911,8 +930,25 @@ const addPendingEvents = (filters: Filter[], stored: StoredEventsResult, maxLimi
 
   if (extra.length === 0) return { events, more, complete: complete && !more };
   const merged = collapseReplaceable([...extra, ...events].sort((a, b) => b.created_at - a.created_at));
-  if (merged.length > maxLimit) more = true;
-  return { events: merged.slice(0, maxLimit), more, complete: complete && !more };
+  // Memory already gave each filter its limit, so a pending event on top went over it
+  // (limit 20 answered 21). Every filter keeps its newest `limit`.
+  const kept = new Set<string>();
+  for (const filter of filters) {
+    const filterLimit = Math.min(filter.limit !== undefined ? filter.limit : maxLimit, maxLimit);
+    let taken = 0;
+    for (const e of merged) {
+      if (!matchFilter(filter, e)) continue;
+      if (taken >= filterLimit) {
+        more = true;
+        break;
+      }
+      taken++;
+      kept.add(e.id);
+    }
+  }
+  const limited = merged.filter(e => kept.has(e.id));
+  if (limited.length > maxLimit) more = true;
+  return { events: limited.slice(0, maxLimit), more, complete: complete && !more };
 };
 
 // Handle REQ or COUNT
