@@ -514,6 +514,14 @@ const getFileSize = (path:string, options:FileData) :number => {
 
 const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 	try{
+		// Without the bytes there is nothing to publish: a row marked success with no
+		// file behind it shows up in moderation and answers "not found".
+		const servedPath = filedata.no_transform == true ? filedata.conversionInputPath : filedata.conversionOutputPath;
+		if (!fs.existsSync(servedPath)) {
+			logger.error(`finalizeFileProcessing - Processed file is missing, upload failed: ${servedPath}`);
+			await dbUpdate('mediafiles', {'status': 'error'}, ['id'], [filedata.fileid]);
+			return false;
+		}
 		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'visibility':'1'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'active':'1'},['id'], [filedata.fileid]);
@@ -542,7 +550,13 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 			? filedata.originalmime
 			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
 		if (filedata.no_transform == false) await dbUpdate('mediafiles',{'mimetype': filedata.mimetype},['id'], [filedata.fileid]);
-		await saveFile(filedata, filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath );
+		if (!await saveFile(filedata, servedPath)) {
+			logger.error(`finalizeFileProcessing - Could not store the file, upload failed: ${filedata.filename}`);
+			await dbUpdate('mediafiles', {'active': '0', 'status': 'error'}, ['id'], [filedata.fileid]);
+			if (filedata.no_transform == false) await deleteLocalFile(filedata.conversionOutputPath);
+			await deleteLocalFile(filedata.conversionInputPath);
+			return false;
+		}
 
 		if (filedata.no_transform == false) { await deleteLocalFile(filedata.conversionOutputPath);}
 		await deleteLocalFile(filedata.conversionInputPath);
