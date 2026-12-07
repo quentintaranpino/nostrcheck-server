@@ -106,4 +106,20 @@ interface StoreQueryResult {
 	ms: number;
 }
 
-export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreQueryResult };
+interface StoreRecordsResult {
+	status: "success" | "error" | "unsupported";
+	message: string;
+	// id, created_at and pubkey of each match: what COUNT, its HLL and negentropy need.
+	records: { id: string, created_at: number, pubkey: string }[];
+	// More matches than the cap: the records are a part of them.
+	tooBig: boolean;
+	// False when the cap or the time budget cut the walk.
+	complete: boolean;
+	plan: string;
+	// True when no event had to be opened.
+	indexOnly: boolean;
+	scanned: number;
+	ms: number;
+}
+
+export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult };

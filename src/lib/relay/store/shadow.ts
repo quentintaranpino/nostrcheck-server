@@ -14,10 +14,10 @@ import { logger } from "../../logger.js";
 import { getConfig, getTenants, isModuleEnabled } from "../../config/core.js";
 import { registerGauge } from "../../diagnostics.js";
 import { MetadataEvent, StoredEventsResult } from "../../../interfaces/relay.js";
-import { RelayStorage, StoreEnv, StoreQueryOptions, StoreQueryResult } from "../../../interfaces/relaystore.js";
+import { RelayStorage, StoreEnv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { IMPORT_DONE_MARK, closeStore, getStoreCount, getStoreMark, openStore } from "./env.js";
 import { deleteStoredEvents, putEvents, sweepExpired } from "./write.js";
-import { FilterClass, compareAnswers, getReqClass, percentile } from "./compare.js";
+import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
 const STORAGE_MODES: RelayStorage[] = ["mysql", "shadow", "lmdb", "lmdb-only"];
 
@@ -44,7 +44,7 @@ interface ShadowStats {
 	storeMs: number[];
 }
 
-const stats: Map<FilterClass, ShadowStats> = new Map();
+const stats: Map<string, ShadowStats> = new Map();
 const counters = { puts: 0, putErrors: 0, refused: 0, deletes: 0, skippedBusy: 0, unexplained: 0, compared: 0 };
 let shadowRunning = 0;
 
@@ -238,7 +238,7 @@ const shadowDeleteEvents = (ids: string[]): void => {
 	});
 };
 
-const getStats = (reqClass: FilterClass): ShadowStats => {
+const getStats = (reqClass: string): ShadowStats => {
 	let entry = stats.get(reqClass);
 	if (!entry) {
 		entry = { compared: 0, equal: 0, explained: 0, unexplained: 0, failed: 0, servedMs: [], storeMs: [] };
@@ -335,6 +335,91 @@ const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number 
 	});
 };
 
+/**
+ * The records of a filter (COUNT, negentropy) from the LMDB store.
+ * @returns The store's answer, null when there is no store or the worker failed.
+ */
+const collectRelayStore = async (filter: Filter, maxRecords: number, options: StoreQueryOptions = {}): Promise<StoreRecordsResult | null> => {
+	if (store == null || queryPool == null) return null;
+	try {
+		const maxCursors = Number(getConfig(null, ["relay", "lmdb", "maxCursors"])) || undefined;
+		return await queryPool.exec("_collectStore", [store.path, JSON.parse(JSON.stringify(filter)), maxRecords, { maxCursors, ...options }]);
+	} catch (error) {
+		logger.error(`collectRelayStore - Error: ${error instanceof Error ? error.message : String(error)}`);
+		return null;
+	}
+};
+
+/**
+ * Shadow comparison of the record set behind a COUNT or a NEG-OPEN: the same sample and
+ * rules as shadowCompareReq, under the classes "records:...". Returns at once.
+ * @param filter - The client's filter.
+ * @param maxRecords - The cap it was collected with.
+ * @param tenantid - Tenant filter of an isolated tenant.
+ * @param servedIds - Ids the current engine collected, null when it stopped at the cap.
+ * @param servedMs - How long it took.
+ * @param getHidden - The hidden lists, for the store to leave the same out.
+ */
+const shadowCompareRecords = (filter: Filter, maxRecords: number, tenantid: number | undefined, servedIds: string[] | null, servedMs: number, getHidden?: () => StoreQueryOptions): void => {
+
+	if (store == null || queryPool == null) return;
+
+	const sample = Number(getConfig(null, ["relay", "lmdb", "shadowSample"])) || 0;
+	if (sample <= 0 || Math.random() >= sample) return;
+	if (!isImportDone()) return;
+
+	if (shadowRunning >= SHADOW_MAX_RUNNING) {
+		counters.skippedBusy++;
+		return;
+	}
+	shadowRunning++;
+
+	const reqClass = `records:${getFilterClass(filter)}`;
+	const hidden = getHidden ? getHidden() : {};
+
+	(async () => {
+		const entry = getStats(reqClass);
+		const result = await collectRelayStore(filter, maxRecords, { ...hidden, tenantid, budgetMs: SHADOW_BUDGET_MS });
+		if (result == null || result.status != "success") {
+			entry.failed++;
+			if (result != null) logger.warn(`shadowCompareRecords - The LMDB store did not answer (${result.status}: ${result.message}) | class ${reqClass} | filter ${JSON.stringify(filter).slice(0, 500)}`);
+			return;
+		}
+
+		entry.compared++;
+		counters.compared++;
+		pushLatency(entry.servedMs, servedMs);
+		pushLatency(entry.storeMs, result.ms);
+
+		if (servedIds == null && result.tooBig) {
+			entry.equal++;
+			return;
+		}
+		const served = new Set(servedIds ?? []);
+		const stored = new Set(result.records.map(record => record.id));
+		const missing = Array.from(served).filter(id => !stored.has(id));
+		const extra = Array.from(stored).filter(id => !served.has(id));
+		if (servedIds != null && !result.tooBig && missing.length == 0 && extra.length == 0) {
+			entry.equal++;
+			return;
+		}
+		const detail = `class ${reqClass} | plan ${result.plan}${result.indexOnly ? " (index only)" : ""} | served ${servedIds == null ? "too big" : served.size} in ${servedMs}ms, lmdb ${result.tooBig ? "too big" : stored.size} in ${result.ms}ms | missing ${missing.length} ${missing.slice(0, 5).join(",")} | extra ${extra.length} ${extra.slice(0, 5).join(",")} | filter ${JSON.stringify(filter).slice(0, 500)}`;
+		// The store ran out of time: nothing to conclude.
+		if (!result.complete && !result.tooBig) {
+			entry.explained++;
+			logger.debug(`shadowCompareRecords - Difference (store-incomplete) | ${detail}`);
+			return;
+		}
+		entry.unexplained++;
+		counters.unexplained++;
+		logger.warn(`shadowCompareRecords - Unexplained difference | ${detail}`);
+	})().catch(error => {
+		logger.error(`shadowCompareRecords - Error comparing: ${error}`);
+	}).finally(() => {
+		shadowRunning--;
+	});
+};
+
 const logShadowStats = (): void => {
 	for (const [reqClass, entry] of stats) {
 		if (entry.compared == 0 && entry.failed == 0) continue;
@@ -368,4 +453,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, queryRelayStore, shadowCompareReq, getShadowStats, sampleReqFilters };
+export { getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

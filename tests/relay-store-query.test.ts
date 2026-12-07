@@ -3,7 +3,7 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 import { MetadataEvent } from "../src/interfaces/relay.js";
 import { StoreEnv } from "../src/interfaces/relaystore.js";
 import { isAddressableKind, isReplaceableKind } from "../src/lib/relay/store/keys.js";
-import { getAuthorKinds, queryEvents } from "../src/lib/relay/store/query.js";
+import { collectRecords, getAuthorKinds, queryEvents } from "../src/lib/relay/store/query.js";
 import { putEvent, putEvents } from "../src/lib/relay/store/write.js";
 import { closeTempStores, createRandom, makeEvent, openTempStore, pick, randomHex } from "./relay-store-helpers.js";
 
@@ -136,6 +136,38 @@ describe("relay store queries against brute force", () => {
 			result.plans.forEach(plan => plans.add(plan));
 		}
 		expect(Array.from(plans).sort()).toEqual(["address", "authors", "authors+kinds", "ids", "kinds", "none", "tag:d", "tag:e", "tag:p", "tag:t", "time"].sort());
+	});
+
+	it("collects the records of any filter like brute force, without private kinds", () => {
+		const hiddenPubkeys = [pubkeys[0]];
+		const events = Array.from(live.values()).filter(event => event.kind != 1059);
+		let indexOnly = 0;
+		for (let i = 0; i < 1500; i++) {
+			const filter = randomFilter();
+			const tenantid = random() < 0.3 ? pick(random, [1, 5]) : undefined;
+			const hide = random() < 0.3;
+			const options = { tenantid, hiddenPubkeys: hide ? hiddenPubkeys : undefined, maxCursors: random() < 0.1 ? 1 : undefined };
+			const expected = events.filter(event => matchFilter(filter, event) && (tenantid == undefined || event.tenantid == tenantid) && !(hide && event.pubkey == pubkeys[0]));
+			const result = collectRecords(store, filter, 100000, options);
+			const context = JSON.stringify({ filter, options });
+			expect(result.status, context).toBe("success");
+			expect(result.complete, context).toBe(true);
+			expect(result.records.map(record => record.id).sort(), context).toEqual(expected.map(event => event.id).sort());
+			for (const record of result.records) {
+				const event = live.get(record.id)!;
+				if (record.pubkey != event.pubkey || record.created_at != event.created_at) throw new Error(`wrong record for ${record.id}`);
+			}
+			if (result.indexOnly) indexOnly++;
+
+			// The cap: a part of the records and the flag.
+			if (expected.length > 3) {
+				const capped = collectRecords(store, filter, 3, options);
+				expect(capped.tooBig, context).toBe(true);
+				expect(capped.records.length, context).toBe(3);
+			}
+		}
+		// Most filters never open an event.
+		expect(indexOnly).toBeGreaterThan(1000);
 	});
 
 	it("gives the same answer when the cursor cap forces a wider plan", () => {

@@ -10,10 +10,10 @@
 
 import { Event, Filter, matchFilter } from "nostr-tools";
 
-import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult } from "../../../interfaces/relaystore.js";
-import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
+import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
+import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
 import { getStoreScopes } from "./env.js";
-import { decodeIv, decodeRecordHeader, getRecordJson } from "./record.js";
+import { decodeIv, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
 
 const DEFAULT_MAX_CURSORS = 4096;
 const DEFAULT_BUDGET_MS = 4000;
@@ -38,6 +38,8 @@ interface StoreCursor {
 interface StorePlan {
 	name: string;
 	cursors: StoreCursor[];
+	// The tag filter the plan already guarantees, if any: its entries come from that tag.
+	tag?: string;
 }
 
 interface FilterRun {
@@ -197,7 +199,7 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 					entries.push(current.subarray(0, TS_SEQ_LENGTH));
 				}
 			}
-			return { name: "address", cursors: [listCursor(entries)] };
+			return { name: "address", cursors: [listCursor(entries)], tag: kinds.every(kind => isAddressableKind(kind)) ? "d" : undefined };
 		}
 	}
 
@@ -214,7 +216,7 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 	}
 	if (driving != null && driving.values.length <= ctx.maxCursors) {
 		const name = driving.name;
-		return { name: `tag:${name}`, cursors: driving.values.map(value => rangeCursor(store.tg, tgPrefix(name, value), since, until)) };
+		return { name: `tag:${name}`, cursors: driving.values.map(value => rangeCursor(store.tg, tgPrefix(name, value), since, until)), tag: name };
 	}
 
 	if (authors != null) {
@@ -358,6 +360,16 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 const compareRows = (a: { event: Event }, b: { event: Event }): number =>
 	b.event.created_at - a.event.created_at || (a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0);
 
+const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number): QueryContext => ({
+	store,
+	options,
+	now: options.now ?? Math.floor(started / 1000),
+	deadline: started + (options.budgetMs ?? DEFAULT_BUDGET_MS),
+	maxCursors: options.maxCursors ?? DEFAULT_MAX_CURSORS,
+	hiddenPubkeys: options.hiddenPubkeys && options.hiddenPubkeys.length > 0 ? new Set(options.hiddenPubkeys) : null,
+	hiddenIds: options.hiddenIds && options.hiddenIds.length > 0 ? new Set(options.hiddenIds) : null,
+});
+
 /**
  * Answers a REQ from the store.
  * @param store - The store (read-only is enough).
@@ -372,15 +384,7 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 
 	const started = Date.now();
 	const result: StoreQueryResult = { status: "success", message: "", events: [], more: false, complete: true, plans: [], scanned: 0, ms: 0 };
-	const ctx: QueryContext = {
-		store,
-		options,
-		now: options.now ?? Math.floor(started / 1000),
-		deadline: started + (options.budgetMs ?? DEFAULT_BUDGET_MS),
-		maxCursors: options.maxCursors ?? DEFAULT_MAX_CURSORS,
-		hiddenPubkeys: options.hiddenPubkeys && options.hiddenPubkeys.length > 0 ? new Set(options.hiddenPubkeys) : null,
-		hiddenIds: options.hiddenIds && options.hiddenIds.length > 0 ? new Set(options.hiddenIds) : null,
-	};
+	const ctx = getContext(store, options, started);
 
 	const merged = new Map<number, { event: Event, seq: number }>();
 
@@ -412,5 +416,101 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 	return result;
 };
 
-export { DEFAULT_MAX_CURSORS, DEFAULT_BUDGET_MS, getAuthorKinds, queryEvents };
+/**
+ * The id, created_at and pubkey of every event a filter matches, without a limit: what COUNT
+ * (NIP-45, with its HLL) and negentropy (NIP-77) work on. Read from the summaries of `ca`;
+ * the event itself is only opened when the filter has a tag the plan does not guarantee.
+ * Private kinds (4, 14, 1059), expired and hidden events are left out, as neither answer
+ * may tell that they exist.
+ * @param store - The store (read-only is enough).
+ * @param filter - One NIP-01 filter; its limit is ignored.
+ * @param maxRecords - Stops and reports `tooBig` past this many records.
+ * @param options - Tenant, time budget, cursor cap and the hidden lists.
+ * @returns The records in no particular order, `complete` false when the budget ran out.
+ */
+const collectRecords = (store: StoreEnv, filter: Filter, maxRecords: number, options: StoreQueryOptions = {}): StoreRecordsResult => {
+
+	const started = Date.now();
+	const result: StoreRecordsResult = { status: "success", message: "", records: [], tooBig: false, complete: true, plan: "none", indexOnly: true, scanned: 0, ms: 0 };
+	if (typeof filter.search == "string" && filter.search != "") return { ...result, status: "unsupported", message: "search", complete: false };
+
+	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
+	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
+	if (since > until) return result;
+
+	const ctx = getContext(store, options, started);
+	let plan: StorePlan | null = null;
+	try {
+		plan = planFilter(ctx, filter, since, until);
+		result.plan = plan.name;
+		const guaranteed = plan.tag;
+		result.indexOnly = !Object.keys(filter).some(key => key.startsWith("#") && key != `#${guaranteed}`);
+
+		const kinds = uniqueKinds(filter);
+		const kindSet = kinds != null ? new Set(kinds) : null;
+		const authorSet = Array.isArray(filter.authors) ? new Set(filter.authors) : null;
+		const idSet = Array.isArray(filter.ids) ? new Set(filter.ids) : null;
+		const seen = new Set<number>();
+
+		// No merge needed: the order does not matter, so each cursor is walked to its end.
+		for (const cursor of plan.cursors) {
+			while (cursor.key != null) {
+				if (result.scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline) {
+					result.complete = false;
+					break;
+				}
+				const key = cursor.key;
+				const ts = key.readUInt32BE(key.length - TS_SEQ_LENGTH);
+				const seq = key.readUIntBE(key.length - 6, 6);
+				const iv: StoreIv | null = cursor.value != null ? decodeIv(cursor.value) : null;
+				cursor.advance();
+
+				if (seen.has(seq)) continue;
+				seen.add(seq);
+				result.scanned++;
+
+				if (iv != null) {
+					if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
+					if (kindSet != null && !kindSet.has(iv.kind)) continue;
+					if (PRIVATE_KINDS.has(iv.kind)) continue;
+				}
+
+				const value = store.ca.get(caKey(ts, seq));
+				if (value == undefined) continue;
+				const summary = decodeSummary(value);
+				if (options.tenantid != undefined && summary.tenantid != options.tenantid) continue;
+				if (kindSet != null && !kindSet.has(summary.kind)) continue;
+				if (PRIVATE_KINDS.has(summary.kind)) continue;
+				if (summary.expiration != 0 && summary.expiration < ctx.now) continue;
+				if (authorSet != null && !authorSet.has(summary.pubkey)) continue;
+				if (idSet != null && !idSet.has(summary.id)) continue;
+				if (ctx.hiddenPubkeys != null && ctx.hiddenPubkeys.has(summary.pubkey)) continue;
+				if (ctx.hiddenIds != null && ctx.hiddenIds.has(summary.id)) continue;
+
+				if (!result.indexOnly) {
+					const record = store.ev.get(seqKey(seq));
+					if (record == undefined) continue;
+					if (!matchFilter(filter, JSON.parse(getRecordJson(record)) as Event)) continue;
+				}
+
+				if (result.records.length >= maxRecords) {
+					result.tooBig = true;
+					result.complete = false;
+					break;
+				}
+				result.records.push({ id: summary.id, created_at: ts, pubkey: summary.pubkey });
+			}
+			if (!result.complete) break;
+		}
+	} catch (error) {
+		return { ...result, status: "error", message: `${error}`, records: [], complete: false, ms: Date.now() - started };
+	} finally {
+		if (plan != null) for (const cursor of plan.cursors) cursor.close();
+	}
+
+	result.ms = Date.now() - started;
+	return result;
+};
+
+export { DEFAULT_MAX_CURSORS, DEFAULT_BUDGET_MS, getAuthorKinds, queryEvents, collectRecords };
 export type { StoreCursor, StorePlan };

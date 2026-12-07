@@ -1,9 +1,9 @@
 import { Filter } from "nostr-tools";
 import workerpool from "workerpool";
 
-import { StoreQueryOptions, StoreQueryResult } from "../../../interfaces/relaystore.js";
+import { StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { openStore } from "../store/env.js";
-import { queryEvents } from "../store/query.js";
+import { collectRecords, queryEvents } from "../store/query.js";
 
 /**
  * Answers a REQ from the LMDB store. The worker opens the environment read-only the first
@@ -21,6 +21,21 @@ const _queryStore = (path: string, filters: Filter[], maxLimit: number, options:
 	return queryEvents(opened.store, filters, maxLimit, options);
 };
 
-workerpool.worker({ _queryStore: _queryStore });
+/**
+ * The records of a filter for COUNT and negentropy, from the LMDB store.
+ * @param path - Directory of the environment.
+ * @param filter - One NIP-01 filter.
+ * @param maxRecords - Cap of records.
+ * @param options - Tenant, time budget and the hidden lists.
+ */
+const _collectStore = (path: string, filter: Filter, maxRecords: number, options: StoreQueryOptions): StoreRecordsResult => {
+	const opened = openStore(path, { readOnly: true });
+	if (opened.store == null) {
+		return { status: "error", message: opened.message, records: [], tooBig: false, complete: false, plan: "none", indexOnly: false, scanned: 0, ms: 0 };
+	}
+	return collectRecords(opened.store, filter, maxRecords, options);
+};
 
-export { _queryStore };
+workerpool.worker({ _queryStore: _queryStore, _collectStore: _collectStore });
+
+export { _queryStore, _collectStore };
