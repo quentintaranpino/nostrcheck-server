@@ -1,6 +1,6 @@
 import LZString from "lz-string";
 import WebSocket from "ws";
-import { Event, Filter } from "nostr-tools";
+import { Filter } from "nostr-tools";
 import { NIP01_event, NIP01_Filter } from "../../interfaces/nostr.js";
 import { getTextLanguage } from "../language.js";
 import { EventIndex, MetadataEvent, RelayEvents, SharedChunk } from "../../interfaces/relay.js";
@@ -386,63 +386,6 @@ export const encodeEvent = async (
 
   return offset;
 };
-
-
-/**
- * Binary search for the index of the first element in indexMap that is less than the target.
- * @param indexMap - The index map containing offsets.
- * @param target - The target timestamp.
- * @param view - DataView of the shared buffer.
- * @param strict - If true, uses a strict comparison.
- * @returns The index in the indexMap.
- */
-const binarySearchDescendingIndexMap = (
-  indexMap: Uint32Array,
-  target: number,
-  view: DataView,
-  strict = false
-): number => {
-  let low = 0;
-  let high = indexMap.length;
-
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    const offset = indexMap[mid];
-    const created_at = view.getInt32(offset, true);
-
-    if (strict ? created_at >= target : created_at > target) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-};
-
-/**
- * Returns the index where an event should be inserted in a sorted array.
- * 
- * This function performs a binary search on a sorted array of events and returns the index
- * at which a new event should be inserted to maintain the order of the array.
- * using the `created_at` timestamp as the sorting criterion.
- * 
- * @param {Event[]} arr - The sorted array of events.
- * @param {number} target - The timestamp to compare against.
- * @returns {number}
-*/
-const binarySearchCreatedAt = (arr: Event[], target: number): number => {
-  let low = 0;
-  let high = arr.length;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (arr[mid].created_at < target) {
-      high = mid;
-    } else {
-      low = mid + 1;
-    }
-  }
-  return low;
-}
 
 const expandBuffer = (oldBuffer: SharedArrayBuffer, newSize: number): SharedArrayBuffer => {
   const newBuffer = new SharedArrayBuffer(newSize);
@@ -851,8 +794,6 @@ export {  compressEvent,
           parseEventMetadata, 
           parseSearchTokens, 
           fillEventMetadata, 
-          binarySearchDescendingIndexMap,
-          binarySearchCreatedAt, 
           encodeChunk,
           decodeChunk, 
           updateChunk,

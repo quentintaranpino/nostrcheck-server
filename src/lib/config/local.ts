@@ -1,8 +1,7 @@
 import config from "config";
 import fs from "fs";
 import { exit } from "process";
-import { Application } from "express";
-import { Module, Modules } from "../../interfaces/config.js";
+import { Modules } from "../../interfaces/config.js";
 import { localPath } from "../../interfaces/config.js";
 
 const syncDefaultConfigValues = async (defaultConf : Record<string,any>, localConf: string) : Promise<boolean> => {

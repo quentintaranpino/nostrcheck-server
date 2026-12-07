@@ -18,10 +18,6 @@ const countLeadingZeroes = (hex: string): number => {
     return count;
 };
 
-const validatePow = (hash: string, difficulty: number): boolean => {
-    return countLeadingZeroes(hash) >= difficulty;
-}
-
 /**
  * Checks an event against the difficulty the relay asks for. The id needs at least
  * minDifficulty leading zero bits; the target committed in the nonce tag is optional, but
@@ -47,4 +43,4 @@ const checkPow = (id: string, tags: string[][], minDifficulty: number): string =
     return "";
 };
 
-export { validatePow, countLeadingZeroes, checkPow };
+export { countLeadingZeroes, checkPow };

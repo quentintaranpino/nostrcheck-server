@@ -9,7 +9,7 @@ import { getIpRowId, isIpAllowed } from "../lib/security/ips.js";
 import { isModuleEnabled, getConfig } from "../lib/config/core.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { banEntity, unbanEntity } from "../lib/security/banned.js";
-import { dbInsert, dbMultiSelect } from "../lib/database/core.js";
+import { dbMultiSelect } from "../lib/database/core.js";
 import { setRelayEventBan, setRelayPubkeyBan } from "../lib/relay/bans.js";
 import { eventStore } from "../interfaces/relay.js";
 import { storeEvents } from "../lib/relay/database.js";

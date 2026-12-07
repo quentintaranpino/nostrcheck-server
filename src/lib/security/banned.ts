@@ -1,5 +1,3 @@
-import fs from "fs";
-
 import { ResultMessagev2 } from "../../interfaces/server.js";
 import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";

@@ -16,22 +16,11 @@ const loadTenantConfig = async (domainId: string): Promise<any> => {
   }
 };
 
-const updateTenantConfig = async (domainId: string, config: any): Promise<boolean> => {
-  try {
-    const configJson = JSON.stringify(config);
-    const { dbUpsert } = await import("../database/core.js");
-    const result = await dbUpsert("tenantconfig", { domainid: domainId, config: configJson }, ["domainid"]);
-    return result > 0;
-  } catch (error) {
-    console.error("Error updating tenant config for domainId", domainId, error);
-    return false;
-  }
-};
 const loadTenants = async (): Promise<void> => {
       const { dbMultiSelect } = await import("../database/core.js");
       const domainRows = await dbMultiSelect(["id", "domain"], "domains", "active = ?", ["1"], false);
       for (const row of domainRows) {
-        const tenantConfig = await loadTenantConfig(row.id);5
+        const tenantConfig = await loadTenantConfig(row.id);
         configStore.tenants[row.id] = tenantConfig ?? {};
         configStore.domainMap.idToDomain[row.id] = row.domain;
         configStore.domainMap.domainToId[row.domain] = row.id;
@@ -51,4 +40,4 @@ const getPublicTenantConfig = async (domain: string): Promise<TenantInfo | null>
   return tenantInfo;
 };
 
-export { updateTenantConfig, loadTenants, getPublicTenantConfig };
+export { loadTenants, getPublicTenantConfig };

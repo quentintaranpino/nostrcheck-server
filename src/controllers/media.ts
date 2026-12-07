@@ -27,7 +27,6 @@ import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
 import { getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
-import { loadCdnPage } from "./frontend.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
@@ -1975,157 +1974,6 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 };
 
-const getMediaTagsbyID = async (req: Request, res: Response): Promise<Response> => {
-
-	// Check if the request IP is allowed
-	const reqInfo = await isIpAllowed(req);
-	if (reqInfo.banned == true) {
-		logger.debug(`getMediaTagsbyID - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
-		res.setHeader("X-Reason", reqInfo.comments);
-		return res.status(403).send({"status": "error", "message": reqInfo.comments});
-	}
-
-	// Check if current module is enabled
-	if (!isModuleEnabled("media", req.hostname)) {
-        logger.debug(`getMediaTagsbyID - Attempt to access a non-active module: media | IP:`, reqInfo.ip);
-		res.setHeader("X-Reason", "Module is not enabled");
-		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
-	}
-
-	// Get available tags for a specific media file
-	logger.debug(`getMediaTagsbyID - Request from:`, reqInfo.ip);
-
-	// Check if authorization header is valid
-	const eventHeader = await parseAuthHeader(req, "getMediaStatusbyID", false, false, false);
-	if (eventHeader.status !== "success") {
-		const result : ResultMessagev2 = {
-			status: MediaStatus[1],
-			message: eventHeader.message
-		}
-		res.setHeader("X-Reason", eventHeader.message);
-		return res.status(401).send(result);
-	}
-
-	//Query database for media tags
-    const fileId = req.params.fileId;
-    const userPubkey = eventHeader.pubkey;
-    const serverPubkey = getConfig(req.hostname, ["server", "pubkey"]);
-
-    // Try with user pubkey
-    const rows = await dbMultiSelect(
-        ["tag"],
-        "mediatags INNER JOIN mediafiles ON mediatags.fileid = mediafiles.id",
-        "fileid = ? AND pubkey = ?",
-        [fileId, userPubkey],
-        false
-    );
-
-    if (rows.length > 0) {
-        logger.debug("RES -> Media tag list", "|", reqInfo.ip);
-        return res.status(200).send(rows);
-    }
-
-    // If not found, try with public server pubkey
-    logger.debug(`getMediaTagsbyID - Media tag list not found, trying with public server pubkey`, "|", reqInfo.ip);
-    const publicRows = await dbMultiSelect(
-        ["tag"],
-        "mediatags INNER JOIN mediafiles ON mediatags.fileid = mediafiles.id",
-        "fileid = ? AND pubkey = ?",
-        [fileId, serverPubkey],
-        false
-    );
-
-    if (publicRows.length > 0) {
-        logger.debug(`getMediaTagsbyID - Media tag list found successfully, lenght: ${publicRows.length}`, "|", reqInfo.ip);
-        return res.status(200).send(publicRows);
-    }
-
-    logger.warn(`getMediaTagsbyID - Empty media tag list`, "|", reqInfo.ip);
-	res.setHeader("X-Reason", "No media tags found");
-    return res.status(404).send({ "media tags": "No media tags found" });
-
-};
-
-const getMediabyTags = async (req: Request, res: Response): Promise<Response> => {
-
-	// Check if the request IP is allowed
-	const reqInfo = await isIpAllowed(req);
-	if (reqInfo.banned == true) {
-		logger.debug(`getMediabyTags - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
-		res.setHeader("X-Reason", reqInfo.comments);
-		return res.status(403).send({"status": "error", "message": reqInfo.comments});
-	}
-
-	// Check if current module is enabled
-	if (!isModuleEnabled("media", req.hostname)) {
-        logger.debug(`getMediabyTags - Attempt to access a non-active module: media | IP:`, reqInfo.ip);
-		res.setHeader("X-Reason", "Module is not enabled");
-		res.status(403).send({"status": "error", "message": "Module is not enabled"});
-	}
-
-	//Get media files by defined tags
-	logger.debug(`getMediabyTags - Request from:`, reqInfo.ip);
-
-	// Check if authorization header is valid
-	const eventHeader = await parseAuthHeader(req, "getMediabyTags", false, false, false);
-	if (eventHeader.status !== "success") {
-		res.setHeader("X-Reason", eventHeader.message);
-		return res.status(401).send({"result": eventHeader.status, "description" : eventHeader.message});
-	}
-
-	logger.debug(`getMediabyTags - Tags requested: ${req.params.tag}`, "|", reqInfo.ip);
-
-	//Check database for media files by tags
-	const fileTag = req.params.tag;
-	const userPubkey = eventHeader.pubkey;
-	const serverPubkey = getConfig(req.hostname, ["server", "pubkey"]);
-
-	// Try with user pubkey
-	const rows = await dbMultiSelect(
-		["mediafiles.id", "mediafiles.filename", "mediafiles.pubkey", "mediafiles.status"],
-		"mediatags INNER JOIN mediafiles ON mediatags.fileid = mediafiles.id",
-		"tag = ? AND mediafiles.pubkey = ?",
-		[fileTag, userPubkey],
-		false
-	);
-
-	if (rows.length > 0) {
-		logger.debug(`getMediabyTags - Media files for specified tag found, lenght: ${rows.length}`, "|", reqInfo.ip);
-		const result = {
-			result: true,
-			description: "Media files found",
-			mediafiles: rows,
-		};
-		return res.status(200).send(result);
-	}
-
-	// If not found, try with public server pubkey
-	logger.debug(`getMediabyTags - Media files for specified tag not found, trying with public server pubkey`, "|", reqInfo.ip);
-	const publicRows = await dbMultiSelect(
-		["mediafiles.id", "mediafiles.filename", "mediafiles.pubkey", "mediafiles.status"],
-		"mediatags INNER JOIN mediafiles ON mediatags.fileid = mediafiles.id",
-		"tag = ? AND mediafiles.pubkey = ?",
-		[fileTag, serverPubkey],
-		false
-	);
-
-	if (publicRows.length > 0) {
-		logger.debug(`getMediabyTags - Media files for specified tag found successfully, lenght: ${publicRows.length}`, "|", reqInfo.ip);
-		const result = {
-			result: true,
-			description: "Media files found",
-			mediafiles: publicRows,
-		};
-		return res.status(200).send(result);
-	}
-
-	logger.warn(`getMediabyTags - No media files found for specified tag`, "|", reqInfo.ip);
-	res.setHeader("X-Reason", "No media files found");
-	return res.status(404).send({ "media files": "No media files found" });
-
-
-};
-
 const updateMediaVisibility = async (req: Request, res: Response, version: string): Promise<Response> => {
 
 	// Check if the request IP is allowed
@@ -2593,7 +2441,5 @@ export { uploadBlossom,
 		getMediabyURL,
 		deleteMedia,
 		updateMediaVisibility,
-		getMediaTagsbyID,
-		getMediabyTags,
 		headUpload,
 		reportBlob };
