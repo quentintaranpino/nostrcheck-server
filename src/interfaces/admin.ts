@@ -89,10 +89,10 @@ const mediaModerationSelectFields: string[] = [
     "mediafiles.visibility",
     "mediafiles.nsfw",
     "DATE_FORMAT(mediafiles.date, '%Y-%m-%d %H:%i') as date",
-    "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1') THEN 1 ELSE 0 END as banned",
+    "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1') THEN 1 ELSE 0 END as banned",
     "(SELECT registered.username FROM registered WHERE registered.hex = mediafiles.pubkey LIMIT 1) as username",
     // The category of the active ban, so a banned tile can say why.
-    "(SELECT banned.category FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1' LIMIT 1) as bancategory",
+    "(SELECT banned.category FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' LIMIT 1) as bancategory",
 ];
 
 // Why a ban exists, as a closed set instead of free text. Ordered by how often
@@ -318,7 +318,7 @@ const moduleDataWhereFields: { [key: string]: [string] } = {
 
 const moduleDataSelectFields: { [key: string]: string } = {
     "nostraddress":     "registered.id, " + 
-                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = registered.id AND banned.origintable = 'registered' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(registered.id AS CHAR) AND banned.origintable = 'registered' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
                         "registered.checked, " + 
                         "registered.active, " +
                         "registered.allowed, " +
@@ -334,7 +334,7 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "DATE_FORMAT(registered.date, '%Y-%m-%d %H:%i') as date," + 
                         "registered.comments",
     "media":            "mediafiles.id, " +
-                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
                         "mediafiles.checked, " +
                         "mediafiles.active, " +
                         "mediafiles.visibility, " +
@@ -420,7 +420,7 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "DATE_FORMAT(invitations.inviteedate, '%Y-%m-%d %H:%i') as inviteedate, " +
                         "invitations.comments",
     "ips":              "ips.id, " +
-                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = ips.id AND banned.origintable = 'ips' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(ips.id AS CHAR) AND banned.origintable = 'ips' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
                         "ips.active, " +
                         "ips.checked, " +
                         "ips.ip, " +
@@ -432,7 +432,7 @@ const moduleDataSelectFields: { [key: string]: string } = {
     "relay":            "events.id, " +
                         "events.active, " +
                         "events.checked, " +
-                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = events.id AND banned.origintable = 'events' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
+                        "CASE WHEN EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(events.id AS CHAR) AND banned.origintable = 'events' and banned.active = '1') THEN 1 ELSE 0 END as banned, " +
                         "events.event_id, " +
                         "events.pubkey, " +
                         "events.kind, " +

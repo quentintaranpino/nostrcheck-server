@@ -15,6 +15,9 @@ import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, 
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
 import { registerGauge } from "../diagnostics.js";
 
+// Length of eventtags.tag_value; longer values go whole to eventtags.full_value.
+const TAG_VALUE_MAX = 512;
+
 /**
  * created_at below which events live only in the DB: now minus relay.memoryDays, or 0
  * (everything in memory) when memoryDays is 0.
@@ -224,7 +227,7 @@ const selectEventsDB = async (where: string, params: (string | number)[], limit:
     ),
     tagAgg AS (
       SELECT et.event_id,
-             JSON_ARRAYAGG(JSON_ARRAY(et.tag_name, et.tag_value, et.extra_values) ORDER BY et.position) AS tags
+             JSON_ARRAYAGG(JSON_ARRAY(et.tag_name, COALESCE(et.full_value, et.tag_value), et.extra_values) ORDER BY et.position) AS tags
       FROM eventtags et
       JOIN ev ON ev.event_id = et.event_id
       GROUP BY et.event_id
@@ -822,21 +825,25 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
     }
   
     // Store tags
-    const allTagValues: [string, string, string, number, string | null, number][] = [];
+    const allTagValues: [string, string, string, number, string | null, number, string | null][] = [];
     eventsToStore.forEach(e => {
       if (e.tags && e.tags.length > 0) {
         e.tags.forEach((tag: string[], index: number) => {
           const tagName = tag[0];
           const tagValue = tag[1] || "";
           const extraValues = tag.length > 2 ? JSON.stringify(tag.slice(2)) : null;
-          allTagValues.push([e.id, tagName, tagValue, index, extraValues, e.created_at]);
+          // tag_value is varchar(TAG_VALUE_MAX) and MySQL cut longer values silently. The column
+          // counts characters, not UTF-16 units, so the cut goes by code point.
+          const chars = tagValue.length > TAG_VALUE_MAX ? Array.from(tagValue) : null;
+          const longValue = chars != null && chars.length > TAG_VALUE_MAX;
+          allTagValues.push([e.id, tagName, longValue ? chars.slice(0, TAG_VALUE_MAX).join("") : tagValue, index, extraValues, e.created_at, longValue ? tagValue : null]);
         });
       }
     });
   
     if (allTagValues.length > 0) {
       // created_at is copied to every tag row: idx_tag_created reads the newest events of a tag from it.
-      const tagColumns = ["event_id", "tag_name", "tag_value", "position", "extra_values", "created_at"];
+      const tagColumns = ["event_id", "tag_name", "tag_value", "position", "extra_values", "created_at", "full_value"];
       const insertedTagRows = await dbBulkInsert("eventtags", tagColumns, allTagValues);
       if (insertedTagRows !== allTagValues.length) {
         logger.error(`storeEvents - Failed to insert all event tags. Expected: ${allTagValues.length}, Inserted: ${insertedTagRows}`);

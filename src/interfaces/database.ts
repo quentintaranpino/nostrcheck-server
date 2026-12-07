@@ -577,6 +577,7 @@ interface EventTagsTableStructure extends RowDataPacket {
 	position: string;
 	extra_values: string;
 	created_at: string;
+	full_value: string;
 }
 
 const eventTagsTableFields: EventTagsTableStructure = {
@@ -591,6 +592,10 @@ const eventTagsTableFields: EventTagsTableStructure = {
 	// column existed until the backfill (lib/relay/tagbackfill.ts) reaches them, and for good
 	// on tag rows whose event is gone.
 	created_at: "BIGINT",
+	// The whole value when it doesn't fit in tag_value (zap receipts carry the zap request in
+	// a tag). tag_value keeps the first TAG_VALUE_MAX characters for the indexes. Without it the
+	// event was rebuilt with the tag cut and its signature no longer matched.
+	full_value: "MEDIUMTEXT",
 	// idx_event_id and idx_eventtags_event_id were dropped: idx_event_group starts with event_id
 	// and covers both. idx_tag_name_value (tag_name, tag_value(100)) is the start of
 	// idx_tag_created and goes away once that one is built (see _dropIndexes). A UNIQUE (event_id, position) isn't created here because installs that

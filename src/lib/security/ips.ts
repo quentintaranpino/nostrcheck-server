@@ -347,7 +347,7 @@ const cleanupIps = async () => {
             // the ban's IP lives, and without it the ban can't be rebuilt in Redis
             // once the 7 day key expires.
             "checked = 0 AND ((infractions = 0 AND lastseen < ?) OR (infractions BETWEEN 1 AND 2 AND lastseen < ?)) " +
-            "AND NOT EXISTS (SELECT 1 FROM banned WHERE banned.originid = ips.id AND banned.origintable = 'ips' AND banned.active = 1)",
+            "AND NOT EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(ips.id AS CHAR) AND banned.origintable = 'ips' AND banned.active = 1)",
             [cleanCutoff, lightInfractionCutoff],
             false
         );
