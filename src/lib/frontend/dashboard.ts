@@ -1,0 +1,338 @@
+// The dashboard as data: its sections, and for each table the columns, the
+// filters and the actions it offers. The page (dashboard.ejs) hands one of
+// these to the "dashboard" island, which draws it against /admin/moduledata.
+// Kept free of project imports so templates, routes and scripts can share it.
+
+import type { AdminNavGroup } from "./admin.js";
+
+// How a cell reads. Anything that is a state says it in a word.
+type DashCellKind =
+	"text" | "long" | "mono" | "flag" | "sats" | "bytes" | "pubkey" | "blob" | "file" | "time" | "utc" | "logdate" | "severity" |
+	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
+	"auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
+
+interface DashColumn {
+	field: string;
+	label: string;
+	kind: DashCellKind;
+	// Can be changed from the edit dialog.
+	editable: boolean;
+	// Not shown until asked for in the columns menu.
+	hidden: boolean;
+	// Dropped on a narrow screen.
+	narrow: boolean;
+}
+
+interface DashFilter {
+	field: string;
+	label: string;
+	// A switch sends one value when on; a choice sends the option picked.
+	value?: string;
+	on?: boolean;
+	options?: [string, string][];
+}
+
+interface DashChart {
+	field: string;
+	name: string;
+	bucket: "week" | "month" | "year";
+	// Column counted for "N of total", e.g. checked.
+	share: string;
+	shareLabel: string;
+}
+
+interface DashTable {
+	slug: string;
+	// Name the write endpoints know the table by (moduleDataKeys).
+	id: string;
+	// Name /admin/moduledata knows it by.
+	module: string;
+	title: string;
+	description: string;
+	// One row, in words: "user", "file".
+	object: string;
+	columns: DashColumn[];
+	actions: string[];
+	filters: DashFilter[];
+	chart: DashChart | null;
+	// Milliseconds between refreshes while the table is on screen.
+	poll: number;
+}
+
+interface DashSection {
+	slug: string;
+	label: string;
+	group: string;
+	// Module that has to be active for the section to exist.
+	module: string;
+}
+
+interface DashContext {
+	// Names of the active modules of the host.
+	modules: string[];
+	// media.mediainspector.enabled
+	inspector: boolean;
+}
+
+const dashboardSections: DashSection[] = [
+	{ slug: "users", label: "Users", group: "People", module: "nostraddress" },
+	{ slug: "invites", label: "Invites", group: "People", module: "register" },
+	{ slug: "domains", label: "Domains", group: "People", module: "domains" },
+	{ slug: "lightning", label: "Lightning redirects", group: "People", module: "lightning" },
+	{ slug: "files", label: "Files", group: "Media", module: "media" },
+	{ slug: "filetypes", label: "File types", group: "Media", module: "media" },
+	{ slug: "reports", label: "Reports", group: "Media", module: "media" },
+	{ slug: "payments", label: "Transactions", group: "Payments", module: "payments" },
+	{ slug: "security", label: "IP addresses", group: "Safety", module: "security" },
+	{ slug: "banned", label: "Banned", group: "Safety", module: "security" },
+	{ slug: "audit", label: "Audit log", group: "Safety", module: "security" },
+	{ slug: "relay", label: "Events", group: "Relay", module: "relay" },
+	{ slug: "connections", label: "Connections", group: "Relay", module: "relay" },
+	{ slug: "logs", label: "Logs", group: "Server", module: "logger" },
+];
+
+// Why a ban exists, as the dialog offers it. Mirrors banCategories in
+// interfaces/admin.ts, which validates every request.
+const dashboardBanCategories: { name: string; tone: string; description: string }[] = [
+	{ name: "CSAM", tone: "danger", description: "Child sexual abuse material" },
+	{ name: "ILLEGAL", tone: "danger", description: "Otherwise illegal content" },
+	{ name: "VIOLENCE", tone: "warning", description: "Graphic violence or gore" },
+	{ name: "QUESTIONABLE", tone: "", description: "Borderline, kept out of the public listings" },
+	{ name: "SERVICE_ABUSE", tone: "", description: "Resource abuse: declared type that does not match the content, or the server used as hosting or a CDN" },
+	{ name: "OTHER", tone: "", description: "Anything the categories above do not cover" },
+];
+
+const banTypeLabels: [string, string][] = [["mediafiles", "Media file"], ["registered", "User"], ["pubkeys", "Pubkey"], ["ips", "IP address"], ["events", "Event"]];
+
+// One column. Flags: e = editable, h = hidden by default, n = dropped on a narrow screen.
+const col = (field: string, kind: DashCellKind = "text", flags: string = "", label: string = ""): DashColumn => {
+	return { field, label: label || field, kind, editable: flags.includes("e"), hidden: flags.includes("h"), narrow: flags.includes("n") };
+};
+
+const unchecked = (on: boolean = false): DashFilter => ({ field: "checked", label: "Unchecked only", value: "!1", on });
+const bannedOnly: DashFilter = { field: "banned", label: "Banned only", value: "1" };
+
+/**
+ * Builds the definition of a dashboard table for a host.
+ * @param slug - Section name as it comes in /dashboard/<slug>.
+ * @param context - Active modules and whether the media inspector is on: both add columns and actions.
+ * @returns The table, or null when there is no section with that name.
+ */
+const dashboardTable = (slug: string, context: DashContext): DashTable | null => {
+
+	const payments = context.modules.includes("payments");
+	const base = { slug, filters: [] as DashFilter[], chart: null as DashChart | null, poll: 60000, description: "" };
+
+	if (slug == "users") {
+		const columns = [
+			col("checked", "flag", "e"), col("active", "flag", "e"), col("allowed", "flag", "ehn", "admin"), col("pendingotc", "flag", "h"), col("banned", "flag", "h"),
+			col("username", "text", "e"), col("pubkey", "pubkey", "e"), col("hex", "pubkey", "eh"), col("domain", "text", "e"), col("comments", "long", "eh"), col("date", "text"),
+		];
+		if (payments) columns.splice(5, 0, col("paid", "flag"), col("satoshi", "sats"), col("balance", "sats"), col("transactionid", "text", "h"));
+		return {
+			...base, id: "registeredData", module: "nostraddress", title: "Users", object: "user", columns,
+			actions: ["add", "edit", "enable", "disable", "admin", "password", ...(payments ? ["pay", "balance"] : []), "ban", "remove"],
+			filters: [unchecked(), bannedOnly],
+			chart: { field: "date", name: "Registered pubkeys", bucket: "week", share: "checked", shareLabel: "checked" },
+		};
+	}
+
+	if (slug == "invites") {
+		return {
+			...base, id: "invitesData", module: "register", title: "Invites", object: "invitation",
+			columns: [col("active", "flag", "e"), col("code"), col("originid", "text", "e"), col("inviteeid"), col("createdate"), col("inviteedate"), col("comments", "long", "en")],
+			actions: ["add", "edit", "enable", "disable", "remove"],
+		};
+	}
+
+	if (slug == "domains") {
+		return {
+			...base, id: "domainsData", module: "domains", title: "Domains", object: "domain name",
+			columns: [col("active", "flag", "e"), col("checked", "flag", "eh"), col("domain", "text", "e"), col("comments", "long", "en")],
+			actions: ["add", "edit", "enable", "disable", "remove"],
+		};
+	}
+
+	if (slug == "lightning") {
+		const columns = [col("active", "flag", "en"), col("checked", "flag", "e"), col("pubkey", "pubkey", "e"), col("lightningaddress", "text", "e"), col("comments", "long", "en")];
+		if (payments) columns.push(col("transactionid", "text", "h"));
+		return {
+			...base, id: "lightningData", module: "lightning", title: "Lightning redirects", object: "lightning redirection", columns,
+			description: "Lightning addresses of this server that forward to a user's own.",
+			actions: ["add", "edit", "enable", "disable", "remove"],
+		};
+	}
+
+	if (slug == "files") {
+		// nsfw is read only here: it always travels with checked, and the edit
+		// dialog writes one field at a time.
+		const columns = [
+			col("checked", "flag", "e"), col("nsfw", "flag"), col("active", "flag", "en"), col("banned", "flag", "h"), col("visibility", "flag", "en", "visible"),
+			col("username"), col("npub", "pubkey", "h"), col("pubkey", "pubkey", "h"), col("filename", "file"), col("mimetype"), col("original_hash", "mono", "h"), col("hash", "mono", "h"),
+			col("status", "text", "n"), col("dimensions", "text", "hn"), col("filesize", "bytes", "n"), col("date"), col("comments", "long", "eh"),
+		];
+		if (payments) columns.splice(4, 0, col("paid", "flag"), col("satoshi", "sats"), col("transactionid", "text", "h"));
+		return {
+			...base, id: "filesData", module: "media", title: "Files", object: "file", columns,
+			actions: ["edit", "enable", "disable", "show", "hide", ...(context.inspector ? ["moderate"] : []), ...(payments ? ["pay"] : []), "ban", "remove"],
+			filters: [unchecked(), bannedOnly],
+			chart: { field: "date", name: "Hosted files", bucket: "month", share: "checked", shareLabel: "checked" },
+		};
+	}
+
+	if (slug == "filetypes") {
+		return {
+			...base, id: "filetypesData", module: "filetypes", title: "File types", object: "file type",
+			description: "What uploads are accepted. A disabled type is rejected.",
+			columns: [col("active", "accepted", "e", "state"), col("original_mime", "text", "e"), col("original_extension", "text", "e"), col("converted_mime", "text", "eh"), col("converted_extension", "text", "eh"), col("comments", "long", "en")],
+			actions: ["add", "edit", "enable", "disable", "remove"],
+		};
+	}
+
+	if (slug == "reports") {
+		return {
+			...base, id: "reportsData", module: "reports", title: "Reports", object: "report",
+			description: "Reports of hosted blobs sent by users (BUD-09). A report tagged CSAM hides the blob until it is reviewed.",
+			columns: [
+				col("checked", "flag", "", "closed"), col("blob_hash", "blob", "", "blob"), col("blob_active", "blobactive", "n", "blob state"), col("report_type_extra", "text", "", "type"),
+				col("reporter", "pubkey"), col("content", "long", "n"), col("created_at", "time", "", "date"), col("blob_id", "text", "h"), col("event_id", "mono", "h"),
+			],
+			actions: ["accept", "dismiss", "blobhide", "blobshow"],
+			// The pending ones are the work queue.
+			filters: [{ field: "checked", label: "Open only", value: "!1", on: true }],
+		};
+	}
+
+	if (slug == "payments") {
+		return {
+			...base, id: "paymentsData", module: "payments", title: "Transactions", object: "transaction",
+			columns: [
+				col("accountid", "text", "n"), col("type"), col("paymentrequest", "mono", "h"), col("paymenthash", "mono"), col("paid", "flag"), col("satoshi", "sats"),
+				col("createddate"), col("expirydate", "text", "hn"), col("paiddate", "text", "n"), col("comments", "long", "en"),
+			],
+			actions: ["edit", "pay"],
+			chart: { field: "createddate", name: "Transactions", bucket: "month", share: "paid", shareLabel: "paid" },
+		};
+	}
+
+	if (slug == "security") {
+		return {
+			...base, id: "ipsData", module: "ips", title: "IP addresses", object: "ip address",
+			columns: [
+				col("active", "flag", "e"), col("checked", "flag", "e"), col("banned", "flag", "h"), col("ip", "mono"), col("firstseen"), col("lastseen"),
+				col("reqcount", "text", "", "requests"), col("infractions", "text", "e"), col("comments", "long", "en"),
+			],
+			actions: ["edit", "enable", "disable", "ban", "remove"],
+			filters: [unchecked(), bannedOnly],
+		};
+	}
+
+	if (slug == "banned") {
+		return {
+			...base, id: "bannedData", module: "banned", title: "Banned", object: "banned object",
+			description: "Every ban in force. CSAM that has not been reported to an authority yet is the queue.",
+			columns: [
+				col("active", "flag", "e"), col("category", "category"), col("origin", "banorigin"), col("files"), col("reported", "reported", "", "reported (UTC)"),
+				col("originid", "text", "", "record id"), col("origintable", "bantype", "", "type"), col("originkey", "mono", "", "key"), col("createddate", "time", "", "date"),
+				col("reason", "long", "en", "comment"), col("reportref", "long", "n", "reference"), col("objectstatus", "object", "", "object"), col("isreported", "flag", "h"),
+			],
+			actions: ["edit", "enable", "disable", "report", "deleteobjects", "remove"],
+			filters: [
+				{ field: "isreported", label: "Not reported only", value: "0" },
+				{ field: "origintable", label: "types", options: banTypeLabels },
+				{ field: "category", label: "categories", options: dashboardBanCategories.map(category => [category.name, category.name]) },
+				{ field: "origin", label: "origins", options: [["manual", "Manual"], ["cascade", "Cascade"]] },
+			],
+		};
+	}
+
+	if (slug == "audit") {
+		return {
+			...base, id: "auditlogData", module: "auditlog", title: "Audit log", object: "audit entry",
+			description: "Every state change the server recorded, with who made it. Set the status of a failed notice back to pending to have it sent again.",
+			columns: [
+				col("createddate", "utc", "", "date (UTC)"), col("eventtype", "auditevent", "", "event"), col("actor", "actor"), col("source", "source"), col("previous_value", "change", "", "change"),
+				col("reason", "long", "n"), col("origintable", "text", "n", "table"), col("originid", "record", "", "record"), col("notified", "notified", "n"), col("status", "delivery", "e"),
+				col("lasterror", "error", "n", "error"), col("attempts", "text", "h"), col("channel", "text", "h"), col("new_value", "text", "h"), col("filehash", "mono", "h"),
+				col("pubkey", "pubkey", "h"), col("ip", "mono", "h"), col("tenant", "text", "h"), col("sentdate", "utc", "h", "sent (UTC)"), col("active", "flag", "h"),
+			],
+			actions: ["edit"],
+		};
+	}
+
+	if (slug == "relay") {
+		return {
+			...base, id: "eventsData", module: "relay", title: "Events", object: "event",
+			columns: [
+				col("active", "flag"), col("checked", "flag", "e"), col("banned", "flag", "h"), col("kind"), col("tags", "long", "hn"), col("event_id", "mono"),
+				col("pubkey", "pubkey", "hn"), col("content", "long", "hn"), col("created_at", "time", "", "created"), col("received_at", "time", "", "received"),
+			],
+			actions: ["edit", "enable", "disable", "ban", "remove"],
+			chart: { field: "created_at", name: "Relay events", bucket: "month", share: "active", shareLabel: "active" },
+		};
+	}
+
+	if (slug == "connections") {
+		return {
+			...base, id: "relayWSConnectionsData", module: "relay.connections", title: "Connections", object: "connection",
+			description: "Clients connected to the relay right now.",
+			columns: [col("ip", "mono"), col("reqcount", "text", "", "requests"), col("banned", "flag", "h"), col("domainId", "text", "h"), col("domain"), col("pubkey", "pubkey"), col("comments", "long", "n")],
+			actions: ["edit", "enable", "disable", "ban", "remove"],
+			poll: 15000,
+		};
+	}
+
+	if (slug == "logs") {
+		return {
+			...base, id: "loggerData", module: "logs", title: "Logs", object: "log",
+			description: "Recent messages the server keeps in memory.",
+			columns: [col("date", "logdate"), col("severity", "severity"), col("message", "long")],
+			actions: [],
+			filters: [{ field: "severity", label: "levels", options: [["DEBUG", "Debug"], ["INFO", "Info"], ["WARN", "Warn"], ["ERROR", "Error"]] }],
+			poll: 15000,
+		};
+	}
+
+	return null;
+};
+
+/**
+ * Finds a dashboard section by the last part of its URL.
+ * @param slug - Section name as it comes in /dashboard/<slug>.
+ * @returns The section, or null when there is none with that name.
+ */
+const getDashboardSection = (slug: string): DashSection | null => {
+	return dashboardSections.find(section => section.slug == slug) || null;
+};
+
+/**
+ * Builds the side bar of the dashboard: the overview, then every section whose module is active.
+ * @param current - Slug of the section being shown, "" for the overview.
+ * @param modules - Names of the active modules of the host.
+ * @returns The groups in display order, each with its links.
+ */
+const dashboardNav = (current: string, modules: string[]): AdminNavGroup[] => {
+
+	const groups: AdminNavGroup[] = [
+		{ label: "Server", items: [{ slug: "", label: "Overview", group: "Server", href: "/dashboard", current: current == "", off: false }] },
+	];
+
+	for (const section of dashboardSections) {
+		if (!modules.includes(section.module)) continue;
+		let group = groups.find(g => g.label == section.group);
+		if (!group) {
+			group = { label: section.group, items: [] };
+			groups.push(group);
+		}
+		group.items.push({ slug: section.slug, label: section.label, group: section.group, href: `/dashboard/${section.slug}`, current: section.slug == current, off: false });
+	}
+
+	// The moderation queue is rebuilt in its own phase: until then it is the old one.
+	const media = groups.find(g => g.label == "Media");
+	if (media) media.items.push({ slug: "legacy", label: "Moderation", group: "Media", href: "/dashboard/legacy", current: false, off: false, note: "old page" });
+
+	return groups;
+};
+
+export { dashboardSections, dashboardBanCategories, dashboardTable, getDashboardSection, dashboardNav };
+export type { DashCellKind, DashColumn, DashFilter, DashChart, DashTable, DashSection, DashContext };

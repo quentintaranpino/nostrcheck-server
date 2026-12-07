@@ -19,7 +19,7 @@ const watch = process.argv.includes('--watch');
 
 // Entry points. The key the server asks for is the file name with the output
 // extension: asset('base.js'), asset('site.css').
-const ENTRIES = ['base.ts', 'css/site.css', 'css/tokens.css', 'css/tools.css', 'css/home.css', 'css/directory.css', 'css/gallery.css', 'css/relay.css', 'css/upload.css', 'css/profile.css', 'css/account.css', 'css/auth.css', 'css/docs.css', 'css/admin.css'];
+const ENTRIES = ['base.ts', 'css/site.css', 'css/tokens.css', 'css/tools.css', 'css/home.css', 'css/directory.css', 'css/gallery.css', 'css/relay.css', 'css/upload.css', 'css/profile.css', 'css/account.css', 'css/auth.css', 'css/docs.css', 'css/admin.css', 'css/dashboard.css'];
 // Copied as they are, with a content hash.
 const STATIC = ['icons.svg'];
 

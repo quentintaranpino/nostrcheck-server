@@ -9,6 +9,7 @@ import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
+import { dashboardBanCategories, dashboardNav, dashboardTable, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
@@ -85,7 +86,15 @@ const getRelayUrl = (hostname: string): string => {
     return configured != "" ? configured : `wss://relay.${hostname}`;
 };
 
-const loadDashboardPage = async (req: Request, res: Response, version:string): Promise<Response | void> => {
+/**
+ * Renders the dashboard: its overview, one of its tables, or the legacy single page.
+ * @param req - The request object.
+ * @param res - The response object.
+ * @param version - API version, for the log line.
+ * @param section - "" for the overview, the slug of a table (see lib/frontend/dashboard.ts) or "legacy" for the old page.
+ * @returns Promise resolving once the page is sent.
+ */
+const loadDashboardPage = async (req: Request, res: Response, version:string, section: string = "legacy"): Promise<Response | void> => {
 
     // Check if current module is enabled
 	if (!isModuleEnabled("frontend", req.hostname)) {
@@ -118,6 +127,19 @@ const loadDashboardPage = async (req: Request, res: Response, version:string): P
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
+    if (section == "legacy") return res.render("dashboard-legacy.ejs", {request: req});
+
+    // The v8 admin shell: the overview, or one table per URL. A table whose
+    // module is off doesn't exist on this host.
+    const modules = activeModules.map(mod => mod.name);
+    const known = getDashboardSection(section);
+    if (section != "" && (known == null || !modules.includes(known.module))) return res.redirect("/dashboard");
+
+    res.locals.dashboardModules = modules;
+    res.locals.dashboardTable = section != "" ? dashboardTable(section, { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true }) : null;
+    res.locals.dashboardBanCategories = dashboardBanCategories;
+    res.locals.adminNav = dashboardNav(section, modules);
+    res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
 };
 

@@ -133,15 +133,15 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		res.redirect(301, "/tools");
 	});
 
-	// Dashboard
-	app.get([`/api/${version}/dashboard`, `/dashboard`], limiter(), async (req, res) => {
+	// Dashboard: the overview, then one table per URL. /dashboard/legacy is the old single page.
+	app.get([`/api/${version}/dashboard`, `/dashboard`, `/dashboard/:section`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
 			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
 			if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-			loadDashboardPage(req,res,version);
+			loadDashboardPage(req,res,version,req.params.section || "");
 		}
 	});
 

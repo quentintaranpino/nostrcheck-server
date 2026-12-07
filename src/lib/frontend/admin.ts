@@ -1,5 +1,5 @@
 // The admin area's own navigation: the sections of /settings, grouped the way
-// the side bar lists them. The dashboard's sections join here in its phase.
+// the side bar lists them. The dashboard's sections are in dashboard.ts.
 // Kept free of project imports so templates, routes and scripts can share it.
 
 interface AdminSection {
@@ -15,6 +15,8 @@ interface AdminNavItem extends AdminSection {
 	href: string;
 	current: boolean;
 	off: boolean;
+	// A word next to the label, e.g. "old page".
+	note?: string;
 }
 
 interface AdminNavGroup {

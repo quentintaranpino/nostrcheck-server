@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.7.1.0274",
+  "version": "0.7.1.0275",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -11,6 +11,7 @@
     "build": "tsc && tsc -p src/client && node scripts/build-client.mjs",
     "build:client": "node scripts/build-client.mjs",
     "check:settings": "node scripts/check-settings.mjs",
+    "check:dashboard": "node scripts/check-dashboard.mjs",
     "package": "node package.js && npm run build",
     "lint": "eslint --ignore-path .gitignore . --ext .ts,.tsx",
     "lint:fix": "npm run lint -- --fix",
