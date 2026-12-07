@@ -83,8 +83,6 @@ interface StoreWriteResult {
 interface StoreQueryOptions {
 	// Only events received by this tenant (isolated mode).
 	tenantid?: number;
-	// Scopes whose addresses the reader sees: [0] plus the isolated tenants, or its own.
-	scopes?: number[];
 	budgetMs?: number;
 	maxCursors?: number;
 	now?: number;

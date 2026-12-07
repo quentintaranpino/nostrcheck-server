@@ -20,6 +20,7 @@ const STORE_COMPRESSION_THRESHOLD = 500;
 const META_SCHEMA = "schema";
 const META_SEQ = "seq";
 const META_COUNT = "count";
+const META_SCOPES = "scopes";
 // Set by the import when everything MySQL had is in the store.
 const IMPORT_DONE_MARK = "import:done";
 
@@ -118,6 +119,27 @@ const writeCounter = (store: StoreEnv, name: string, value: number): void => {
 };
 
 /**
+ * The scopes events have been written in: 0 (shared) and one per isolated tenant. Readers
+ * need them to look an address up everywhere the reader can see.
+ */
+const getStoreScopes = (store: StoreEnv): number[] => {
+	const scopes = [0];
+	const value = store.meta.get(metaKey(META_SCOPES));
+	if (value != undefined) for (let i = 0; i + 1 < value.length; i += 2) scopes.push(value.readUInt16BE(i));
+	return scopes;
+};
+
+/**
+ * Remembers a scope the first time an event is written in it. Must run inside a transaction.
+ */
+const addStoreScope = (store: StoreEnv, scope: number): void => {
+	if (scope == 0 || getStoreScopes(store).includes(scope)) return;
+	const added = Buffer.allocUnsafe(2);
+	added.writeUInt16BE(scope, 0);
+	store.meta.put(metaKey(META_SCOPES), Buffer.concat([store.meta.get(metaKey(META_SCOPES)) ?? Buffer.alloc(0), added]));
+};
+
+/**
  * Number of events in the store, kept by the writer (no COUNT needed).
  */
 const getStoreCount = (store: StoreEnv): number => readCounter(store, META_COUNT);
@@ -138,4 +160,4 @@ const setStoreMark = async (store: StoreEnv, name: string, value: string): Promi
 	}
 };
 
-export { STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreCount, getStoreMark, setStoreMark };
+export { STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };

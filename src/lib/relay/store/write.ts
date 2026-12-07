@@ -8,7 +8,7 @@ import { Event } from "nostr-tools";
 import { MetadataEvent } from "../../../interfaces/relay.js";
 import { StoreEnv, StorePutOptions, StoreWriteResult } from "../../../interfaces/relaystore.js";
 import { getDeletionTargets, getEventAddress } from "../../nostr/NIP09.js";
-import { META_COUNT, META_SEQ, readCounter, writeCounter } from "./env.js";
+import { META_COUNT, META_SEQ, addStoreScope, readCounter, writeCounter } from "./env.js";
 import { SEQ_MAX, adKey, caKey, delKey, exKey, idKey, isAddressableKind, isEphemeralKind, isHex64, isReplaceableKind, isU16, isU32, kcKey, pkcKey, pkcPrefix, readTsSeq, seqKey, tgKey, tgPrefix, u32Value, vanKey } from "./keys.js";
 import { FLAG_CHECKED, FLAG_EXPIRES, FLAG_SCOPED, decodeIv, decodeRecordHeader, encodeIv, encodeRecord, encodeSummary, getExpiration, getIndexedTags, getRecordJson } from "./record.js";
 
@@ -187,6 +187,7 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 	for (const [name, value] of getIndexedTags(event.tags)) store.tg.put(tgKey(name, value, ts, seq), iv);
 	if (expiration != 0) store.ex.put(exKey(expiration, seq), u32Value(ts));
 	if (addressKey) store.ad.put(addressKey, Buffer.concat([caKey(ts, seq), idKey(event.id)]));
+	addStoreScope(store, scope);
 
 	writeCounter(store, META_COUNT, readCounter(store, META_COUNT) + 1);
 

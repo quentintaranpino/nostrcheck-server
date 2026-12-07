@@ -6,7 +6,7 @@ import { Event, Filter } from "nostr-tools";
 import { isAddressableKind, isReplaceableKind } from "./keys.js";
 import { getExpiration } from "./record.js";
 
-type FilterClass = "ids" | "authors+kinds" | "authors" | "other";
+type FilterClass = "ids" | "tags" | "authors+kinds" | "authors" | "kinds" | "time" | "mixed" | "search";
 
 interface ShadowSide {
 	events: Event[];
@@ -24,28 +24,27 @@ interface ShadowDifference {
 	extra: string[];
 }
 
-const PLAIN_KEYS = new Set(["ids", "authors", "kinds", "since", "until", "limit"]);
-
 /**
- * The class a filter is measured under. Filters with tags, search or anything else that
- * phase 1 does not read from the store are "other".
+ * The class a filter is measured under, after what drives it: latencies only compare
+ * within a class. Search filters are not read from the store yet.
  * @param filter - A NIP-01 filter.
  */
 const getFilterClass = (filter: Filter): FilterClass => {
-	if (!filter || Object.keys(filter).some(key => !PLAIN_KEYS.has(key))) return "other";
+	if (typeof filter.search == "string" && filter.search != "") return "search";
 	if (Array.isArray(filter.ids)) return "ids";
+	if (Object.keys(filter).some(key => key.startsWith("#"))) return "tags";
 	if (Array.isArray(filter.authors)) return Array.isArray(filter.kinds) ? "authors+kinds" : "authors";
-	return "other";
+	return Array.isArray(filter.kinds) ? "kinds" : "time";
 };
 
 /**
- * The class of a whole REQ: the one its filters share, "other" when they don't or when any
- * of them is not compared yet.
+ * The class of a whole REQ: the one its filters share, "mixed" when they differ and
+ * "search" as soon as one of them is a search.
  */
 const getReqClass = (filters: Filter[]): FilterClass => {
-	if (!Array.isArray(filters) || filters.length == 0) return "other";
-	const first = getFilterClass(filters[0]);
-	return filters.every(filter => getFilterClass(filter) == first) ? first : "other";
+	const classes = new Set(filters.map(filter => getFilterClass(filter)));
+	if (classes.has("search")) return "search";
+	return classes.size == 1 ? classes.values().next().value as FilterClass : "mixed";
 };
 
 const oldest = (events: Event[]): number => events.reduce((min, event) => Math.min(min, event.created_at), Infinity);

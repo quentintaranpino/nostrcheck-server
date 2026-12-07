@@ -97,9 +97,8 @@ describe("relay.storage", () => {
 		expect(getShadowStats()["authors+kinds"]).toMatchObject({ equal: 1, unexplained: 1 });
 		expect(warnings.some(message => message.includes("Unexplained difference"))).toBe(true);
 
-		// Filters phase 1 does not read from the store are never run.
-		shadowCompareReq([{ kinds: [1] }], 100, undefined, { events: [], more: false, complete: true }, 3);
-		shadowCompareReq([{ "#p": [pk] }], 100, undefined, { events: [], more: false, complete: true }, 3);
+		// Searches are not read from the store yet, so they are never run.
+		shadowCompareReq([{ kinds: [1], search: "hello" }], 100, undefined, { events: [], more: false, complete: true }, 3);
 		await new Promise(resolve => setTimeout(resolve, 100));
 		expect(Object.keys(getShadowStats())).toEqual(["authors+kinds"]);
 

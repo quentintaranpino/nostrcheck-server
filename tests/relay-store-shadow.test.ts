@@ -7,20 +7,20 @@ const id = "5b4fc7fed15672fefe65d2426f67197b71ccc82aa0cc8a9e94f683eb78e07651";
 const NOW = 1800000000;
 
 describe("shadow classes", () => {
-	it("names the filters phase 1 compares", () => {
+	it("names a filter after what drives it", () => {
 		expect(getFilterClass({ ids: [id] })).toBe("ids");
 		expect(getFilterClass({ ids: [id], kinds: [1] })).toBe("ids");
 		expect(getFilterClass({ authors: [pk], kinds: [1], limit: 20 })).toBe("authors+kinds");
 		expect(getFilterClass({ authors: [pk], since: 5 })).toBe("authors");
+		expect(getFilterClass({ kinds: [1] })).toBe("kinds");
+		expect(getFilterClass({ since: 5 })).toBe("time");
+		expect(getFilterClass({ authors: [pk], "#p": [pk] })).toBe("tags");
 	});
-	it("leaves the rest out", () => {
-		expect(getFilterClass({ kinds: [1] })).toBe("other");
-		expect(getFilterClass({})).toBe("other");
-		expect(getFilterClass({ authors: [pk], "#p": [pk] })).toBe("other");
-		expect(getFilterClass({ authors: [pk], search: "x" })).toBe("other");
-		expect(getReqClass([])).toBe("other");
-		expect(getReqClass([{ ids: [id] }, { authors: [pk] }])).toBe("other");
+	it("names a REQ after its filters, and keeps searches apart", () => {
+		expect(getFilterClass({ authors: [pk], search: "x" })).toBe("search");
+		expect(getReqClass([{ ids: [id] }, { authors: [pk] }])).toBe("mixed");
 		expect(getReqClass([{ ids: [id] }, { ids: [id], limit: 1 }])).toBe("ids");
+		expect(getReqClass([{ ids: [id] }, { kinds: [1], search: "x" }])).toBe("search");
 	});
 });
 

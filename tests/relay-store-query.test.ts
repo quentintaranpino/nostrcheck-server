@@ -53,12 +53,13 @@ describe("relay store queries against brute force", () => {
 			if (random() < 0.3) tags.push(["p", pick(random, pubkeys)]);
 			if (random() < 0.4) tags.push(["t", pick(random, topics)]);
 			if (random() < 0.3 && batch.length > 0) tags.push(["e", pick(random, batch).id, "wss://relay.example"]);
-			const event = makeEvent({ pubkey: pick(random, pubkeys), kind, created_at: BASE + Math.floor(random() * SPAN), tags, tenantid: random() < 0.8 ? 1 : 2 }, random);
+			// Tenant 5 is isolated: its events live in their own scope.
+			const event = makeEvent({ pubkey: pick(random, pubkeys), kind, created_at: BASE + Math.floor(random() * SPAN), tags, tenantid: pick(random, [1, 1, 1, 2, 5]) }, random);
 			batch.push(event);
 
 			// The reference keeps the same single version per address as the store.
 			if (isReplaceableKind(kind) || isAddressableKind(kind)) {
-				const key = `${kind}:${event.pubkey}:${isAddressableKind(kind) ? tags[0][1] : ""}`;
+				const key = `${event.tenantid == 5 ? 5 : 0}:${kind}:${event.pubkey}:${isAddressableKind(kind) ? tags[0][1] : ""}`;
 				const current = addresses.get(key);
 				if (current && (current.created_at > event.created_at || (current.created_at == event.created_at && current.id <= event.id))) continue;
 				if (current) live.delete(current.id);
@@ -66,7 +67,11 @@ describe("relay store queries against brute force", () => {
 			}
 			live.set(event.id, event);
 		}
-		for (let i = 0; i < batch.length; i += 500) await putEvents(store, batch.slice(i, i + 500), { scope: 0, enforce: false });
+		for (let i = 0; i < batch.length; i += 500) {
+			const slice = batch.slice(i, i + 500);
+			await putEvents(store, slice.filter(event => event.tenantid != 5), { scope: 0, enforce: false });
+			await putEvents(store, slice.filter(event => event.tenantid == 5), { scope: 5, enforce: false });
+		}
 	}, 60000);
 
 	const some = <T>(values: T[], max: number): T[] => {
@@ -82,10 +87,25 @@ describe("relay store queries against brute force", () => {
 			filter.ids = some(events, 30).map(event => event.id);
 			if (random() < 0.3) filter.ids.push(randomHex(random));
 			if (random() < 0.3) filter.kinds = some(kinds, 3);
-		} else {
+		} else if (shape < 0.45) {
 			filter.authors = some(pubkeys, random() < 0.2 ? 12 : 3);
 			if (random() < 0.2) filter.authors.push(randomHex(random));
 			if (random() < 0.6) filter.kinds = some(kinds, 4);
+		} else if (shape < 0.6) {
+			// Current versions of replaceable and addressable events.
+			filter.authors = some(pubkeys, 3);
+			filter.kinds = some([0, 3, 10002, 30023, 30078], 2);
+			if (filter.kinds.some(isAddressableKind) && random() < 0.8) filter["#d"] = some(dTags, 2);
+		} else if (shape < 0.85) {
+			if (random() < 0.6) filter["#p"] = some(pubkeys, random() < 0.3 ? 8 : 2);
+			if (random() < 0.4) filter["#t"] = some(topics, 2);
+			if (random() < 0.3) filter["#e"] = some(events, 5).map(event => event.id);
+			if (random() < 0.15) filter["#d"] = some(dTags, 2);
+			if (!Object.keys(filter).some(key => key.startsWith("#"))) filter["#p"] = some(pubkeys, 2);
+			if (random() < 0.4) filter.kinds = some(kinds, 3);
+			if (random() < 0.3) filter.authors = some(pubkeys, 4);
+		} else if (shape < 0.95) {
+			filter.kinds = some(kinds, 3);
 		}
 		if (random() < 0.3) filter.since = BASE + Math.floor(random() * SPAN);
 		if (random() < 0.3) filter.until = BASE + Math.floor(random() * SPAN);
@@ -100,10 +120,10 @@ describe("relay store queries against brute force", () => {
 		expect(all.complete).toBe(true);
 	});
 
-	it(`answers ids and authors filters like brute force (seed ${SEED})`, () => {
+	it(`answers any filter like brute force (seed ${SEED})`, () => {
 		const events = Array.from(live.values());
 		const plans = new Set<string>();
-		for (let i = 0; i < 1500; i++) {
+		for (let i = 0; i < 4000; i++) {
 			const filters = random() < 0.8 ? [randomFilter()] : [randomFilter(), randomFilter()];
 			const maxLimit = random() < 0.2 ? 20 : 500;
 			const expected = bruteForce(events, filters, maxLimit);
@@ -115,14 +135,13 @@ describe("relay store queries against brute force", () => {
 			expect(result.complete, context).toBe(!expected.more);
 			result.plans.forEach(plan => plans.add(plan));
 		}
-		expect(Array.from(plans).sort()).toEqual(["authors", "authors+kinds", "ids", "none"].sort());
+		expect(Array.from(plans).sort()).toEqual(["address", "authors", "authors+kinds", "ids", "kinds", "none", "tag:d", "tag:e", "tag:p", "tag:t", "time"].sort());
 	});
 
 	it("gives the same answer when the cursor cap forces a wider plan", () => {
 		const events = Array.from(live.values());
 		for (let i = 0; i < 200; i++) {
 			const filter = randomFilter();
-			if (filter.ids) continue;
 			const expected = bruteForce(events, [filter], 500);
 			const result = queryEvents(store, [filter], 500, { maxCursors: 1 });
 			expect(result.events.map(event => event.id), JSON.stringify(filter)).toEqual(expected.ids);
@@ -131,12 +150,14 @@ describe("relay store queries against brute force", () => {
 	});
 
 	it("serves only the tenant's events when asked to", () => {
-		const events = Array.from(live.values()).filter(event => event.tenantid == 2);
-		for (let i = 0; i < 100; i++) {
-			const filter = randomFilter();
-			const expected = bruteForce(events, [filter], 500);
-			const result = queryEvents(store, [filter], 500, { tenantid: 2 });
-			expect(result.events.map(event => event.id), JSON.stringify(filter)).toEqual(expected.ids);
+		for (const tenantid of [2, 5]) {
+			const events = Array.from(live.values()).filter(event => event.tenantid == tenantid);
+			for (let i = 0; i < 300; i++) {
+				const filter = randomFilter();
+				const expected = bruteForce(events, [filter], 500);
+				const result = queryEvents(store, [filter], 500, { tenantid });
+				expect(result.events.map(event => event.id), JSON.stringify(filter)).toEqual(expected.ids);
+			}
 		}
 	});
 

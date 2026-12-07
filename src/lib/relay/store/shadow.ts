@@ -1,6 +1,6 @@
 // relay.storage = "shadow": the relay keeps serving from memory chunks + MySQL, and the LMDB
 // store follows. Accepted events and deletions are written to it as the current engine
-// decides them, and a sample of the REQs it can already answer is run against it to log
+// decides them, and a sample of the REQs (searches aside) is run against it to log
 // differences and latencies. Nothing read from LMDB reaches a client.
 //
 // With relay.storage = "mysql" (the default) every function here returns at once.
@@ -268,8 +268,8 @@ const queryRelayStore = async (filters: Filter[], maxLimit: number, options: Sto
 };
 
 /**
- * Shadow comparison of a served REQ. A sample (relay.lmdb.shadowSample) of the REQs the
- * store can answer is run against it once the client has its events; differences and both
+ * Shadow comparison of a served REQ. A sample (relay.lmdb.shadowSample) of the REQs, all
+ * but searches, is run against it once the client has its events; differences and both
  * latencies are logged. Returns at once and never fails the caller.
  * @param filters - The client's filters.
  * @param maxLimit - The max_limit they were served with.
@@ -282,7 +282,7 @@ const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number 
 	if (store == null || queryPool == null) return;
 
 	const reqClass = getReqClass(filters);
-	if (reqClass == "other") return;
+	if (reqClass == "search") return;
 
 	const sample = Number(getConfig(null, ["relay", "lmdb", "shadowSample"])) || 0;
 	if (sample <= 0 || Math.random() >= sample) return;

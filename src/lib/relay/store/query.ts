@@ -11,12 +11,18 @@
 import { Event, Filter, matchFilter } from "nostr-tools";
 
 import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult } from "../../../interfaces/relaystore.js";
-import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, idKey, isHex64, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey } from "./keys.js";
+import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
+import { getStoreScopes } from "./env.js";
 import { decodeIv, decodeRecordHeader, getRecordJson } from "./record.js";
 
 const DEFAULT_MAX_CURSORS = 4096;
 const DEFAULT_BUDGET_MS = 4000;
 const BUDGET_CHECK_EVERY = 64;
+// Point lookups an address filter may cost before it is walked as any other filter.
+const ADDRESS_MAX_LOOKUPS = 256;
+const SINGLE_LETTER_TAG = /^#[a-zA-Z]$/;
+// With the same number of values, tags that point at one thing go before the crowded ones.
+const TAG_PREFERENCE = "eadx";
 
 // A position in one index. `key` ends in ts + seq and is null once the walk is over. `value`
 // is the entry's iv (tenant, kind, flags), null for point lookups that have none.
@@ -141,14 +147,17 @@ const getAuthorKinds = (store: StoreEnv, pubkey: string): number[] => {
 const uniqueKinds = (filter: Filter): number[] | null =>
 	Array.isArray(filter.kinds) ? Array.from(new Set(filter.kinds.filter(kind => isU16(kind)))) : null;
 
+const uniqueStrings = (values: unknown): string[] | null =>
+	Array.isArray(values) ? Array.from(new Set(values.filter(value => typeof value == "string"))) : null;
+
 const uniqueHex = (values: unknown): string[] =>
 	Array.isArray(values) ? Array.from(new Set(values.filter(value => isHex64(value)))) : [];
 
 /**
  * Picks the plan of a filter: which index to walk and with how many cursors.
- * @returns The plan, or null when this version has no plan for the filter.
+ * @returns The plan. There is always one: the last resort is a walk by time.
  */
-const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: number): StorePlan | null => {
+const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: number): StorePlan => {
 	const { store } = ctx;
 
 	// 1. ids: point lookups.
@@ -165,9 +174,46 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 	}
 
 	const kinds = uniqueKinds(filter);
+	const authors = Array.isArray(filter.authors) ? uniqueHex(filter.authors) : null;
 
-	if (Array.isArray(filter.authors)) {
-		const authors = uniqueHex(filter.authors);
+	// 2. Current versions: only replaceable or addressable kinds, with their authors (and
+	// their d tags when addressable). Point lookups in `ad`, one per scope the reader sees.
+	if (kinds != null && authors != null && kinds.length > 0 && kinds.every(kind => isReplaceableKind(kind) || isAddressableKind(kind))) {
+		const dValues = uniqueStrings((filter as Record<string, unknown>)["#d"]);
+		const scopes = getStoreScopes(store);
+		const perAuthor = kinds.reduce((sum, kind) => sum + (isAddressableKind(kind) ? (dValues?.length ?? Infinity) : 1), 0);
+		if (perAuthor * authors.length * scopes.length <= ADDRESS_MAX_LOOKUPS) {
+			const entries: Buffer[] = [];
+			for (const scope of scopes) for (const author of authors) for (const kind of kinds) {
+				for (const d of isAddressableKind(kind) ? dValues as string[] : [""]) {
+					const current = store.ad.get(adKey(scope, kind, author, d));
+					if (current == undefined) continue;
+					const ts = current.readUInt32BE(0);
+					if (ts < since || ts > until) continue;
+					entries.push(current.subarray(0, TS_SEQ_LENGTH));
+				}
+			}
+			return { name: "address", cursors: [listCursor(entries)] };
+		}
+	}
+
+	// 3. Tags: the tag with the fewest values drives, one cursor per value. Kind and tenant
+	// are checked on the index entry; authors and the other tags, on the event.
+	let driving: { name: string, values: string[] } | null = null;
+	for (const key of Object.keys(filter)) {
+		if (!SINGLE_LETTER_TAG.test(key)) continue;
+		const values = uniqueStrings((filter as Record<string, unknown>)[key]);
+		if (values == null) continue;
+		const better = driving == null || values.length < driving.values.length ||
+			(values.length == driving.values.length && TAG_PREFERENCE.includes(key[1]) && !TAG_PREFERENCE.includes(driving.name));
+		if (better) driving = { name: key[1], values };
+	}
+	if (driving != null && driving.values.length <= ctx.maxCursors) {
+		const name = driving.name;
+		return { name: `tag:${name}`, cursors: driving.values.map(value => rangeCursor(store.tg, tgPrefix(name, value), since, until)) };
+	}
+
+	if (authors != null) {
 
 		// 4. authors + kinds: one cursor per pair.
 		if (kinds != null && authors.length * kinds.length <= ctx.maxCursors) {
@@ -191,7 +237,11 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 		return { name: "time(authors)", cursors: [rangeCursor(store.ca, Buffer.alloc(0), since, until)] };
 	}
 
-	return null;
+	// 6. kinds alone: one cursor per kind.
+	if (kinds != null && kinds.length <= ctx.maxCursors) return { name: "kinds", cursors: kinds.map(kind => rangeCursor(store.kc, kcPrefix(kind), since, until)) };
+
+	// 7. Nothing to drive by: everything, by time.
+	return { name: "time", cursors: [rangeCursor(store.ca, Buffer.alloc(0), since, until)] };
 };
 
 /**
@@ -199,14 +249,13 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
  * to the limit. Events that share the created_at of the last one are all read before the
  * cut, so the lowest ids stay (NIP-01).
  */
-const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun | null => {
+const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun => {
 
 	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
 	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
 	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, plan: "none", scanned: 0 };
 
 	const plan = planFilter(ctx, filter, since, until);
-	if (plan == null) return null;
 
 	const { store, options, now } = ctx;
 	const kinds = uniqueKinds(filter);
@@ -297,7 +346,7 @@ const compareRows = (a: { event: Event }, b: { event: Event }): number =>
  * @param options - Tenant, time budget and cursor cap.
  * @returns The events newest first, `more` when a limit left matching events out,
  * `complete` when there are none left, and the plan and work of each filter. `unsupported`
- * when a filter has no plan yet.
+ * for search filters, which are not read from the store yet.
  */
 const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, options: StoreQueryOptions = {}): StoreQueryResult => {
 
@@ -320,9 +369,6 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 			}
 			const limit = Math.min(filter.limit != undefined ? filter.limit : maxLimit, maxLimit);
 			const run = runFilter(ctx, filter, limit);
-			if (run == null) {
-				return { ...result, status: "unsupported", message: "no plan", complete: false, ms: Date.now() - started };
-			}
 			result.plans.push(run.plan);
 			result.scanned += run.scanned;
 			if (run.more) result.more = true;

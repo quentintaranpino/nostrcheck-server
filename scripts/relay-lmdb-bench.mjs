@@ -40,6 +40,7 @@ const text = length => {
 
 const now = Math.floor(Date.now() / 1000);
 const recentIds = [];
+const articles = [];
 const makeEvent = () => {
 	const roll = Math.random();
 	const event = { id: hex(32), pubkey: pickAuthor(), created_at: now - Math.floor(Math.random() * 86400 * 365), kind: 1, tags: [], content: '', sig: hex(64), tenantid: 1 };
@@ -73,6 +74,7 @@ const makeEvent = () => {
 		event.kind = 30023;
 		event.content = text(2000 + Math.floor(Math.random() * 8000));
 		event.tags.push(['d', hex(6)], ['t', pick(words)], ['title', text(40)]);
+		if (articles.length < 5000) articles.push({ author: event.pubkey, d: event.tags[0][1] });
 	}
 	if (recentIds.length < 5000) recentIds.push(event.id); else recentIds[Math.floor(Math.random() * 5000)] = event.id;
 	return event;
@@ -144,9 +146,16 @@ const shapes = {
 	'author, no kinds, limit 20': () => [{ authors: [pickAuthor()], limit: 20 }],
 	'feed (500 authors, kinds 1+6, limit 100)': () => [{ authors: busiest, kinds: [1, 6], limit: 100 }],
 	'author since > 90 days ago': () => [{ authors: [pickAuthor()], until: now - 86400 * 120, limit: 50 }],
+	'notifications (#p, kinds 1/6/7/9735, limit 100)': () => [{ '#p': [pickAuthor()], kinds: [1, 6, 7, 9735], limit: 100 }],
+	'thread (#e)': () => [{ '#e': [pick(recentIds)], kinds: [1, 7] }],
+	'global (kinds:[1] limit 50)': () => [{ kinds: [1], limit: 50 }],
+	'DMs (#p + 1059, limit 100)': () => [{ '#p': [pickAuthor()], kinds: [1059], limit: 100 }],
+	'addressable (30023 + author + #d)': () => { const article = pick(articles); return [{ kinds: [30023], authors: [article.author], '#d': [article.d] }]; },
+	'hashtag (#t, limit 50)': () => [{ '#t': [pick(words)], limit: 50 }],
+	'time only (limit 100)': () => [{ until: now - Math.floor(Math.random() * 86400 * 300), limit: 100 }],
 };
 
-console.log('read    shape'.padEnd(52) + 'p50 ms   p99 ms   in-worker p50   events   plan');
+console.log('read    shape'.padEnd(56) + 'p50 ms   p99 ms   in-worker p50   events   plan');
 for (const [name, build] of Object.entries(shapes)) {
 	const wall = [];
 	const inside = [];
@@ -162,7 +171,7 @@ for (const [name, build] of Object.entries(shapes)) {
 		plan = result.plans.join(',');
 		if (result.status != 'success') throw new Error(`${name}: ${result.status} ${result.message}`);
 	}
-	console.log(`        ${name.padEnd(44)}${percentile(wall, 0.5).toFixed(2).padStart(6)}${percentile(wall, 0.99).toFixed(2).padStart(9)}${String(percentile(inside, 0.5)).padStart(12)}${String(Math.round(events / 300)).padStart(13)}   ${plan}`);
+	console.log(`        ${name.padEnd(48)}${percentile(wall, 0.5).toFixed(2).padStart(6)}${percentile(wall, 0.99).toFixed(2).padStart(9)}${String(percentile(inside, 0.5)).padStart(12)}${String(Math.round(events / 300)).padStart(13)}   ${plan}`);
 }
 
 await pool.terminate();
