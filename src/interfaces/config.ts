@@ -202,11 +202,15 @@ const defaultConfig = {
 	"logger" :  {
 		"minLevel": "5", 
 		"filename": "nostrcheck-api",
-		"size": "50M", 
-		"interval": "60d",
-		"compression": "gzip",
+		// Rotation. These are the names the logger reads; the values are what
+		// it was already falling back to.
+		"fileSize": "10M",
+		"fileInterval": "1d",
+		"fileCompress": "gzip",
 		"logPath": "logs/",
-		"memoryLogSeconds": 300
+		"memoryLogSeconds": 300,
+		"sendDM": false,
+		"sendPubkey": ""
 	},
 	"session" : {
 		"secret": "",
