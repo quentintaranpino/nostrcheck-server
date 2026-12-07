@@ -56,8 +56,12 @@ if (recent.length == 0) {
 	process.exit(1);
 }
 const authors = Array.from(new Set(recent.map(event => event.pubkey)));
-// Old events are asked by author: the relay only reaches its archive for selective filters.
-const old = (await req([{ authors: authors.slice(0, 200), kinds: [1], until: now - 86400 * 150, limit: 500 }])).events;
+// Old events are asked author by author: the relay only reaches its archive for selective filters.
+const old = [];
+for (const author of authors.slice(0, 40)) {
+	if (old.length >= 200) break;
+	old.push(...(await req([{ authors: [author], kinds: [1], until: now - 86400 * 150, limit: 20 }])).events);
+}
 const words = ['nostr', 'relay', 'bitcoin', 'zap', 'note'];
 console.log(`relay-lmdb-wsbench - ${url} | sample: ${recent.length} recent notes from ${authors.length} authors, ${old.length} older than 150 days`);
 
