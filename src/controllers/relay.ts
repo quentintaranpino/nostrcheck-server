@@ -29,7 +29,7 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
-import { getConfig, isModuleEnabled } from "../lib/config/core.js";
+import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import crypto from "crypto";
 
@@ -338,9 +338,10 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   }
 
   // Check if the event has invalid tags that are not whitelisted (if whitelist is enabled)
-  if (getConfig(socket.reqInfo.domain, ["relay", "tags"]).length > 0) {
+  const relayTags = toConfigList(getConfig(socket.reqInfo.domain, ["relay", "tags"]));
+  if (relayTags.length > 0) {
     const tags = event.tags.map(tag => tag[0]);
-    const invalidTags = tags.filter(tag => !getConfig(socket.reqInfo.domain, ["relay", "tags"]).includes(tag) && allowedTags.includes(tag) == false);
+    const invalidTags = tags.filter(tag => !relayTags.includes(tag) && allowedTags.includes(tag) == false);
     if (invalidTags.length > 0) {
       logger.debug(`handleEvent - Blocked event with invalid tags: ${event.id}, ${invalidTags.join(", ")}`);
       await socketSafeSend(socket, ["NOTICE", `blocked: invalid tags: ${invalidTags.join(", ")}`]);
@@ -911,6 +912,75 @@ const addPendingEvents = (filters: Filter[], stored: StoredEventsResult, maxLimi
 };
 
 // Handle REQ or COUNT
+// Filters that name their events by id, or ask for replaceable kinds of given authors
+// (profiles, follow lists, relay lists), are answered from eventStore.eventIndex and
+// replaceableIndex: a map lookup and one decode per candidate. The worker scan reads every
+// chunk header for 90 days of day segments to find the same events, about half a second
+// per REQ in production, several seconds for author filters.
+const ID_INDEX_MAX = 500;
+
+/**
+ * Candidate ids of a filter from the in-memory indexes, or null when no index covers it.
+ */
+const getIndexedCandidates = (filter: Filter): string[] | null => {
+  if (filter.search) return null;
+  if (Array.isArray(filter.ids) && filter.ids.length > 0) return filter.ids.length <= ID_INDEX_MAX ? [...new Set(filter.ids)] : null;
+  if (!Array.isArray(filter.authors) || filter.authors.length == 0) return null;
+  if (!Array.isArray(filter.kinds) || filter.kinds.length == 0 || !filter.kinds.every(kind => isReplaceable(kind))) return null;
+  if (filter.authors.length * filter.kinds.length > ID_INDEX_MAX) return null;
+  const ids = new Set<string>();
+  for (const author of filter.authors) {
+    for (const kind of filter.kinds) {
+      for (const id of getReplaceableIds(author, kind)) ids.add(id);
+    }
+  }
+  return [...ids];
+};
+
+/**
+ * Reads filters by ids, or by authors and replaceable kinds, from the in-memory indexes,
+ * without the worker scan.
+ * @param filters - Client filters.
+ * @param maxLimit - Max events to return.
+ * @param tenantId - Only events of this tenant (isolated relays), or undefined.
+ * @returns The stored result, or null when an index doesn't cover every filter, so the
+ *          caller goes on with getEvents.
+ */
+const getEventsByIdIndex = async (filters: Filter[], maxLimit: number, tenantId?: number): Promise<StoredEventsResult | null> => {
+  if (filters.length == 0) return null;
+  const candidates = filters.map(getIndexedCandidates);
+  if (candidates.some(ids => ids === null)) return null;
+
+  try {
+    const found = new Map<string, Event>();
+    let more = false;
+    for (const [index, filter] of filters.entries()) {
+      const matched: MetadataEvent[] = [];
+      for (const id of candidates[index] as string[]) {
+        const event = await getEventById(id, eventStore);
+        // Indexed but not where the index says: let the worker scan find it.
+        if (!event && eventStore.eventIndex.has(id)) return null;
+        if (!event || !matchFilter(filter, event)) continue;
+        if (tenantId && event.tenantid !== tenantId) continue;
+        matched.push(event);
+      }
+      matched.sort((a, b) => b.created_at - a.created_at);
+      const filterLimit = Math.min(filter.limit ? filter.limit : maxLimit, maxLimit);
+      if (matched.length > filterLimit) more = true;
+      for (const event of matched.slice(0, filterLimit)) {
+        const { metadata, tenantid, ...plain } = event;
+        found.set(plain.id, plain as Event);
+      }
+    }
+    const events = [...found.values()];
+    if (events.length > maxLimit) more = true;
+    return { events: events.slice(0, maxLimit), more, complete: !more };
+  } catch (error) {
+    logger.warn(`getEventsByIdIndex - Falling back to the worker scan: ${error}`);
+    return null;
+  }
+};
+
 const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filters: Filter[], type: string) => {
 
   if (!filters || !Array.isArray(filters) || filters.length === 0) {
@@ -984,7 +1054,8 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    // A discard is only the whole answer for filters by ids or authors.
    const memory: StoredEventsResult = memoryDiscard
      ? { events: [], more: false, complete: clientFilters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0)) }
-     : await getEvents(filters, maxLimit, eventStore.sharedDBChunks);
+     : await getEventsByIdIndex(clientFilters, maxLimit, isIsolated ? socket.reqInfo.domainId : undefined)
+       ?? await getEvents(filters, maxLimit, eventStore.sharedDBChunks);
    const tenantFilter = isIsolated ? socket.reqInfo.domainId : undefined;
    const withArchive = await addArchivedEvents(clientFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = addPendingEvents(clientFilters, withArchive, maxLimit, tenantFilter);

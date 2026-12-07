@@ -12,6 +12,7 @@ import { IpInfo } from "../../interfaces/security.js";
 import { getDomainId } from "./domain.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
+import { registerGauge } from "../diagnostics.js";
 
 const ipUpdateBatch = new Map<string, { dbid: string; firstseen: number; lastseen: number; reqcountIncrement: number }>();
 const redisCore = await initRedis(0, false);
@@ -342,7 +343,11 @@ const cleanupIps = async () => {
 
         const expiredIPs = await dbMultiSelect(
             ["id", "ip"], "ips",
-            "checked = 0 AND ((infractions = 0 AND lastseen < ?) OR (infractions BETWEEN 1 AND 2 AND lastseen < ?))",
+            // An address with an active ban is never stale: its row is the only place
+            // the ban's IP lives, and without it the ban can't be rebuilt in Redis
+            // once the 7 day key expires.
+            "checked = 0 AND ((infractions = 0 AND lastseen < ?) OR (infractions BETWEEN 1 AND 2 AND lastseen < ?)) " +
+            "AND NOT EXISTS (SELECT 1 FROM banned WHERE banned.originid = ips.id AND banned.origintable = 'ips' AND banned.active = 1)",
             [cleanCutoff, lightInfractionCutoff],
             false
         );
@@ -501,5 +506,8 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 	const now = Math.floor(Date.now() / 1000);
 	return await dbInsert("ips", ["ip", "firstseen", "lastseen", "comments"], [ip, now, now, comment]);
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("ips.batch", () => ipUpdateBatch.size);
 
 export { getClientInfo, isIpAllowed, addIpInfraction, getIpRowId };

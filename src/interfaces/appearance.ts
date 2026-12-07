@@ -140,8 +140,6 @@ const acceptedSettigsFiles = [
     "appearance.server.logo.light",
     "appearance.server.logo.dark",
     "relay.icon",
-    "media.file.not.found",
-    "media.file.banned",
 ];
 
 type SettingsFileOptions = {
@@ -158,21 +156,6 @@ const settingsFileConfig: Record<string, SettingsFileOptions> = {
 		height: 200,
 		background: { r: 0, g: 0, b: 0, alpha: 0 },
 		format: "png",
-		quality: 95
-	},
-	"media.file.not.found": {
-		width: 650,
-		height: 650,
-		background: { r: 0, g: 0, b: 0, alpha: 0 },
-		format: "webp",
-		quality: 95
-	},
-    
-    "media.file.banned": {
-		width: 650,
-		height: 650,
-		background: { r: 0, g: 0, b: 0, alpha: 0 },
-		format: "webp",
 		quality: 95
 	},
 	"default": {

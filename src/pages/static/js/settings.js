@@ -9,7 +9,9 @@ async function saveSettings() {
     // Scope to the active tab: each section's Save button must only persist
     // its own fields. Unscoped, one click silently saved dirty fields from
     // every other tab too.
-    const activePane = document.querySelector('#settingsTabsContent .tab-pane.active');
+    // Direct child only: Appearance has nested tabs whose first one stays .active
+    // while another section is shown, and the save got scoped to it.
+    const activePane = document.querySelector('#settingsTabsContent > .tab-pane.active');
     const scope = activePane || document;
     const formFields = scope.querySelectorAll('.form input, .form select, .form textarea');
 
@@ -482,7 +484,7 @@ document.addEventListener('keydown', function (e) {
         if (e.repeat) return; 
         e.preventDefault();
 
-        const activePane = document.querySelector('#settingsTabsContent .tab-pane.active');
+        const activePane = document.querySelector('#settingsTabsContent > .tab-pane.active');
         const saveBtn = activePane?.querySelector('button[onclick="saveSettings()"], button[name="Submit"]');
 
         if (document.activeElement) document.activeElement.blur?.();

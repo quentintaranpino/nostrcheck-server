@@ -12,6 +12,7 @@ import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { getConfig } from "../config/core.js";
 import { getNewDate } from "../utils.js";
 import { logger } from "../logger.js";
+import { registerGauge } from "../diagnostics.js";
 
 const MEMBERSHIP_LIST_KIND = 13534;
 const MEMBERSHIP_LIST_TTL_MS = 5 * 60 * 1000;
@@ -121,5 +122,9 @@ const getMembershipList = async (domain: string): Promise<Event | null> => {
 		return null;
 	}
 };
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.memberCache", () => memberCache.size);
+registerGauge("relay.membershipLists", () => membershipLists.size);
 
 export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, isRegisteredPubkey, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };

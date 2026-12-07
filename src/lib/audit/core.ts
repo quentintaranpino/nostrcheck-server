@@ -4,6 +4,7 @@ import { getConfig } from "../config/core.js";
 import { AuditEvent, AuditPayload, AuditResult, AuditTimelineEntry, NotificationStatusInfo, notifiableEventTypes } from "../../interfaces/audit.js";
 import { sendWebhook } from "./webhook.js";
 import { getReporter } from "./reporter.js";
+import { registerGauge } from "../diagnostics.js";
 
 const payloadVersion = 1;
 const sweepInterval = 60000;
@@ -604,5 +605,10 @@ const initAudit = async (): Promise<void> => {
 
 	logger.info(`initAudit - Audit notification sweeper started, every ${sweepInterval / 1000}s`);
 }
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("audit.backoff", () => backoffMap.size);
+registerGauge("audit.dedupe", () => dedupeMap.size);
+registerGauge("audit.inFlight", () => inFlight.size);
 
 export { logAuditEvent, processPending, initAudit, getNotificationStatus, getNotificationStatusBulk, getAuditTimeline };

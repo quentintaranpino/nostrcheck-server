@@ -2,7 +2,7 @@ import fastq, { queueAsPromised } from "fastq";
 import ffmpeg from "fluent-ffmpeg";
 import fs from "fs";
 
-import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes, VideoHeaderRange } from "../interfaces/media.js";
+import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes } from "../interfaces/media.js";
 import { logger } from "./logger.js";
 import { connect, dbMultiSelect, dbUpdate } from "./database/core.js";
 import {fileTypeFromBuffer} from 'file-type';
@@ -15,25 +15,27 @@ import sharp from "sharp";
 import { saveFile } from "./storage/core.js";
 import { deleteLocalFile } from "./storage/local.js";
 import { moderateFile } from "./moderation/core.js";
-import { generateVideoFromImage, getHostInfo } from "./utils.js";
+import { getHostInfo } from "./utils.js";
 import { getConfig } from "./config/core.js";
-import { getResource } from "./frontend.js";
 
 const prepareFile = async (t: MediaJob): Promise<void> =>{
 
 	logger.info(`prepareFile - Processing file, queue size = ${requestQueue.length() +1}`);
 
+	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an error.
 	if (!Array.isArray(t.req.files) || t.req.files.length == 0) {
 		logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);
-		return;
+		throw new Error("File is empty");
 	}
-	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);return;}
+	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);throw new Error("File is empty");}
+	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);throw new Error("File mimetype is empty");}
+	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);throw new Error("File type is empty");}
+	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);throw new Error("File pubkey is empty");}
 
 	logger.info(`prepareFile - Processing file ${t.req.files[0].originalname} | ${getClientInfo(t.req).ip}`);
-	await processFile(t.req.files[0], t.filedata, 0);
+	if (await processFile(t.req.files[0], t.filedata, 0) == false) {
+		throw new Error("Media could not be processed");
+	}
 
 }
 // Create the fastq queue for media tasks
@@ -78,7 +80,12 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 
 		if (options.originalmime.startsWith("image")) {
 
-			await initImageConversionEngine(options);
+			if (await initImageConversionEngine(options) == false) {
+				await deleteLocalFile(options.conversionInputPath);
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
+				reject("Error converting image");
+				return;
+			}
 			if (await finalizeFileProcessing(options)) {
 				logger.info(`processFile - File processed successfully: ${options.filename} ${options.filesize} bytes`);
 				resolve(true);
@@ -108,8 +115,7 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 			.on("error", async (err) => {
 				logger.warn(`processFile - Error converting file: ${options.filename}, retry: ${retry}/5, with error ${err}`);
 				retry++
-				await new Promise((resolve) => setTimeout(resolve, 3000));
-				if (!await deleteLocalFile(options.conversionInputPath)){reject(err);}
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
 
 				if (retry > 5){
 					logger.error(`processFile - Error converting file after 5 retries: ${inputFile.originalname}`);
@@ -117,10 +123,18 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 					if (!errorstate) {
 						logger.error(`processFile - Could not update table mediafiles, id: ${options.fileid}, status: error`);
 					}
-					resolve(err);
+					await deleteLocalFile(options.conversionInputPath);
+					reject(err);
+					return;
 				}
-				processFile(inputFile, options, retry);
-				resolve(err);
+
+				// The input stays on disk for the retry, which decides the outcome of this attempt.
+				await new Promise((resolve) => setTimeout(resolve, 3000));
+				if (await processFile(inputFile, options, retry)) {
+					resolve(true);
+				} else {
+					reject(err);
+				}
 
 			})
 			.on("codecData", (data) => {
@@ -200,7 +214,7 @@ const initVideoConversionEngine = (file: FileData) => {
     return ffmpegEngine;
 }
 
-async function initImageConversionEngine(file: FileData) {
+async function initImageConversionEngine(file: FileData): Promise<boolean> {
 	
 	try {
 		await sharp(file.conversionInputPath, {"animated": true, limitInputPixels: getConfig(null, ["media", "maxInputPixels"])} )
@@ -214,9 +228,11 @@ async function initImageConversionEngine(file: FileData) {
 		.webp({ quality: 80, loop: 0 }) 
 		.toFile(file.conversionOutputPath);
 
+		return true;
   
 	} catch (error) {
 		logger.error(`initImageConversionEngine - Error converting image: ${file.filename}`, error);
+		return false;
 	}
 
 }
@@ -495,57 +511,17 @@ const getFileSize = (path:string, options:FileData) :number => {
 
 }
 
-const getNotFoundFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
-
-	const notFoundPath = await getResource(domain, "media-file-not-found.webp");
-
-	if (notFoundPath == null) {
-		logger.error(`getNotFoundFileBanner - Error getting not found file banner, path is null`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-
-	try {
-		const buffer = await fs.promises.readFile(notFoundPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: 'video/mp4' };
-		} else {
-			return { buffer, type: 'image/webp' };
-		}
-	} catch (err) {
-		logger.error(`getNotFoundFileBanner - Error reading file: ${notFoundPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-};
-
-const readRangeHeader = (range : string | undefined, totalLength : number ): VideoHeaderRange => {
-
-	if (range == null || range.length == 0 || range == undefined)
-		return { Start: 0, End: totalLength - 1};
-
-	const array = range.split(/bytes=([0-9]*)-([0-9]*)/);
-	const start = parseInt(array[1]);
-	const end = parseInt(array[2]);
-	const result = {
-		Start: isNaN(start) ? 0 : start,
-		End: isNaN(end) ? (totalLength - 1) : end
-	};
-
-	if (!isNaN(start) && isNaN(end)) {
-		result.Start = start;
-		result.End = totalLength - 1;
-	}
-
-	if (isNaN(start) && !isNaN(end)) {
-		result.Start = totalLength - end;
-		result.End = totalLength - 1;
-	}
-
-	return result;
-}
 
 const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 	try{
+		// Without the bytes there is nothing to publish: a row marked success with no
+		// file behind it shows up in moderation and answers "not found".
+		const servedPath = filedata.no_transform == true ? filedata.conversionInputPath : filedata.conversionOutputPath;
+		if (!fs.existsSync(servedPath)) {
+			logger.error(`finalizeFileProcessing - Processed file is missing, upload failed: ${servedPath}`);
+			await dbUpdate('mediafiles', {'status': 'error'}, ['id'], [filedata.fileid]);
+			return false;
+		}
 		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'visibility':'1'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'active':'1'},['id'], [filedata.fileid]);
@@ -574,7 +550,13 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 			? filedata.originalmime
 			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
 		if (filedata.no_transform == false) await dbUpdate('mediafiles',{'mimetype': filedata.mimetype},['id'], [filedata.fileid]);
-		await saveFile(filedata, filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath );
+		if (!await saveFile(filedata, servedPath)) {
+			logger.error(`finalizeFileProcessing - Could not store the file, upload failed: ${filedata.filename}`);
+			await dbUpdate('mediafiles', {'active': '0', 'status': 'error'}, ['id'], [filedata.fileid]);
+			if (filedata.no_transform == false) await deleteLocalFile(filedata.conversionOutputPath);
+			await deleteLocalFile(filedata.conversionInputPath);
+			return false;
+		}
 
 		if (filedata.no_transform == false) { await deleteLocalFile(filedata.conversionOutputPath);}
 		await deleteLocalFile(filedata.conversionInputPath);
@@ -769,12 +751,10 @@ export {processFile,
 		GetFileTags,
 		getMediaDimensions, 
 		standardMediaConversion, 
-		getNotFoundFileBanner, 
-		readRangeHeader, 
 		prepareLegacMediaEvent,
 		getExtension,
 		getMimeType,
 		getAllowedMimeTypes,
 		extractVideoFrames, 
 		getFileUrl,
-		getMediaUrl};
+		getMediaUrl};

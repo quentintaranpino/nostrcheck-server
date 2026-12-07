@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { getConfig } from "../config/core.js";
 import sharp from "sharp";
 import { createSlots } from "../utils.js";
+import { registerGauge } from "../diagnostics.js";
 
 const createLocalFolder = async (path: string) : Promise<boolean> => {
     try {
@@ -23,16 +24,6 @@ const getLocalFolder = (path: string) : string => {
         return "";
     }
     return path;
-}
-
-const copyLocalFileBuffer = async (filePath: string, file: Buffer) : Promise<boolean> => {
-    try {
-        await fs.promises.writeFile(filePath, file);
-    } catch {
-        logger.error(`copyLocalFileBuffer - Error copying file to pubkey folder: ${filePath}`);
-        return false;
-    }
-    return true;
 }
 
 const copyLocalFile = async (originPath: string, destPath: string) : Promise<boolean> => {
@@ -194,10 +185,13 @@ const deleteLocalThumbnails = async (filePath: string) : Promise<void> => {
     }
 }
 
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("thumbs.jobs", () => thumbnailJobs.size);
+registerGauge("thumbs.failures", () => thumbnailFailures.size);
+
 export { 
     createLocalFolder, 
     getLocalFolder,
-    copyLocalFileBuffer, 
     copyLocalFile, 
     deleteLocalFile, 
     getLocalFile, 

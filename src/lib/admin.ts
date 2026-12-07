@@ -38,6 +38,63 @@ const countCacheSet = async (key: string, value: string): Promise<void> => {
 	}
 };
 
+// How long a dashcard counter outlives its TTL. Inside this window the card gets
+// the stored figure at once and the recount runs behind it; past it the figure is
+// too old to show and the request waits for a fresh one.
+const countStaleLimit = 600;
+
+// Recounts in flight, so the card, its doughnut and a second tab asking for the
+// same figure on the same beat share one query instead of running three.
+const countRefreshes = new Map<string, Promise<string | null>>();
+
+/**
+ * Dashcard counter kept in Redis and refreshed behind the request.
+ *
+ * Fresh (under countCacheTTL): returned as is. Stale but under countStaleLimit:
+ * returned as is while a recount runs in the background. Missing or older: the
+ * request waits for the recount. A failed recount stores nothing, so the last
+ * good figure keeps being served until it ages out.
+ *
+ * @param key - Cache key.
+ * @param compute - Runs the count. Resolves to null when it failed.
+ * @returns The value, or null when there is none and the count failed.
+ */
+const countCacheRefreshed = async (key: string, compute: () => Promise<string | null>): Promise<string | null> => {
+
+	let stored: { value: string; at: number } | null = null;
+	const cached = await countCacheGet(key);
+	if (cached !== null) {
+		try {
+			stored = JSON.parse(cached);
+		} catch (error) {
+			logger.debug(`countCacheRefreshed - cached value for ${key} was unreadable, counting again`);
+		}
+	}
+
+	const age = stored ? (Date.now() - stored.at) / 1000 : Infinity;
+	if (stored && age <= countCacheTTL) return stored.value;
+
+	let refresh = countRefreshes.get(key);
+	if (!refresh) {
+		refresh = (async () => {
+			try {
+				const value = await compute();
+				if (value !== null) await redisCore.set(key, JSON.stringify({ value, at: Date.now() }), { EX: countStaleLimit });
+				return value;
+			} catch (error) {
+				logger.error(`countCacheRefreshed - Count for ${key} failed: ${error}`);
+				return null;
+			} finally {
+				countRefreshes.delete(key);
+			}
+		})();
+		countRefreshes.set(key, refresh);
+	}
+
+	if (stored && age <= countStaleLimit) return stored.value;
+	return await refresh;
+};
+
 /**
  * Total rows of a module's table, exact on small tables and estimated on the ones
  * where an exact count is what brings the server down.
@@ -55,20 +112,34 @@ const dbCountTableRows = async (module: string): Promise<{ count: number; approx
 	const table = ModuleDataTables[module];
 	if (!table) return { count: 0, approximate: false };
 
-	const estimated = Number(await dbSelect(
-									"SELECT table_rows FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
-									"table_rows",
-									[table])) || 0;
+	// Every card and doughnut asked for this on each beat, and for media that
+	// was a COUNT(*) over the whole table every time.
+	const cached = await countCacheRefreshed(`admincount:v2:rows:global:${module}`, async () => {
 
-	if (estimated <= exactCountRowLimit) {
-		const exact = await dbSelect(`SELECT COUNT(*) FROM ${table}`, "COUNT(*)", []);
-		// An empty answer means the query failed, not that the table is empty.
-		// Reporting 0 for a full table reads as "nothing to review here".
-		if (exact !== "" && exact !== null && exact !== undefined) return { count: Number(exact) || 0, approximate: false };
-		logger.error(`dbCountTableRows - Exact count of ${table} failed, falling back to the information_schema estimate`);
+		const estimated = Number(await dbSelect(
+										"SELECT table_rows FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
+										"table_rows",
+										[table])) || 0;
+
+		if (estimated <= exactCountRowLimit) {
+			// No row back means the query failed, not that the table is empty.
+			// Reporting 0 for a full table reads as "nothing to review here".
+			const exact = await dbMultiSelect(["COUNT(*) AS total"], table, "1 = 1", [], true);
+			if (exact.length > 0) return JSON.stringify({ count: Number(exact[0].total) || 0, approximate: false });
+			logger.error(`dbCountTableRows - Exact count of ${table} failed, falling back to the information_schema estimate`);
+		}
+
+		return JSON.stringify({ count: estimated, approximate: true });
+	});
+
+	if (cached === null) return { count: 0, approximate: true };
+
+	try {
+		return JSON.parse(cached);
+	} catch (error) {
+		logger.error(`dbCountTableRows - Unreadable count for ${table}: ${error}`);
+		return { count: 0, approximate: true };
 	}
-
-	return { count: estimated, approximate: true };
 };
 
 const dbCountModuleData = async (module: string, field = ""): Promise<number> => {
@@ -79,19 +150,16 @@ const dbCountModuleData = async (module: string, field = ""): Promise<number> =>
 	// Filtered count: information_schema cannot answer a WHERE, so this one is
 	// memoised instead of estimated. The query itself is untouched.
 	if (field) {
-		const cacheKey = `admincount:v1:field:global:${module}:${field}`;
-		const cached = await countCacheGet(cacheKey);
-		if (cached !== null) return Number(cached) || 0;
-
-		const counted = await dbSelect(`SELECT COUNT(${field}) FROM ${table} WHERE ${field} = '1' `, `COUNT(${field})`, []);
-		if (counted === "" || counted === null || counted === undefined) {
-			logger.error(`dbCountModuleData - Count of ${table}.${field} failed, returning 0 without caching it`);
-			return 0;
-		}
-
-		const count = Number(counted) || 0;
-		await countCacheSet(cacheKey, String(count));
-		return count;
+		const counted = await countCacheRefreshed(`admincount:v2:field:global:${module}:${field}`, async () => {
+			// No row back is a failed query; a real zero comes back as a row.
+			const rows = await dbMultiSelect([`COUNT(${field}) AS total`], table, `${field} = '1'`, [], true);
+			if (rows.length == 0) {
+				logger.error(`dbCountModuleData - Count of ${table}.${field} failed, nothing cached`);
+				return null;
+			}
+			return String(Number(rows[0].total) || 0);
+		});
+		return Number(counted) || 0;
 	}
 
 	return (await dbCountTableRows(module)).count;

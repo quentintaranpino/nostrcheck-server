@@ -51,7 +51,7 @@ def load_model(model_name):
     
     return loaded_models[model_name]
 
-def classify_image(model, feature_extractor, image_bytes):
+def classify_image(model, feature_extractor, image_bytes, strictness=0.0):
     image = Image.open(io.BytesIO(image_bytes))
 
     inputs = feature_extractor(images=image, return_tensors="pt")
@@ -60,8 +60,18 @@ def classify_image(model, feature_extractor, image_bytes):
         inputs = {k: v.to('cuda') for k, v in inputs.items()}
 
     outputs = model(**inputs)
-    logits = outputs.logits
-    predicted_class_idx = logits.argmax(-1).item()
+    probs = torch.softmax(outputs.logits, dim=-1)[0]
+    predicted_class_idx = int(probs.argmax().item())
+
+    # Labels are ordered from safe to unsafe (SAFE, QUESTIONABLE, UNSAFE).
+    # With strictness > 0 a stricter label wins when it comes within that
+    # margin of the top one; the strictest such label is taken.
+    if strictness > 0:
+        top = float(probs[predicted_class_idx])
+        for idx in range(len(probs) - 1, predicted_class_idx, -1):
+            if float(probs[idx]) >= top - strictness:
+                predicted_class_idx = idx
+                break
 
     return model.config.id2label[predicted_class_idx]
 
@@ -84,7 +94,11 @@ def classify():
     try:
         model, feature_extractor = load_model(model_name)
         image_bytes = file.read()
-        label = classify_image(model, feature_extractor, image_bytes)
+        try:
+            strictness = min(0.5, max(0.0, float(request.args.get('strictness', 0))))
+        except ValueError:
+            strictness = 0.0
+        label = classify_image(model, feature_extractor, image_bytes, strictness)
         return jsonify({"label": label}), 200
     except Exception as e:
         return jsonify({"error": str(e)}), 500

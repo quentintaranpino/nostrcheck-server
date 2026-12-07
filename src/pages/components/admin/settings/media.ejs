@@ -57,21 +57,22 @@
 	overridable: true
 }) %>
 <%- include('../field', {
+	type: "number",
+	name: "media.cdnCacheSeconds",
+	label: "CDN cache time (seconds)",
+	description: "How long a CDN in front of the server (Cloudflare, Bunny...) may keep a file, sent as CDN-Cache-Control. Browsers still keep files for a year. A banned or deleted file drops out of the CDN within this time without purging it.",
+	value: cfg.cdnCacheSeconds,
+	globalValue: globalCfg.cdnCacheSeconds,
+	placeholder: "e.g. 3600",
+	overridable: true
+}) %>
+<%- include('../field', {
 	type: "checkbox",
 	name: "media.reports.enabled",
 	label: "Accept blob reports (BUD-09)",
 	description: "Users can PUT a NIP-56 / kind 1984 event to /report to flag a blob hosted here. Reports are stored as nostr events and shown to the admin. A report typed CSAM hides the blob until you review it.",
 	value: cfg.reports?.enabled,
 	globalValue: globalCfg.reports?.enabled,
-	overridable: true
-}) %>
-<%- include('../field', {
-	type: "file",
-	name: "media.file.not.found",
-	label: "Not found banner",
-	description: "Image served when a media file doesn't exist.",
-	previewSrc: `/static/resources/media-file-not-found.webp${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
-	previewSize: { width: 220, height: 220 },
 	overridable: true
 }) %>
 
@@ -153,6 +154,16 @@
 	value: cfg.mediainspector?.local?.modelName,
 	globalValue: globalCfg.mediainspector?.local?.modelName,
 	placeholder: "e.g. openai/clip-vit-base-patch32",
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "media.mediainspector.local.strictness",
+	label: "Local model strictness",
+	description: "How close (0 to 0.5) a stricter label (QUESTIONABLE, UNSAFE) has to come to the top score to win. 0 takes the top label as is; 0.03 makes the classifier about 3 points harder.",
+	value: cfg.mediainspector?.local?.strictness,
+	globalValue: globalCfg.mediainspector?.local?.strictness,
+	placeholder: "e.g. 0.03",
 	overridable: true
 }) %>
 <%- include('../field', {

@@ -31,7 +31,7 @@
 			desc: 'Service info JSON: <code>api_url</code>, <code>download_url</code>, supported MIMEs, plans, content type policy.',
 			example: `curl ${ep.nip96}` },
 		ep.blossom && { id: 'blossom', name: 'Blossom', line: 'media', proto: 'HTTPS', url: ep.blossom,
-			desc: 'Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>PUT /mirror</code>, <code>DELETE /&lt;sha256&gt;</code>. Auth via BUD-11 (Nostr-signed event header).',
+			desc: 'Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Auth via BUD-11 (Nostr-signed event header).',
 			example: `curl -I ${ep.blossom}/<sha256>` },
 		ep.nip05 && { id: 'nip05', name: 'NIP-05', line: 'identity', proto: 'GET', url: ep.nip05,
 			desc: '<code>?name=&lt;local-part&gt;</code> → JSON with <code>names</code> map and optional <code>relays</code>, <code>nip96</code> fields.',

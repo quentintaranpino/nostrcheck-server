@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 import { robot } from "./lib/frontend/robot.js";
+import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
 // reason, rather than start and serve them broken.
@@ -18,11 +19,21 @@ const app = express();
 app.set('trust proxy', 1); 
 app.set("view engine", "ejs")
 app.set('views','./src/pages/');
-app.set("view cache", false);
+app.set("view cache", false); // server.ts turns it on in production
 app.locals.cache = false;   
 app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
 app.locals.robot = robot;
+
+// Requests still waiting for an answer and the age of the oldest, for the memstats line.
+export const openRequests = new Map<object, number>();
+// The gauges are registered in server.ts: importing diagnostics here would load
+// the logger before the config, and it would start with its defaults.
+app.use((req, res, next) => {
+	openRequests.set(req, Date.now());
+	res.once("close", () => openRequests.delete(req));
+	next();
+});
 
 // Client bundle: every file name carries a content hash, so it can be cached
 // forever. A miss ends here instead of walking the whole router.
@@ -30,22 +41,19 @@ app.use(assetsRoute, express.static(assetsDir, { immutable: true, maxAge: "1y", 
 app.use(assetsRoute, (_req, res) => { res.status(404).end(); });
 app.use(express.static('./src/pages/'));
 app.use('/static/js/modules/nostr-tools/', express.static('./node_modules/nostr-tools'));
-app.use(helmet({ contentSecurityPolicy: false }));
+// Same-site navigations keep the full referrer (the login page uses it to send
+// people back where they were); other sites only get the origin.
+app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: "strict-origin-when-cross-origin" } }));
+
+// Blossom endpoints answer OPTIONS with their own method list and refuse the
+// rest with 405 (BUD-01). Before cors(), which ends every preflight itself.
+app.use(blossomMethods);
 
 app.use(cors({
   origin: "*",
   methods: "GET,HEAD,PUT,POST,DELETE,OPTIONS",
-  allowedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,X-Content-Transform,*",
-  exposedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,*",
-  maxAge: 86400,
-}));
-
-// BUD-12: clients detect list/delete support from Allow as well as the CORS methods.
-app.options("*", (_req, res, next) => { res.setHeader("Allow", "GET,HEAD,PUT,POST,DELETE,OPTIONS"); next(); }, cors({
-  origin: "*",
-  methods: "GET,HEAD,PUT,POST,DELETE,OPTIONS",
-  allowedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,X-Content-Transform,*",
-  exposedHeaders: "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,*",
+  allowedHeaders: CORS_ALLOWED_HEADERS,
+  exposedHeaders: CORS_EXPOSED_HEADERS,
   maxAge: 86400,
 }));
 

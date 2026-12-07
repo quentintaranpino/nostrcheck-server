@@ -1,0 +1,36 @@
+name: Docker Hub overview
+
+# Keeps the Docker Hub repository overview in step with the GitHub readme:
+# runs when readme.md changes on main, and by hand from the Actions tab.
+#
+# Needs the same secrets as docker-release.yml. The token must be a Docker Hub
+# personal access token with the "Read, Write, Delete" scope: editing the
+# overview goes through an API that Read & Write tokens are refused on.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - readme.md
+      - .github/workflows/dockerhub-readme.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  overview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: nostrcheckme/nostrcheck-server
+          short-description: "Self-hosted Nostr server: NIP-05 addresses, Blossom and NIP-96 media, relay, Lightning."
+          readme-filepath: ./readme.md
+          # Relative links and images in the readme point at GitHub instead of
+          # breaking on Docker Hub.
+          enable-url-completion: true

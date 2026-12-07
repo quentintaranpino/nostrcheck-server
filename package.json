@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.7.1.0276",
+  "version": "0.7.1.0278",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -61,7 +61,6 @@
     "express": "^4.19.2",
     "express-rate-limit": "^7.2.0",
     "express-session": "^1.18.0",
-    "fast-csv": "^5.0.2",
     "fastq": "1.17.1",
     "file-type": "19.0.0",
     "fluent-ffmpeg": "^2.1.3",

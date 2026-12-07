@@ -204,17 +204,6 @@
     }) %>
 
     <%- include('field', {
-      type: "number",
-      name: "relay.limitation.max_time_range",
-      label: "Max time range (REQ)",
-      description: "Maximum time range for the REQ command.",
-      value: limitation.max_time_range,
-      globalValue: globalLimitation.max_time_range,
-      required: true,
-      overridable: true
-    }) %>
-
-    <%- include('field', {
       type: "text",
       name: "relay.tags",
       label: "Allowed tags",

@@ -1,14 +1,11 @@
-import fs from "fs";
-
 import { ResultMessagev2 } from "../../interfaces/server.js";
 import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
-import { getResource } from "../frontend.js";
-import { generateVideoFromImage } from "../utils.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
+import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -139,6 +136,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
                     await redisCore.set(redisKeyIp, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    // Blocked at the edge too when enabled; queued, so a Cloudflare failure can't stop the ban.
+                    cloudflareBanIp(result[0].ip);
                     break;
                 }
                 case "events": {
@@ -171,6 +170,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
                     await redisCore.del(redisKeyIp);
+                    cloudflareUnbanIp(result[0].ip);
                     break;
                 }
                 case "events": {
@@ -329,6 +329,9 @@ const deleteBannedObjects = async (originId: number, actor?: string, source?: st
 	};
 };
 
+// The reload in flight, shared by every caller that finds the cache empty.
+let bannedLoad: Promise<void> | null = null;
+
 /**
  * Checks if an entity is banned.
  * @param id - The ID of the entity to check.
@@ -346,10 +349,17 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
 
     if (id === "" || table === "") return true;
 
-    // If the cache is empty, we need to fill it with the database status
+    // If the cache is empty, we need to fill it with the database status. One
+    // load at a time: when banned:cache expired every request started its own
+    // full reload (thousands of queries each), the DB queue never drained and
+    // the flag was never set again, so the web stopped answering.
     if (await redisCore.get("banned:cache") === null) {
-        await loadBannedEntities();
-        return await isEntityBanned(id, table);
+        if (!bannedLoad) bannedLoad = loadBannedEntities().finally(() => { bannedLoad = null; });
+        try {
+            await bannedLoad;
+        } catch (error) {
+            logger.error(`isEntityBanned - Cannot load banned entities: ${error}`);
+        }
     }
 
     const redisKey = `banned:${table}:${id}`;
@@ -362,35 +372,6 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
     return false;
 };
 
-/**
- * Gets the banned file banner.
- * @param domain - The domain of the resource.
- * @param mimeType - The MIME type of the resource.
- * @returns Promise resolving to a `Buffer` with the banned file banner.
- * @async
-**/
-const getBannedFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
-
-	const bannedPath = await getResource(domain, "media-file-banned.default.webp");
-
-	if (bannedPath == null) {
-		logger.error(`getBannedFileBanner - Error getting banned file banner, path is null`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
-
-	try {
-        const buffer = await fs.promises.readFile(bannedPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: "video/mp4" };
-		} else {
-			return { buffer, type: "image/webp" };
-		}
-	} catch (err) {
-		logger.error(`getBannedFileBanner - Error reading file: ${bannedPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
-};
 
 /**
 * Loads the banned entities from the database into Redis.
@@ -458,4 +439,4 @@ const loadBannedEntities = async (): Promise<void> => {
 };
 
 
-export { banEntity, unbanEntity, isEntityBanned, getBannedFileBanner, deleteBannedObjects };
+export { banEntity, unbanEntity, isEntityBanned, deleteBannedObjects };

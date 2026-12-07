@@ -14,6 +14,7 @@ const workersDir = path.resolve('./dist/lib/relay/workers');
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { _getEvents } from "./workers/getEvents.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
+import { registerGauge } from "../diagnostics.js";
   
 const relayWorker = async (task: RelayJob): Promise<unknown> => {
   try {
@@ -182,7 +183,7 @@ const persistEvents = async () => {
     const currentActive = eventStore.sharedDBChunks.find(c => c.isActive);
     if (currentActive) currentActive.isActive = false;
 
-    const newChunk = await encodeChunk(unassigned);
+    const newChunk = await encodeChunk(unassigned, true);
     newChunk.isActive = true;
     newChunk.id = crypto.randomUUID();
 
@@ -195,6 +196,14 @@ const persistEvents = async () => {
     }
 
     eventStore.sharedDBChunks.splice(insertAt, 0, newChunk);
+
+    // Every chunk from insertAt on moved one place: their events have to follow, or
+    // getEventById reads the wrong chunk and evictOldChunks never frees them.
+    if (insertAt < eventStore.sharedDBChunks.length - 1) {
+      for (const entry of eventStore.eventIndex.values()) {
+        if (entry.chunkIndex >= insertAt) entry.chunkIndex++;
+      }
+    }
 
     unassigned.forEach((ev, pos) => {
       const e = eventStore.eventIndex.get(ev.id);
@@ -463,5 +472,9 @@ const recicleWorkers = async () => {
 setInterval(async () => {
   recicleWorkers();
 }, 5 * 60 * 1000); // 5 minutes
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("relay.tasksLight", () => pendingLightTasks.size);
+registerGauge("relay.tasksHeavy", () => pendingHeavyTasks.size);
 
 export { getRelayQueueLength, enqueueRelayTask, relayWorkers, getEvents, getRelayLightWorkerLength, getRelayHeavyWorkerLength, getPendingLightTasks, getPendingHeavyTasks };  

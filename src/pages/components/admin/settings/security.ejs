@@ -2,7 +2,7 @@
 	const globalCfg = locals.globalConfig?.security || {};
 	const selectedDomain = locals.selectedDomain || null;
 -%>
-<p class="nc-set-lede">Rate limits per client, and what a banned file is replaced with.</p>
+<p class="nc-set-lede">Rate limits per client, and IP bans mirrored to Cloudflare.</p>
 <p class="nc-set-note" data-tone="warning"><b>Change this only if you know what you are doing.</b> The server has to be <b>restarted</b> for a new limit to apply.</p>
 
 <%- include('../field', {
@@ -29,15 +29,6 @@
 	required: true,
 	overridable: false
 }) %>
-<%- include('../field', {
-	type: "file",
-	name: "media.file.banned",
-	label: "Banned banner",
-	description: "Image served in place of a banned media file.",
-	previewSrc: `/static/resources/media-file-banned.webp${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
-	previewSize: { width: 220, height: 220 },
-	overridable: true
-}) %>
 
 <h2 class="nc-set-group">Register</h2>
 <%- include('../field', {
@@ -62,5 +53,47 @@
 	globalValue: globalCfg.relay?.maxMessageMinute,
 	placeholder: "ex. 300",
 	required: true,
+	overridable: false
+}) %>
+
+<h2 class="nc-set-group">Cloudflare</h2>
+<p class="nc-set-lede">Mirrors every active IP ban to a Cloudflare account IP list, so banned addresses are stopped at the edge and never reach the server. Only for servers behind Cloudflare. Bans keep working in the server either way; if Cloudflare fails it is only logged.</p>
+<p class="nc-set-note" data-tone="info">One-time manual step: in the Cloudflare dashboard, <b>Security &rarr; WAF &rarr; Custom rules</b>, create a rule with the expression <code>ip.src in $<%= globalCfg.cloudflare?.listName || "nostrcheck_banned" %></code> and action <b>Block</b>. Without it the list exists but blocks nothing. The list is created on the first sync if it doesn't exist. Free, Pro and Business plans allow 10,000 items across all lists; the newest bans are kept.</p>
+<%- include('../field', {
+	type: "checkbox",
+	name: "security.cloudflare.enabled",
+	label: "Sync IP bans to Cloudflare",
+	description: "Full sync at startup and once a day; each ban and unban is pushed as it happens.",
+	value: globalCfg.cloudflare?.enabled,
+	globalValue: globalCfg.cloudflare?.enabled,
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "security.cloudflare.accountId",
+	label: "Cloudflare account ID",
+	description: "Shown in the dashboard URL: dash.cloudflare.com/<account id>.",
+	value: globalCfg.cloudflare?.accountId,
+	globalValue: globalCfg.cloudflare?.accountId,
+	placeholder: "32 hex characters",
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "password",
+	name: "security.cloudflare.apiToken",
+	label: "Cloudflare API token",
+	description: "API token with a single permission: Account > Account Filter Lists > Edit.",
+	value: globalCfg.cloudflare?.apiToken,
+	globalValue: globalCfg.cloudflare?.apiToken,
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "security.cloudflare.listName",
+	label: "Cloudflare list name",
+	description: "Lowercase letters, numbers and underscores, up to 50 characters. The WAF rule references it as $name.",
+	value: globalCfg.cloudflare?.listName,
+	globalValue: globalCfg.cloudflare?.listName,
+	placeholder: "nostrcheck_banned",
 	overridable: false
 }) %>

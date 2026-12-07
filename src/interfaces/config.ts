@@ -140,8 +140,7 @@ const defaultConfig = {
 		"host": "127.0.0.1",
 		"user": "",
 		"password": "",
-		"database": "",
-		"droptables": false
+		"database": ""
 	},
 	"redis": {
 		"host": "127.0.0.1",
@@ -153,6 +152,7 @@ const defaultConfig = {
 	},
 	"media" : {
 		"maxMBfilesize": 100,
+		"cdnCacheSeconds": 3600,
 		"maxInputPixels": 200000000,
 		"allowPublicUploads" : true,
 		"reports" : {
@@ -190,6 +190,7 @@ const defaultConfig = {
 			"type" : "local",
 			"local" : {
 				"modelName": "quentintaranpino/nsfw-image-classifier",
+				"strictness": 0,
 			},
 			"remote" : {
 				"endpoint": "",
@@ -201,10 +202,15 @@ const defaultConfig = {
 	"logger" :  {
 		"minLevel": "5", 
 		"filename": "nostrcheck-api",
-		"size": "50M", 
-		"interval": "60d",
-		"compression": "gzip",
-		"logPath": "logs/"
+		// Rotation. These are the names the logger reads; the values are what
+		// it was already falling back to.
+		"fileSize": "10M",
+		"fileInterval": "1d",
+		"fileCompress": "gzip",
+		"logPath": "logs/",
+		"memoryLogSeconds": 300,
+		"sendDM": false,
+		"sendPubkey": ""
 	},
 	"session" : {
 		"secret": "",
@@ -263,6 +269,13 @@ const defaultConfig = {
 		"relay" : {
 			"maxMessageMinute": 150,
 		},
+		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
+		"cloudflare" : {
+			"enabled": false,
+			"apiToken": "",
+			"accountId": "",
+			"listName": "nostrcheck_banned",
+		},
 	},
 	// Outbound notices only. The audit log itself is always written: it is the
 	// record of what happened, not a feature you turn off.
@@ -309,7 +322,6 @@ const defaultConfig = {
 			"restricted_writes": false,
 			"created_at_lower_limit": 94608000,
 			"created_at_upper_limit": 300,
-			"max_time_range": 5184000,
 		},
 		"language_tags": ["en", "es"],
 		"tags": [],
@@ -356,12 +368,6 @@ const defaultConfig = {
 							"noindex": false
 			},
 			"tools":     { 	"title": "{server.host} — Nostr tools",
-							"description": "",
-							"noindex": false
-			},
-			// Kept so existing installs don't lose the value; /converter now
-			// 301s to /tools.
-			"converter": { 	"title": "{server.host} — Converter",
 							"description": "",
 							"noindex": false
 			},

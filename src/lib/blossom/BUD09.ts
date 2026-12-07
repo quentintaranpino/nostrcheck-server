@@ -28,9 +28,10 @@ import { logAuditEvent } from "../audit/core.js";
  */
 const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<ResultMessagev2> => {
 
-	// Check if event is valid (id, sig, basic shape).
+	// Check if event is valid (id, sig, basic shape). created_at must be in the
+	// past (30 s of clock skew), with no maximum age: a report can be signed long before it is sent.
 	try {
-		const isValid = (await isEventValid(reportEvent)).status === "success";
+		const isValid = (await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 30)).status === "success";
 		if (!isValid) {
 			logger.warn(`isBUD09ReportValid - Report event is not valid`, "|", getClientInfo(req).ip);
 			return {status: "error", message: "Report event is not valid"};
@@ -116,14 +117,17 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 		// ones were affected, who uploaded them and what their state was.
 		let affected: any[] = [];
 		try {
-			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active"], "mediafiles", "original_hash = ?", [blobHash], false);
+			// A transformed file is served (and reported) under its final hash, stored under the upload one.
+			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
 		} catch (error) {
 			logger.error(`saveBlobReport - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
 		}
 
 		if (tagType == "csam") {
 			try {
-				const updated = await dbUpdate("mediafiles", {"active": 0}, ["original_hash"], [blobHash]);
+				const updatedOriginal = await dbUpdate("mediafiles", {"active": 0}, ["original_hash"], [blobHash]);
+				const updatedServed = await dbUpdate("mediafiles", {"active": 0}, ["hash"], [blobHash]);
+				const updated = updatedOriginal || updatedServed;
 				if (updated) {
 					logger.warn(`saveBlobReport - CSAM report received, auto-hid mediafile rows for blob ${blobHash} | reporter: ${reportEvent.pubkey} | ${getClientInfo(req).ip}`);
 

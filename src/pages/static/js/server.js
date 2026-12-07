@@ -53,9 +53,11 @@ window.isWidgetVisible = (element) => {
  * @param element - Widget the data belongs to, used to decide visibility.
  * @param intervalMs - Base period.
  * @param task - Async function to run. Rejecting counts as a failure.
+ * @param options - immediate: run once as soon as the widget is first seen
+ *                  instead of waiting a whole period for the first value.
  * @returns Handle with stop() and runNow().
  */
-window.pollWhenVisible = (element, intervalMs, task) => {
+window.pollWhenVisible = (element, intervalMs, task, options = {}) => {
 
     const base = Math.max(Number(intervalMs) || 60000, 1000);
     const maxBackoff = 10;
@@ -63,6 +65,8 @@ window.pollWhenVisible = (element, intervalMs, task) => {
     let failures = 0;
     let skipTicks = 0;
     let stopped = false;
+    let started = false;
+    let succeeded = false;
 
     const tick = async () => {
 
@@ -80,15 +84,22 @@ window.pollWhenVisible = (element, intervalMs, task) => {
         }
 
         running = true;
+        started = true;
         try {
             await task();
             failures = 0;
+            succeeded = true;
         } catch (error) {
             // Back off on failure so a broken or overloaded endpoint gets asked
             // less often, not just as often.
             failures++;
             skipTicks = Math.min(failures, maxBackoff);
             console.debug(`pollWhenVisible - task failed (${failures}), skipping the next ${skipTicks} tick(s)`, error);
+            // A widget that never got its first value doesn't sit out whole
+            // periods: three spaced retries, then the normal back-off.
+            if (options.immediate === true && !succeeded && failures <= 3) {
+                setTimeout(() => { skipTicks = 0; tick(); }, Math.min(base, 3000 * failures));
+            }
         } finally {
             running = false;
         }
@@ -96,10 +107,57 @@ window.pollWhenVisible = (element, intervalMs, task) => {
 
     const timer = setInterval(tick, base);
 
+    // A widget that is hidden while the page loads (the dashcards stay d-none
+    // until the user prefs arrive) used to wait a full period for its first
+    // value: a minute staring at a 0. The observer fires the moment it shows up.
+    let observer = null;
+    if (options.immediate === true && element && "IntersectionObserver" in window) {
+        observer = new IntersectionObserver((entries) => {
+            if (started || stopped) { observer.disconnect(); return; }
+            if (entries.some(entry => entry.isIntersecting)) tick();
+        });
+        observer.observe(element);
+
+        // Opened in a background tab: the observer already fired and was turned
+        // down, so the first value comes when the tab is brought to the front.
+        const onShown = () => {
+            if (started || stopped) { document.removeEventListener("visibilitychange", onShown); return; }
+            tick();
+        };
+        document.addEventListener("visibilitychange", onShown);
+    }
+
     return {
-        stop: () => { stopped = true; clearInterval(timer); },
+        stop: () => { stopped = true; clearInterval(timer); if (observer) observer.disconnect(); },
         runNow: tick,
     };
+};
+
+const sharedFetches = new Map();
+
+/**
+ * fetchJSON for endpoints several widgets read at once.
+ *
+ * Eight relay cards and four server cards each asked for the same status
+ * document on the same beat. Callers that arrive while a request is in flight,
+ * or within maxAgeMs of its answer, share it: one request per beat instead of
+ * one per card. Failures are never kept.
+ *
+ * @param url - Request URL, also the sharing key.
+ * @param maxAgeMs - How long an answer can be handed to other callers.
+ * @returns Parsed body. Shared between callers: treat it as read-only.
+ */
+window.fetchJSONShared = (url, maxAgeMs = 1000) => {
+
+    const shared = sharedFetches.get(url);
+    if (shared && (shared.pending || Date.now() - shared.at < maxAgeMs)) return shared.promise;
+
+    const entry = { pending: true, at: 0, promise: null };
+    entry.promise = window.fetchJSON(url, { method: "GET", headers: { "Content-Type": "application/json" } })
+        .then((data) => { entry.pending = false; entry.at = Date.now(); return data; })
+        .catch((error) => { if (sharedFetches.get(url) === entry) sharedFetches.delete(url); throw error; });
+    sharedFetches.set(url, entry);
+    return entry.promise;
 };
 
 /**

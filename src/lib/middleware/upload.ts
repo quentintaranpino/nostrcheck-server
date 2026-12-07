@@ -18,6 +18,7 @@ const multipartUploadMiddleware  = (): RequestHandler => {
         upload.any()(req, res, err => {
         if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
             logger.warn("uploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+            res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
             return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
         }
         next(err);
@@ -49,9 +50,14 @@ const rawUploadMiddleware  = (): RequestHandler => {
       } catch (err: any) {
         if (err.type === "entity.too.large") {
           logger.warn("rawUploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+          res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
           return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
         }
-        next(err);
+        // Aborted or malformed body (raw-body sets the status): answer it here, with a reason.
+        logger.warn(`rawUploadFile - Upload attempt failed: ${err.message}`, "|", getClientInfo(req).ip);
+        const status = Number(err.status) >= 400 && Number(err.status) < 500 ? Number(err.status) : 400;
+        res.setHeader("X-Reason", "Malformed request body");
+        return res.status(status).send({ status: "error", message: "Malformed request body" });
       }
     };
 };

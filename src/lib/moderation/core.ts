@@ -8,6 +8,7 @@ import { dbMultiSelect, dbUpdate } from "../database/core.js";
 import { getFileUrl } from "../media.js";
 import { getConfig } from "../config/core.js";
 import { logAuditEvent } from "../audit/core.js";
+import { getSuspectHold, isFlaggingVerdict, spreadContagion, HELD_REASON } from "./contagion.js";
 
 // Create the fastq queue for moderation tasks
 const moderationQueue: queueAsPromised<ModerationJob> = fastq.promise(moderationWorker, 1);
@@ -21,7 +22,8 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
   let result: ModerationCategory = emptyModerationCategory;
 
   try {
-    const taskData = await dbMultiSelect(["id", task.originTable == "mediafiles" ? "filename" : "content"], task.originTable, "id = ?", [task.originId], true);
+    const isMedia = task.originTable == "mediafiles";
+    const taskData = await dbMultiSelect(isMedia ? ["id", "filename", "pubkey", "ip_address", "date", "held"] : ["id", "content"], task.originTable, "id = ?", [task.originId], true);
 
     if (!taskData || taskData.length === 0) {
         logger.warn(`moderateFile - Record not found | ${task.originTable}#${task.originId}`);
@@ -44,7 +46,19 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
 
     // Update the final status in the database:
     // If result.code === '0', set status to '1' (approved); otherwise, set to '0' (rejected).
-    const checkedValue = result.code === "0" ? "1" : "0";
+    let checkedValue = result.code === "0" ? "1" : "0";
+
+    // A SAFE verdict doesn't publish two kinds of upload, they wait for a person:
+    // guest uploads through Tor (held at upload) and uploaders with files flagged
+    // in the last 24 h.
+    const heldBy = !isMedia || checkedValue != "1" ? ""
+                 : taskData[0].held == "1" ? "tor guest"
+                 : await getSuspectHold(taskData[0].pubkey, taskData[0].ip_address);
+    if (heldBy != "") {
+        checkedValue = "0";
+        logger.info(`moderateFile - SAFE verdict held for review (${heldBy}) | ${task.originTable}#${task.originId}`);
+    }
+
     const updateChecked: boolean = await dbUpdate(task.originTable, { checked: checkedValue }, ["id"], [task.originId]);
     if (!updateChecked) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
 
@@ -62,10 +76,15 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
             tenant: task.tenant,
             previous_value: "2",
             new_value: checkedValue,
-            action: checkedValue === "1" ? "record approved" : "record left unchecked",
+            action: checkedValue === "1" ? "record approved" : heldBy != "" ? `record left unchecked, ${heldBy == "tor guest" ? "Tor guest upload" : HELD_REASON}` : "record left unchecked",
             reason: result.description || "",
-            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || ""},
+            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(heldBy != "" ? {heldBy} : {})},
         });
+    }
+
+    // A flagged file sends the uploader's other recent SAFE files back to pending.
+    if (updateChecked && isMedia && isFlaggingVerdict(result.code)) {
+        await spreadContagion(taskData[0], result.description || "Unknown", task.tenant);
     }
 
     return result;
