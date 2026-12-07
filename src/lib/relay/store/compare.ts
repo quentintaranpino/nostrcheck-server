@@ -54,7 +54,10 @@ const oldest = (events: Event[]): number => events.reduce((min, event) => Math.m
  * - superseded: the store keeps one version of a replaceable event, the current engine may
  *   still hold older ones.
  * - expired: NIP-40, the store drops them on read.
- * - tie: the other side hit a limit at or before that created_at and cut differently.
+ * - tie: the other side hit its limit at that very created_at and cut the tie differently.
+ * - served-short: the current engine said there is more and stopped before the limit; the
+ *   store has the older events it left out.
+ * - beyond-limit: the store filled its limit with newer events than this one.
  * - served-incomplete: the current engine did not read everything (time budget, archive
  *   caps), so the store may rightly have more.
  * - store-incomplete: the store ran out of time budget.
@@ -82,13 +85,15 @@ const compareAnswers = (served: ShadowSide, stored: ShadowSide, now: number): Sh
 		const expiration = getExpiration(event.tags);
 		if (isReplaceableKind(event.kind) || isAddressableKind(event.kind)) reasons.add("superseded");
 		else if (expiration != 0 && expiration < now) reasons.add("expired");
-		else if (stored.more && event.created_at <= storedCut) reasons.add("tie");
+		else if (stored.more && event.created_at == storedCut) reasons.add("tie");
+		else if (stored.more && event.created_at < storedCut) reasons.add("beyond-limit");
 		else if (storedIncomplete) reasons.add("store-incomplete");
 		else explained = false;
 	}
 
 	for (const event of extra) {
-		if (served.more && event.created_at <= servedCut) reasons.add("tie");
+		if (served.more && event.created_at == servedCut) reasons.add("tie");
+		else if (served.more && event.created_at < servedCut) reasons.add("served-short");
 		else if (!served.complete) reasons.add("served-incomplete");
 		else explained = false;
 	}
