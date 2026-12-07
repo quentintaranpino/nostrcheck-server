@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
 import { bytes } from '../../lib/dash-format.js';
 import { isRetryable, kindOf } from '../../lib/mod-queue.js';
-import type { ModField, ModRow } from '../../lib/mod-queue.js';
+import type { ModRow } from '../../lib/mod-queue.js';
 import type { Videos } from './videos.js';
 
 // A video above this is not streamed in the grid: it opens in the viewer.
@@ -16,13 +16,11 @@ type TileProps = {
 	row: ModRow;
 	picked: boolean;
 	busy: boolean;
-	// Set when the file was processed here: what was done to it.
-	spent: ModField | null;
+	// Set when the file was processed here: what was done to it, in words.
+	spent: string | null;
 	videos: Videos;
 	on: (id: number, act: TileAct, event: MouseEvent) => void;
 };
-
-const SPENT: Record<ModField, string> = { checked: 'marked checked', nsfw: 'marked NSFW', banned: 'banned', active: 'deactivated', visibility: 'visibility changed' };
 
 const fileUrl = (row: ModRow): string => `/api/v2/media/${encodeURIComponent(row.pubkey)}/${encodeURIComponent(row.filename)}`;
 
@@ -76,10 +74,11 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 	}, [spent, broken]);
 
 	if (kind == 'image') {
+		if (broken) return <Fallback row={row} note="the file could not be loaded" />;
 		return (
 			<>
 				{row.blurhash != '' && !loaded && <canvas class="nc-mod-media" ref={canvas} width={32} height={32} aria-hidden="true"></canvas>}
-				<img class="nc-mod-media" data-loaded={loaded ? '' : undefined} src={fileUrl(row)} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />
+				<img class="nc-mod-media" data-loaded={loaded ? '' : undefined} src={fileUrl(row)} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setBroken(true)} />
 			</>
 		);
 	}
@@ -124,7 +123,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 			</p>
 			{spent != null ? (
 				<div class="nc-mod-spent">
-					<strong>{SPENT[spent]}</strong>
+					<strong>{spent}</strong>
 					<span>{row.filename}</span>
 					<button type="button" class="nc-button nc-button-small" disabled={busy} title="Put this file back the way it was" onClick={act('undo')}>Undo</button>
 				</div>

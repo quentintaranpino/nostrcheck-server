@@ -43,6 +43,7 @@ const Preview = ({ row }: { row: ModRow }) => {
 	const kind = kindOf(row.mimetype);
 	const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
 	const url = fileUrl(row);
+	const [broken, setBroken] = useState(false);
 
 	// Stepping to the next file has to abort the transfer of this one.
 	useEffect(() => {
@@ -53,8 +54,9 @@ const Preview = ({ row }: { row: ModRow }) => {
 		};
 	}, []);
 
-	if (kind == 'image') return <img src={url} alt="" />;
-	if (kind == 'video') return <video ref={media} src={url} controls autoplay loop playsInline></video>;
+	if (broken) return <div class="nc-mod-fallback"><strong>{row.mimetype || 'unknown'}</strong><span>The file could not be loaded.</span></div>;
+	if (kind == 'image') return <img src={url} alt="" onError={() => setBroken(true)} />;
+	if (kind == 'video') return <video ref={media} src={url} controls autoplay loop playsInline onError={() => setBroken(true)}></video>;
 	if (kind == 'audio') return <audio ref={media} src={url} controls></audio>;
 	if (isText(row.mimetype)) return <TextPreview url={url} />;
 	return (

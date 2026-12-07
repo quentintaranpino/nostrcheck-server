@@ -168,6 +168,19 @@ const trackPending = (pending: ModPending | null, before: ModRow, after: ModRow)
 };
 
 /**
+ * What was done to a file, for the tile that keeps its place after leaving the filter.
+ * @param field - What was written.
+ * @param value - 1 or 0.
+ */
+const spentLabel = (field: ModField, value: number): string => {
+	if (field == 'checked') return value == 1 ? 'marked checked' : 'back to pending';
+	if (field == 'nsfw') return value == 1 ? 'marked NSFW' : 'NSFW removed';
+	if (field == 'active') return value == 1 ? 'activated' : 'deactivated';
+	if (field == 'banned') return value == 1 ? 'banned' : 'ban lifted';
+	return value == 1 ? 'made visible' : 'hidden';
+};
+
+/**
  * First and last day of a month box or of a range of two.
  * @param from - "YYYY-MM" or "".
  * @param to - "YYYY-MM" or "": empty means only the month of `from`.
@@ -220,5 +233,5 @@ const counterParts = (status: ModStatus, pending: ModPending | null, total: numb
 	return parts;
 };
 
-export { toRow, kindOf, matchesStatus, isPending, isVisual, isRetryable, applyField, previousOf, undoSteps, trackPending, monthRange, queryOf, counterParts };
+export { toRow, kindOf, matchesStatus, isPending, isVisual, isRetryable, applyField, previousOf, undoSteps, trackPending, spentLabel, monthRange, queryOf, counterParts };
 export type { ModStatus, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModPending, ModNotification };

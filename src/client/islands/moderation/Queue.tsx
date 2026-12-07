@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
-import { applyField, counterParts, isPending, isRetryable, matchesStatus, monthRange, previousOf, queryOf, toRow, trackPending, undoSteps } from '../../lib/mod-queue.js';
+import { applyField, counterParts, isPending, isRetryable, matchesStatus, monthRange, previousOf, queryOf, spentLabel, toRow, trackPending, undoSteps } from '../../lib/mod-queue.js';
 import type { ModField, ModFilters, ModPending, ModPrevious, ModRow, ModStatus } from '../../lib/mod-queue.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
 import type { Category } from '../dashboard/AskDialog.js';
@@ -56,7 +56,7 @@ const Queue = ({ categories }: QueueProps) => {
 	const data = useRef({
 		rows: new Map<number, ModRow>(),
 		picked: new Set<number>(),
-		spent: new Map<number, { field: ModField; previous: ModPrevious }>(),
+		spent: new Map<number, { label: string; previous: ModPrevious }>(),
 		busy: new Set<number>(),
 		cursor: 0,
 		exhausted: false,
@@ -230,9 +230,9 @@ const Queue = ({ categories }: QueueProps) => {
 		const spent = data.spent.get(id);
 		if (spent) {
 			// Changed again from the viewer: undo still goes back to how it was found.
-			data.spent.set(id, { field, previous: { ...previous, ...spent.previous } });
+			data.spent.set(id, { label: spentLabel(field, value), previous: { ...previous, ...spent.previous } });
 		} else if (!matchesStatus(after, live.current.filters.status)) {
-			data.spent.set(id, { field, previous });
+			data.spent.set(id, { label: spentLabel(field, value), previous });
 			data.picked.delete(id);
 			setTotal(now => now != null && now > 0 ? now - 1 : now);
 		}
@@ -524,7 +524,7 @@ const Queue = ({ categories }: QueueProps) => {
 			<p class="nc-dash-hint nc-dt-notice" role="status" data-state={failure != '' ? 'bad' : notice && !view ? (notice.ok ? 'ok' : 'bad') : ''}>{failure != '' ? failure : notice && !view ? notice.message : ''}</p>
 
 			<ul class="nc-mod-grid" ref={grid} style={{ '--mod-tile': `${size}px` }} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
-				{[...data.rows.values()].map(row => <Tile key={row.id} row={row} picked={data.picked.has(row.id)} busy={data.busy.has(row.id)} spent={data.spent.get(row.id)?.field || null} videos={videos} on={onTileStable} />)}
+				{[...data.rows.values()].map(row => <Tile key={row.id} row={row} picked={data.picked.has(row.id)} busy={data.busy.has(row.id)} spent={data.spent.get(row.id)?.label || null} videos={videos} on={onTileStable} />)}
 				{first && Array.from({ length: 18 }, (_, i) => <li key={`wait-${i}`} class="nc-mod-tile nc-skel" aria-hidden="true"></li>)}
 			</ul>
 			{data.rows.size == 0 && !data.loading && failure == '' && <p class="nc-mod-empty">Nothing to review with these filters.</p>}

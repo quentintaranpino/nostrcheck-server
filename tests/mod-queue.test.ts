@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyField, counterParts, isRetryable, kindOf, matchesStatus, monthRange, previousOf, queryOf, toRow, trackPending, undoSteps } from "../src/client/lib/mod-queue.js";
+import { applyField, counterParts, isRetryable, kindOf, matchesStatus, monthRange, previousOf, queryOf, spentLabel, toRow, trackPending, undoSteps } from "../src/client/lib/mod-queue.js";
 import type { ModFilters } from "../src/client/lib/mod-queue.js";
 
 // The rules of the moderation queue (src/client/lib/mod-queue.ts). No server needed.
@@ -82,6 +82,16 @@ describe("mod-queue: actions and undo", () => {
 		expect(undoSteps({ banned: 0 })).toEqual([["banned", 0]]);
 		expect(undoSteps({ visibility: 1, active: 1 })).toEqual([["active", 1], ["visibility", 1]]);
 		expect(undoSteps({})).toEqual([]);
+	});
+
+	it("says what was done, in either direction", () => {
+		expect(spentLabel("checked", 1)).toBe("marked checked");
+		expect(spentLabel("checked", 0)).toBe("back to pending");
+		expect(spentLabel("active", 1)).toBe("activated");
+		expect(spentLabel("active", 0)).toBe("deactivated");
+		expect(spentLabel("banned", 1)).toBe("banned");
+		expect(spentLabel("nsfw", 0)).toBe("NSFW removed");
+		expect(spentLabel("visibility", 0)).toBe("hidden");
 	});
 
 	it("follows the pending count of the server", () => {
