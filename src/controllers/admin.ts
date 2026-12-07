@@ -1094,6 +1094,11 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     const module : string = req.query.module as string;
     const action : string = req.query.action as string;
     const field : string = req.query.field as string;
+    // The field goes into the SQL as a column name: only plain identifiers.
+    if (field != undefined && field != "" && field != "undefined" && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field)) {
+        logger.warn(`getModuleCountData - Invalid field: ${String(field).slice(0, 80)}`, "|", reqInfo.ip);
+        return res.status(400).send({status: "error", message: "Invalid field"});
+    }
 
     if (module == "payments" && action == "serverBalance") {
         const data =  await getBalance(req.hostname, 1000);
