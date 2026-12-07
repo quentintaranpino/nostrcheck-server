@@ -13,7 +13,7 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
 import { getStoreScopes } from "./env.js";
-import { decodeIv, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
+import { decodeIv, decodeRecord, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
 
 const DEFAULT_MAX_CURSORS = 4096;
 const DEFAULT_BUDGET_MS = 4000;
@@ -25,6 +25,12 @@ const SINGLE_LETTER_TAG = /^#[a-zA-Z]$/;
 const TAG_PREFERENCE = "eadx";
 // NIP-04 / NIP-17: direct messages and gift wraps are only for the parties of the message.
 const PRIVATE_KINDS = new Set([4, 14, 1059]);
+// NIP-50: a search is a substring match over the events its filter walks, newest first, so
+// it is bounded by events read as well as by time. Shorter searches are ignored, as today.
+const SEARCH_MIN_LENGTH = 3;
+const SEARCH_MAX_SCANNED = 50000;
+// Without kinds a search only looks at the kinds people write text in.
+const SEARCH_DEFAULT_KINDS = [0, 1, 30023];
 
 // A position in one index. `key` ends in ts + seq and is null once the walk is over. `value`
 // is the entry's iv (tenant, kind, flags), null for point lookups that have none.
@@ -43,7 +49,7 @@ interface StorePlan {
 }
 
 interface FilterRun {
-	rows: { event: Event, seq: number }[];
+	rows: { event: Event, seq: number, score?: number }[];
 	more: boolean;
 	complete: boolean;
 	plan: string;
@@ -360,6 +366,109 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 const compareRows = (a: { event: Event }, b: { event: Event }): number =>
 	b.event.created_at - a.event.created_at || (a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0);
 
+/**
+ * The search of a filter as it is matched: lower case, null when there is none or it is too
+ * short to be one.
+ */
+const getSearch = (filter: Filter): string | null => {
+	const search = typeof filter.search == "string" ? filter.search.trim().toLowerCase() : "";
+	return search.length >= SEARCH_MIN_LENGTH ? search : null;
+};
+
+/**
+ * Runs a NIP-50 filter. Same walk as any filter (with the text kinds when it names none),
+ * keeping the events whose content holds the search, or whose metadata `key` is `value` for a
+ * `key:value` search. Stops at the time budget or after SEARCH_MAX_SCANNED events, and then
+ * the answer is not complete. Best matches first: the earlier the search appears, the better.
+ */
+const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: string): FilterRun => {
+
+	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
+	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
+	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, plan: "none", scanned: 0 };
+
+	const walked: Filter = Array.isArray(filter.kinds) ? filter : { ...filter, kinds: SEARCH_DEFAULT_KINDS };
+	// "language:en" asks for a metadata value; anything else with a colon (a URL) is text.
+	const parts = search.split(":");
+	const metaKey = parts.length == 2 && /^\w+$/.test(parts[0]) && parts[1].trim() != "" && !parts[1].startsWith("//") ? parts[0] : null;
+	const metaValue = metaKey != null ? parts[1].trim() : "";
+	const maxScanned = ctx.options.searchMaxScanned ?? SEARCH_MAX_SCANNED;
+	// Some room over the limit, so the best matches are picked among more than the newest.
+	const wanted = Math.ceil(limit * 1.5);
+
+	const plan = planFilter(ctx, walked, since, until);
+	const { store, options, now } = ctx;
+	const kindSet = new Set(uniqueKinds(walked) as number[]);
+	const rows: { event: Event, seq: number, score: number }[] = [];
+	const seen = new Set<number>();
+	let scanned = 0;
+	let stopped = false;
+
+	const heap = buildHeap(plan.cursors);
+	try {
+		while (heap.length > 0 && rows.length < wanted) {
+
+			if (scanned >= maxScanned || (scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline)) {
+				stopped = true;
+				break;
+			}
+
+			const cursor = heap[0];
+			const key = cursor.key as Buffer;
+			const seq = key.readUIntBE(key.length - 6, 6);
+			const iv: StoreIv | null = cursor.value != null ? decodeIv(cursor.value) : null;
+
+			cursor.advance();
+			if (cursor.key == null) {
+				const last = heap.pop() as StoreCursor;
+				if (heap.length > 0) heap[0] = last;
+			}
+			heapDown(heap, 0);
+
+			if (seen.has(seq)) continue;
+			seen.add(seq);
+
+			if (iv != null) {
+				if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
+				if (!kindSet.has(iv.kind)) continue;
+			}
+			scanned++;
+
+			const stored = store.ev.get(seqKey(seq));
+			if (stored == undefined) continue;
+			const record = decodeRecord(stored);
+			if (options.tenantid != undefined && record.tenantid != options.tenantid) continue;
+			if (record.expiration != 0 && record.expiration < now) continue;
+
+			let score = 0;
+			if (metaKey != null) {
+				const value = record.metadata[metaKey];
+				const matches = Array.isArray(value) ? value.some(item => item.toLowerCase() == metaValue) : typeof value == "string" && value.toLowerCase() == metaValue;
+				if (!matches) continue;
+			}
+
+			const event = JSON.parse(record.json) as Event;
+			if (metaKey == null) {
+				score = event.content.toLowerCase().indexOf(search);
+				if (score < 0) continue;
+			}
+			if (!matchFilter(walked, event)) continue;
+			if (!isVisible(ctx, event)) continue;
+
+			rows.push({ event, seq, score });
+		}
+		if (heap.length > 0 && !stopped) stopped = true;
+	} finally {
+		for (const cursor of plan.cursors) cursor.close();
+	}
+
+	rows.sort((a, b) => a.score - b.score || compareRows(a, b));
+	const more = rows.length > limit;
+	if (more) rows.length = limit;
+
+	return { rows, more, complete: !more && !stopped, plan: `search(${plan.name})`, scanned };
+};
+
 const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number): QueryContext => ({
 	store,
 	options,
@@ -377,8 +486,8 @@ const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number
  * @param maxLimit - The relay's max_limit: cap of each filter and of the whole answer.
  * @param options - Tenant, time budget, cursor cap and what the reader may see.
  * @returns The events newest first, `more` when a limit left matching events out,
- * `complete` when there are none left, and the plan and work of each filter. `unsupported`
- * for search filters, which are not read from the store yet.
+ * `complete` when there are none left, and the plan and work of each filter. A filter with
+ * a search (NIP-50) is answered best match first, see runSearch.
  */
 const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, options: StoreQueryOptions = {}): StoreQueryResult => {
 
@@ -387,14 +496,14 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 	const ctx = getContext(store, options, started);
 
 	const merged = new Map<number, { event: Event, seq: number }>();
+	let searched = false;
 
 	try {
 		for (const filter of filters) {
-			if (typeof filter.search == "string" && filter.search != "") {
-				return { ...result, status: "unsupported", message: "search", complete: false, ms: Date.now() - started };
-			}
 			const limit = Math.min(filter.limit != undefined ? filter.limit : maxLimit, maxLimit);
-			const run = runFilter(ctx, filter, limit);
+			const search = getSearch(filter);
+			if (search != null) searched = true;
+			const run = search != null ? runSearch(ctx, filter, limit, search) : runFilter(ctx, filter, limit);
 			result.plans.push(run.plan);
 			result.scanned += run.scanned;
 			if (run.more) result.more = true;
@@ -405,7 +514,9 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 		return { ...result, status: "error", message: `${error}`, events: [], more: false, complete: false, ms: Date.now() - started };
 	}
 
-	const rows = Array.from(merged.values()).sort(compareRows);
+	// A search answers best match first (NIP-50), so its order is kept.
+	const rows = Array.from(merged.values());
+	if (!searched) rows.sort(compareRows);
 	if (rows.length > maxLimit) {
 		rows.length = maxLimit;
 		result.more = true;

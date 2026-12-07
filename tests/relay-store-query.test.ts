@@ -260,10 +260,39 @@ describe("relay store query semantics", () => {
 		expect(ids({ visibility: true, hiddenPubkeys: [banned], hiddenIds: [hiddenNote.id] }, 1)).toEqual([note.id]);
 	});
 
-	it("says what it can't answer yet instead of answering wrong", async () => {
+	it("searches content as a substring, best match first, within its bounds", async () => {
 		const store = openTempStore();
-		await putEvent(store, makeEvent({ pubkey: pk }), { scope: 0, enforce: false });
-		expect(queryEvents(store, [{ authors: [pk], search: "hello" }], 100).status).toBe("unsupported");
+		const late = makeEvent({ pubkey: pk, created_at: 100, content: "a long note that mentions Bitcoin at the end" });
+		const early = makeEvent({ pubkey: pk, created_at: 50, content: "bitcoin first" });
+		const profile = makeEvent({ pubkey: pk, kind: 0, created_at: 60, content: "{\"about\":\"bitcoin\"}" });
+		const reaction = makeEvent({ pubkey: pk, kind: 7, created_at: 70, content: "bitcoin" });
+		const wrap = makeEvent({ pubkey: pk, kind: 1059, created_at: 80, content: "bitcoin", tags: [["p", pk]] });
+		const spanish = makeEvent({ pubkey: pk, created_at: 90, content: "hola", metadata: { language: "es" } });
+		const link = makeEvent({ pubkey: pk, created_at: 95, content: "see https://example.com/x" });
+		await putEvents(store, [late, early, profile, reaction, wrap, spanish, link], { scope: 0, enforce: false });
+		const ids = (filter: object, options: object = {}) => queryEvents(store, [filter], 100, options).events.map(event => event.id);
+
+		// Text kinds only when the filter names none; the earlier the match, the better.
+		expect(ids({ search: "BitCoin" })).toEqual([early.id, profile.id, late.id]);
+		expect(ids({ search: "bitcoin", kinds: [7] })).toEqual([reaction.id]);
+		expect(ids({ search: "bitcoin", kinds: [1], since: 60 })).toEqual([late.id]);
+		// Private kinds stay private.
+		expect(ids({ search: "bitcoin", kinds: [1059] }, { visibility: true })).toEqual([]);
+		// key:value looks at the metadata; a URL is just text.
+		expect(ids({ search: "language:es" })).toEqual([spanish.id]);
+		expect(ids({ search: "https://example" })).toEqual([link.id]);
+		// Too short to be a search: the filter without it.
+		expect(ids({ search: "bi", kinds: [7] })).toEqual([reaction.id]);
+
+		const cut = queryEvents(store, [{ search: "bitcoin", limit: 1 }], 100);
+		// With a limit the walk stops at the newest matches, limit and a half, and ranks those.
+		expect(cut.events.map(event => event.id)).toEqual([profile.id]);
+		expect(cut.more).toBe(true);
+		expect(cut.plans).toEqual(["search(kinds)"]);
+		// Gives up after reading so many events, and says the answer is not whole.
+		const bounded = queryEvents(store, [{ search: "bitcoin" }], 100, { searchMaxScanned: 2 });
+		expect(bounded.events.map(event => event.id)).toEqual([late.id]);
+		expect(bounded.complete).toBe(false);
 	});
 
 	it("stops at the time budget without claiming to be complete", async () => {

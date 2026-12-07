@@ -85,6 +85,8 @@ interface StoreQueryOptions {
 	tenantid?: number;
 	budgetMs?: number;
 	maxCursors?: number;
+	// NIP-50: events a search may read before it gives up (default in query.ts).
+	searchMaxScanned?: number;
 	now?: number;
 	// What the reader may see, applied before the limit. With `visibility` on, private kinds
 	// (4, 14, 1059) are only for `authed`, the NIP-42 pubkey of the reader. The hidden lists
