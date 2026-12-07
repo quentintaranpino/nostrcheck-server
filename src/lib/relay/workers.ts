@@ -197,6 +197,14 @@ const persistEvents = async () => {
 
     eventStore.sharedDBChunks.splice(insertAt, 0, newChunk);
 
+    // Every chunk from insertAt on moved one place: their events have to follow, or
+    // getEventById reads the wrong chunk and evictOldChunks never frees them.
+    if (insertAt < eventStore.sharedDBChunks.length - 1) {
+      for (const entry of eventStore.eventIndex.values()) {
+        if (entry.chunkIndex >= insertAt) entry.chunkIndex++;
+      }
+    }
+
     unassigned.forEach((ev, pos) => {
       const e = eventStore.eventIndex.get(ev.id);
       if (e) {

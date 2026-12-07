@@ -958,6 +958,8 @@ const getEventsByIdIndex = async (filters: Filter[], maxLimit: number, tenantId?
       const matched: MetadataEvent[] = [];
       for (const id of candidates[index] as string[]) {
         const event = await getEventById(id, eventStore);
+        // Indexed but not where the index says: let the worker scan find it.
+        if (!event && eventStore.eventIndex.has(id)) return null;
         if (!event || !matchFilter(filter, event)) continue;
         if (tenantId && event.tenantid !== tenantId) continue;
         matched.push(event);
