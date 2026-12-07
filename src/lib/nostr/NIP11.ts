@@ -1,7 +1,7 @@
 // https://github.com/nostr-protocol/nips/blob/master/11.md
 
 import { NIP11File, supported_nips } from "../../interfaces/nostr.js";
-import { getConfig } from "../config/core.js";
+import { getConfig, toConfigList } from "../config/core.js";
 import { getHostInfo } from "../utils.js";
 
 const getNIP11file = (hostname: string): NIP11File => {
@@ -31,8 +31,8 @@ const getNIP11file = (hostname: string): NIP11File => {
       created_at_upper_limit: Number(getConfig(hostname, ["relay", "limitation", "created_at_upper_limit"]))
 
     },
-    language_tags: getConfig(hostname, ["relay", "language_tags"]),
-    tags: getConfig(hostname, ["relay", "tags"]),
+    language_tags: toConfigList(getConfig(hostname, ["relay", "language_tags"])),
+    tags: toConfigList(getConfig(hostname, ["relay", "tags"])),
     terms_of_service: `${getHostInfo(hostname).url}/tos/`,
     privacy_policy: `${getHostInfo(hostname).url}/privacy/`,
   };
