@@ -183,7 +183,7 @@ const persistEvents = async () => {
     const currentActive = eventStore.sharedDBChunks.find(c => c.isActive);
     if (currentActive) currentActive.isActive = false;
 
-    const newChunk = await encodeChunk(unassigned);
+    const newChunk = await encodeChunk(unassigned, true);
     newChunk.isActive = true;
     newChunk.id = crypto.randomUUID();
 

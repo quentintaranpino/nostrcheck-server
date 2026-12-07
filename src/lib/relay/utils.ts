@@ -498,9 +498,16 @@ const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false
 const decodeChunk = async (chunk: SharedChunk): Promise<MetadataEvent[]> => {
   const events: MetadataEvent[] = [];
   const view = new DataView(chunk.buffer);
+  // Only the main thread decodes whole chunks (persist, unpersist, eviction). A full chunk
+  // takes seconds, so hand the event loop back every 25 ms like encodeEvents does.
+  let slice = Date.now();
   for (let i = 0; i < chunk.indexMap.length; i++) {
     const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i]);
     events.push(event);
+    if (Date.now() - slice > 25) {
+      await new Promise(resolve => setImmediate(resolve));
+      slice = Date.now();
+    }
   }
   return events;
 };
@@ -552,7 +559,9 @@ const updateChunk = async (
 
   updatedEvents.sort((a, b) => b.created_at - a.created_at);
 
-  const rebuilt = await encodeChunk(updatedEvents);
+  // Rebuilding a chunk of 20000 events blocked the loop 10-20 s every minute in
+  // production once the active chunk filled up; yield while encoding.
+  const rebuilt = await encodeChunk(updatedEvents, true);
   rebuilt.isActive = chunk.isActive;
   return rebuilt;
 };
