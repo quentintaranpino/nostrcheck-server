@@ -870,7 +870,7 @@ const fetchRelayNotes = async (before: number | null = null, limit: number = 30,
     // Tags live in a separate `eventtags` table. Bringing them inline as a JSON string
     // lets the event modal render metadata chips (hashtags, mentions, client, reply
     // context, title for kind 30023, etc.) without an extra round-trip per click.
-    const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
+    const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
     return await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events", where, params, false, order);
 };
 
