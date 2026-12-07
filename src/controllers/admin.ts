@@ -29,7 +29,7 @@ import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
-import { getConfig, isModuleEnabled, setConfig } from "../lib/config/core.js";
+import { getConfig, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
@@ -879,7 +879,11 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     const keyPath = name.split(".");
     const targetDomain = typeof domain === "string" ? domain : ""; 
 
-    const success = await setConfig(targetDomain, keyPath, value);
+    // Lists (relay.tags, relay.language_tags) arrive as the text of the field.
+    // Stored like that they stayed strings and the readers expected arrays.
+    const newValue = isConfigList(keyPath) && typeof value == "string" ? toConfigList(value) : value;
+
+    const success = await setConfig(targetDomain, keyPath, newValue);
 
     if (!success) {
         logger.error(`updateSettings - Failed to update settings, field:${name} `, "|", reqInfo.ip);

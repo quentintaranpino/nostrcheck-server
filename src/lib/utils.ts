@@ -1,6 +1,4 @@
 import { logger } from "./logger.js";
-import path from 'path';
-import url from 'url';
 import QRCode from 'qrcode';
 import sharp from "sharp";
 import fs from "fs";
@@ -19,11 +17,6 @@ const format = (seconds:number):string =>{
 	const secs = Math.floor(seconds % 60);
   
 	return pad(hours) + ':' + pad(minutes) + ':' + pad(secs);
-}
-
-const currDir = (fileUrl:string) : string =>{
-    const __filename = url.fileURLToPath(fileUrl);
-    return path.dirname(__filename);
 }
 
 const markdownToHtml = (text:string) : string => {
@@ -360,7 +353,6 @@ const createSlots = (size: number): Slots => {
 };
 
 export { format,
-	    currDir,
 		createSlots,
 		markdownToHtml, 
 		generateQRCode, 

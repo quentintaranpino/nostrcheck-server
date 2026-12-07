@@ -26,16 +26,6 @@ const getLocalFolder = (path: string) : string => {
     return path;
 }
 
-const copyLocalFileBuffer = async (filePath: string, file: Buffer) : Promise<boolean> => {
-    try {
-        await fs.promises.writeFile(filePath, file);
-    } catch {
-        logger.error(`copyLocalFileBuffer - Error copying file to pubkey folder: ${filePath}`);
-        return false;
-    }
-    return true;
-}
-
 const copyLocalFile = async (originPath: string, destPath: string) : Promise<boolean> => {
     try {
         fs.copyFileSync(originPath, destPath);
@@ -202,7 +192,6 @@ registerGauge("thumbs.failures", () => thumbnailFailures.size);
 export { 
     createLocalFolder, 
     getLocalFolder,
-    copyLocalFileBuffer, 
     copyLocalFile, 
     deleteLocalFile, 
     getLocalFile, 

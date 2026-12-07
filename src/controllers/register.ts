@@ -12,7 +12,6 @@ import { Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
-import { ResultMessagev2 } from "../interfaces/server.js";
 import { getDomains } from "../lib/domains.js";
 
 const registerUsername = async (req: Request, res: Response): Promise<Response> => {

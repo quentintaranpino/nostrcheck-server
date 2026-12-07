@@ -1,5 +1,5 @@
 
-import { configStore, Module } from "../../interfaces/config.js";
+import { configStore, defaultConfig, Module } from "../../interfaces/config.js";
 import { loadConfigOptions, updateLocalConfigKey } from "./local.js";
 
 const initGlobalConfig = async (): Promise<void> => {
@@ -58,9 +58,16 @@ const deepMerge = (base: any, override: any): any => {
     if (override === undefined || override === null || override === "") return base;
     return override;
   }
+  // Lists are replaced whole. Merged by index, a tenant list shorter than the
+  // global one came back padded with the global tail. Empty means "inherit".
+  if (Array.isArray(base)) {
+    const list = typeof override === "string" ? toConfigList(override) : override;
+    return Array.isArray(list) && list.length > 0 ? list : base;
+  }
+
   if (typeof override !== 'object' || override === null) return base;
 
-  const result: any = Array.isArray(base) ? [...base] : { ...base };
+  const result: any = { ...base };
 
   for (const key in override) {
     if (override.hasOwnProperty(key)) {
@@ -124,6 +131,31 @@ const getConfig = (tenant: string | null, keyPath: string[]): any => {
   if (globalValue === undefined) return domainValue;
 
   return deepMerge(globalValue, domainValue);
+};
+
+/**
+ * * Turn a configuration value into a list of strings.
+ * * The settings page used to store lists as the text typed in the field ("a, b"), so both shapes are read.
+ * * @param {unknown} value - An array or a comma-separated string.
+ * * @returns {string[]} - The trimmed, non-empty items.
+ * */
+const toConfigList = (value: unknown): string[] => {
+  const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+  return items.map((item) => String(item).trim()).filter((item) => item != "");
+};
+
+/**
+ * * Check if a configuration key holds a list, going by its default value.
+ * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
+ * * @returns {boolean} - True if the default value for the key is an array.
+ * */
+const isConfigList = (keyPath: string[]): boolean => {
+  let current: any = defaultConfig;
+  for (const key of keyPath) {
+    if (current === null || typeof current !== "object" || !(key in current)) return false;
+    current = current[key];
+  }
+  return Array.isArray(current);
 };
 
 /**
@@ -242,4 +274,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, toConfigList, isConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };
