@@ -137,6 +137,7 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     if (section != "" && (known == null || !modules.includes(known.module))) return res.redirect("/dashboard");
 
     res.locals.dashboardModules = modules;
+    res.locals.relayMemoryDays = Number(getConfig(null, ["relay", "memoryDays"])) || 0;
     res.locals.dashboardTable = section != "" ? dashboardTable(section, { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true }) : null;
     res.locals.dashboardBanCategories = dashboardBanCategories;
     res.locals.adminNav = dashboardNav(section, modules);

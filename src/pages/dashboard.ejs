@@ -8,7 +8,7 @@
 	const table = locals.dashboardTable || null;
 	const islandProps = JSON.stringify(table
 		? { table, categories: locals.dashboardBanCategories || [] }
-		: { modules: locals.dashboardModules || [], version: locals.version || "" });
+		: { modules: locals.dashboardModules || [], version: locals.version || "", relayMemoryDays: locals.relayMemoryDays || 0 });
 -%>
 <%- include('./layout/head', { styles: ['admin.css', 'dashboard.css'], islands: ['dashboard'] }) %>
 <body>

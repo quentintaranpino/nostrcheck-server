@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../lib/dash-api.js';
 import { pollVisible } from '../../lib/poll.js';
 
-type OverviewProps = { modules: string[]; version: string };
+type OverviewProps = { modules: string[]; version: string; relayMemoryDays?: number };
 
 // Where a figure comes from. "status" and "relay" are one request each for
 // all their figures; a "count" is a query of its own, asked for less often.
@@ -10,7 +10,8 @@ type Source =
 	| { from: 'status' | 'relay'; field: string }
 	| { from: 'count'; module: string; action: string; field: string; show: 'total' | 'field' | 'both'; fieldLabel?: string; every: number };
 
-type Metric = { key: string; label: string; unit?: string; href?: string; source: Source };
+// note: a fixed line under the figure, for what the number does not cover.
+type Metric = { key: string; label: string; unit?: string; href?: string; note?: string; source: Source };
 type Group = { label: string; module: string; metrics: Metric[] };
 type Figure = { main: string; sub: string; approximate: boolean; failed: boolean };
 type Update = { latest: string; url: string };
@@ -39,11 +40,6 @@ const GROUPS: Group[] = [
 		],
 	},
 	{
-		label: 'Lightning', module: 'lightning', metrics: [
-			{ key: 'lightning', label: 'Redirects', href: '/dashboard/lightning', source: count('lightning', 'id', 12, 'count', 'total') },
-		],
-	},
-	{
 		label: 'Media', module: 'media', metrics: [
 			{ key: 'files', label: 'Files', href: '/dashboard/files', source: count('media', 'checked', 12) },
 			{ key: 'queue', label: 'Classifier queue', source: { from: 'status', field: 'moderationQueue' } },
@@ -61,12 +57,19 @@ const GROUPS: Group[] = [
 			{ key: 'events', label: 'Events', href: '/dashboard/relay', source: count('relay', 'synced', 3, 'countSynced', 'both', 'in memory') },
 			{ key: 'connections', label: 'Connections', href: '/dashboard/connections', source: { from: 'relay', field: 'websocketConnections' } },
 			{ key: 'workers', label: 'Workers', source: { from: 'relay', field: 'workerCount' } },
-			{ key: 'memory', label: 'Memory DB', unit: 'MB', source: { from: 'relay', field: 'usedMemory' } },
+			// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
+			// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
+			{ key: 'memory', label: 'Events held in memory', unit: 'MB', note: 'memory', source: { from: 'relay', field: 'usedMemory' } },
 			{ key: 'queue-events', label: 'Queue, events', source: { from: 'relay', field: 'queueLength' } },
 			{ key: 'queue-heavy', label: 'Queue, heavy', source: { from: 'relay', field: 'heavyTasksLength' } },
 			{ key: 'queue-light', label: 'Queue, light', source: { from: 'relay', field: 'lightTasksLength' } },
 			{ key: 'pending', label: 'Pending writes', source: { from: 'relay', field: 'pendingEvents' } },
 			{ key: 'pending-delete', label: 'Pending deletes', source: { from: 'relay', field: 'pendingDeleteEvents' } },
+		],
+	},
+	{
+		label: 'Lightning', module: 'lightning', metrics: [
+			{ key: 'lightning', label: 'Redirects', href: '/dashboard/lightning', source: count('lightning', 'id', 12, 'count', 'total') },
 		],
 	},
 ];
@@ -89,7 +92,8 @@ const uptime = (value: unknown): string => {
  * and where to go for each thing. One poller reads everything, and stops
  * while the page is hidden or scrolled away.
  */
-const Overview = ({ modules, version }: OverviewProps) => {
+const Overview = ({ modules, version, relayMemoryDays }: OverviewProps) => {
+	const notes: Record<string, string> = { memory: relayMemoryDays && relayMemoryDays > 0 ? `last ${relayMemoryDays} days, not the total` : 'all events' };
 	const groups = GROUPS.filter(group => group.module == '' || modules.includes(group.module));
 	const [figures, setFigures] = useState<Record<string, Figure>>({});
 	const [state, setState] = useState<{ at: string; failed: boolean }>({ at: '', failed: false });
@@ -195,6 +199,7 @@ const Overview = ({ modules, version }: OverviewProps) => {
 										{figure ? <>{figure.approximate ? '~' : ''}{figure.main}{metric.unit && !figure.failed && <span class="nc-ov-unit"> {metric.unit}</span>}</> : '\u00a0'}
 									</dd>
 									{figure && figure.sub != '' && <dd class="nc-ov-sub">{figure.sub}</dd>}
+									{metric.note && <dd class="nc-ov-sub">{notes[metric.note]}</dd>}
 								</>
 							);
 							return metric.href

@@ -16,7 +16,7 @@ const mount: Mount = (el, props) => {
 		render(<DataTable table={table} categories={(props.categories as Category[]) || []} />, el);
 		return;
 	}
-	render(<Overview modules={(props.modules as string[]) || []} version={typeof props.version == 'string' ? props.version : ''} />, el);
+	render(<Overview modules={(props.modules as string[]) || []} version={typeof props.version == 'string' ? props.version : ''} relayMemoryDays={Number(props.relayMemoryDays) || 0} />, el);
 };
 
 export { mount };
