@@ -499,19 +499,23 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       return;
     }
 
-    // Events past the memory horizon are looked up in the DB.
-    const notInMemory = targets.ids.filter(id => !eventStore.pending.has(id) && !eventStore.pendingArchive.has(id) && !eventStore.eventIndex.has(id));
-    const archivedToDelete = eventStore.memoryHorizon > 0 && notInMemory.length > 0
-      ? await getEventsByIdDB(notInMemory, isIsolated ? event.tenantid : undefined)
+    const inMemory: Map<string, MetadataEvent | null> = new Map();
+    for (const id of targets.ids) {
+      if (eventStore.eventIndex.has(id)) inMemory.set(id, await getEventById(id, eventStore));
+    }
+
+    // Events past the memory horizon are looked up in the DB, and so are the indexed ones
+    // memory couldn't read: a stale position made those deletions get lost silently.
+    const lookInDB = targets.ids.filter(id => !eventStore.pending.has(id) && !eventStore.pendingArchive.has(id) && !inMemory.get(id));
+    const archivedToDelete = lookInDB.length > 0
+      ? await getEventsByIdDB(lookInDB, isIsolated ? event.tenantid : undefined)
       : [];
 
-    const candidates: (MetadataEvent | null | undefined)[] = await Promise.all(
-      targets.ids.map(async id =>
-        eventStore.pending.get(id) ??
-        eventStore.pendingArchive.get(id) ??
-        (eventStore.eventIndex.has(id) ? await getEventById(id, eventStore) : null) ??
-        archivedToDelete.find(e => e.id === id)
-      )
+    const candidates: (MetadataEvent | null | undefined)[] = targets.ids.map(id =>
+      eventStore.pending.get(id) ??
+      eventStore.pendingArchive.get(id) ??
+      inMemory.get(id) ??
+      archivedToDelete.find(e => e.id === id)
     );
 
     // `a` tags: every version of that address up to the deletion's created_at.

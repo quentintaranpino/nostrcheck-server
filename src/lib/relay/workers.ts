@@ -280,6 +280,13 @@ const unpersistEvents = async () => {
     if (eventsToRemove.length > 0) {
       const updatedChunk = await updateChunk(chunk, eventsToRemove, "remove");
       eventStore.sharedDBChunks[idx] = updatedChunk;
+      // The events after a removed one moved up: without this getEventById missed them,
+      // and a later kind 5 for one of them found nothing to delete.
+      const remaining = await decodeChunk(updatedChunk);
+      remaining.forEach((e, pos) => {
+        const entry = eventStore.eventIndex.get(e.id);
+        if (entry && entry.chunkIndex === idx) entry.position = pos;
+      });
     }
   }
 };
