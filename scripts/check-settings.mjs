@@ -7,7 +7,8 @@
 // The first is the gate: no field of the old page may be missing, hold another
 // value or be locked differently in the new one; a page must open with nothing
 // to save; and saving a field with the value it already has must leave the
-// file exactly as it was, types included.
+// file exactly as it was, types included. Secrets are the exception: the new
+// pages never print them, and an empty field keeps what is stored.
 import * as esbuild from 'esbuild';
 import ejs from 'ejs';
 import { copyFileSync, existsSync, readFileSync } from 'fs';
@@ -70,6 +71,9 @@ globalConfig.multiTenancy = true;
 globalConfig.server.host = 'global.example';
 globalConfig.appearance.siteName = 'Global <site> & "name"';
 globalConfig.logger.sendPubkey = 'ab'.repeat(32);
+const SECRET = 'c0ffee'.repeat(8);
+globalConfig.server.secretKey = SECRET;
+globalConfig.database.password = SECRET;
 const overrides = {
 	appearance: { siteName: 'Tenant', dynamicbackground: { color1: '#00AA55', color2Percent: '40%' }, pages: { home: { pageTitle: 'Tenant home', noindex: true }, relay: { intro: 'Two lines\nof text' } } },
 	register: { minUsernameLength: 2, requireinvite: true },
@@ -128,7 +132,7 @@ const controlsOf = (html) => {
 		const tag = m[0];
 		const type = attr(tag, 'type') || 'text';
 		if (type == 'range' || (attr(tag, 'id') || '').endsWith('.default')) continue;
-		const kind = type == 'checkbox' ? 'checkbox' : type == 'file' ? 'file' : type == 'color' ? 'color' : 'text';
+		const kind = type == 'checkbox' ? 'checkbox' : type == 'file' ? 'file' : type == 'color' ? 'color' : type == 'password' ? 'secret' : 'text';
 		const value = kind == 'checkbox' ? String(has(tag, 'checked')) : kind == 'file' ? '' : attr(tag, 'value') ?? '';
 		add(attr(tag, 'name'), { kind, value, disabled: has(tag, 'disabled'), initial: attr(tag, 'data-initial'), type: attr(tag, 'data-type') });
 	}
@@ -155,6 +159,7 @@ const renderNew = async (locals) => {
 	const all = new Map();
 	for (const section of settingsSections) {
 		const html = await render(`src/pages/components/admin/settings/${section.slug}.ejs`, locals);
+		if (html.includes(SECRET)) problems.push(`${section.slug} prints a stored secret`);
 		for (const [key, control] of controlsOf(html)) {
 			if (all.has(key)) problems.push(`${key} is rendered twice (again in ${section.slug})`);
 			all.set(key, { ...control, section: section.slug });
@@ -189,6 +194,11 @@ for (const domain of [null, TENANT]) {
 		const now = after.get(name);
 		if (!now) { problems.push(`[${scope}] ${name} has no control in the new pages`); continue; }
 		if (old.kind == 'file') continue;
+		if (now.kind == 'secret') {
+			if (now.value != '') problems.push(`[${scope}] ${name} opens with a value: a secret must open empty`);
+			if (old.disabled != now.disabled) problems.push(`[${scope}] ${name} is ${now.disabled ? 'locked' : 'editable'}, the old page had it ${old.disabled ? 'locked' : 'editable'}`);
+			continue;
+		}
 		// The old select fell back to its first option when the stored value wasn't a string.
 		const oldValue = old.kind == 'select' && old.value != now.value ? null : old.value;
 		if (oldValue == null) notes.push(`[${scope}] ${name}: the old select showed "${old.value}" for a stored "${now.value}"`);
@@ -206,7 +216,7 @@ for (const domain of [null, TENANT]) {
 	const reference = clone(saved);
 	for (const [name, control] of after) {
 		if (control.initial == null) { problems.push(`[${scope}] ${name} is not tracked (no data-initial)`); continue; }
-		if (control.kind == 'file' || control.disabled) continue;
+		if (control.kind == 'file' || control.kind == 'secret' || control.disabled) continue;
 		const shown = control.kind == 'color' ? control.value.toLowerCase() : control.value;
 		const initial = control.kind == 'color' ? control.initial.toLowerCase() : control.initial;
 		if (shown != initial) problems.push(`[${scope}] ${name} opens already changed: "${control.initial}" -> "${control.value}"`);

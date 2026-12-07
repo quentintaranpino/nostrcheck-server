@@ -45,6 +45,8 @@
 	// data-initial is what the page loaded with; data-global what Reset goes back to.
 	// data-type keeps a number a number and a list a list when the field is saved.
 	const stored = (v) => Array.isArray(v) ? "list" : typeof v == "number" ? "number" : "";
+	// A secret never travels to the page: the field opens empty and empty keeps what is stored.
+	const hasSecret = type == "password" && text(effective) != "";
 	const track = (initial, global) => `data-initial="${esc(initial)}"${stored(initial) ? ` data-type="${stored(initial)}"` : ""}${showInherit ? ` data-global="${esc(global)}"` : ""}`;
 -%>
 <% if (type == "hidden") { -%>
@@ -63,7 +65,7 @@
 		<textarea class="nc-input nc-set-textarea" name="<%= name %>" id="<%= name %>" rows="<%= locals.rows || 3 %>" placeholder="<%= text(placeholder) %>"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>><%= text(effective) %></textarea>
 		<% } else if (type == "password") { -%>
 		<div class="nc-input-group">
-			<input type="password" class="nc-input nc-mono" name="<%= name %>" id="<%= name %>" value="<%= text(effective) %>" placeholder="<%= text(placeholder) %>" autocomplete="new-password" spellcheck="false"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>>
+			<input type="password" class="nc-input nc-mono" name="<%= name %>" id="<%= name %>" value="" placeholder="<%= hasSecret ? 'Unchanged' : text(placeholder) %>" autocomplete="new-password" spellcheck="false"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> data-initial="" data-secret<%= hasSecret ? " data-stored" : "" %><%= locked ? " disabled" : "" %>>
 			<button type="button" class="nc-button nc-set-reveal" data-reveal="<%= name %>" aria-pressed="false">Show</button>
 		</div>
 		<% } else if (type == "checkbox") { -%>
@@ -106,8 +108,9 @@
 			<span class="nc-tag">Global only</span>
 			<% } else if (showInherit) { -%>
 			<span class="nc-tag" data-inherit data-state="<%= overridden ? 'on' : '' %>"<%= type == "file" ? " hidden" : "" %>><%= overridden ? "Overridden" : "Inherited" %></span>
-			<% if (type != "file") { %><button type="button" class="nc-linkbutton" data-reset="<%= name %>"<%= overridden ? "" : " hidden" %>>Back to global</button><% } %>
+			<% if (type != "file" && type != "password") { %><button type="button" class="nc-linkbutton" data-reset="<%= name %>"<%= overridden ? "" : " hidden" %>>Back to global</button><% } %>
 			<% } -%>
+			<% if (type == "password" && !locked) { %><span class="nc-set-kept" data-kept><%= hasSecret ? "A value is stored. Leave it empty to keep it." : "Not set." %></span><% } %>
 			<span class="nc-set-edited" data-edited hidden>Edited</span>
 		</p>
 		<% if (alert) { -%>

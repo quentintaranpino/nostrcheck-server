@@ -48,6 +48,9 @@ const labelOf = (control: Control): string => {
 
 const isSecret = (control: Control): boolean => control.dataset.secret != undefined || control.type == 'password';
 
+// A secret opens empty, so what it replaces is known only as stored or not.
+const secretFrom = (control: Control): string => control.dataset.stored != undefined ? 'stored value, hidden' : 'empty';
+
 /**
  * Everything that differs from what the page loaded with.
  * @returns One entry per changed control, in page order.
@@ -64,7 +67,7 @@ const pendingChanges = (): Change[] => {
 			name: control.name,
 			label: labelOf(control),
 			action: kind != 'file' ? 'value' : restores.has(control.name) && to == 'the default' ? 'restore' : 'file',
-			from: kind == 'file' ? 'current image' : displayValue(kind, from, secret),
+			from: kind == 'file' ? 'current image' : secret ? secretFrom(control) : displayValue(kind, from, secret),
 			to: kind == 'file' ? to : displayValue(kind, to, secret, true),
 			secret,
 			value: wireValue(kind, to, control.dataset.type == 'number' || control.dataset.type == 'list' ? control.dataset.type : ''),
@@ -141,7 +144,14 @@ const pickedFile = (name: string): File | null => {
 const commit = (change: Change): void => {
 	const control = find(change.name);
 	if (!control) return;
-	if (change.action == 'value') {
+	if (change.action == 'value' && isSecret(control)) {
+		// Stored now: the field goes back to empty, which keeps it.
+		control.value = '';
+		control.dataset.stored = '';
+		control.setAttribute('placeholder', 'Unchanged');
+		const kept = rowOf(control)?.querySelector<HTMLElement>('[data-kept]');
+		if (kept) kept.textContent = 'A value is stored. Leave it empty to keep it.';
+	} else if (change.action == 'value') {
 		control.dataset.initial = currentOf(control);
 	} else {
 		// The image changed on the server: show it, and empty the picker.
@@ -180,7 +190,8 @@ const paintRows = (failed: Set<string> = new Set()): void => {
 
 		// Files say inherited or overridden from the image itself (behaviors/settings.ts).
 		const tag = row.querySelector<HTMLElement>('[data-inherit]');
-		if (!tag || row.dataset.kind == 'file') continue;
+		// A secret isn't on the page to compare: its tag stays as the server drew it.
+		if (!tag || row.dataset.kind == 'file' || row.dataset.kind == 'password') continue;
 		const overridden = own.some(control => control.dataset.global != undefined && !same(control, currentOf(control), control.dataset.global));
 		tag.textContent = overridden ? 'Overridden' : 'Inherited';
 		tag.dataset.state = overridden ? 'on' : '';

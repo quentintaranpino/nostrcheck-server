@@ -168,6 +168,7 @@
 .nc-set-state:not(:has(> :not([hidden]))) { display: none; }
 .nc-set-state .nc-linkbutton { font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-set-state .nc-linkbutton:hover { color: var(--ink); }
+.nc-set-kept { font-size: 0.75rem; color: var(--ink-muted); }
 .nc-set-edited { color: var(--accent); font-weight: 600; }
 .nc-set-row[data-error] .nc-set-edited { color: var(--danger); }
 
