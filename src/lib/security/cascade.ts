@@ -198,13 +198,13 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 const placeholders = CASCADE_CATEGORIES.map(() => "?").join(", ");
 const stillTiedByPubkey = async (hex: string): Promise<boolean> => {
 	const rows = await dbMultiSelect(["m.id AS id"],
-		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = o.id AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
+		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = CAST(o.id AS CHAR) AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
 		"m.pubkey = ?", [...CASCADE_CATEGORIES, hex], true);
 	return rows.length > 0;
 };
 const stillTiedByIp = async (ip: string): Promise<boolean> => {
 	const rows = await dbMultiSelect(["m.id AS id"],
-		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = o.id AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
+		`mediafiles m JOIN mediafiles o ON o.original_hash = m.original_hash JOIN banned b ON b.originid = CAST(o.id AS CHAR) AND b.origintable = 'mediafiles' AND b.active = 1 AND b.category IN (${placeholders})`,
 		"TRIM(SUBSTRING_INDEX(m.ip_address, ',', 1)) = ?", [...CASCADE_CATEGORIES, ip], true);
 	return rows.length > 0;
 };

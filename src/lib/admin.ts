@@ -334,7 +334,7 @@ async function dbSelectModuleData(module:string, offset:number, limit:number, or
 
 // An active ban on a mediafiles row. Used both to select the banned bucket and
 // to keep banned files out of the pending one.
-const mediaBannedExists = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1')";
+const mediaBannedExists = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1')";
 
 /**
  * Builds the WHERE clause for the moderation gallery.
@@ -412,7 +412,7 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 	}
 
 	if (filters.category) {
-		clauses.push("EXISTS (SELECT 1 FROM banned WHERE banned.originid = mediafiles.id AND banned.origintable = 'mediafiles' AND banned.active = '1' AND banned.category = ?)");
+		clauses.push("EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' AND banned.category = ?)");
 		params.push(filters.category);
 	}
 
