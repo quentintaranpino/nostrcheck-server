@@ -27,8 +27,8 @@
             <% } %>
           </div>
         </div>
-        <h1 id="<%- dashcardId %>-text-field" class="display-3 mt-2 m-0 font-weight-bold dash-text">0</h1>     
-        <% if(showField){ %><h1 id="<%- dashcardId %>-text-total" class="lead fs-6 font-weight-bold dash-text">0</h1> <% } %>    
+        <h1 id="<%- dashcardId %>-text-field" class="display-3 mt-2 m-0 font-weight-bold dash-text">…</h1>     
+        <% if(showField){ %><h1 id="<%- dashcardId %>-text-total" class="lead fs-6 font-weight-bold dash-text"></h1> <% } %>    
         <% if (link) { %>
           </a>
         <% } %>
@@ -204,20 +204,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     // as a failure and backs off.
     const fetchDashcardData = async (dashcardDataKey, action, field) => {
       try {
+          // The status documents feed several cards each: they share one
+          // request per beat, so the answer is read-only here.
           if (dashcardDataKey === 'admin' && action == 'status') {
-              const serverInfo = await fetchJSON('/api/v2/admin/status');
+              const serverInfo = await fetchJSONShared('/api/v2/admin/status');
+              let value = serverInfo[field];
               if (field === 'uptime') {
-                  const timeParts = serverInfo.uptime.split(':');
-                  if (timeParts.length === 3) serverInfo.uptime = `${timeParts[0]}:${timeParts[1]}`;
+                  const timeParts = String(value).split(':');
+                  if (timeParts.length === 3) value = `${timeParts[0]}:${timeParts[1]}`;
               }
-              const timeParts = serverInfo.uptime.split(':');
-              if (timeParts.length === 3) serverInfo.uptime = `${timeParts[0]}:${timeParts[1]}`;
-
-              return { field: serverInfo[field], total: serverInfo[field] };
+              return { field: value, total: value };
           }
 
           if (dashcardDataKey === 'relay' && action == 'status') {
-              const serverInfo = await fetchJSON('/api/v2/relay/status');
+              const serverInfo = await fetchJSONShared('/api/v2/relay/status');
               return { field: serverInfo[field], total: serverInfo[field] };
           }
 
@@ -236,12 +236,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     };
 
-    const refreshDashcard = async(dashcardId, dashcardDataKey, action, field) => {
-      $('#' + dashcardId + '-tooltip-text').addClass('visible');
-      $('#' + dashcardId + '-tooltip-text').text('Retrieving data...');
+    // "Retrieving data..." only while the card has nothing to show or after a
+    // manual reload. On every beat it sat on the 2s cards almost permanently.
+    let loaded = false;
+
+    const refreshDashcard = async(dashcardId, dashcardDataKey, action, field, announce = false) => {
+      const showProgress = announce || !loaded;
+      if (showProgress) {
+        $('#' + dashcardId + '-tooltip-text').addClass('visible');
+        $('#' + dashcardId + '-tooltip-text').text('Retrieving data...');
+      }
 
       try {
         const countData = await fetchDashcardData(dashcardDataKey, action, field)
+        loaded = true;
         // On tables too big to count exactly the server answers with an
         // information_schema estimate. Say so with a ~ instead of showing a
         // figure that looks exact and isn't.
@@ -263,14 +271,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         $('#' + dashcardId + '-tooltip-text').attr('title', error.message);
         throw error;
       } finally {
-        setTimeout(() => {$('#' + dashcardId + '-tooltip-text').removeClass('visible')}, 1000);
+        if (showProgress) setTimeout(() => {$('#' + dashcardId + '-tooltip-text').removeClass('visible')}, 1000);
       }
     }
 
     $('#' + dashcardId + '-reload-button').on('click', async function() {
       // Manual reload is an explicit request: no visibility gate, and a failure
       // here is already reported inside refreshDashcard.
-      try { await refreshDashcard(dashcardId, dashcardDataKey, action, field); } catch (error) { /* reported */ }
+      try { await refreshDashcard(dashcardId, dashcardDataKey, action, field, true); } catch (error) { /* reported */ }
     });
 
     // The dashcards sit above the tab bar, so they used to keep polling whatever
@@ -279,14 +287,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     // takes the rest of the dashboard down with it. Now it only runs while the
     // card is actually on screen, never overlaps, and backs off on failure.
     const dashcardElement = document.getElementById(dashcardId) || document.getElementById(dashcardId + '-text-field');
-    const dashcardPoll = pollWhenVisible(dashcardElement, timeout, () => refreshDashcard(dashcardId, dashcardDataKey, action, field));
 
-    // Cards below the fold, or the ones the operator hid from the dashboard (they
-    // start as d-none and are revealed later from user prefs), are left to the
-    // poller: it fills them on the first tick after they become visible.
-    if (isWidgetVisible(dashcardElement)) {
-      try { await refreshDashcard(dashcardId, dashcardDataKey, action, field); } catch (error) { /* reported */ }
-    }
+    // Every card starts as d-none and is revealed once the user prefs arrive, so
+    // none of them is visible at this point. 'immediate' fills each one the
+    // moment it shows up (on reveal, or when scrolled into view) instead of a
+    // whole period later, which for the 60s cards meant a minute showing 0.
+    const dashcardPoll = pollWhenVisible(dashcardElement, timeout, () => refreshDashcard(dashcardId, dashcardDataKey, action, field), { immediate: true });
 
 });
 
