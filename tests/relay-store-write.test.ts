@@ -1,7 +1,8 @@
 import { describe, it, expect, afterAll } from "vitest";
 import { getStoreCount } from "../src/lib/relay/store/env.js";
-import { adKey, delKey, idKey, vanKey } from "../src/lib/relay/store/keys.js";
-import { deleteStoredEvents, purgeVanished, putEvent, putEvents, sweepExpired } from "../src/lib/relay/store/write.js";
+import { adKey, caKey, delKey, idKey, seqKey, vanKey } from "../src/lib/relay/store/keys.js";
+import { FLAG_CHECKED, decodeRecord, decodeSummary } from "../src/lib/relay/store/record.js";
+import { deleteStoredEvents, purgeVanished, putEvent, putEvents, setChecked, sweepExpired } from "../src/lib/relay/store/write.js";
 import { queryEvents } from "../src/lib/relay/store/query.js";
 import { closeTempStores, countEntries, makeEvent, openTempStore } from "./relay-store-helpers.js";
 
@@ -14,6 +15,24 @@ const empty = { ev: 0, id: 0, ca: 0, kc: 0, pkc: 0, tg: 0, ad: 0, ex: 0 };
 afterAll(closeTempStores);
 
 describe("relay store writes", () => {
+
+	it("sets and clears the moderation bit without touching the event", async () => {
+		const store = openTempStore();
+		const event = makeEvent({ pubkey: pk, created_at: 1000, content: "x".repeat(2000), tags: [["expiration", "1900000000"]] });
+		await putEvent(store, event, follow);
+		const flags = (): number[] => [decodeRecord(store.ev.get(seqKey(1))!).flags & FLAG_CHECKED, decodeSummary(store.ca.get(caKey(1000, 1))!).flags & FLAG_CHECKED];
+		expect(flags()).toEqual([0, 0]);
+
+		expect(await setChecked(store, [event.id, "nope", "a".repeat(64)], true)).toBe(1);
+		expect(flags()).toEqual([FLAG_CHECKED, FLAG_CHECKED]);
+		// Already set: nothing to write.
+		expect(await setChecked(store, [event.id], true)).toBe(0);
+		expect(queryEvents(store, [{ ids: [event.id] }], 10).events[0].content).toBe(event.content);
+		expect(countEntries(store)).toEqual({ ev: 1, id: 1, ca: 1, kc: 1, pkc: 1, tg: 0, ad: 0, ex: 1 });
+
+		expect(await setChecked(store, [event.id], false)).toBe(1);
+		expect(flags()).toEqual([0, 0]);
+	});
 
 	it("stores an event with every index entry and removes them all", async () => {
 		const store = openTempStore();

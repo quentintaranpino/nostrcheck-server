@@ -272,6 +272,47 @@ const deleteStoredEvents = async (store: StoreEnv, ids: string[]): Promise<numbe
 };
 
 /**
+ * Sets or clears the moderation bit of events. It lives in the record and in the summary of
+ * `ca`; the other indexes only carry bits that never change.
+ * @param store - The store, opened for writing.
+ * @param ids - Event ids in hex.
+ * @param checked - The new value of the bit.
+ * @returns How many events changed, -1 if the transaction failed.
+ */
+const setChecked = async (store: StoreEnv, ids: string[], checked: boolean): Promise<number> => {
+	let changed = 0;
+	try {
+		await store.root.transaction(() => {
+			for (const id of ids) {
+				if (!isHex64(id)) continue;
+				const pointer = store.id.get(idKey(id));
+				if (pointer == undefined) continue;
+				const seq = pointer.readUIntBE(4, 6);
+				const stored = store.ev.get(seqKey(seq));
+				if (stored == undefined) continue;
+				const flags = checked ? stored.readUInt8(1) | FLAG_CHECKED : stored.readUInt8(1) & ~FLAG_CHECKED;
+				if (flags == stored.readUInt8(1)) continue;
+				// Copies: what get returns must not be written on.
+				const record = Buffer.from(stored);
+				record.writeUInt8(flags, 1);
+				store.ev.put(seqKey(seq), record);
+				const key = caKey(pointer.readUInt32BE(0), seq);
+				const summary = store.ca.get(key);
+				if (summary != undefined) {
+					const updated = Buffer.from(summary);
+					updated.writeUInt8(flags, 4);
+					store.ca.put(key, updated);
+				}
+				changed++;
+			}
+		});
+	} catch {
+		return -1;
+	}
+	return changed;
+};
+
+/**
  * NIP-40: removes the events whose expiration has passed, oldest expiration first.
  * @param store - The store, opened for writing.
  * @param now - Unix time; events with expiration < now go.
@@ -350,4 +391,4 @@ const purgeVanished = async (store: StoreEnv, scope: number, pubkey: string, unt
 	return removed;
 };
 
-export { putEvent, putEvents, deleteStoredEvents, sweepExpired, purgeVanished };
+export { putEvent, putEvents, deleteStoredEvents, setChecked, sweepExpired, purgeVanished };
