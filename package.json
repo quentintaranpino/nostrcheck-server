@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.7.1.0277",
+  "version": "0.7.1.0278",
   "description": "",
   "exports": "./index.js",
   "type": "module",

@@ -173,12 +173,11 @@ const setConfig = async (tenant: string, keyPath: string[], newValue: string | b
     return false;
   }
 
-  let target;
-  if (domainId && configStore.tenants[domainId]) {
-    target = configStore.tenants[domainId];
-  } else {
-    target = configStore.global;
-  }
+  // A known domain with no overrides yet gets its own object. Falling through to global
+  // changed the value for every domain in memory and saved an empty tenant row.
+  if (domainId && !configStore.tenants[domainId]) configStore.tenants[domainId] = {};
+
+  const target = domainId ? configStore.tenants[domainId] : configStore.global;
   
   let current = target;
   for (let i = 0; i < keyPath.length - 1; i++) {
