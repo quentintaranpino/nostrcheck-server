@@ -12,7 +12,8 @@
 	        stop        - color: { name, label, value, globalValue } adds the gradient position of that colour
 	        previewSrc, previewSize, previewDark - file: the image being replaced
 	        noBadge     - no inherited/overridden tag
-	The client (islands/settings) reads data-initial, data-type and data-global; nothing here
+	Locals: hasOverride(name) - optional; true when the tenant holds its own value for that key
+	The client (islands/settings) reads data-initial, data-type, data-global and data-own; nothing here
 	depends on it to render.
 -%>
 <%
@@ -38,16 +39,19 @@
 
 	// A colour is the same colour in either case.
 	const differs = (a, b) => type == "color" ? text(a).toLowerCase() != text(b).toLowerCase() : text(a) != text(b);
-	const overridden = type == "checkbox"
+	// Asked to the server when it can tell; else a value that differs from the global one counts as overridden.
+	const own = (key) => tenant != null && typeof locals.hasOverride == "function" && locals.hasOverride(key) == true;
+	const overridden = own(name) || (stop != null && own(stop.name)) || (type == "checkbox"
 		? !!effective != !!globalValue
-		: differs(effective, globalValue) || (stop != null && text(stop.value !== undefined ? stop.value : stop.globalValue) != text(stop.globalValue));
+		: differs(effective, globalValue) || (stop != null && text(stop.value !== undefined ? stop.value : stop.globalValue) != text(stop.globalValue)));
 
-	// data-initial is what the page loaded with; data-global what Reset goes back to.
+	// data-initial is what the page loaded with; data-global what Reset goes back to;
+	// data-own marks a value the tenant holds itself, which Reset removes.
 	// data-type keeps a number a number and a list a list when the field is saved.
 	const stored = (v) => Array.isArray(v) ? "list" : typeof v == "number" ? "number" : "";
 	// A secret never travels to the page: the field opens empty and empty keeps what is stored.
 	const hasSecret = type == "password" && text(effective) != "";
-	const track = (initial, global) => `data-initial="${esc(initial)}"${stored(initial) ? ` data-type="${stored(initial)}"` : ""}${showInherit ? ` data-global="${esc(global)}"` : ""}`;
+	const track = (initial, global, key = name) => `data-initial="${esc(initial)}"${stored(initial) ? ` data-type="${stored(initial)}"` : ""}${showInherit ? ` data-global="${esc(global)}"` : ""}${own(key) ? " data-own" : ""}`;
 -%>
 <% if (type == "hidden") { -%>
 <input type="hidden" name="<%= name %>" id="<%= name %>" value="<%= text(effective) %>" data-label="<%= label || name %>" <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>>
@@ -65,7 +69,7 @@
 		<textarea class="nc-input nc-set-textarea" name="<%= name %>" id="<%= name %>" rows="<%= locals.rows || 3 %>" placeholder="<%= text(placeholder) %>"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>><%= text(effective) %></textarea>
 		<% } else if (type == "password") { -%>
 		<div class="nc-input-group">
-			<input type="password" class="nc-input nc-mono" name="<%= name %>" id="<%= name %>" value="" placeholder="<%= hasSecret ? 'Unchanged' : text(placeholder) %>" autocomplete="new-password" spellcheck="false"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> data-initial="" data-secret<%= hasSecret ? " data-stored" : "" %><%= locked ? " disabled" : "" %>>
+			<input type="password" class="nc-input nc-mono" name="<%= name %>" id="<%= name %>" value="" placeholder="<%= hasSecret ? 'Unchanged' : text(placeholder) %>" autocomplete="new-password" spellcheck="false"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> data-initial="" data-secret<%= hasSecret ? " data-stored" : "" %><%= showInherit && text(globalValue) != "" ? " data-global-stored" : "" %><%= own(name) ? " data-own" : "" %><%= locked ? " disabled" : "" %>>
 			<button type="button" class="nc-button nc-set-reveal" data-reveal="<%= name %>" aria-pressed="false">Show</button>
 		</div>
 		<% } else if (type == "checkbox") { -%>
@@ -89,7 +93,7 @@
 				<input type="range" min="0" max="100" step="1" value="<%= parseFloat(stopValue) || 0 %>" data-stop="<%= stop.name %>"<%= locked ? " disabled" : "" %>>
 				<output class="nc-mono" data-stop-text><%= text(stopValue) %></output>
 			</label>
-			<input type="hidden" name="<%= stop.name %>" id="<%= stop.name %>" value="<%= text(stopValue) %>" data-label="<%= `${label}, ${stop.label.toLowerCase()}` %>" <%- track(stopValue, stop.globalValue) %><%= locked ? " disabled" : "" %>>
+			<input type="hidden" name="<%= stop.name %>" id="<%= stop.name %>" value="<%= text(stopValue) %>" data-label="<%= `${label}, ${stop.label.toLowerCase()}` %>" <%- track(stopValue, stop.globalValue, stop.name) %><%= locked ? " disabled" : "" %>>
 			<% } -%>
 		</div>
 		<% } else if (type == "file") { -%>
@@ -108,7 +112,7 @@
 			<span class="nc-tag">Global only</span>
 			<% } else if (showInherit) { -%>
 			<span class="nc-tag" data-inherit data-state="<%= overridden ? 'on' : '' %>"<%= type == "file" ? " hidden" : "" %>><%= overridden ? "Overridden" : "Inherited" %></span>
-			<% if (type != "file" && type != "password") { %><button type="button" class="nc-linkbutton" data-reset="<%= name %>"<%= overridden ? "" : " hidden" %>>Back to global</button><% } %>
+			<% if (type != "file") { %><button type="button" class="nc-linkbutton" data-reset="<%= name %>"<%= overridden ? "" : " hidden" %>>Back to global</button><% } %>
 			<% } -%>
 			<% if (type == "password" && !locked) { %><span class="nc-set-kept" data-kept><%= hasSecret ? "A value is stored. Leave it empty to keep it." : "Not set." %></span><% } %>
 			<span class="nc-set-edited" data-edited hidden>Edited</span>

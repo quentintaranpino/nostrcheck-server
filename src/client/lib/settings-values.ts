@@ -9,8 +9,9 @@ type ControlKind = 'text' | 'checkbox' | 'file';
 // How the config holds a value that the form shows as text.
 type StoredType = '' | 'number' | 'list';
 
-// How a change is applied: a config value, a new file or a file back to its default.
-type ChangeAction = 'value' | 'file' | 'restore';
+// How a change is applied: a config value, a new file, a file back to its default
+// or a tenant value removed so the global one applies again.
+type ChangeAction = 'value' | 'file' | 'restore' | 'inherit';
 
 interface Change {
 	name: string;

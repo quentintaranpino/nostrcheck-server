@@ -13,7 +13,7 @@ import { dashboardBanCategories, dashboardNav, dashboardTable, getDashboardSecti
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { getModules, getConfig, getTenants, isModuleEnabled } from "../lib/config/core.js";
+import { getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
@@ -219,6 +219,8 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
     res.locals.selectedDomain = domain;
     res.locals.globalConfig = globalConfig;
     res.locals.domainConfig = domainConfig;
+    // Tells a field with its own value from one that only happens to differ, or to match.
+    res.locals.hasOverride = (name: string): boolean => domain != null && hasTenantOverride(domain, name.split("."));
     res.locals.domainsList = getTenants().map((tenant) => tenant.domain);
     res.locals.settingsLookAndFeelThemes = dynamicbackgroundThemes;
     res.locals.settingsLookAndFeelParticles = particles;

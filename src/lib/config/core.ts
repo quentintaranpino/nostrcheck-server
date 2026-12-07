@@ -179,6 +179,75 @@ const setConfig = async (tenant: string, keyPath: string[], newValue: string | b
   }
 };
 
+/**
+ * Removes a key from an object by its path and drops the parents it leaves empty.
+ * @param target - The object to change.
+ * @param keyPath - Path of the key.
+ * @returns True when the key was there.
+ */
+const unsetPath = (target: any, keyPath: string[]): boolean => {
+  const parents: any[] = [];
+  let current = target;
+  for (let i = 0; i < keyPath.length - 1; i++) {
+    if (current == null || typeof current != "object" || !(keyPath[i] in current)) return false;
+    parents.push(current);
+    current = current[keyPath[i]];
+  }
+  const last = keyPath[keyPath.length - 1];
+  if (current == null || typeof current != "object" || !(last in current)) return false;
+  delete current[last];
+
+  // An empty parent would still read as an override of the whole group.
+  for (let i = parents.length - 1; i >= 0; i--) {
+    const child = parents[i][keyPath[i]];
+    if (child && typeof child == "object" && Object.keys(child).length == 0) delete parents[i][keyPath[i]];
+    else break;
+  }
+  return true;
+};
+
+/**
+ * Whether a tenant holds its own value for a key, apart from what it inherits.
+ * @param tenant - The domain.
+ * @param keyPath - Path of the key.
+ * @returns True when the tenant overrides it.
+ */
+const hasTenantOverride = (tenant: string, keyPath: string[]): boolean => {
+  const domainId = tenant ? configStore.domainMap.domainToId[tenant] : null;
+  let current = domainId ? configStore.tenants[domainId] : undefined;
+  for (const key of keyPath) {
+    if (current == null || typeof current != "object" || !(key in current)) return false;
+    current = current[key];
+  }
+  return current !== undefined;
+};
+
+/**
+ * Removes the value a tenant holds for a key, so the domain goes back to the global one.
+ * @param tenant - The domain.
+ * @param keyPath - Path of the key.
+ * @returns True when the tenant no longer overrides the key, false if the domain is unknown or the save failed.
+ */
+const removeTenantOverride = async (tenant: string, keyPath: string[]): Promise<boolean> => {
+  const domainId = tenant ? configStore.domainMap.domainToId[tenant] : null;
+  if (!domainId || !keyPath || keyPath.length == 0) return false;
+  if (!configStore.tenants[domainId]) return true;
+
+  const before = JSON.stringify(configStore.tenants[domainId]);
+  if (!unsetPath(configStore.tenants[domainId], keyPath)) return true;
+
+  try {
+    const { dbUpsert } = await import("../database/core.js");
+    const result = await dbUpsert("tenantconfig", { domainid: domainId, config: JSON.stringify(configStore.tenants[domainId]) }, ["domainid"]);
+    if (result > 0) return true;
+  } catch (error) {
+    console.error("Error removing config override for domainId", domainId, error);
+  }
+  // Not saved: memory goes back to what the database still holds.
+  configStore.tenants[domainId] = JSON.parse(before);
+  return false;
+};
+
 const getModules = (domain: string | null = null, onlyActive : boolean): Module[] => {
 
   const domainId = domain ? configStore.domainMap.domainToId[domain] : null;
@@ -242,4 +311,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, isModuleEnabled, getModules, getModuleInfo, getTenants };

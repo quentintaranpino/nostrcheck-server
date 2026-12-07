@@ -15,11 +15,11 @@ const FILES_URL = '/api/v2/admin/updatesettingsfile';
 const send = async (change: Change, domain: string | null): Promise<{ ok: boolean; message: string }> => {
 	try {
 		let response: Response;
-		if (change.action == 'value') {
+		if (change.action == 'value' || change.action == 'inherit') {
 			response = await fetch(SETTINGS_URL, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ name: change.name, value: change.value, domain }),
+				body: JSON.stringify(change.action == 'inherit' ? { name: change.name, domain, inherit: true } : { name: change.name, value: change.value, domain }),
 			});
 		} else {
 			const body = new FormData();
