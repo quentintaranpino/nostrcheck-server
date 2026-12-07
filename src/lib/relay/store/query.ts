@@ -23,6 +23,8 @@ const ADDRESS_MAX_LOOKUPS = 256;
 const SINGLE_LETTER_TAG = /^#[a-zA-Z]$/;
 // With the same number of values, tags that point at one thing go before the crowded ones.
 const TAG_PREFERENCE = "eadx";
+// NIP-04 / NIP-17: direct messages and gift wraps are only for the parties of the message.
+const PRIVATE_KINDS = new Set([4, 14, 1059]);
 
 // A position in one index. `key` ends in ts + seq and is null once the walk is over. `value`
 // is the entry's iv (tenant, kind, flags), null for point lookups that have none.
@@ -52,6 +54,8 @@ interface QueryContext {
 	now: number;
 	deadline: number;
 	maxCursors: number;
+	hiddenPubkeys: Set<string> | null;
+	hiddenIds: Set<string> | null;
 }
 
 /**
@@ -245,6 +249,21 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 };
 
 /**
+ * Whether the reader may get an event: not hidden by a ban and, with `visibility` on,
+ * private kinds only for their author or a recipient. Same rule as canReadEvent in the relay
+ * controller, applied here so hidden events don't use up the limit.
+ */
+const isVisible = (ctx: QueryContext, event: Event): boolean => {
+	if (ctx.hiddenPubkeys != null && ctx.hiddenPubkeys.has(event.pubkey)) return false;
+	if (ctx.hiddenIds != null && ctx.hiddenIds.has(event.id)) return false;
+	if (ctx.options.visibility != true || !PRIVATE_KINDS.has(event.kind)) return true;
+	const authed = ctx.options.authed;
+	if (!authed) return false;
+	if (event.kind == 4 && event.pubkey == authed) return true;
+	return event.tags.some(tag => tag[0] == "p" && tag[1] == authed);
+};
+
+/**
  * Runs one filter: merges the cursors of its plan newest first and keeps what matches, up
  * to the limit. Events that share the created_at of the last one are all read before the
  * cut, so the lowest ids stay (NIP-01).
@@ -312,6 +331,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 
 			const event = JSON.parse(getRecordJson(record)) as Event;
 			if (!matchFilter(filter, event)) continue;
+			if (!isVisible(ctx, event)) continue;
 
 			if (pastLimit) {
 				more = true;
@@ -343,7 +363,7 @@ const compareRows = (a: { event: Event }, b: { event: Event }): number =>
  * @param store - The store (read-only is enough).
  * @param filters - NIP-01 filters, each with its own limit.
  * @param maxLimit - The relay's max_limit: cap of each filter and of the whole answer.
- * @param options - Tenant, time budget and cursor cap.
+ * @param options - Tenant, time budget, cursor cap and what the reader may see.
  * @returns The events newest first, `more` when a limit left matching events out,
  * `complete` when there are none left, and the plan and work of each filter. `unsupported`
  * for search filters, which are not read from the store yet.
@@ -358,6 +378,8 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 		now: options.now ?? Math.floor(started / 1000),
 		deadline: started + (options.budgetMs ?? DEFAULT_BUDGET_MS),
 		maxCursors: options.maxCursors ?? DEFAULT_MAX_CURSORS,
+		hiddenPubkeys: options.hiddenPubkeys && options.hiddenPubkeys.length > 0 ? new Set(options.hiddenPubkeys) : null,
+		hiddenIds: options.hiddenIds && options.hiddenIds.length > 0 ? new Set(options.hiddenIds) : null,
 	};
 
 	const merged = new Map<number, { event: Event, seq: number }>();

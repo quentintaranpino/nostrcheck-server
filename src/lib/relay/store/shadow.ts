@@ -274,10 +274,12 @@ const queryRelayStore = async (filters: Filter[], maxLimit: number, options: Sto
  * @param filters - The client's filters.
  * @param maxLimit - The max_limit they were served with.
  * @param tenantid - Tenant filter of an isolated tenant.
- * @param served - What the current engine answered, before per-client visibility.
+ * @param served - What the client was sent.
  * @param servedMs - How long it took.
+ * @param getVisibility - What this client may see, for the store to hide the same. Only
+ * called for the REQs that are compared.
  */
-const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number | undefined, served: StoredEventsResult, servedMs: number): void => {
+const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number | undefined, served: StoredEventsResult, servedMs: number, getVisibility?: () => StoreQueryOptions): void => {
 
 	if (store == null || queryPool == null) return;
 
@@ -294,9 +296,13 @@ const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number 
 	}
 	shadowRunning++;
 
+	// Taken now: the caller goes on using its list.
+	served = { ...served, events: served.events.slice() };
+	const visibility = getVisibility ? getVisibility() : {};
+
 	(async () => {
 		const entry = getStats(reqClass);
-		const result = await queryRelayStore(filters, maxLimit, { tenantid, budgetMs: SHADOW_BUDGET_MS });
+		const result = await queryRelayStore(filters, maxLimit, { ...visibility, tenantid, budgetMs: SHADOW_BUDGET_MS });
 		if (result == null || result.status != "success") {
 			entry.failed++;
 			if (result != null) logger.warn(`shadowCompareReq - The LMDB store did not answer (${result.status}: ${result.message}) | class ${reqClass} | filters ${JSON.stringify(filters).slice(0, 500)}`);

@@ -20,7 +20,7 @@ import { isVanishForRelay } from "../lib/nostr/NIP62.js";
 import { rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
-import { isRelayHidden } from "../lib/relay/bans.js";
+import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
 import { handleCount } from "./nip45.js";
 import { MEMBERSHIP_LIST_KIND, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
@@ -30,6 +30,7 @@ import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
 import { initRelayStore, sampleReqFilters, shadowCompareReq, shadowPutEvents } from "../lib/relay/store/shadow.js";
+import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import crypto from "crypto";
@@ -54,6 +55,13 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (!authed) return false;
   if (event.kind == 4 && event.pubkey == authed) return true;
   return event.tags.some(tag => tag[0] == "p" && tag[1] == authed);
+};
+
+// The same rule for the LMDB store reader, which applies it in its worker: who is reading,
+// the bans, and the deletions that have not reached the store yet.
+const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions => {
+  const bans = getRelayBans();
+  return { visibility: true, authed: authSessions.get(socket), hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...eventStore.pendingDelete.keys()] };
 };
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
@@ -1067,11 +1075,15 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    const tenantFilter = isIsolated ? socket.reqInfo.domainId : undefined;
    const withArchive = await addArchivedEvents(clientFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = addPendingEvents(clientFilters, withArchive, maxLimit, tenantFilter);
+   const eventsList = stored.events.filter(event => canReadEvent(socket, event));
+
+   // LMDB shadow: the store hides what canReadEvent hides, and is told when this answer
+   // lost events to that after the limit, which the store does before it.
    if (type === "REQ") {
      sampleReqFilters(clientFilters);
-     shadowCompareReq(clientFilters, maxLimit, tenantFilter, stored, Date.now() - servedStart);
+     const served = { events: eventsList, more: stored.more, complete: stored.complete && eventsList.length == stored.events.length };
+     shadowCompareReq(clientFilters, maxLimit, tenantFilter, served, Date.now() - servedStart, () => getStoreVisibility(socket));
    }
-   const eventsList = stored.events.filter(event => canReadEvent(socket, event));
 
    // NIP-67 hint for the EOSE: "more" when a limit left matching events out, "finish" when
    // every one was sent. Nothing when it can't be told (time budget spent, store still

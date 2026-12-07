@@ -86,7 +86,9 @@ interface StoreQueryOptions {
 	budgetMs?: number;
 	maxCursors?: number;
 	now?: number;
-	// Visibility, applied before the limit. `authed` is the NIP-42 pubkey of the reader.
+	// What the reader may see, applied before the limit. With `visibility` on, private kinds
+	// (4, 14, 1059) are only for `authed`, the NIP-42 pubkey of the reader. The hidden lists
+	// are the relay bans and the deletions still on their way.
 	visibility?: boolean;
 	authed?: string;
 	hiddenPubkeys?: string[];

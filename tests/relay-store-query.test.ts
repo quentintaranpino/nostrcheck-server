@@ -206,6 +206,28 @@ describe("relay store query semantics", () => {
 		expect(queryEvents(store, [{ authors: [pk], limit: 0 }], 100).events).toEqual([]);
 	});
 
+	it("hides private kinds and banned events before the limit", async () => {
+		const store = openTempStore();
+		const reader = "1c9849383bdea883b0bd16fece1ed36d37e37cdde3ce43b17ea4e9192ec11281";
+		const banned = "2c9849383bdea883b0bd16fece1ed36d37e37cdde3ce43b17ea4e9192ec11282";
+		const wrapToReader = makeEvent({ pubkey: pk, kind: 1059, created_at: 500, tags: [["p", reader]] });
+		const wrapToOther = makeEvent({ pubkey: pk, kind: 1059, created_at: 600, tags: [["p", pk]] });
+		const dmFromReader = makeEvent({ pubkey: reader, kind: 4, created_at: 400, tags: [["p", pk]] });
+		const note = makeEvent({ pubkey: pk, created_at: 300 });
+		const bannedNote = makeEvent({ pubkey: banned, created_at: 700 });
+		const hiddenNote = makeEvent({ pubkey: pk, created_at: 800 });
+		await putEvents(store, [wrapToReader, wrapToOther, dmFromReader, note, bannedNote, hiddenNote], { scope: 0, enforce: false });
+		const ids = (options: object, limit: number = 100): string[] => queryEvents(store, [{ authors: [pk, reader, banned], limit }], 100, options).events.map(event => event.id);
+
+		// Without the rule everything is returned, as the caller filters later.
+		expect(ids({}).length).toBe(6);
+		expect(ids({ visibility: true })).toEqual([hiddenNote.id, bannedNote.id, note.id]);
+		expect(ids({ visibility: true, authed: reader })).toEqual([hiddenNote.id, bannedNote.id, wrapToReader.id, dmFromReader.id, note.id]);
+		expect(ids({ visibility: true, authed: reader, hiddenPubkeys: [banned], hiddenIds: [hiddenNote.id] })).toEqual([wrapToReader.id, dmFromReader.id, note.id]);
+		// Hidden events don't use up the limit.
+		expect(ids({ visibility: true, hiddenPubkeys: [banned], hiddenIds: [hiddenNote.id] }, 1)).toEqual([note.id]);
+	});
+
 	it("says what it can't answer yet instead of answering wrong", async () => {
 		const store = openTempStore();
 		await putEvent(store, makeEvent({ pubkey: pk }), { scope: 0, enforce: false });
