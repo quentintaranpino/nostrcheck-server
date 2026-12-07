@@ -172,22 +172,23 @@ function isBase64(str: string): boolean {
 	return /^[A-Za-z0-9+/=]+$/.test(str);
 }
 
-function getCPUUsage(): Promise<number> {
-  return new Promise((resolve) => {
-    const startUsage = process.cpuUsage();
-    const startTime = process.hrtime();
-    const numCPUs = os.cpus().length;
+// CPU reading for the status endpoint. It used to sleep a second inside every
+// request to take its own sample, so /admin/status could never answer in less
+// than that. Now it is the usage since the previous reading, and readings less
+// than a second apart share the same figure.
+let cpuSample = { usage: process.cpuUsage(), time: process.hrtime.bigint(), percentage: 0 };
 
-    setTimeout(() => {
-      const endUsage = process.cpuUsage(startUsage);
-      const elapsedTime = process.hrtime(startTime);
+const getCPUUsage = async (): Promise<number> => {
 
-      const elapsedMs = (elapsedTime[0] * 1000) + (elapsedTime[1] / 1e6);
-      const totalCPU = (endUsage.user + endUsage.system) / 1000;
-      const cpuPercentage = (totalCPU / elapsedMs) * 100 / numCPUs;
-      resolve(Math.floor(cpuPercentage));
-    }, 1000);
-  });
+	const now = process.hrtime.bigint();
+	const elapsedMs = Number(now - cpuSample.time) / 1e6;
+	if (elapsedMs < 1000) return cpuSample.percentage;
+
+	const usage = process.cpuUsage();
+	const totalCPU = ((usage.user - cpuSample.usage.user) + (usage.system - cpuSample.usage.system)) / 1000;
+	const percentage = Math.floor((totalCPU / elapsedMs) * 100 / os.cpus().length);
+	cpuSample = { usage, time: now, percentage };
+	return percentage;
 }
 
 /**
