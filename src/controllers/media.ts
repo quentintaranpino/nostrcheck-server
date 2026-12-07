@@ -700,7 +700,10 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			pubkey: filedata.pubkey,
 			ip: reqInfo.ip,
 			filehash: filedata.originalhash,
-			details: {filename: filedata.filename, mime: filedata.originalmime, filesize: filedata.filesize, mediatype: filedata.media_type, no_transform: filedata.no_transform, endpoint: req.originalUrl || req.path},
+			details: {filename: filedata.filename, mime: filedata.originalmime, filesize: filedata.filesize, mediatype: filedata.media_type, no_transform: filedata.no_transform, endpoint: req.originalUrl || req.path,
+				// The page a browser upload came from. Abuse campaigns upload from a web
+				// page with throwaway keys and no Referer; Origin is what names the site.
+				origin: String(req.headers.origin || "").slice(0, 200), userAgent: String(req.headers["user-agent"] || "").slice(0, 200)},
 		});
 
 		// Same bytes as another uploader's file: the new row points at the stored file
