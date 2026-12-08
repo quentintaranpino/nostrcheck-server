@@ -67,141 +67,91 @@ const checkConfigNecessaryKeys = async () : Promise<void> => {
 
 }
 
+/**
+ * One-off move from the old layout (files/<pubkey>/<filename>) to hashed
+ * folders (files/<md5[0:4]>/<filename>). Only rows whose file is still in the
+ * old place are touched: a NULL localPath on its own isn't a legacy file (an
+ * upload interrupted by a restart leaves one too), and resetting those rows on
+ * failure is what made the same files fail on every boot.
+ *
+ * @returns Whether any file was migrated.
+ */
 const migrateDBLocalpath = async () : Promise<boolean> => {
 
-	const { dbMultiSelect, dbUpdate} = await import("../lib/database/core.js");
-	const mediaFiles = await dbMultiSelect(
-									["filename", "pubkey", "type"],
-									"mediafiles",
-									"(localPath IS NULL or localPath = '') ORDER BY id DESC",
-									[], 
-									false);
-
-	if (mediaFiles == undefined || mediaFiles == null || mediaFiles.length == 0){
-        return false;
-    }
-
-	console.log("Migrating", mediaFiles.length, "files", "to new localPath folder version, it can take a while...");
+	if (getConfig(null, ["storage", "type"]) !== "local") return false;
 
 	const mediaPath = getConfig(null, ["storage", "local", "mediaPath"]);
-	
-	let count = 0;
-	for (const item of mediaFiles) {
-		const { pubkey, type } = item;
-		let { filename } = item;
-		console.log(`### - Processing file ${count} of ${mediaFiles.length} - ${filename} - ${pubkey}`);
- 
-		if (filename.includes("avatar") || filename.includes("banner")) {
-			const newType = filename.includes("avatar") ? "avatar" : "banner";
-			console.log('Trying to update database with new type:', newType, 'for', filename, 'and pubkey', pubkey);
-			const updType = await dbUpdate('mediafiles', {'type': newType}, ['filename', 'pubkey'], [filename, pubkey]);
-			if (!updType) {
-				console.error(`Failed to update media file ${filename} with type ${newType}`);
-				continue;
-			}
-			const newPath = path.join(mediaPath, pubkey, filename);
-			console.log('Checking if file exists:', newPath);
-			if (!fs.existsSync(newPath)) {
-				console.error(`File not found: ${newPath}`);
-				await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-				continue;
-			}
-			const { generatefileHashfromfile } = await import("../lib/hash.js");
-			const newFilename = await generatefileHashfromfile(newPath) + path.extname(filename);
-			console.log('Generated new filename:', newFilename);
-			if (!newFilename || newFilename === path.extname(filename)) {
-				console.error(`Failed to generate new filename for ${filename}`);
-				await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-				continue;
-			}
-			console.log('Trying to update database with new filename:', newFilename, 'for', filename, 'and pubkey', pubkey);	
-			const updFilename = await dbUpdate('mediafiles', {'filename': newFilename}, ['filename', 'pubkey'], [filename, pubkey]);
-			if (!updFilename) {
-				console.error(`Failed to update media file ${filename} with new filename`);
-				await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-				continue;
-			}
-			try{
-				console.log('Trying to rename file:', newPath, 'to', path.join(mediaPath, pubkey, newFilename));
-				await fs.rename(path.join(mediaPath, pubkey, filename),
-								path.join(mediaPath, pubkey, newFilename), async (err) => {
-					if (err) {
-						console.error(`Failed to rename ${newType} file to ${newFilename}: ${err}`);
-						await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-					} else {
-						console.log(`Renamed ${newType} file to ${newFilename}`);
-					}
-				});
-				filename = newFilename;
-			}catch (error) {
-				console.error(`Failed to rename ${newType} file to ${newFilename}: ${error}`);
-				await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-				continue;
-			}
-		}else{
-			if (!type){
-				console.log('Trying to update database with type "media" for', filename, 'and pubkey', pubkey);
-				const updtType = await dbUpdate('mediafiles', {'type': "media"}, ['filename', 'pubkey'], [filename, pubkey]);
-				if (!updtType) {
-					console.error(`Failed to update media file ${filename} with type media`);
-					await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
+	if (!mediaPath || !fs.existsSync(mediaPath)) return false;
+
+	const { dbMultiSelect, dbUpdate } = await import("../lib/database/core.js");
+	const candidates = await dbMultiSelect(["id", "filename", "pubkey", "type"],
+									"mediafiles",
+									"(localPath IS NULL or localPath = '')",
+									[],
+									false);
+	if (!candidates || candidates.length == 0) return false;
+
+	const legacy = candidates.filter(item => item.pubkey && item.filename && fs.existsSync(path.join(mediaPath, item.pubkey, item.filename)));
+	if (legacy.length == 0) return false;
+
+	console.log("Migrating", legacy.length, "files to the hashed folder layout, it can take a while...");
+
+	const { generatefileHashfromfile, getHashedPath } = await import("../lib/hash.js");
+
+	let migrated = 0;
+	for (const item of legacy) {
+
+		const { id, pubkey, type } = item;
+		let filename: string = item.filename;
+		const oldFolder = path.join(mediaPath, pubkey);
+
+		try {
+
+			// Old avatars and banners were stored by name, the new layout wants the hash.
+			if (filename.includes("avatar") || filename.includes("banner")) {
+				const newType = filename.includes("avatar") ? "avatar" : "banner";
+				const hashedName = await generatefileHashfromfile(path.join(oldFolder, filename)) + path.extname(filename);
+				if (!hashedName || hashedName === path.extname(filename)) {
+					console.error(`migrateDBLocalpath - Unable to hash ${filename}, left as is`);
 					continue;
 				}
-			}
-		}
-
-		const { getHashedPath } = await import("../lib/hash.js");
-		const hashpath = await getHashedPath(filename);
-        const updLocalPath = await dbUpdate('mediafiles', {'localPath': hashpath}, ['filename', 'pubkey'], [filename, pubkey]);
-
-		if (!updLocalPath) {
-			console.error(`Failed to update media file ${filename} with hashpath ${hashpath}`);
-			await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-			continue;
-		}
-
-		const oldPath = path.join(mediaPath, pubkey, filename);
-		const newPath = path.join(mediaPath, hashpath, filename);
-
-		try {
-
-			if (!fs.existsSync(path.join(mediaPath, hashpath))) {
-				fs.mkdirSync(path.join(mediaPath, hashpath));
-			}
-            await fs.rename(oldPath, newPath, async (err) => {
-				if (err) {
-					console.error(`Failed to move file ${filename} to ${newPath}: ${err}`);
-					await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-				} else {
-					console.log(`${count} | ${mediaFiles.length} - Moved file ${filename} to ${newPath}`);
+				await fsPromises.rename(path.join(oldFolder, filename), path.join(oldFolder, hashedName));
+				if (!await dbUpdate("mediafiles", { type: newType, filename: hashedName }, ["id"], [id])) {
+					await fsPromises.rename(path.join(oldFolder, hashedName), path.join(oldFolder, filename));
+					console.error(`migrateDBLocalpath - Unable to update record ${id}, left as is`);
+					continue;
 				}
-			});
-			count++;
-        } catch (error) {
-            console.error(`Failed to move file ${filename} to ${newPath}: ${error}`);
-			await dbUpdate('mediafiles', {'localPath': null}, ['filename', 'pubkey'], [filename, pubkey]);
-			continue;
-        }
-    }
-
-	console.log("Cleaning empty folders...")
-	for (const item of mediaFiles) {
-		const {filename, pubkey} = item;
-		const oldPath = path.join(mediaPath, pubkey);
-		try {
-			if (fs.existsSync(oldPath) && fs.readdirSync(oldPath).length === 0) {
-				fs.rmdirSync(oldPath);
+				filename = hashedName;
+			} else if (!type) {
+				await dbUpdate("mediafiles", { type: "media" }, ["id"], [id]);
 			}
-		}
-		catch (error) {
-			console.error(`Failed to remove empty folder ${oldPath}: ${error}`);
-			console.error("Filename: ", filename, "Pubkey: ", pubkey);
+
+			const hashpath = await getHashedPath(filename);
+			await fsPromises.mkdir(path.join(mediaPath, hashpath), { recursive: true });
+			await fsPromises.rename(path.join(oldFolder, filename), path.join(mediaPath, hashpath, filename));
+
+			if (!await dbUpdate("mediafiles", { localPath: hashpath }, ["id"], [id])) {
+				console.error(`migrateDBLocalpath - Moved ${filename} but could not record its localPath (record ${id})`);
+				continue;
+			}
+			migrated++;
+
+		} catch (error) {
+			console.error(`migrateDBLocalpath - Unable to migrate ${filename} (record ${id}): ${error}`);
 		}
 	}
 
-	console.log("Migration complete.");
+	for (const pubkey of new Set(legacy.map(item => item.pubkey))) {
+		const oldFolder = path.join(mediaPath, pubkey);
+		try {
+			if (fs.existsSync(oldFolder) && fs.readdirSync(oldFolder).length === 0) fs.rmdirSync(oldFolder);
+		} catch (error) {
+			console.error(`migrateDBLocalpath - Unable to remove empty folder ${oldFolder}: ${error}`);
+		}
+	}
 
-    return true;
+	console.log(`Migration complete: ${migrated} of ${legacy.length} files moved.`);
+	return migrated > 0;
 }
 
 const prepareAPPConfig = async(): Promise<boolean> =>{
