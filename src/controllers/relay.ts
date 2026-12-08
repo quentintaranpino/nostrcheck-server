@@ -713,7 +713,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     return;
   }
 
-  // Save the event to memory
+  // Save the event to memory. Pending lives in RAM until the next flush: past the cap the
+  // DB is not keeping up, and taking more only widens what a restart would lose.
+  if (eventStore.pending.size >= MAX_PENDING) {
+    logger.warn(`handleEvent - Too many events waiting to be stored (${eventStore.pending.size}): ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
+    return;
+  }
   event = await compressEvent(event);
   const expiration = expirationTag ? Number(expirationTag[1]) : undefined;
   eventStore.eventIndex.set(event.id, {
@@ -799,6 +805,7 @@ const handleMembershipRequest = async (socket: ExtendedWebSocket, event: Event):
 
 // Old events accepted but not yet written to the DB (flushed every minute).
 const MAX_PENDING_ARCHIVE = 20000;
+const MAX_PENDING = 100000;
 
 // Time a REQ may spend waiting for and reading archived events.
 const ARCHIVE_REQ_BUDGET_MS = 4000;

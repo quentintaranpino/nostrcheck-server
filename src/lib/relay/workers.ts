@@ -5,7 +5,7 @@ import path from "path";
 
 import { logger } from "../logger.js";
 import { CHUNK_SIZE, eventStore, MetadataEvent, PendingGetEventsTask, RelayJob, SharedChunk, StoredEventsResult } from "../../interfaces/relay.js";
-import { deleteEvents, getMemoryHorizon, storeEvents } from "./database.js";
+import { deleteEvents, getMemoryHorizon, getStoredEventIds, storeEvents } from "./database.js";
 import { decodeChunk, dynamicTimeout, encodeChunk, getEventById, updateChunk } from "./utils.js";
 
 // Workers
@@ -86,18 +86,67 @@ const relayQueue: queueAsPromised<RelayJob> = fastq.promise(relayWorker, Math.ce
 
 const CHUNK_BATCH = 100;
 
+// sharedDBChunks is sorted newest first: the first chunk whose min is not above ts is
+// the only one that can hold it. The search assumed ascending order and never found
+// one, so every late event opened a new chunk in the middle of the array.
 const findChunkFor = (ts: number, chunks: SharedChunk[]): SharedChunk | undefined => {
   let lo = 0, hi = chunks.length - 1;
   while (lo <= hi) {
     const mid = (lo + hi) >>> 1;
     if (chunks[mid].timeRange.min > ts) {
-      hi = mid - 1;
-    } else {
       lo = mid + 1;
+    } else {
+      hi = mid - 1;
     }
   }
-  const candidate = chunks[hi];
+  const candidate = chunks[lo];
   return candidate && ts <= candidate.timeRange.max ? candidate : undefined;
+};
+
+// Events the DB didn't take. They stay served from memory and are written again on the
+// next rounds; the client already got OK true for them.
+const MAX_STORE_ATTEMPTS = 20;
+const unsaved: Map<string, { event: MetadataEvent, attempts: number, archived: boolean }> = new Map();
+
+const keepUnsaved = async (events: MetadataEvent[], inserted: number, archived = false): Promise<void> => {
+  const storable = events.filter(e => !(e.kind >= 20000 && e.kind < 30000));
+  if (storable.length === 0 || inserted >= storable.length) {
+    storable.forEach(e => unsaved.delete(e.id));
+    return;
+  }
+  const stored = await getStoredEventIds(storable.map(e => e.id));
+  for (const ev of storable) {
+    if (stored.has(ev.id)) {
+      unsaved.delete(ev.id);
+      continue;
+    }
+    const previous = unsaved.get(ev.id);
+    const attempts = (previous?.attempts ?? 0) + 1;
+    if (attempts > MAX_STORE_ATTEMPTS) {
+      unsaved.delete(ev.id);
+      logger.error(`persistEvents - Event ${ev.id} not stored after ${MAX_STORE_ATTEMPTS} attempts, dropped`);
+      continue;
+    }
+    unsaved.set(ev.id, { event: ev, attempts, archived: archived || previous?.archived == true });
+  }
+  if (unsaved.size > 0) logger.warn(`persistEvents - ${unsaved.size} events waiting to be stored again`);
+};
+
+const retryUnsaved = async (): Promise<void> => {
+  if (unsaved.size === 0) return;
+  const events: MetadataEvent[] = [];
+  for (const [id, entry] of unsaved) {
+    // Deleted from memory meanwhile (NIP-09/62/40): nothing left to store.
+    if (!entry.archived && !eventStore.eventIndex.has(id)) {
+      unsaved.delete(id);
+      continue;
+    }
+    events.push(entry.event);
+  }
+  for (let i = 0; i < events.length; i += 1000) {
+    const batch = events.slice(i, i + 1000);
+    await keepUnsaved(batch, await storeEvents(batch));
+  }
 };
 
 /**
@@ -112,18 +161,21 @@ const persistEvents = async () => {
     !isModuleEnabled("relay", "") ||
     !eventStore ||
     !eventStore.pending ||
-    !eventStore.relayEventsLoaded ||
-    eventStore.pending.size === 0
+    !eventStore.relayEventsLoaded
   ) {
     return;
   }
 
+  await retryUnsaved();
+  if (eventStore.pending.size === 0) return;
+
   const events = Array.from(eventStore.pending.values()) as MetadataEvent[];
   const inserted = await storeEvents(events);
+  await keepUnsaved(events, inserted);
   // No active chunk when memory holds no events yet (empty relay, or nothing newer than the
   // horizon): everything then goes to `unassigned`, which creates the chunks (#53).
   const newest = eventStore.sharedDBChunks.find(c => c.isActive);
-  const affected = new Set<SharedChunk>();
+  const chunkToEvents = new Map<SharedChunk, MetadataEvent[]>();
   const unassigned: MetadataEvent[] = [];
 
   for (let i = 0; i < events.length; i += CHUNK_BATCH) {
@@ -133,13 +185,24 @@ const persistEvents = async () => {
       if (entry) entry.processed = true;
       eventStore.pending.delete(ev.id);
 
-      let chunk = findChunkFor(ev.created_at, eventStore.sharedDBChunks);
+      const chunks = eventStore.sharedDBChunks;
+      let chunk = findChunkFor(ev.created_at, chunks);
       if (!chunk && newest && ev.created_at >= newest.timeRange.min && newest.indexMap.length < CHUNK_SIZE) {
         chunk = newest;
-        newest.timeRange.max = ev.created_at;
+        newest.timeRange.max = Math.max(newest.timeRange.max, ev.created_at);
+      }
+      // Older than the newest chunk but in no chunk's range: it goes to the chunk just
+      // below the gap (or the oldest one), so chunks never overlap and new ones only
+      // ever open at the top.
+      if (!chunk && newest && chunks.length > 0 && ev.created_at < chunks[0].timeRange.min) {
+        chunk = chunks.find(c => c.timeRange.max < ev.created_at) ?? chunks[chunks.length - 1];
+        chunk.timeRange.max = Math.max(chunk.timeRange.max, ev.created_at);
+        chunk.timeRange.min = Math.min(chunk.timeRange.min, ev.created_at);
       }
       if (chunk) {
-        affected.add(chunk);
+        const arr = chunkToEvents.get(chunk) || [];
+        arr.push(ev);
+        chunkToEvents.set(chunk, arr);
       } else {
         unassigned.push(ev);
       }
@@ -147,17 +210,6 @@ const persistEvents = async () => {
     await new Promise(r => setImmediate(r));
   }
 
-  const chunkToEvents = new Map<SharedChunk, MetadataEvent[]>();
-  for (const ev of events) {
-    for (const chunk of affected) {
-      if (ev.created_at >= chunk.timeRange.min && ev.created_at <= chunk.timeRange.max) {
-        const arr = chunkToEvents.get(chunk) || [];
-        arr.push(ev);
-        chunkToEvents.set(chunk, arr);
-        break;
-      }
-    }
-  }
   for (const [chunk, evs] of chunkToEvents.entries()) {
     const updated = await updateChunk(chunk, evs, "add");
     const idx = eventStore.sharedDBChunks.findIndex(c => c === chunk);
@@ -265,18 +317,23 @@ const unpersistEvents = async () => {
 
   if (eventsToProcess.length === 0) return;
 
-  const createdAtTimes = eventsToProcess.map(({ event }) => event.created_at);
-  const minCreatedAt = Math.min(...createdAtTimes);
-  const maxCreatedAt = Math.max(...createdAtTimes);
+  // A loop, not Math.min(...): spreading 120k+ values throws RangeError, and then the
+  // chunks kept serving events already deleted from the DB.
+  let minCreatedAt = Infinity;
+  let maxCreatedAt = -Infinity;
+  const idsToRemove = new Set<string>();
+  for (const { event } of eventsToProcess) {
+    if (event.created_at < minCreatedAt) minCreatedAt = event.created_at;
+    if (event.created_at > maxCreatedAt) maxCreatedAt = event.created_at;
+    idsToRemove.add(event.id);
+  }
 
   // Delete events from the shared memory chunks
   for (const [idx, chunk] of eventStore.sharedDBChunks.entries()) {
     await new Promise(resolve => setImmediate(resolve));
     if (chunk.timeRange.max < minCreatedAt || chunk.timeRange.min > maxCreatedAt) continue;
     const eventsInChunk = await decodeChunk(chunk);
-    const eventsToRemove = eventsInChunk.filter(e =>
-      eventsToProcess.some(proc => proc.event.id === e.id)
-    );
+    const eventsToRemove = eventsInChunk.filter(e => idsToRemove.has(e.id));
     if (eventsToRemove.length > 0) {
       const updatedChunk = await updateChunk(chunk, eventsToRemove, "remove");
       eventStore.sharedDBChunks[idx] = updatedChunk;
@@ -300,8 +357,8 @@ const persistArchivedEvents = async () => {
   const events = Array.from(eventStore.pendingArchive.values());
   for (let i = 0; i < events.length; i += 1000) {
     const batch = events.slice(i, i + 1000);
-    await storeEvents(batch);
     batch.forEach(e => eventStore.pendingArchive.delete(e.id));
+    await keepUnsaved(batch, await storeEvents(batch), true);
     await new Promise(r => setImmediate(r));
   }
 };
@@ -341,12 +398,24 @@ const evictOldChunks = async () => {
 
 // interval to persist and unpersist events
 let manageEventsRunning = false;
+let manageEventsPostponed = 0;
+const MAX_POSTPONED_FLUSHES = 5;
 const manageEvents = async () => {
 
-  if (!eventStore || !isModuleEnabled("relay", "") || !eventStore.relayEventsLoaded || getRelayHeavyWorkerLength() > 0 || getRelayLightWorkerLength() > 0) {
+  if (!eventStore || !isModuleEnabled("relay", "") || !eventStore.relayEventsLoaded) {
     setTimeout(manageEvents, 1 * 60 * 1000); 
     return;
   }
+
+  // Busy workers postpone the flush, at most a few minutes: under steady REQ load it
+  // never ran, and pending grew in RAM with nothing written to the DB.
+  const workersBusy = getRelayHeavyWorkerLength() > 0 || getRelayLightWorkerLength() > 0;
+  if (workersBusy && manageEventsPostponed < MAX_POSTPONED_FLUSHES && eventStore.pending.size < CHUNK_SIZE) {
+    manageEventsPostponed++;
+    setTimeout(manageEvents, 1 * 60 * 1000); 
+    return;
+  }
+  manageEventsPostponed = 0;
 
   if (manageEventsRunning) {
     setTimeout(manageEvents, 1 * 60 * 1000); 
