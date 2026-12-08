@@ -8,7 +8,7 @@ import { getLogHistory, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
 import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
-import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate } from "../lib/database/core.js";
+import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationStatus, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
@@ -1627,6 +1627,31 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
 }
 
 /**
+ * Records the changes of a bulk action, in as few writes as the audit layer
+ * allows. Same contract as recordModerationEvent: never aborts, every miss logged.
+ *
+ * @param events - The audit events to record, in order.
+ */
+const recordModerationEvents = async (events: AuditEvent[]): Promise<void> => {
+
+    if (events.length === 0) return;
+
+    try {
+        const auditCore = await import(auditCorePath);
+        if (typeof auditCore.logAuditEvents !== "function") {
+            for (const event of events) await recordModerationEvent(event);
+            return;
+        }
+        const result = await auditCore.logAuditEvents(events);
+        if (result && result.status === "error") {
+            logger.error(`recordModerationEvents - Could not record ${events[0].eventtype} on ${events.length} record(s) of ${events[0].origintable}: ${result.message}`);
+        }
+    } catch (error) {
+        logger.error(`recordModerationEvents - Could not record ${events[0].eventtype} on ${events.length} record(s) of ${events[0].origintable}: ${error}`);
+    }
+};
+
+/**
  * Applies one moderation action to several records at once.
  *
  * The gallery selects dozens of files at a time, one request per file would
@@ -1732,9 +1757,8 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
     } else if (field === "nsfw") {
 
         // nsfw is a real column, but it is never written alone: flagging a file
-        // is a review decision, so checked goes to 1 with it. Both in a single
-        // UPDATE per row (dbUpdate builds one SET) so the pair can't come apart
-        // halfway through a 200 file batch. visibility is left alone on purpose,
+        // is a review decision, so checked goes to 1 with it. Both in the same
+        // UPDATE so the pair can't come apart halfway through a 200 file batch. visibility is left alone on purpose,
         // that switch belongs to the uploader.
         if (String(value) !== "0" && String(value) !== "1") {
             logger.error(`bulkModerateRecords - Invalid value for nsfw field`, "|", reqInfo.ip);
@@ -1763,9 +1787,12 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // Read before writing: the flag each row had is the previous_value.
         const snapshot = await readModerationSnapshot(table, ["nsfw"], ids);
 
+        // One UPDATE and one audit INSERT for the batch, not a pair per row.
+        const updated = new Set(await dbUpdateByIds(table, { ...nsfwFields }, ids));
+        const events : AuditEvent[] = [];
+
         for (const id of ids) {
-            const update = await dbUpdate(table, { ...nsfwFields }, ["id"], [id]);
-            if (!update) {
+            if (!updated.has(id)) {
                 logger.warn(`bulkModerateRecords - Failed to update record ${id}`, "|", reqInfo.ip);
                 failed.push(id);
                 continue;
@@ -1773,7 +1800,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             processed++;
 
             const before = snapshot[String(id)];
-            await recordModerationEvent({
+            events.push({
                 eventtype: moderationEventType("nsfw", value),
                 origintable: table,
                 originid: String(id),
@@ -1788,6 +1815,8 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
                 reason: req.body.reason || "",
             });
         }
+
+        await recordModerationEvents(events);
 
     } else if (field == "reported") {
 
@@ -1884,9 +1913,12 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         const eventtype = moderationEventType(field, value);
         const snapshot = eventtype !== "" ? await readModerationSnapshot(table, [field], ids) : {};
 
+        // One UPDATE and one audit INSERT for the batch, not a pair per row.
+        const updated = new Set(await dbUpdateByIds(table, { [field]: value }, ids));
+        const events : AuditEvent[] = [];
+
         for (const id of ids) {
-            const update = await dbUpdate(table, { [field]: value }, ["id"], [id]);
-            if (!update) {
+            if (!updated.has(id)) {
                 logger.warn(`bulkModerateRecords - Failed to update record ${id}`, "|", reqInfo.ip);
                 failed.push(id);
                 continue;
@@ -1895,7 +1927,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
 
             if (eventtype === "") continue;
             const before = snapshot[String(id)];
-            await recordModerationEvent({
+            events.push({
                 eventtype,
                 origintable: table,
                 originid: String(id),
@@ -1911,14 +1943,15 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             });
         }
 
+        await recordModerationEvents(events);
+
         // Same cache refresh updateDBRecord does for the ips table.
         if (table === "ips") {
-            for (const id of ids) {
-                const ipData = await dbMultiSelect(["ip", "checked", "active"], table, "id = ?", [id]);
-                if (ipData.length === 0) continue;
-                await redisCore.hashSet(`ips:${ipData[0].ip}`, {
-                    checked: ipData[0].checked.toString(),
-                    active: ipData[0].active.toString()
+            const ipRows = await dbMultiSelect(["ip", "checked", "active"], table, `id IN (${ids.map(() => "?").join(",")})`, ids, false);
+            for (const ipData of ipRows) {
+                await redisCore.hashSet(`ips:${ipData.ip}`, {
+                    checked: ipData.checked.toString(),
+                    active: ipData.active.toString()
                 });
             }
         }

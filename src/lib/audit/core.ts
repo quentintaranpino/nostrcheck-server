@@ -1,4 +1,4 @@
-import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
+import { dbInsert, dbInsertRows, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
 import { AuditEvent, AuditPayload, AuditResult, AuditTimelineEntry, NotificationStatusInfo, notifiableEventTypes } from "../../interfaces/audit.js";
@@ -245,6 +245,30 @@ const buildPayload = (event: AuditEvent, id: number, createddate: string, dedupe
 	};
 }
 
+const auditFields = ["eventtype", "origintable", "originid", "tenant", "actor", "source", "pubkey", "ip", "filehash", "previous_value", "new_value", "reason", "payload", "notified", "createddate"];
+
+// One row of `auditlog`, in the order of auditFields. A notifiable row gets its
+// payload afterwards, once its id is known.
+const auditValues = (event: AuditEvent, createddate: string, notified: boolean, dedupedFrom: number): (string | number | boolean)[] => {
+	return [
+		event.eventtype,
+		event.origintable,
+		String(event.originid),
+		event.tenant || "",
+		(event.actor || "system").substring(0, 64),
+		(event.source || "system").substring(0, 20),
+		event.pubkey || "",
+		event.ip || "",
+		event.filehash || "",
+		asText(event.previous_value).substring(0, 250),
+		asText(event.new_value).substring(0, 250),
+		(event.reason || "").substring(0, 250),
+		notified ? "" : JSON.stringify(buildPayload(event, 0, createddate, dedupedFrom)),
+		notified ? 1 : 0,
+		createddate,
+	];
+}
+
 /**
  * Records one state change in the `auditlog` table and, when the event is one of
  * the notifiable ones, attempts to deliver it right away.
@@ -313,24 +337,8 @@ const logAuditEvent = async (event: AuditEvent): Promise<AuditResult> => {
 	}
 
 	const createddate = utcNow();
-	const fields = ["eventtype", "origintable", "originid", "tenant", "actor", "source", "pubkey", "ip", "filehash", "previous_value", "new_value", "reason", "payload", "notified", "createddate"];
-	const values: (string | number | boolean)[] = [
-		event.eventtype,
-		event.origintable,
-		String(event.originid),
-		event.tenant || "",
-		(event.actor || "system").substring(0, 64),
-		(event.source || "system").substring(0, 20),
-		event.pubkey || "",
-		event.ip || "",
-		event.filehash || "",
-		asText(event.previous_value).substring(0, 250),
-		asText(event.new_value).substring(0, 250),
-		(event.reason || "").substring(0, 250),
-		notified ? "" : JSON.stringify(buildPayload(event, 0, createddate, dedupedFrom)),
-		notified ? 1 : 0,
-		createddate,
-	];
+	const fields = [...auditFields];
+	const values = auditValues(event, createddate, notified, dedupedFrom);
 
 	// channel and status are delivery columns: they stay NULL on rows that are
 	// only audited, so the queue query never has to look at them.
@@ -378,6 +386,79 @@ const logAuditEvent = async (event: AuditEvent): Promise<AuditResult> => {
 		.catch(error => logger.error(`logAuditEvent - Unhandled error delivering event ${auditId}: ${error}`));
 
 	return { status: "success", message: "Recorded", id: auditId };
+}
+
+/**
+ * Records several events at once, for the bulk actions of the admin: a batch of
+ * 200 files is one INSERT instead of 200.
+ *
+ * Only audit-only rows are batched. An event that has to be notified needs its
+ * dedupe lookup, its own id inside the payload and a delivery attempt, so it
+ * goes through logAuditEvent() like any other. Rows land in the order given.
+ * Never throws.
+ *
+ * @param events - The events to record, same shape logAuditEvent() takes.
+ * @returns `{status, message}`; error when at least one event could not be recorded.
+ */
+const logAuditEvents = async (events: AuditEvent[]): Promise<AuditResult> => {
+
+	if (events == null || events == undefined || events.length == 0) return { status: "success", message: "Nothing to record" };
+
+	let recorded = 0;
+	let missed = 0;
+	let batch: AuditEvent[] = [];
+
+	const single = async (event: AuditEvent): Promise<void> => {
+		const result = await logAuditEvent(event);
+		if (result.status == "error") missed++; else recorded++;
+	}
+
+	const flush = async (): Promise<void> => {
+
+		if (batch.length == 0) return;
+		const pending = batch;
+		batch = [];
+
+		const createddate = utcNow();
+		let inserted = 0;
+		try {
+			inserted = await dbInsertRows("auditlog", auditFields, pending.map(event => auditValues(event, createddate, false, 0)));
+		} catch (error) {
+			logger.error(`logAuditEvents - Cannot record ${pending.length} event(s) at once: ${error}`);
+		}
+
+		if (inserted == pending.length) {
+			recorded += inserted;
+			logger.debug(`logAuditEvents - Recorded ${inserted} event(s) (${pending[0].eventtype} for ${pending[0].origintable}) by ${pending[0].actor || "system"}`);
+			return;
+		}
+
+		// The INSERT is all or nothing, so a single bad row would leave the whole
+		// batch without a trace. One by one, only that row is lost.
+		logger.warn(`logAuditEvents - Batch of ${pending.length} event(s) not recorded, retrying one by one`);
+		for (const event of pending) await single(event);
+	}
+
+	for (const event of events) {
+
+		if (event == null || event == undefined || event.eventtype == "" || event.origintable == "") {
+			missed++;
+			continue;
+		}
+
+		const wantsDelivery = event.notify != undefined ? event.notify == true : notifiableEventTypes.includes(event.eventtype);
+		if (wantsDelivery && isDeliveryEnabled(event)) {
+			await flush();
+			await single(event);
+			continue;
+		}
+
+		batch.push(event);
+	}
+	await flush();
+
+	if (missed > 0) return { status: "error", message: `${missed} of ${events.length} audit event(s) could not be recorded` };
+	return { status: "success", message: `${recorded} recorded` };
 }
 
 /**
@@ -611,4 +692,4 @@ registerGauge("audit.backoff", () => backoffMap.size);
 registerGauge("audit.dedupe", () => dedupeMap.size);
 registerGauge("audit.inFlight", () => inFlight.size);
 
-export { logAuditEvent, processPending, initAudit, getNotificationStatus, getNotificationStatusBulk, getAuditTimeline };
+export { logAuditEvent, logAuditEvents, processPending, initAudit, getNotificationStatus, getNotificationStatusBulk, getAuditTimeline };

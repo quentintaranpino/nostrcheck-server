@@ -416,6 +416,84 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
   return totalInserted;
 };
 
+// pool.query escapes on the client. An object would be expanded into
+// `key` = value pairs there, so it goes as the JSON text execute() would send.
+const asQueryValue = (value: any): any => {
+	if (value != null && typeof value == "object" && !(value instanceof Date) && !Buffer.isBuffer(value)) return JSON.stringify(value);
+	return value;
+}
+
+/**
+ * Sets the same fields on several rows with a single UPDATE.
+ *
+ * Runs through pool.query on purpose: an id list of variable length through
+ * execute() prepares one statement per distinct length, and that is what ran
+ * MariaDB out of max_prepared_stmt_count once.
+ *
+ * @param tableName - The name of the table to update. Must come from an allowlist.
+ * @param fields - Fields to write and their values (e.g. { checked: 1 }). Names must come from an allowlist.
+ * @param ids - Ids of the rows to update.
+ * @returns The ids that were updated. Ids with no row behind are left out; empty on error.
+ */
+const dbUpdateByIds = async (tableName: string, fields: Record<string, any>, ids: number[]): Promise<number[]> => {
+
+	const uniqueIds = [...new Set(ids)];
+	const fieldKeys = Object.keys(fields);
+	if (uniqueIds.length == 0 || fieldKeys.length == 0) return [];
+
+	const pool = await connect("dbUpdateByIds: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
+
+	try {
+		const setClause = fieldKeys.map(key => `${key} = ?`).join(", ");
+		const [result]: any[] = await pool.query(
+			`UPDATE ${tableName} SET ${setClause} WHERE id IN (?)`,
+			[...fieldKeys.map(key => asQueryValue(fields[key])), uniqueIds]
+		);
+
+		if (!result) {
+			logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+			return [];
+		}
+
+		logger.debug(`dbUpdateByIds - Updated ${result.affectedRows} of ${uniqueIds.length} rows in ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+		if (result.affectedRows >= uniqueIds.length) return uniqueIds;
+
+		// Some ids matched nothing. Which ones is not in the result, ask.
+		const [rows]: any[] = await pool.query(`SELECT id FROM ${tableName} WHERE id IN (?)`, [uniqueIds]);
+		return (rows as RowDataPacket[]).map(row => Number(row.id));
+
+	} catch (error) {
+		logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)} with error: ${error}`);
+		return [];
+	}
+};
+
+/**
+ * Inserts several rows with a single INSERT. Unlike dbBulkInsert there is no
+ * IGNORE: a row that doesn't fit fails the statement instead of being dropped
+ * or truncated without a word.
+ *
+ * @param tableName - The name of the table to insert into.
+ * @param fields - Column names, the same for every row.
+ * @param rows - One array of values per row, in the order of `fields`.
+ * @returns The number of rows inserted, 0 on error (nothing is inserted then).
+ */
+const dbInsertRows = async (tableName: string, fields: string[], rows: (string | number | boolean | null)[][]): Promise<number> => {
+
+	if (fields.length == 0 || rows.length == 0) return 0;
+
+	const pool = await connect("dbInsertRows:" + tableName, poolFor(tableName));
+
+	try {
+		const [result]: any[] = await pool.query(`INSERT INTO ${tableName} (${fields.join(", ")}) VALUES ?`, [rows]);
+		logger.debug(`dbInsertRows - Inserted ${result.affectedRows} records into ${tableName}`);
+		return Number(result.affectedRows) || 0;
+	} catch (error) {
+		logger.error(`dbInsertRows - Error inserting ${rows.length} records into ${tableName} with error: ${error}`);
+		return 0;
+	}
+};
+
 export {
 	connect, 
 	dbSelect,
@@ -425,5 +503,7 @@ export {
 	dbSimpleSelect,
 	dbInsert,
 	dbUpsert,
-	dbBulkInsert
+	dbBulkInsert,
+	dbUpdateByIds,
+	dbInsertRows
 };
