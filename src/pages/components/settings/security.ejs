@@ -67,8 +67,10 @@
       the server. Only for servers behind Cloudflare. Bans keep working in the server either way; if Cloudflare fails it is only logged.
     </p>
     <p>
-      One-time manual step: in the Cloudflare dashboard, <b>Security &rarr; WAF &rarr; Custom rules</b>, create a rule with the expression
-      <code>ip.src in $<%= globalCfg.cloudflare?.listName || "nostrcheck_banned" %></code> and action <b>Block</b>. Without it the list exists but blocks nothing.
+      The list blocks nothing until each domain has a WAF custom rule <code>ip.src in $<%= globalCfg.cloudflare?.listName || "nostrcheck_banned" %></code>
+      with action <b>Block</b>. <b>Create WAF rules</b> adds it first in every served domain, plus a skip rule so relay clients are never challenged
+      (a skip rule for the relay made by hand is kept). The zone's other rules are not touched. It needs two more token permissions:
+      Zone &gt; Zone &gt; Read and Zone &gt; Zone WAF &gt; Edit. Without them, create the rule by hand in <b>Security &rarr; WAF &rarr; Custom rules</b>.
       The list is created on the first sync if it doesn't exist. Free, Pro and Business plans allow 10,000 items across all lists; the newest bans are kept.
     </p>
 
@@ -97,7 +99,7 @@
       type: "password",
       name: "security.cloudflare.apiToken",
       label: "Cloudflare API token",
-      description: "API token with a single permission: Account > Account Filter Lists > Edit.",
+      description: "Account > Account Filter Lists > Edit. For Create WAF rules also Zone > Zone > Read and Zone > Zone WAF > Edit.",
       value: globalCfg.cloudflare?.apiToken,
       globalValue: globalCfg.cloudflare?.apiToken,
       overridable: false
@@ -113,6 +115,12 @@
       placeholder: "nostrcheck_banned",
       overridable: false
     }) %>
+
+    <div class="mb-3">
+      <button id="cloudflare-waf-button" class="btn btn-outline-primary" type="button" onclick="applyCloudflareWaf()">Create WAF rules</button>
+      <span class="ms-2 small" style="opacity: 0.85;">Save the token first. Safe to run again: it only fixes what is missing.</span>
+      <ul id="cloudflare-waf-result" class="small mt-2 mb-0 ps-3"></ul>
+    </div>
 
     <div class="col-12 col-md-3 mb-5 mt-4 pb-5 pb-lg-0 mb-lg-2">
       <button class="btn btn-lg mb-4 btn-primary w-100" name="Submit" type="button" onclick="saveSettings()">Save</button>

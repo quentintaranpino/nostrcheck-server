@@ -27,6 +27,7 @@ import {
     deleteBannedObject,
     deleteBannedObjectsBulk,
     recategorizeBans,
+    applyCloudflareRules,
 } from "../controllers/admin.js";
 
 const adminCORS = {
@@ -62,6 +63,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/deleteobject`, limiter(), cors(adminCORS), express.json(), deleteBannedObject);
     app.post(`${base}/deleteobjects`, limiter(), cors(adminCORS), express.json(), deleteBannedObjectsBulk);
     app.post(`${base}/recategorizeban`, limiter(), cors(adminCORS), express.json(), recategorizeBans);
+    app.post(`${base}/cloudflarewaf`, limiter(), cors(adminCORS), applyCloudflareRules);
 
     // Update settings
     app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), updateSettings);

@@ -497,3 +497,28 @@ document.addEventListener('keydown', function (e) {
     }
 }, { passive: false });
 })();
+
+// Creates or fixes the Cloudflare WAF rules in every served domain and lists the outcome per domain.
+const applyCloudflareWaf = async () => {
+    const button = document.getElementById('cloudflare-waf-button');
+    const list = document.getElementById('cloudflare-waf-result');
+    button.disabled = true;
+    list.replaceChildren();
+    try {
+        const response = await fetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        for (const row of (data.results || [])) {
+            const item = document.createElement('li');
+            item.textContent = row.error
+                ? `${row.domain}: ${row.error}`
+                : `${row.domain}: banned rule ${row.banRule}, relay rule ${row.relayRule}`;
+            if (row.error) item.classList.add('text-danger');
+            list.appendChild(item);
+        }
+        showMessage(data.message || 'Cloudflare did not answer', data.status === 'success' ? 'alert-primary' : 'alert-danger');
+    } catch (error) {
+        console.error('Error:', error);
+        showMessage('Cloudflare WAF rules could not be applied', 'alert-danger');
+    }
+    button.disabled = false;
+};

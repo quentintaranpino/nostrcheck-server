@@ -415,4 +415,151 @@ setInterval(() => {
 	if (!synced || Date.now() - lastSyncAt > RESYNC_EVERY) syncCloudflareList();
 }, 60 * 60 * 1000).unref();
 
-export { cloudflareBanIp, cloudflareUnbanIp, syncCloudflareList, toCloudflareIp, cloudflareRequest };
+const WAF_PHASE = "http_request_firewall_custom";
+const BAN_RULE_REF = "nostrcheck_banned";
+const RELAY_RULE_REF = "nostrcheck_relay";
+// Relay clients can't answer a challenge: their traffic skips the rest of the custom rules,
+// rate limiting, managed rules and the security level checks. Plans without some of
+// these products reject them, so the next, smaller set is tried.
+const RELAY_SKIP_PARAMETERS = [
+	{ ruleset: "current", phases: ["http_ratelimit", "http_request_firewall_managed", "http_request_sbfm"], products: ["bic", "hot", "securityLevel", "uaBlock", "zoneLockdown"] },
+	{ ruleset: "current", phases: ["http_ratelimit", "http_request_firewall_managed"], products: ["bic", "hot", "securityLevel", "uaBlock", "zoneLockdown"] },
+	{ ruleset: "current", products: ["bic", "hot", "securityLevel", "uaBlock", "zoneLockdown"] },
+	{ ruleset: "current" },
+];
+
+interface WafRuleResult {
+	domain: string;
+	banRule: string;
+	relayRule: string;
+	error: string;
+}
+
+// The zone of a domain: the domain itself or the nearest parent the account has.
+const getZoneId = async (apiToken: string, domain: string): Promise<{ id: string, error: string }> => {
+	const labels = domain.toLowerCase().split(".");
+	for (let i = 0; i <= labels.length - 2; i++) {
+		const name = labels.slice(i).join(".");
+		const found = await cloudflareRequest(apiToken, "GET", `/zones?name=${encodeURIComponent(name)}`);
+		if (!found.success) return { id: "", error: found.error };
+		if (Array.isArray(found.result) && found.result.length > 0) return { id: String(found.result[0].id), error: "" };
+	}
+	return { id: "", error: "zone not found in this account" };
+};
+
+/**
+ * Adds or fixes the two custom rules in one zone, one rule at a time, so the
+ * zone's other rules are never rewritten: the banned list blocked first, then
+ * the relay skip. A skip rule for the relay made by hand is kept as it is.
+ */
+const applyZoneRules = async (apiToken: string, zoneId: string, domain: string, listName: string): Promise<{ banRule: string, relayRule: string, error: string }> => {
+
+	const banRule = {
+		ref: BAN_RULE_REF,
+		description: "nostrcheck-server: banned IPs",
+		expression: `(ip.src in $${listName})`,
+		action: "block",
+		enabled: true,
+	};
+	const relayRule = {
+		ref: RELAY_RULE_REF,
+		description: "nostrcheck-server: relay clients skip challenges",
+		expression: `(http.host eq "relay.${domain}") or starts_with(http.request.uri.path, "/relay") or starts_with(http.request.uri.path, "/api/v2/relay")`,
+		action: "skip",
+		enabled: true,
+	};
+
+	const entrypoint = await cloudflareRequest(apiToken, "GET", `/zones/${zoneId}/rulesets/phases/${WAF_PHASE}/entrypoint`);
+
+	// No custom rules yet in this zone: the entrypoint is created with both.
+	if (!entrypoint.success) {
+		if (!entrypoint.error.startsWith("HTTP 404")) return { banRule: "", relayRule: "", error: entrypoint.error };
+		let lastError = "";
+		for (const parameters of RELAY_SKIP_PARAMETERS) {
+			const created = await cloudflareRequest(apiToken, "PUT", `/zones/${zoneId}/rulesets/phases/${WAF_PHASE}/entrypoint`, {
+				rules: [banRule, { ...relayRule, action_parameters: parameters }],
+			});
+			if (created.success) return { banRule: "created", relayRule: "created", error: "" };
+			lastError = created.error;
+		}
+		return { banRule: "", relayRule: "", error: lastError };
+	}
+
+	const rulesetId = String(entrypoint.result?.id || "");
+	const rules: any[] = Array.isArray(entrypoint.result?.rules) ? entrypoint.result.rules : [];
+	const isOurs = (rule: any, ref: string, description: string): boolean => rule.ref == ref || rule.description == description;
+
+	// Banned list: present, unchanged and first, or it is fixed.
+	let banStatus = "ok";
+	const banIndex = rules.findIndex(rule => isOurs(rule, BAN_RULE_REF, banRule.description));
+	const existingBan = banIndex >= 0 ? rules[banIndex] : null;
+	if (!existingBan) {
+		const added = await cloudflareRequest(apiToken, "POST", `/zones/${zoneId}/rulesets/${rulesetId}/rules`, { ...banRule, position: { index: 1 } });
+		if (!added.success) return { banRule: "", relayRule: "", error: added.error };
+		banStatus = "created";
+	} else if (banIndex != 0 || existingBan.expression != banRule.expression || existingBan.action != "block" || existingBan.enabled != true) {
+		const { ref, ...fields } = banRule;
+		const fixed = await cloudflareRequest(apiToken, "PATCH", `/zones/${zoneId}/rulesets/${rulesetId}/rules/${existingBan.id}`, { ...fields, position: { index: 1 } });
+		if (!fixed.success) return { banRule: "", relayRule: "", error: fixed.error };
+		banStatus = "updated";
+	}
+
+	// Relay: a skip rule that already covers it (ours or made by hand) stays.
+	const handMade = rules.find(rule => rule.action == "skip" && !isOurs(rule, RELAY_RULE_REF, relayRule.description) && String(rule.expression || "").includes("relay"));
+	if (handMade) return { banRule: banStatus, relayRule: "kept (existing rule)", error: "" };
+	const existingRelay = rules.find(rule => isOurs(rule, RELAY_RULE_REF, relayRule.description));
+	if (existingRelay && existingRelay.expression == relayRule.expression && existingRelay.enabled == true) return { banRule: banStatus, relayRule: "ok", error: "" };
+
+	let lastError = "";
+	for (const parameters of RELAY_SKIP_PARAMETERS) {
+		const { ref, ...fields } = relayRule;
+		const written = existingRelay
+			? await cloudflareRequest(apiToken, "PATCH", `/zones/${zoneId}/rulesets/${rulesetId}/rules/${existingRelay.id}`, { ...fields, action_parameters: parameters, position: { index: 2 } })
+			: await cloudflareRequest(apiToken, "POST", `/zones/${zoneId}/rulesets/${rulesetId}/rules`, { ...relayRule, action_parameters: parameters, position: { index: 2 } });
+		if (written.success) return { banRule: banStatus, relayRule: existingRelay ? "updated" : "created", error: "" };
+		lastError = written.error;
+	}
+	return { banRule: banStatus, relayRule: "", error: lastError };
+};
+
+/**
+ * Creates or fixes the WAF custom rules in the zone of every served domain:
+ * the banned IP list blocked first, then a skip so relay clients are never challenged.
+ * Needs Zone > Zone > Read and Zone > Zone WAF > Edit on top of the list permission.
+ * @param domains - Served domains (main host and tenants).
+ * @returns One result per domain. Never throws.
+ */
+const applyCloudflareWafRules = async (domains: string[]): Promise<{ status: string, message: string, results: WafRuleResult[] }> => {
+
+	const { apiToken, accountId, listName } = getSettings();
+	if (!apiToken || !accountId) return { status: "error", message: "Set the Cloudflare account ID and API token first", results: [] };
+
+	// The rule references the list by name: it must exist before the rule.
+	const listId = await getListId(apiToken, accountId, listName);
+	if (!listId) return { status: "error", message: `Cloudflare list ${listName} could not be found or created`, results: [] };
+
+	const results: WafRuleResult[] = [];
+	const seenZones = new Set<string>();
+	for (const domain of [...new Set(domains.map(d => d.toLowerCase().trim()).filter(d => d.includes(".")))]) {
+		const zone = await getZoneId(apiToken, domain);
+		if (!zone.id) {
+			results.push({ domain, banRule: "", relayRule: "", error: zone.error });
+			continue;
+		}
+		if (seenZones.has(zone.id)) continue;
+		seenZones.add(zone.id);
+		const applied = await applyZoneRules(apiToken, zone.id, domain, listName);
+		results.push({ domain, ...applied });
+		if (applied.error) logger.warn(`applyCloudflareWafRules - ${domain}: ${applied.error}`);
+		else logger.info(`applyCloudflareWafRules - ${domain}: banned rule ${applied.banRule}, relay rule ${applied.relayRule}`);
+	}
+
+	const failed = results.filter(r => r.error).length;
+	return {
+		status: failed == results.length && failed > 0 ? "error" : "success",
+		message: failed == 0 ? `WAF rules ready on ${results.length} domain(s)` : `${results.length - failed} of ${results.length} domain(s) done`,
+		results,
+	};
+};
+
+export { cloudflareBanIp, cloudflareUnbanIp, syncCloudflareList, toCloudflareIp, cloudflareRequest, applyCloudflareWafRules };

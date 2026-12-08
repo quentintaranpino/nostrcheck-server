@@ -27,9 +27,10 @@ import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { isIpAllowed } from "../lib/security/ips.js";
+import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
-import { getConfig, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
+import { getConfig, getTenants, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
@@ -2130,7 +2131,40 @@ const recategorizeBans = async (req: Request, res: Response): Promise<Response> 
     });
 };
 
+/**
+ * Creates or fixes the Cloudflare WAF custom rules (banned list, relay skip) in the
+ * zone of every served domain.
+ *
+ * @param req - The request object.
+ * @param res - The response object.
+ * @returns A promise that resolves to the response object.
+ */
+const applyCloudflareRules = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`applyCloudflareRules - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn("applyCloudflareRules - Attempt to access a non-active module:", "admin", "|", "IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    res.setHeader("Content-Type", "application/json");
+    const eventHeader = await parseAuthHeader(req, "applyCloudflareRules", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message": eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    const domains = [String(getConfig(null, ["server", "host"]) || ""), ...getTenants().map(t => t.domain)];
+    const result = await applyCloudflareWafRules(domains);
+    logger.info(`applyCloudflareRules - ${result.message}`, "|", reqInfo.ip);
+    return res.status(result.status == "success" ? 200 : 502).send(result);
+};
+
 export {    serverStatus,
+            applyCloudflareRules,
             serverUpdates,
             StopServer,
             resetUserPassword,
