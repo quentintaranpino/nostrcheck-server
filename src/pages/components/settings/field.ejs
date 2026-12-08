@@ -26,6 +26,7 @@
         title="<%= name %>">
       <%= label %>
       <% if (!noBadge && !isGlobal && isOverridable) { %>
+        <%# A secret never goes into the page, so it can't be reset to the global value from here. %>
         <span id="badge-<%= name %>" class="badge <%= value !== globalValue ? 'bg-success' : 'bg-info' %> ms-2">
           <%= value !== globalValue ? 'Overridden' : 'Inherited' %>
         </span>
@@ -34,7 +35,8 @@
             name="reset-<%= name %>"
             type="button" 
             class="btn btn-sm btn-outline-secondary p-2 <%= value !== globalValue ? '' : 'd-none' %>"
-            onclick="resetToGlobal('<%= name %>', '<%= globalValue %>')">
+            <%= type === "password" ? "hidden" : "" %>
+            onclick="resetToGlobal('<%= name %>', '<%= type === "password" ? "" : globalValue %>')">
             <i class="fa-solid fa-rotate-left fa-xs"></i>
           </button>
       <% } %>
@@ -89,10 +91,12 @@
         class="<%= inputClass %> mb-2" 
         name="<%= name %>" 
         id="<%= name %>" 
-        value="<%= effectiveValue %>" 
-        data-default-value="<%= effectiveValue %>" 
-        data-global-value="<%= globalValue %>"
-        placeholder="<%= placeholder || '••••••' %>"
+        value="" 
+        data-default-value="" 
+        autocomplete="new-password"
+        <%# Secrets stay on the server: any script on an admin page could read them from the
+            HTML. An empty field means unchanged; typing a value replaces it. %>
+        placeholder="<%= effectiveValue ? 'Saved. Type a new value to replace it' : (placeholder || '') %>"
         <%= required ? "required" : "" %>
         <%= shouldDisable ? "disabled" : "" %> >
       <button 
