@@ -293,8 +293,14 @@ const isIpAllowed = async (req: Request | IncomingMessage | string, maxRequestMi
 /*
 * Periodically save infractions from Redis to the database.
 */
+// One flush at a time, 20 updates in flight and only values that changed: 500 at once
+// against a pool of 20 overflowed its queue and failed web requests arriving meanwhile.
+let infractionsFlushRunning = false;
+const writtenInfractions: Map<string, number> = new Map();
 setInterval(async () => {
   if (!isModuleEnabled("security", "")) return;
+  if (infractionsFlushRunning) return;
+  infractionsFlushRunning = true;
 
   try {
     const keys = await redisCore.scanKeys("ips:*");
@@ -303,7 +309,9 @@ setInterval(async () => {
     const hashKeys = keys.filter(k => !k.startsWith("ips:window:"));
     if (hashKeys.length === 0) return;
 
-    const BATCH_SIZE = 500;
+    if (writtenInfractions.size > 100000) writtenInfractions.clear();
+
+    const BATCH_SIZE = 20;
     for (let i = 0; i < hashKeys.length; i += BATCH_SIZE) {
       const slice = hashKeys.slice(i, i + BATCH_SIZE);
 
@@ -315,8 +323,10 @@ setInterval(async () => {
             const infractions = Number(redisData?.infractions ?? 0);
 
             if (!dbid || infractions === 0) return;
+            if (writtenInfractions.get(dbid) === infractions) return;
 
             const ok = await dbUpdate("ips", { infractions }, ["id"], [dbid]);
+            if (ok) writtenInfractions.set(dbid, infractions);
             if (!ok) {
               logger.error(`ipsLib - Interval - Error processing key '${key}': Error updating IP infractions`);
             }
@@ -328,6 +338,8 @@ setInterval(async () => {
     }
   } catch (error) {
     logger.error(`ipsLib - Interval - Error processing IPs: ${error}`);
+  } finally {
+    infractionsFlushRunning = false;
   }
 }, 60000); // 1 minute
 
