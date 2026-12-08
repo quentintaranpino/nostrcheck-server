@@ -505,11 +505,13 @@ const dbCountPendingOverview = async (): Promise<{ total: number; visual: number
  * @param cursor - Last id of the previous page, 0 for the first page.
  * @param limit - Rows to return (1-200).
  * @param order - "ASC" or "DESC", anything else falls back to "DESC".
+ * @param sort - "largest" pages by filesize, anything else by id.
+ * @param cursorSize - Filesize of the last row of the previous page (largest only).
  * @returns The requested page. Counting is dbCountMediaModeration's job: the
  *          page must paint in the time a LIMIT takes, never in the time a
  *          COUNT over the whole predicate takes.
  */
-const dbSelectMediaModerationData = async (filters: mediaModerationFilters, cursor: number, limit: number, order: string): Promise<{ rows: Record<string, unknown>[] }> => {
+const dbSelectMediaModerationData = async (filters: mediaModerationFilters, cursor: number, limit: number, order: string, sort: string = "", cursorSize: number = 0): Promise<{ rows: Record<string, unknown>[] }> => {
 
 	const { clause, params } = mediaModerationWhere(filters);
 	const safeCursor = Number.isFinite(cursor) && cursor > 0 ? Math.floor(cursor) : 0;
@@ -518,14 +520,25 @@ const dbSelectMediaModerationData = async (filters: mediaModerationFilters, curs
 
 	let pageClause = clause;
 	const pageParams = [...params];
-	if (safeCursor > 0) {
+	let orderBy = `mediafiles.id ${safeOrder}`;
+	if (sort === "largest") {
+		// Biggest first: hosting abuse and long videos surface at the top. Keyset
+		// on (size, id) so a page never repeats or skips rows of the same size.
+		const size = "COALESCE(mediafiles.filesize, 0)";
+		orderBy = `${size} DESC, mediafiles.id DESC`;
+		if (safeCursor > 0) {
+			const safeSize = Number.isFinite(cursorSize) && cursorSize > 0 ? Math.floor(cursorSize) : 0;
+			pageClause += ` AND (${size} < ? OR (${size} = ? AND mediafiles.id < ?))`;
+			pageParams.push(safeSize, safeSize, safeCursor);
+		}
+	} else if (safeCursor > 0) {
 		pageClause += safeOrder === "ASC" ? " AND mediafiles.id > ?" : " AND mediafiles.id < ?";
 		pageParams.push(safeCursor);
 	}
 
 	const rows = await dbMultiSelect(mediaModerationSelectFields,
 									"mediafiles",
-									`${pageClause} ORDER BY mediafiles.id ${safeOrder}`,
+									`${pageClause} ORDER BY ${orderBy}`,
 									pageParams,
 									false,
 									`LIMIT ${safeLimit}`);

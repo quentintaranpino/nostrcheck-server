@@ -53,6 +53,14 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
         <option value="">All types</option>
       </select>
     </div>
+    <div class="col-12 col-md-3 col-lg-2">
+      <label for="moderationGallery-sort" class="form-label mb-1">Order</label>
+      <select id="moderationGallery-sort" class="form-select form-select-sm">
+        <option value="newest" selected>Newest first</option>
+        <option value="oldest">Oldest first</option>
+        <option value="largest">Largest first</option>
+      </select>
+    </div>
     <div class="col-12 col-md-3 col-lg-3">
       <label for="moderationGallery-uploader" class="form-label mb-1">Top uploaders</label>
       <select id="moderationGallery-uploader" class="form-select form-select-sm">
@@ -568,7 +576,9 @@ document.addEventListener('DOMContentLoaded', () => {
         pubkey: '',
         since: '',          // "YYYY-MM-DD" or '', both derived from the month boxes
         until: '',
-        cursor: 0,          // last id received, the queue pages by id not offset
+        sort: 'newest',     // newest | oldest | largest
+        cursor: 0,          // id of the last row received, the queue pages by keyset not offset
+        cursorSize: 0,      // its filesize, the second half of the key when sorting by size
         total: null,        // per-filter count, null until the metadata call lands
         loading: false,
         exhausted: false,
@@ -592,6 +602,7 @@ document.addEventListener('DOMContentLoaded', () => {
         grid: document.getElementById('moderationGallery-grid'),
         status: document.getElementById('moderationGallery-status'),
         mimetype: document.getElementById('moderationGallery-mimetype'),
+        sort: document.getElementById('moderationGallery-sort'),
         category: document.getElementById('moderationGallery-category'),
         categoryWrap: document.getElementById('moderationGallery-category-wrap'),
         uploader: document.getElementById('moderationGallery-uploader'),
@@ -1292,6 +1303,7 @@ document.addEventListener('DOMContentLoaded', () => {
         state.metaAborter?.abort();
         state.metaAborter = null;
         state.cursor = 0;
+        state.cursorSize = 0;
         state.total = null;
         state.loading = false;
         state.exhausted = false;
@@ -1400,7 +1412,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const params = new URLSearchParams();
         params.set('status', state.status);
         params.set('limit', String(pageSize));
+        if (state.sort !== 'newest') params.set('sort', state.sort);
         if (state.cursor > 0) params.set('cursor', String(state.cursor));
+        if (state.cursor > 0 && state.sort === 'largest') params.set('cursorsize', String(state.cursorSize));
         if (state.mimetype) params.set('mimetype', state.mimetype);
         if (state.status === 'banned' && state.category) params.set('category', state.category);
         if (state.pubkey) params.set('pubkey', state.pubkey);
@@ -1445,8 +1459,10 @@ document.addEventListener('DOMContentLoaded', () => {
         for (const row of rows) {
             row.id = Number(row.id);
             // The cursor advances even for rows already on screen, otherwise a
-            // duplicate would stall the paging.
-            if (state.cursor === 0 || row.id < state.cursor) state.cursor = row.id;
+            // duplicate would stall the paging. The server's order is the key,
+            // so the last row of the page is always where the next one starts.
+            state.cursor = row.id;
+            state.cursorSize = Number(row.filesize) || 0;
             if (state.rows.has(row.id)) continue;
             state.rows.set(row.id, row);
             fragment.appendChild(createTile(row));
@@ -2025,7 +2041,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // survive the session, like autoplay and the safety blur already do.
     const persistFilters = () => {
         try {
-            localStorage.setItem(storeFilters, JSON.stringify({ status: state.status, mimetype: state.mimetype }));
+            localStorage.setItem(storeFilters, JSON.stringify({ status: state.status, mimetype: state.mimetype, sort: state.sort }));
         } catch (e) { /* storage blocked */ }
     };
 
@@ -2053,6 +2069,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     el.mimetype.addEventListener('change', () => {
         state.mimetype = el.mimetype.value;
+        persistFilters();
+        resetGrid(false);
+        loadPage();
+    });
+
+    el.sort.addEventListener('change', () => {
+        state.sort = el.sort.value;
         persistFilters();
         resetGrid(false);
         loadPage();
@@ -2287,6 +2310,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     state.status = stored.status;
                     el.status.value = stored.status;
                     syncCategory();
+                }
+                if (typeof stored.sort === 'string' && el.sort.querySelector(`option[value="${CSS.escape(stored.sort)}"]`)) {
+                    state.sort = stored.sort;
+                    el.sort.value = stored.sort;
                 }
                 if (typeof stored.mimetype === 'string') {
                     // The facets haven't arrived yet, so an exact stored type has

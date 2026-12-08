@@ -1577,9 +1577,11 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const limitRaw = Number(req.query.limit);
     // limit=0 is the metadata call: facets and count without touching a page.
     const limit = Number.isFinite(limitRaw) && limitRaw >= 0 ? limitRaw : 60;
-    const order = typeof req.query.order === "string" ? req.query.order : "DESC";
+    const sort = req.query.sort === "oldest" || req.query.sort === "largest" ? req.query.sort : "newest";
+    const order = sort === "oldest" ? "ASC" : typeof req.query.order === "string" ? req.query.order : "DESC";
+    const cursorSize = Number(req.query.cursorsize) || 0;
 
-    const data = limit === 0 ? { rows: [] as Record<string, unknown>[] } : await dbSelectMediaModerationData(filters, cursor, limit, order);
+    const data = limit === 0 ? { rows: [] as Record<string, unknown>[] } : await dbSelectMediaModerationData(filters, cursor, limit, order, sort, cursorSize);
 
     if (data.rows.length > 0) {
         // Notification state for the page, in one lookup instead of one per tile.
