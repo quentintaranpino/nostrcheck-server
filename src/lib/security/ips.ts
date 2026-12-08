@@ -135,6 +135,30 @@ const stripIpv6Prefix = (ip: string): string =>
 ip.startsWith("::ffff:") ? ip.slice(7) : ip === "::1" ? "127.0.0.1" : ip;
   
 const normalizeIp = (raw: string): string => stripIpv6Prefix(raw);
+
+// Forwarding headers are only believed from a proxy in front of us: loopback,
+// a private network (nginx, docker) or Cloudflare. Anyone else reaching the
+// port directly could put any address in them and dodge a ban.
+const trustedProxies = new net.BlockList();
+trustedProxies.addSubnet("127.0.0.0", 8, "ipv4");
+trustedProxies.addSubnet("10.0.0.0", 8, "ipv4");
+trustedProxies.addSubnet("172.16.0.0", 12, "ipv4");
+trustedProxies.addSubnet("192.168.0.0", 16, "ipv4");
+trustedProxies.addAddress("::1", "ipv6");
+trustedProxies.addSubnet("fc00::", 7, "ipv6");
+["173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+ "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+ "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22"].forEach(c => trustedProxies.addSubnet(c.split("/")[0], Number(c.split("/")[1]), "ipv4"));
+["2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29",
+ "2c0f:f248::/32"].forEach(c => trustedProxies.addSubnet(c.split("/")[0], Number(c.split("/")[1]), "ipv6"));
+
+const isTrustedProxy = (peer: string | undefined): boolean => {
+    if (!peer) return false;
+    const ip = stripIpv6Prefix(peer);
+    const family = net.isIP(ip);
+    if (family === 0) return false;
+    return trustedProxies.check(ip, family === 4 ? "ipv4" : "ipv6");
+};
  
 /**
  * Retrieves the client IP address and host from the request object.
@@ -154,13 +178,13 @@ const getClientInfo = (req: Request | IncomingMessage | string ): { ip: string; 
       const r = req as Request;
       // Prefer CF / Nginx single-value headers; X-Forwarded-For can be
       // rewritten by intermediate proxies and lump traffic onto a proxy IP.
-      const raw =
+      const peer = r.socket?.remoteAddress || "";
+      const raw = !isTrustedProxy(peer) ? peer :
         firstForwarded(r.headers["cf-connecting-ip"]) ||
         firstForwarded(r.headers["x-real-ip"]) ||
         firstForwarded(r.headers["x-forwarded-for"]) ||
         r.ip ||
-        r.connection.remoteAddress ||
-        "";
+        peer;
       const ip = normalizeIp(raw);
       const rawHost = r.hostname || r.headers.host || "";
       const host    = rawHost.split(":")[0];
@@ -172,12 +196,12 @@ const getClientInfo = (req: Request | IncomingMessage | string ): { ip: string; 
     }
 
     const r = req as IncomingMessage;
-    const raw =
+    const peer = r.socket?.remoteAddress || "";
+    const raw = !isTrustedProxy(peer) ? peer :
       firstForwarded(r.headers["cf-connecting-ip"]) ||
       firstForwarded(r.headers["x-real-ip"]) ||
       firstForwarded(r.headers["x-forwarded-for"]) ||
-      r.socket.remoteAddress ||
-      "";
+      peer;
     const ip = normalizeIp(raw);
     const rawHost = r.headers.host || "";
     const host    = rawHost.split(":")[0];

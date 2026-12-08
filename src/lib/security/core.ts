@@ -1,6 +1,7 @@
 import rateLimit from "express-rate-limit";
 import { ResultMessagev2 } from "../../interfaces/server.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
+import { getClientInfo } from "./ips.js";
 
 /**
  * Creates a rate limiter middleware for express applications.
@@ -28,6 +29,8 @@ const limiter = (limit:number = 0, message?: ResultMessagev2, windowMS:number = 
         standardHeaders: 'draft-7',
         message: message,
         legacyHeaders: false, 
+        // Same address the bans use; req.ip believes X-Forwarded-For from anyone.
+        keyGenerator: (req) => getClientInfo(req).ip || req.ip || "",
         // Blossom clients read the reason from X-Reason (BUD-01).
         handler: (_req, res, _next, options) => {
             res.setHeader("X-Reason", reason);
