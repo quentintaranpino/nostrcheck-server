@@ -464,7 +464,7 @@ const applyZoneRules = async (apiToken: string, zoneId: string, domain: string, 
 	const relayRule = {
 		ref: RELAY_RULE_REF,
 		description: "nostrcheck-server: relay clients skip challenges",
-		expression: `(http.host eq "relay.${domain}") or starts_with(http.request.uri.path, "/relay") or starts_with(http.request.uri.path, "/api/v2/relay")`,
+		expression: `((http.host eq "relay.${domain}") or starts_with(http.request.uri.path, "/relay") or starts_with(http.request.uri.path, "/api/v2/relay")) and any(lower(http.request.headers["upgrade"][*])[*] eq "websocket")`,
 		action: "skip",
 		enabled: true,
 	};
