@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from "vitest";
 import { Request, Response } from "express";
 
-import { blossomMethods, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
+import { blossomMethods, blossomRequestPath, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
 
 // Unit tests: no running server needed. The middleware runs against stub req/res.
 const hash = "b1674191a88ec5cdd733e4240a81803105dc412d6c6708d53ab94fc248f4f553";
@@ -30,7 +30,7 @@ describe("BUD-01 feature discovery", () => {
 		expect(getBlossomRoute("/upload")?.methods).toEqual(["PUT", "HEAD", "OPTIONS"]);
 		expect(getBlossomRoute("/media")?.methods).toEqual(["PUT", "HEAD", "OPTIONS"]);
 		expect(getBlossomRoute("/mirror")?.methods).toEqual(["PUT", "OPTIONS"]);
-		expect(getBlossomRoute(`/list/${hash}`)?.methods).toEqual(["GET", "OPTIONS"]);
+		expect(getBlossomRoute(`/list/${hash}`)?.methods).toEqual(["GET", "HEAD", "OPTIONS"]);
 		expect(getBlossomRoute("/report")?.methods).toEqual(["PUT", "OPTIONS"]);
 		expect(getBlossomRoute("/api/v2/media")).toBeNull();
 		expect(getBlossomRoute("/list/abc")).toBeNull();
@@ -115,6 +115,9 @@ describe("BUD-11 endpoint of an upload request", () => {
 		expect(getUploadEndpoint("HEAD", "/media")).toEqual("media");
 		expect(getUploadEndpoint("PUT", "/api/v2/media")).toEqual("media");
 		expect(getUploadEndpoint("PUT", "/api/v2/media/")).toEqual("media");
+		// cdn.<domain>/media after the nginx rewrite
+		expect(getUploadEndpoint("HEAD", "/api/v2/media/media")).toEqual("media");
+		expect(getUploadEndpoint("PUT", "/api/v2/media/media")).toEqual("media");
 	});
 
 	test("upload everywhere else, mirror on /mirror", () => {
@@ -127,6 +130,24 @@ describe("BUD-11 endpoint of an upload request", () => {
 		expect(getUploadEndpoint("POST", "/api/v2/media")).toEqual("upload");
 		expect(getUploadEndpoint("PUT", "/mirror")).toEqual("mirror");
 		expect(getUploadEndpoint("PUT", "/api/v2/media/mirror")).toEqual("mirror");
+	});
+
+});
+
+describe("Blossom path on the cdn host", () => {
+
+	const req = (hostname: string, path: string) => ({ hostname, path } as unknown as Request);
+
+	test("cdn.<domain> strips the /api/v2/media prefix nginx adds", () => {
+		expect(blossomRequestPath(req("cdn.nostrcheck.me", "/api/v2/media/upload"))).toEqual("/upload");
+		expect(blossomRequestPath(req("cdn.nostrcheck.me", `/api/v2/media/list/${hash}`))).toEqual(`/list/${hash}`);
+		expect(blossomRequestPath(req("cdn.nostrcheck.me", "/api/v2/media/"))).toEqual("/");
+		expect(blossomRequestPath(req("cdn.nostrcheck.me", "/api/v2/media"))).toEqual("/");
+	});
+
+	test("other hosts keep the path", () => {
+		expect(blossomRequestPath(req("nostrcheck.me", "/api/v2/media/upload"))).toEqual("/api/v2/media/upload");
+		expect(blossomRequestPath(req("nostrcheck.me", "/upload"))).toEqual("/upload");
 	});
 
 });

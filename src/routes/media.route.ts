@@ -86,8 +86,9 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	);
 
 	// PUT (Blossom BUD-05 media upload). Auth event must carry t=media.
+	// ${base}/media is cdn.<domain>/media after the nginx rewrite.
 	app.put(
-		withRoot([`${base}`, `/media`]),
+		withRoot([`${base}`, `${base}/media`, `/media`]),
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
 		ipGateMiddleware(),
 		rawUploadMiddleware(),
@@ -102,8 +103,11 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	);
 
 	// HEAD media (Blossom BUD-05 pre-flight). Same validation as HEAD /upload.
+	// The root of cdn.<domain> is ${base} after the nginx rewrite: HEAD there is
+	// the home page, answered by the GET route like on the main domain.
 	app.head(
-		withRoot([`${base}`, `/media`]),
+		withRoot([`${base}`, `${base}/media`, `/media`]),
+		(req, _res, next) => (req.hostname.startsWith("cdn.") && /^\/api\/v\d+\/media\/?$/.test(req.path)) ? next("route") : next(),
 		limiter(),
 		handle(headUpload)
 	);
@@ -166,6 +170,11 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 			// CDN frontend
 			loadCdnPage(req, res, version) 
 			return;
+		}
+
+		// cdn.<domain>/media is the CDN page on the main domain, same as its root.
+		if (req.hostname.startsWith("cdn.") && req.params.param1 == "media" && req.params.param2 == undefined) {
+			return res.redirect(301, `https://${req.hostname.replace(/^cdn\./, "")}/media`);
 		}
 
 		// Get media by URL, get Media by ID.

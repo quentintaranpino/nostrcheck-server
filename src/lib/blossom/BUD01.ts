@@ -22,7 +22,7 @@ const BLOSSOM_ROUTES: BlossomRoute[] = [
 	// GET /media is the CDN web page.
 	{ path: /^\/media\/?$/, methods: ["PUT", "HEAD", "OPTIONS"], passthrough: ["GET"] },
 	{ path: /^\/mirror\/?$/, methods: ["PUT", "OPTIONS"], passthrough: [] },
-	{ path: /^\/list\/[0-9a-fA-F]{64}\/?$/, methods: ["GET", "OPTIONS"], passthrough: [] },
+	{ path: /^\/list\/[0-9a-fA-F]{64}\/?$/, methods: ["GET", "HEAD", "OPTIONS"], passthrough: [] },
 	{ path: /^\/report\/?$/, methods: ["PUT", "OPTIONS"], passthrough: [] },
 ];
 
@@ -37,6 +37,21 @@ const getBlossomRoute = (path: string): BlossomRoute | null => {
 };
 
 /**
+ * The Blossom path of a request. The cdn.<domain> hosts are proxied by nginx to
+ * /api/v2/media/, so cdn.<domain>/upload arrives as /api/v2/media/upload: strip
+ * the prefix there so both hosts answer the same.
+ *
+ * @param req - The request object.
+ * @returns The path as the client sent it to the Blossom host.
+ */
+const blossomRequestPath = (req: Request): string => {
+	const path = req.path || "";
+	if (!(req.hostname || "").startsWith("cdn.")) return path;
+	const match = path.match(/^\/api\/v\d+\/media(\/.*)?$/);
+	return match ? (match[1] || "/") : path;
+};
+
+/**
  * Answers OPTIONS on Blossom endpoints with the methods each one supports and
  * refuses the rest with 405 (BUD-01 feature discovery). Mounted before the
  * global CORS middleware, which would otherwise answer every preflight with the
@@ -48,7 +63,7 @@ const getBlossomRoute = (path: string): BlossomRoute | null => {
  */
 const blossomMethods = (req: Request, res: Response, next: NextFunction): void => {
 
-	const route = getBlossomRoute(req.path);
+	const route = getBlossomRoute(blossomRequestPath(req));
 	if (!route) return next();
 
 	const allow = route.methods.join(", ");
@@ -89,7 +104,8 @@ const blossomMethods = (req: Request, res: Response, next: NextFunction): void =
 const getUploadEndpoint = (method: string, path: string): "upload" | "media" | "mirror" => {
 	const target = (path || "").replace(/\/+$/, "");
 	if (/\/mirror$/.test(target)) return "mirror";
-	if ((method == "PUT" || method == "HEAD") && /^(\/api\/v\d+)?\/media$/.test(target)) return "media";
+	// /api/vN/media/media is cdn.<domain>/media after the nginx rewrite.
+	if ((method == "PUT" || method == "HEAD") && /^((\/api\/v\d+)?\/media|\/api\/v\d+\/media\/media)$/.test(target)) return "media";
 	return "upload";
 };
 
@@ -130,4 +146,4 @@ const parseRangeHeader = (range: string | undefined, size: number): RangeResult 
 	return { status: "partial", start, end: Math.min(end, size - 1) };
 };
 
-export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods, getUploadEndpoint, parseRangeHeader };
+export { CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS, getBlossomRoute, blossomMethods, blossomRequestPath, getUploadEndpoint, parseRangeHeader };
