@@ -328,6 +328,8 @@ const defaultConfig = {
 		"workers": 2,
 		"isolated": false,
 		"memoryDays": 90,
+		// NIP-04 DMs accepted per author and day (0 = no limit).
+		"dmMaxPerDay": 1000,
 		// Public WebSocket URL shown on the pages. Empty means wss://relay.<host>.
 		"url": "",
 	},

@@ -186,6 +186,18 @@ class RedisService {
     }
   }
 
+  // Counter that lives expireSeconds from its first increment.
+  public async incrementWithExpire(key: string, expireSeconds: number): Promise<number | null> {
+    try {
+      const prefixedKey = this.withPrefix(key);
+      const count = await this.client.incr(prefixedKey);
+      if (count == 1) await this.client.expire(prefixedKey, expireSeconds);
+      return count;
+    } catch (error) {
+      return null;
+    }
+  }
+
   public async hashIncrementBy(key: string, field: string, increment: number): Promise<number | null> {
     try {
       return await this.client.hIncrBy(this.withPrefix(key), field, increment);

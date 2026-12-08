@@ -31,7 +31,10 @@ import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
+import { initRedis } from "../lib/redis/client.js";
 import crypto from "crypto";
+
+const redisCore = await initRedis(0, false);
 
 await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
@@ -400,6 +403,20 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     logger.debug(`handleEvent - Duplicate archived event: ${event.id}`);
     await socketSafeSend(socket, ["OK", event.id, false, "duplicate: already have this event"]);
     return;
+  }
+
+  // NIP-04 DMs per author and day: bots used them as a message bus (14k a day from one key).
+  if (event.kind == 4) {
+    const maxPerDay = Number(getConfig(socket.reqInfo.domain, ["relay", "dmMaxPerDay"]) ?? 1000);
+    if (maxPerDay > 0) {
+      const day = Math.floor(Date.now() / 86400000);
+      const sent = await redisCore.incrementWithExpire(`relay:dm:${event.pubkey}:${day}`, 90000);
+      if (sent != null && sent > maxPerDay) {
+        logger.debug(`handleEvent - Daily DM limit reached for ${event.pubkey}: ${event.id}`);
+        await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: too many direct messages today"]);
+        return;
+      }
+    }
   }
 
   // Ephemeral events
