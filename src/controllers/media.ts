@@ -79,7 +79,12 @@ const isRowUnpaid = async (row: any, tenant: string): Promise<boolean> => {
 const resolveBlob = async (hash: string, fields: string[], tenant: string): Promise<{ row: any, state: ServeState } | null> => {
 	const lookup = blobLookup(hash);
 	const queryFields = [...new Set([...fields, "id", "pubkey", "hash", "original_hash", "active", "held", "checked", "transactionid"])];
-	const rows = await dbMultiSelect(queryFields, "mediafiles", lookup.where, lookup.values, false, `LIMIT ${BLOB_ROWS_LIMIT}`);
+	let rows = await dbMultiSelect(queryFields, "mediafiles", lookup.where, lookup.values, false, `LIMIT ${BLOB_ROWS_LIMIT}`);
+	// Uploads from before the hash columns (2023) have hash and original_hash NULL: their
+	// filename is the hash, and /<sha256>.ext 404ed for all of them.
+	if (rows.length == 0) {
+		rows = await dbMultiSelect(queryFields, "mediafiles", "hash IS NULL AND (filename = ? OR filename LIKE ?) ORDER BY id DESC", [hash, `${hash}.%`], false, `LIMIT ${BLOB_ROWS_LIMIT}`);
+	}
 	if (rows.length == 0) return null;
 
 	let banned = await isEntityBanned(hash, "mediafiles");
