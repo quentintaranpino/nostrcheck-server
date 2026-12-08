@@ -133,8 +133,8 @@ const getServeState = async (row: any): Promise<ServeState> => {
 
 const uploadMedia = async (req: Request, res: Response, version: string, mode: UploadMode): Promise<Response> => {
 
-	// Check if the request IP is allowed
-	const reqInfo = await isIpAllowed(req);
+	// Check if the request IP is allowed (already done by ipGateMiddleware on routes that read a file body)
+	const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
 	if (reqInfo.banned == true) {
 		logger.warn(`uploadMedia - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		res.setHeader("X-Reason", reqInfo.comments);

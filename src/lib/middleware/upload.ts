@@ -3,7 +3,7 @@ import multer from "multer";
 
 import { getConfig } from "../config/core.js";
 import { logger } from "../logger.js";
-import { getClientInfo } from "../security/ips.js";
+import { getClientInfo, isIpAllowed } from "../security/ips.js";
 import getRawBody from "raw-body";
 import { Readable } from "stream";
 
@@ -62,4 +62,21 @@ const rawUploadMiddleware  = (): RequestHandler => {
     };
 };
 
-export { multipartUploadMiddleware, rawUploadMiddleware };
+// Banned or rate-limited IPs are refused before the body is read: multer and raw-body
+// buffer the whole file in memory, so a refused client could still fill the heap.
+// The result is kept for the controller, so the request is only counted once.
+const ipGateMiddleware = (): RequestHandler => {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const reqInfo = await isIpAllowed(req);
+      if (reqInfo.banned == true) {
+        logger.warn(`ipGate - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        res.setHeader("X-Reason", reqInfo.comments);
+        res.setHeader("Connection", "close");
+        return res.status(403).send({ status: "error", message: reqInfo.comments });
+      }
+      res.locals.reqInfo = reqInfo;
+      next();
+    };
+};
+
+export { ipGateMiddleware, multipartUploadMiddleware, rawUploadMiddleware };

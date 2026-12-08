@@ -4,7 +4,7 @@ import { uploadBlossom, uploadNip96, getMedia, deleteMedia, updateMediaVisibilit
 import { NIP96Data } from "../controllers/nostr.js";
 import { limiter } from "../lib/security/core.js";
 import { getConfig, getModuleInfo } from "../lib/config/core.js";
-import { multipartUploadMiddleware, rawUploadMiddleware } from "../lib/middleware/upload.js";
+import { ipGateMiddleware, multipartUploadMiddleware, rawUploadMiddleware } from "../lib/middleware/upload.js";
 import { loadCdnPage } from "../controllers/frontend.js";
 import { logger } from "../lib/logger.js";
 import { getClientInfo } from "../lib/security/ips.js";
@@ -53,6 +53,7 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	app.put(
 		withRoot([`${base}/:id([a-fA-F0-9]{64})(\\.[a-zA-Z0-9._-]{1,15})?`, `/:id([a-fA-F0-9]{64})(\\.[a-zA-Z0-9._-]{1,15})?`]),
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
+		ipGateMiddleware(),
 		rawUploadMiddleware(),
 		handle((req, res) => uploadBlossom(req, res, version))
 	);
@@ -70,6 +71,7 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	app.post(
 		`${base}`,
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
+		ipGateMiddleware(),
 		multipartUploadMiddleware(),
 		handle((req, res) => uploadNip96(req, res, version))
 	);
@@ -78,6 +80,7 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	app.put(
 		withRoot([`${base}/upload`, `/upload`]),
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
+		ipGateMiddleware(),
 		rawUploadMiddleware(),
 		handle((req, res) => uploadBlossom(req, res, version))
 	);
@@ -86,6 +89,7 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 	app.put(
 		withRoot([`${base}`, `/media`]),
 		limiter(getConfig(null, ["security", "media", "maxUploadsMinute"])),
+		ipGateMiddleware(),
 		rawUploadMiddleware(),
 		handle((req, res) => uploadBlossom(req, res, version))
 	);
