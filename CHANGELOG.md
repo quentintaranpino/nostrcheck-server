@@ -44,6 +44,14 @@
 - Blossom status codes per spec (403 policy, 415 type, 409 hash mismatch, 400 malformed path or since/until, 200 repeated report) and X-Reason on every error.
 - Mirroring validates every source and blossom: URI, caps the download size and checks each redirect hop against private addresses.
 - Docs list every Blossom endpoint; BUD-03 no longer claimed, BUD-04 marked unrecommended.
+- Relay stability: memory chunks are rebuilt without blocking the server, chunk headers read from memory instead of Redis, and id / replaceable-author REQs answered straight from the memory indexes.
+- Relay fixes: kind 5 deletions no longer get lost, tag values over 512 characters (zap receipts) are kept whole, each filter's limit is kept with pending events, rate-limited REQs get a CLOSED.
+- NIP-04 DMs capped per author and day (`relay.dmMaxPerDay`, default 1000).
+- Banned IPs are refused before an upload body is read.
+- Moderation: Tor guest uploads wait for a manual review, a flagged file holds the uploader's other files, ban categories can be changed from the gallery, CSAM tiles stay covered.
+- Blossom: 30 s of clock skew allowed on created_at, PUT /upload needs t=upload, banned files keep answering 451.
+- Event loop stalls are logged with the requests that were running.
+- A domain's first settings override no longer lands in the global config; Save works again outside the Appearance tab.
 
 ## 0.7.0
 
