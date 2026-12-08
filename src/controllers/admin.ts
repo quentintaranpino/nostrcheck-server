@@ -958,7 +958,6 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
 
     logger.debug("module, offset, limit, order, search, sort, filter) : ", module, offset, limit, order, search, sort, filterObject);
  
-   // const data = module === "logs" ? await getLogHistory(offset, limit, order, sort, search, filterObject) : await dbSelectModuleData(module,offset,limit,order,sort,search,filterObject);
     
     let data;
     if (module === "logs") {

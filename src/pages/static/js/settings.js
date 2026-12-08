@@ -227,7 +227,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const gradientBar = document.getElementById("appearance.dynamicbackground.gradientbar");
     const particlesSelect = document.getElementById("appearance.dynamicbackground.particles");
     const dynamicBackgroundThemeSelect = document.getElementById("appearance.dynamicbackground.theme");
-    console.log(dynamicBackgroundThemeSelect);
 
     handleParticlesChange(particlesSelect);
 

@@ -78,6 +78,4 @@ const isTorExit = (ip: string): boolean => {
 	return exits.has(normalizeIp(ip));
 };
 
-const torExitListAge = (): number => lastRefresh == 0 ? -1 : Date.now() - lastRefresh;
-
-export { startTorExitList, refreshTorExits, isTorExit, torExitListAge, normalizeIp };
+export { startTorExitList, refreshTorExits, isTorExit, normalizeIp };

@@ -14,8 +14,6 @@
  * the HMAC months later and get the same digest.
  */
 
-type AuditDeliveryStatus = "pending" | "sent" | "failed";
-
 // Sources a change can come from.
 const auditSources = ["user", "admin", "classifier", "report", "system"] as const;
 type AuditSource = typeof auditSources[number];
@@ -156,7 +154,6 @@ interface ExternalReporter {
 }
 
 export {
-	AuditDeliveryStatus,
 	AuditSource,
 	auditSources,
 	AuditEventType,

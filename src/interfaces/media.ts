@@ -11,10 +11,6 @@ interface LegacyMediaReturnMessage extends ResultMessage {
 	tags: Array<string>;
 }
 
-interface MediaInfoReturnMessage extends ResultMessagev2 {
-	satoshi: number;
-}
-
 const UploadTypes = ["avatar", "banner", "media"];
 const UploadStatus = ["pending", "processing", "completed", "failed"];
 const MediaStatus = ["success", "error", "processing"];
@@ -110,7 +106,6 @@ export {
 	MediaJob,
 	FileData,
 	LegacyMediaReturnMessage,
-	MediaInfoReturnMessage,
 	fileTypes,
 	ResultMessage,
 	UploadTypes,

@@ -167,7 +167,6 @@
           const selectedDomain = event.target.value;
 
           const domainInfo = data.availableDomains[selectedDomain];
-          console.log("domainInfo", selectedDomain, domainInfo)
 
           if (domainInfo.requireinvite) {
             invitationGroup.classList.remove('d-none');
@@ -504,7 +503,6 @@
     try {
       const response = await fetch('/api/v2/register/available?name=' + encodeURIComponent(probeName) + '&domain=' + encodeURIComponent(targetDomain));
       const data = await response.json();
-      console.log("checkUsername", data);
 
       const n = data && data.price != null ? Number(data.price) : NaN;
       if (Number.isFinite(n) && n > 0) {

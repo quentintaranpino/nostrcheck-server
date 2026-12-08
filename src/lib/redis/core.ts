@@ -45,7 +45,7 @@ class RedisService {
     try {
       await this.client.connect();
     } catch (err) {
-      console.log(err)
+      console.error("Redis - Could not connect:", err);
       return false;
     }
     await this.flushInstanceKeys();

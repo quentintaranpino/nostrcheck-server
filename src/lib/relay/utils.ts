@@ -129,35 +129,6 @@ const fillEventMetadata = async (event: MetadataEvent): Promise<MetadataEvent> =
 
 
 /**
- * Parse search tokens from a search string
- * @param search Search string
- * @returns Parsed tokens and text
- * @example
- * parseSearchTokens("tag:value -tag2:value2")
- */
-const parseSearchTokens = (search: string): { plainSearch: string, specialTokens: Record<string, string[]> } => {
-  const tokens = search.split(/\s+/);
-  let plainSearch = "";
-  const specialTokens: Record<string, string[]> = {};
-  for (const token of tokens) {
-    const m = token.match(/^(-?)(\w+):(.+)$/);
-    if (m) {
-      const negated = m[1] === "-"; 
-      const key = m[2].toLowerCase();
-      const value = m[3].toLowerCase();
-
-      if (key === "language" && !negated) {
-        specialTokens[key] = specialTokens[key] || [];
-        specialTokens[key].push(value);
-        continue;
-      }
-    }
-    plainSearch += token + " ";
-  }
-  return { plainSearch: plainSearch.trim(), specialTokens };
-};
-
-/**
  * Decodes an event from the SharedArrayBuffer starting at a given offset.
  * Returns the decoded event along with the new offset after reading.
  *
@@ -402,7 +373,8 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
   let bufferSize = estimatedSize; 
   let buffer = new SharedArrayBuffer(bufferSize);
   let view = new DataView(buffer);
-  const indexMap = new Uint32Array(events.length);
+  // Shared like the buffer: a plain array was copied to every worker on each REQ.
+  const indexMap = new Uint32Array(new SharedArrayBuffer(Math.max(1, events.length) * 4), 0, events.length);
   let offset = 0;
 
   // Fixed header size is 153 bytes (for the fixed-length fields)
@@ -512,25 +484,6 @@ const decodeChunk = async (chunk: SharedChunk): Promise<MetadataEvent[]> => {
   return events;
 };
 
-
-/**
- * Decode all event headers from a shared memory chunk.
- * This function decodes the headers of all events in the chunk,
- * returning an array of event headers with their offsets.
- * 
- * @param chunk - The shared memory chunk to decode.
- * @returns An array of event headers with their offsets.
- */
-const decodeChunkHeaders = (chunk: SharedChunk): { offset: number, header: { created_at: number, kind: number, pubkey: string, id: string, sig: string, contentSize: number } }[] => {
-  const headers = [];
-  const view = new DataView(chunk.buffer);
-  for (let i = 0; i < chunk.indexMap.length; i++) {
-    const baseOffset = chunk.indexMap[i];
-    const { header } = decodeEventHeaders(chunk.buffer, view, baseOffset);
-    headers.push({ offset: baseOffset, header });
-  }
-  return headers;
-};
 
 /**
  * Update a chunk by adding or removing events.
@@ -804,12 +757,10 @@ export {  compressEvent,
           decompressEvent, 
           parseRelayMessage, 
           parseEventMetadata, 
-          parseSearchTokens, 
           fillEventMetadata, 
           encodeChunk,
           decodeChunk, 
           updateChunk,
-          decodeChunkHeaders,
           getEventById, 
           getEventsByTimerange,
           validateFilter,
