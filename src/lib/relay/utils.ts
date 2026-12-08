@@ -13,7 +13,9 @@ import crypto from "crypto";
  */
 const compressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
     try {
-        if (!e.content) return e;
+        // Already compressed: a chunk rebuild decodes events with their lz: content
+        // and used to compress all of it again, only to throw the result away.
+        if (!e.content || e.content.startsWith("lz:")) return e;
         const compressed = LZString.compressToBase64(e.content);
         if (!compressed || e.content.length <= compressed.length) return e;
         return { ...e, content: `lz:${compressed}` };
@@ -386,7 +388,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
       slice = Date.now();
     }
 
-    if (event.content.length > 64) {
+    if (event.content.length > 64 && !event.content.startsWith("lz:")) {
       event = await compressEvent(event);
     }
 
