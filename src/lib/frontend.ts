@@ -124,19 +124,28 @@ const getLegalText = (hostname : string): string => {
     }
 }
 
+const RESOURCES_BASE = path.resolve("./src/pages/static/resources");
+
 const getResource = async (tenant : string, filename : string): Promise<string | null> => {
-  
+
+  // Both come from the request (path and ?domain=): a plain file name and a host name
+  // only, and the result must stay inside the resources folder. Without this,
+  // ../ in either one read any file of the server, config/local.json included.
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,200}$/.test(filename) || filename.includes("..")) return null;
+  const safeTenant = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(tenant) ? tenant.toLowerCase() : "";
+
   const ext = path.extname(filename);
   const name = path.basename(filename, ext);
 
   const pathsToTry = [
-      path.resolve(`./src/pages/static/resources/tenants/${tenant}/${filename}`),
-      path.resolve(`./src/pages/static/resources/tenants/global/${filename}`),
-      path.resolve(`./src/pages/static/resources/${name}.default${ext}`),
-      path.resolve(`./src/pages/static/resources/${filename}`),
+      ...(safeTenant ? [path.resolve(RESOURCES_BASE, "tenants", safeTenant, filename)] : []),
+      path.resolve(RESOURCES_BASE, "tenants", "global", filename),
+      path.resolve(RESOURCES_BASE, `${name}.default${ext}`),
+      path.resolve(RESOURCES_BASE, filename),
   ];
 
   for (const filePath of pathsToTry) {
+      if (!filePath.startsWith(RESOURCES_BASE + path.sep)) continue;
       try {
           await fs.promises.access(filePath, fs.constants.F_OK);
           return filePath;
