@@ -356,7 +356,9 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 			// here rather than by forcing checked = 1 on ban: checked means "the
 			// classifier or the operator reviewed this" and writing it from the
 			// ban path would falsify that for every other consumer of the column.
-			clauses.push("mediafiles.checked <> 1 AND NOT " + mediaBannedExists);
+			// Inactive files aren't served to anyone: they wait in the "inactive" bucket,
+			// not here, or 70k quarantined and deleted uploads buried the real queue.
+			clauses.push("mediafiles.checked <> 1 AND mediafiles.active = 1 AND NOT " + mediaBannedExists);
 			break;
 		case "checked":
 			// Deliberately every reviewed file, nsfw ones included. "checked" is
