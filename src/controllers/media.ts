@@ -174,8 +174,11 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Content checks on the received body come before auth: a body that doesn't hash to
 	// what the request claims is a 409 (BUD-02 X-SHA-256, BUD-13 path), whatever the token says.
 	const rawFile = mode === "blossom" && !isMirror && Array.isArray(req.files) && req.files.length > 0 ? req.files[0] : null;
+	// Hashing 100 MB blocks the loop ~0.3 s: once per body.
+	let rawBodyHash = "";
 	if (rawFile) {
 		const bodyHash = crypto.createHash("sha256").update(rawFile.buffer).digest("hex");
+		rawBodyHash = bodyHash;
 		const xSha256 = Array.isArray(req.headers["x-sha-256"]) ? req.headers["x-sha-256"][0] : req.headers["x-sha-256"];
 		if (xSha256 !== undefined && !/^[a-f0-9]{64}$/.test(xSha256)) {
 			res.setHeader("X-Reason", "Malformed X-SHA-256 header");
@@ -343,7 +346,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// BUD-13: the blob must hash to the path. Nothing is stored on a mismatch.
 	if (pathHash != "") {
 		const uploaded = Array.isArray(req.files) && req.files.length > 0 ? req.files[0] : null;
-		const bodyHash = uploaded ? crypto.createHash("sha256").update(uploaded.buffer).digest("hex") : "";
+		const bodyHash = !uploaded ? "" : uploaded === rawFile && rawBodyHash != "" ? rawBodyHash : crypto.createHash("sha256").update(uploaded.buffer).digest("hex");
 		if (uploaded && bodyHash != pathHash) {
 			res.setHeader("X-Reason", "Blob hash mismatch");
 			return res.status(409).send({status: MediaStatus[1], message: "Blob hash mismatch"});
@@ -611,6 +614,12 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Write temp file to disk (for ffmpeg and blurhash)
 	if (processFile){
 		filedata.conversionInputPath = await saveTmpFile(filedata.filename, file.buffer);
+		// The queue works from the temp file: holding the body too kept N queued
+		// uploads x maxMBfilesize off-heap, where --max-old-space-size doesn't reach.
+		if (filedata.conversionInputPath != "") {
+			file.buffer = Buffer.alloc(0);
+			(file as { stream?: unknown }).stream = undefined;
+		}
 		if (filedata.conversionInputPath == "") {
 			if(version != "v2"){return res.status(500).send({"result": false, "description" : "Internal server error."});}
 			const result: ResultMessagev2 = {
