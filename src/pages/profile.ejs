@@ -192,7 +192,7 @@
               </div>
             </div>
             <div class="ps-4 pe-2 pt-1 d-none" id="about-header-row">
-              <p id="about-header" class="lead"></p>
+              <p id="about-header" class="lead" style="white-space: pre-line;"></p>
             </div>
           </div>
           <div class="z-1">
@@ -244,6 +244,16 @@
 
 <script>
 
+  // Kind-0 fields come from any relay: only http(s) links make it into an href.
+  const safeHref = (value) => {
+    try {
+      const url = new URL(String(value || ''));
+      return url.protocol == 'https:' || url.protocol == 'http:' ? url.href : '#';
+    } catch (e) {
+      return '#';
+    }
+  };
+
   const profileNIP05 = <%- JSON.stringify(request.session.metadata.usernames) %>;
 
   document.addEventListener('DOMContentLoaded', async () => {
@@ -283,24 +293,24 @@
 
         loadMedia(publicData.picture || '/static/resources/picture-default.webp' || '/static/resources/picture-default.webp', document.querySelectorAll('.picture-container'), ['img-thumbnail', 'border-0', 'object-fit-cover', 'w-100', 'h-100']);
         loadMedia(publicData.banner || '/static/resources/banner-default.webp', document.querySelectorAll('.banner-container'), [], { autoplay: true, loop: true, muted: true });
-        document.getElementById('name-header').innerHTML = publicData.display_name || publicData.name || "<%= request.session.metadata.usernames[0].username %>";
+        document.getElementById('name-header').textContent = publicData.display_name || publicData.name || "<%= request.session.metadata.usernames[0].username %>";
         if (publicData.nip05 != ''){
           document.getElementById('nip05-header-row').classList.remove('d-none');
-          document.getElementById('nip05-header-text').innerHTML = publicData.nip05;
+          document.getElementById('nip05-header-text').textContent = publicData.nip05;
         }
         if (publicData.website != ''){
           document.getElementById('website-header-row').classList.remove('d-none');
-          document.getElementById('website-header').innerHTML = publicData.website;
-          document.getElementById('website-header').href = publicData.website;
+          document.getElementById('website-header').textContent = publicData.website;
+          document.getElementById('website-header').href = safeHref(publicData.website);
         }
         if (publicData.lud16 != ''){
           document.getElementById('lud16-header-row').classList.remove('d-none');
-          document.getElementById('lud16-header').innerHTML = publicData.lud16;
-          document.getElementById('lud16-header').href = `lightning:${publicData.lud16}`;
+          document.getElementById('lud16-header').textContent = publicData.lud16;
+          document.getElementById('lud16-header').href = `lightning:${encodeURIComponent(publicData.lud16 || '')}`;
         }
         if (publicData.about != ''){
           document.getElementById('about-header-row').classList.remove('d-none');
-          document.getElementById('about-header').innerHTML = publicData.about;
+          document.getElementById('about-header').textContent = publicData.about;
         }
       } else {
 
@@ -317,24 +327,24 @@
           loadMedia(publicData.banner || '/static/resources/banner-default.webp', document.querySelectorAll('.banner-container'), [], { autoplay: true, loop: true, muted: true });
         
           localStorage.setItem('publicData', JSON.stringify(publicData));
-          document.getElementById('name-header').innerHTML = publicData.display_name || publicData.name || "<%= request.session.metadata.usernames[0].username %>";
+          document.getElementById('name-header').textContent = publicData.display_name || publicData.name || "<%= request.session.metadata.usernames[0].username %>";
           if (publicData.nip05 != ''){
             document.getElementById('nip05-header-row').classList.remove('d-none');
-            document.getElementById('nip05-header-text').innerHTML = publicData.nip05;
+            document.getElementById('nip05-header-text').textContent = publicData.nip05;
           }
           if (publicData.website != ''){
             document.getElementById('website-header-row').classList.remove('d-none');
-            document.getElementById('website-header').innerHTML = publicData.website;
-            document.getElementById('website-header').href = publicData.website;
+            document.getElementById('website-header').textContent = publicData.website;
+            document.getElementById('website-header').href = safeHref(publicData.website);
           }
           if (publicData.lud16 != ''){
             document.getElementById('lud16-header-row').classList.remove('d-none');
-            document.getElementById('lud16-header').innerHTML = publicData.lud16;
-            document.getElementById('lud16-header').href = `lightning:${publicData.lud16}`;
+            document.getElementById('lud16-header').textContent = publicData.lud16;
+            document.getElementById('lud16-header').href = `lightning:${encodeURIComponent(publicData.lud16 || '')}`;
           }
           if (publicData.about != ''){
             document.getElementById('about-header-row').classList.remove('d-none');
-            document.getElementById('about-header').innerHTML = publicData.about;
+            document.getElementById('about-header').textContent = publicData.about;
           }
         });
       }
@@ -367,28 +377,28 @@
         localStorage.setItem('profileData', JSON.stringify(data));
     });
 
-      document.getElementById('name-header').innerHTML = profileData.display_name || profileData.name || "<%= request.session.metadata.usernames[0].username %>";
+      document.getElementById('name-header').textContent = profileData.display_name || profileData.name || "<%= request.session.metadata.usernames[0].username %>";
 
       if (profileData.nip05 != ''){
         document.getElementById('nip05-header-row').classList.remove('d-none');
-        document.getElementById('nip05-header-text').innerHTML = JSON.parse(localStorage.getItem('profileData')).nip05;
+        document.getElementById('nip05-header-text').textContent = JSON.parse(localStorage.getItem('profileData')).nip05;
       }
 
       if (profileData.website != ''){
         document.getElementById('website-header-row').classList.remove('d-none');
-        document.getElementById('website-header').innerHTML = JSON.parse(localStorage.getItem('profileData')).website;
-        document.getElementById('website-header').href = JSON.parse(localStorage.getItem('profileData')).website;
+        document.getElementById('website-header').textContent = JSON.parse(localStorage.getItem('profileData')).website;
+        document.getElementById('website-header').href = safeHref(JSON.parse(localStorage.getItem('profileData')).website);
       }
 
       if (profileData.lud16 != ''){
         document.getElementById('lud16-header-row').classList.remove('d-none');
-        document.getElementById('lud16-header').innerHTML = JSON.parse(localStorage.getItem('profileData')).lud16;
-        document.getElementById('lud16-header').href = `lightning:${JSON.parse(localStorage.getItem('profileData')).lud16}`;
+        document.getElementById('lud16-header').textContent = JSON.parse(localStorage.getItem('profileData')).lud16;
+        document.getElementById('lud16-header').href = `lightning:${encodeURIComponent(JSON.parse(localStorage.getItem('profileData')).lud16 || '')}`;
       }
 
       if (profileData.about != ''){
         document.getElementById('about-header-row').classList.remove('d-none');
-        document.getElementById('about-header').innerHTML = JSON.parse(localStorage.getItem('profileData')).about;
+        document.getElementById('about-header').textContent = JSON.parse(localStorage.getItem('profileData')).about;
       }
     }
 

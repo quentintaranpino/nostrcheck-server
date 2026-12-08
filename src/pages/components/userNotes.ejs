@@ -61,7 +61,7 @@ async function loadNotes() {
                 <div class="d-flex align-items-center mb-2">
                     <div class="note-picture-container-${currentSince} picture-container" style="width:40px; height:40px; margin-right:10px;"></div>
                     <div class="d-flex flex-column">
-                        <span class="lead">${profileName}</span>
+                        <span class="lead">${escapeHtml(profileName || "")}</span>
                         <small class="text-muted">${new Date(note.created_at * 1000).toLocaleString()}</small>
                     </div>
                 </div>
