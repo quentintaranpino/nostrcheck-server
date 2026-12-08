@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 
 import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate } from "../lib/relay/core.js";
 import { compressEvent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
-import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil } from "../lib/relay/database.js";
+import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
 import { isEventValid } from "../lib/nostr/core.js";
 import { logger } from "../lib/logger.js";
@@ -17,7 +17,7 @@ import { hasCommentRootScope } from "../lib/nostr/NIP22.js";
 import { getDeletionTargets, getEventAddress } from "../lib/nostr/NIP09.js";
 import { rememberDeletion } from "../lib/relay/deletions.js";
 import { isVanishForRelay } from "../lib/nostr/NIP62.js";
-import { rememberVanish } from "../lib/relay/vanish.js";
+import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
 import { isRelayHidden } from "../lib/relay/bans.js";
@@ -614,11 +614,19 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       e.created_at <= event.created_at && e.kind !== 62 && sameTenant(e) &&
       (e.pubkey === event.pubkey || (e.kind === 1059 && e.tags.some(tag => tag[0] === "p" && tag[1] === event.pubkey)));
 
-    const storedEvents = await getEventsByTimerange(
+    // A request this process already carried out up to a later created_at left nothing to
+    // remove: skip the scan, or anyone could stall the loop resending vanishes.
+    const vanishTenant = isIsolated ? event.tenantid : undefined;
+    const alreadyVanished = getLocalVanish(event.pubkey, vanishTenant) >= event.created_at;
+
+    // Gift wraps addressed to the pubkey come from the tag index; only if the DB can't
+    // answer is every gift wrap in memory decoded to read its p tag.
+    const giftWraps = alreadyVanished ? new Set<string>() : await getGiftWrapIdsDB(event.pubkey, event.created_at, vanishTenant);
+    const storedEvents = alreadyVanished ? [] : await getEventsByTimerange(
       0,
       event.created_at,
       eventStore,
-      entry => (entry.pubkey === event.pubkey || entry.kind === 1059) && sameTenant(entry)
+      entry => (entry.pubkey === event.pubkey || (entry.kind === 1059 && (giftWraps === null || giftWraps.has(entry.id)))) && sameTenant(entry)
     );
 
     const eventsToDelete: MetadataEvent[] = [...eventStore.pending.values(), ...storedEvents].filter(vanishes);

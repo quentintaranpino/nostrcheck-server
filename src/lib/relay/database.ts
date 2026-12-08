@@ -687,6 +687,27 @@ const vanishRunning: Set<string> = new Set();
  * @param tenantid - Only this tenant's events (isolated mode).
  * @returns The number of events deleted.
  */
+/**
+ * NIP-62: ids of the gift wraps (kind 1059) addressed to a pubkey up to `until`, read from
+ * the tag index. Spares a vanish decoding every gift wrap in memory to read its p tag.
+ * @returns The ids, or null when the DB couldn't answer.
+ */
+const getGiftWrapIdsDB = async (pubkey: string, until: number, tenantid?: number): Promise<Set<string> | null> => {
+  try {
+    const pool = await connect("getGiftWrapIdsDB", "relay");
+    const tenantWhere = tenantid !== undefined ? " AND e.tenantid = ?" : "";
+    const params: (string | number)[] = tenantid !== undefined ? [pubkey, until, tenantid] : [pubkey, until];
+    const [rows] = await pool.execute(
+      `SET STATEMENT max_statement_time = ${VANISH_STATEMENT_SECONDS} FOR
+       SELECT e.event_id FROM eventtags t JOIN events e ON e.event_id = t.event_id
+       WHERE t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere}`, params);
+    return new Set((rows as { event_id: string }[]).map(r => r.event_id));
+  } catch (error) {
+    logger.error(`getGiftWrapIdsDB - Error reading the gift wraps of ${pubkey}: ${error}`);
+    return null;
+  }
+};
+
 const vanishPubkeyDB = async (pubkey: string, until: number, tenantid?: number): Promise<number> => {
   const key = `${tenantid ?? ""}:${pubkey}`;
   if (vanishRunning.has(key)) return 0;
@@ -941,4 +962,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds };
+export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

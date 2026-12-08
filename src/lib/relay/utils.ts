@@ -608,12 +608,15 @@ const getEventById = async (id: string, eventStore : RelayEvents): Promise<Metad
  * @returns A Promise that resolves to an array of Event objects.
  */
 const getEventsByTimerange = async (startTime: number, endTime: number, eventStore: RelayEvents, filter?: (entry: EventIndex) => boolean): Promise<MetadataEvent[]> => {
-  const matchingEntries: [string, EventIndex][] = Array.from(eventStore.eventIndex.entries())
-    .filter(([_, entry]) => 
-      entry.created_at >= startTime && 
-      entry.created_at <= endTime && 
-      (!filter || filter(entry))
-    );
+  // Millions of entries: walk them without copying the index, and let the loop breathe.
+  const matchingEntries: [string, EventIndex][] = [];
+  let seen = 0;
+  for (const [id, entry] of eventStore.eventIndex) {
+    if (entry.created_at >= startTime && entry.created_at <= endTime && (!filter || filter(entry))) {
+      matchingEntries.push([id, entry]);
+    }
+    if (++seen % 50000 === 0) await new Promise(resolve => setImmediate(resolve));
+  }
   
   if (matchingEntries.length === 0) return [];
   
@@ -645,7 +648,7 @@ const getEventsByTimerange = async (startTime: number, endTime: number, eventSto
         const { metadata, ...eventWithoutMetadata } = event;
         results.push(eventWithoutMetadata);
       } catch (error) {
-        console.error(`Error decodificando evento en chunk ${chunkIndex}, posición ${entry.position}:`, error);
+        console.error(`getEventsByTimerange - Error decoding event in chunk ${chunkIndex}, position ${entry.position}:`, error);
       }
     }
   }));
