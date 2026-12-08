@@ -157,7 +157,8 @@ const textDecoder = new TextDecoder();
 const decodeEvent = async (
   sharedDB: SharedArrayBuffer,
   view: DataView,
-  offset: number
+  offset: number,
+  raw: boolean = false
 ): Promise<{ event: MetadataEvent; newOffset: number }> => {
   const { header, offset: offsetAfterHeader } = decodeEventHeaders(sharedDB, view, offset);
   offset = offsetAfterHeader;
@@ -205,7 +206,7 @@ const decodeEvent = async (
 
   let event: MetadataEvent = { created_at, id, kind, pubkey, sig, tags, content, metadata, tenantid };
 
-  if (content.startsWith('lz:')) {
+  if (!raw && content.startsWith('lz:')) {
     event = await decompressEvent(event);
   }
 
@@ -369,7 +370,7 @@ const expandBuffer = (oldBuffer: SharedArrayBuffer, newSize: number): SharedArra
 // With yieldToLoop the loop gives the event loop a turn every ~25 ms. Encoding a
 // 20,000 event chunk (compression included) holds it for 8-13 s otherwise, and
 // the boot load does it once per chunk. Only for callers that own the events.
-const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = false): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
+const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = false, compress: boolean = true): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
   let slice = Date.now();
   const estimatedSize = Math.max(1 * 1024 * 1024, events.length * 2048);
   let bufferSize = estimatedSize; 
@@ -388,7 +389,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
       slice = Date.now();
     }
 
-    if (event.content.length > 64 && !event.content.startsWith("lz:")) {
+    if (compress && event.content.length > 64 && !event.content.startsWith("lz:")) {
       event = await compressEvent(event);
     }
 
@@ -434,7 +435,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
  * @param events - The array of MetadataEvent objects to encode.
  * @returns A SharedChunk object containing the encoded events and index map.
  */
-const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false): Promise<SharedChunk> => {
+const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false, compress: boolean = true): Promise<SharedChunk> => {
   if (events.length === 0) {
     return { 
               id: crypto.randomUUID(),
@@ -446,7 +447,7 @@ const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false
             };
   }
   events.sort((a, b) => b.created_at - a.created_at);
-  const { buffer, indexMap, usedBytes } = await encodeEvents(events, yieldToLoop);
+  const { buffer, indexMap, usedBytes } = await encodeEvents(events, yieldToLoop, compress);
   const newTimeRange = {
     max: events[0].created_at,
     min: events[events.length - 1].created_at,
@@ -469,14 +470,17 @@ const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false
  * @param chunk - The shared memory chunk to decode.
  * @returns A Promise that resolves to an array of decoded MetadataEvent objects.
  */
-const decodeChunk = async (chunk: SharedChunk): Promise<MetadataEvent[]> => {
+// raw keeps compressed content as stored (lz:...). The main thread only decodes
+// whole chunks to rebuild them or to read ids, and decompressing 20000 events to
+// compress them straight back held it at 100% CPU every flush.
+const decodeChunk = async (chunk: SharedChunk, raw: boolean = false): Promise<MetadataEvent[]> => {
   const events: MetadataEvent[] = [];
   const view = new DataView(chunk.buffer);
   // Only the main thread decodes whole chunks (persist, unpersist, eviction). A full chunk
   // takes seconds, so hand the event loop back every 25 ms like encodeEvents does.
   let slice = Date.now();
   for (let i = 0; i < chunk.indexMap.length; i++) {
-    const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i]);
+    const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i], raw);
     events.push(event);
     if (Date.now() - slice > 25) {
       await new Promise(resolve => setImmediate(resolve));
@@ -500,7 +504,7 @@ const updateChunk = async (
   events: MetadataEvent[],
   mode: "add" | "remove" = "add"
 ): Promise<SharedChunk> => {
-  const existingEvents = await decodeChunk(chunk);
+  const existingEvents = await decodeChunk(chunk, true);
 
   let updatedEvents: MetadataEvent[];
 
@@ -515,8 +519,11 @@ const updateChunk = async (
   updatedEvents.sort((a, b) => b.created_at - a.created_at);
 
   // Rebuilding a chunk of 20000 events blocked the loop 10-20 s every minute in
-  // production once the active chunk filled up; yield while encoding.
-  const rebuilt = await encodeChunk(updatedEvents, true);
+  // production once the active chunk filled up; yield while encoding. No
+  // compression: stored events already went through it, and new ones were
+  // compressed by handleEvent (encrypted content never shrinks, so trying again
+  // on every rebuild was pure CPU).
+  const rebuilt = await encodeChunk(updatedEvents, true, false);
   rebuilt.isActive = chunk.isActive;
   return rebuilt;
 };

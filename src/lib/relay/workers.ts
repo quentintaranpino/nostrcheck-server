@@ -215,7 +215,7 @@ const persistEvents = async () => {
     const idx = eventStore.sharedDBChunks.findIndex(c => c === chunk);
     if (idx !== -1) {
       eventStore.sharedDBChunks[idx] = updated;
-      const decoded = await decodeChunk(updated);
+      const decoded = await decodeChunk(updated, true);
       decoded.forEach((d, pos) => {
         const e = eventStore.eventIndex.get(d.id);
         if (e) {
@@ -235,7 +235,8 @@ const persistEvents = async () => {
     const currentActive = eventStore.sharedDBChunks.find(c => c.isActive);
     if (currentActive) currentActive.isActive = false;
 
-    const newChunk = await encodeChunk(unassigned, true);
+    // Pending events were compressed by handleEvent already.
+    const newChunk = await encodeChunk(unassigned, true, false);
     newChunk.isActive = true;
     newChunk.id = crypto.randomUUID();
 
@@ -332,14 +333,14 @@ const unpersistEvents = async () => {
   for (const [idx, chunk] of eventStore.sharedDBChunks.entries()) {
     await new Promise(resolve => setImmediate(resolve));
     if (chunk.timeRange.max < minCreatedAt || chunk.timeRange.min > maxCreatedAt) continue;
-    const eventsInChunk = await decodeChunk(chunk);
+    const eventsInChunk = await decodeChunk(chunk, true);
     const eventsToRemove = eventsInChunk.filter(e => idsToRemove.has(e.id));
     if (eventsToRemove.length > 0) {
       const updatedChunk = await updateChunk(chunk, eventsToRemove, "remove");
       eventStore.sharedDBChunks[idx] = updatedChunk;
       // The events after a removed one moved up: without this getEventById missed them,
       // and a later kind 5 for one of them found nothing to delete.
-      const remaining = await decodeChunk(updatedChunk);
+      const remaining = await decodeChunk(updatedChunk, true);
       remaining.forEach((e, pos) => {
         const entry = eventStore.eventIndex.get(e.id);
         if (entry && entry.chunkIndex === idx) entry.position = pos;
@@ -380,7 +381,7 @@ const evictOldChunks = async () => {
     const idx = eventStore.sharedDBChunks.length - 1;
     const chunk = eventStore.sharedDBChunks[idx];
     if (chunk.isActive || chunk.timeRange.max >= horizon) break;
-    const events = await decodeChunk(chunk);
+    const events = await decodeChunk(chunk, true);
     eventStore.sharedDBChunks.pop();
     for (const ev of events) {
       const entry = eventStore.eventIndex.get(ev.id);
