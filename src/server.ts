@@ -24,7 +24,7 @@ const startServer = async () => {
 
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");
-    migrateDBLocalpath();
+    migrateDBLocalpath().catch(error => console.error("migrateDBLocalpath - Error:", error));
 
     // Start server
     const { getConfig } = await import("./lib/config/core.js");

@@ -1936,7 +1936,21 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			return sendUnavailable(res, 500);
 
 		}
-		const remoteFile = await fetch(url);
+		// Gives up when the client leaves, or when the storage server doesn't answer in 30 s.
+		const remoteAbort = new AbortController();
+		const remoteTimer = setTimeout(() => remoteAbort.abort(), 30000);
+		req.on("close", () => remoteAbort.abort());
+		let remoteFile: Awaited<ReturnType<typeof fetch>>;
+		try {
+			remoteFile = await fetch(url, { signal: remoteAbort.signal });
+		} catch (error) {
+			logger.error(`getMediabyURL - Remote file server did not answer: ${error}`, "|", reqInfo.ip);
+			res.setHeader("X-Reason", "File not found");
+			res.setHeader('X-Original-Content-Type', fileType);
+			return sendUnavailable(res, 504);
+		} finally {
+			clearTimeout(remoteTimer);
+		}
 		if (!remoteFile.ok || !remoteFile.body ) {
 			logger.error('`getMediabyURL - Failed to fetch from remote file server || ' + req.params.filename, reqInfo.ip);
 			res.setHeader("X-Reason", "File not found");

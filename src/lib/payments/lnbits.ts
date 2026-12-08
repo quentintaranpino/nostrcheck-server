@@ -11,6 +11,7 @@ const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Inv
     try{
         const response = await fetch(getConfig(null , ["payments", "paymentProviders", "lnbits", "nodeUrl"]) + '/api/v1/payments', {
             method: 'POST',
+            signal: AbortSignal.timeout(15000),
             headers: {
                 'X-Api-Key': getConfig(null, ["payments", "paymentProviders", "lnbits", "readKey"]),
                 'Content-Type': 'application/json'
@@ -56,6 +57,7 @@ const isInvoicePaidLNbits = async (paymentHash: string) : Promise<{paiddate : st
     try{
         const response = await fetch(getConfig(null, ["payments", "paymentProviders", "lnbits", "nodeUrl"]) + "/api/v1/payments/" + paymentHash, {
             method: 'GET',
+            signal: AbortSignal.timeout(15000),
             headers: {
                 'X-Api-Key': getConfig(null, ["payments", "paymentProviders", "lnbits", "readKey"]),
             }

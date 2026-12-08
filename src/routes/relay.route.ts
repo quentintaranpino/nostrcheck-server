@@ -44,7 +44,16 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
 
   httpServer.on("upgrade", async (req, socket, head) => {
 
-    const ipInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security", "relay", "maxMessageMinute"]));
+    // A rejection here used to leave the socket open with nobody answering it.
+    let ipInfo;
+    try {
+      ipInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security", "relay", "maxMessageMinute"]));
+    } catch (error) {
+      logger.error(`relay upgrade - Error checking IP: ${error}`);
+      socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     (req as any)._ipInfo = ipInfo;
     if (ipInfo.banned) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");

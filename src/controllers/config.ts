@@ -74,7 +74,7 @@ const migrateDBLocalpath = async () : Promise<boolean> => {
 									["filename", "pubkey", "type"],
 									"mediafiles",
 									"(localPath IS NULL or localPath = '') ORDER BY id DESC",
-									['1=1'], 
+									[], 
 									false);
 
 	if (mediaFiles == undefined || mediaFiles == null || mediaFiles.length == 0){
