@@ -934,7 +934,10 @@ const initMediaModal = async (filename, checked, visible, showButtons = true, fi
         const declaredMime = String(curFileInfo?.mimetype || curFileInfo?.type || '');
         if (declaredMime.startsWith('video/') || declaredMime.startsWith('audio/')) {
             const target = declaredMime.startsWith('video/') ? mediaPreviewVideo : mediaPreviewAudio;
-            target.attr('src', '/api/v2/media/' + name).removeClass('d-none');
+            // Admin views go through the preview route: it remuxes fragmented
+            // MP4s that Chrome renders black, anything else redirects back here.
+            const isAdminVideo = showButtons && declaredMime.startsWith('video/') && name.includes('/');
+            target.attr('src', (isAdminVideo ? '/api/v2/admin/mediapreview/' : '/api/v2/media/') + name).removeClass('d-none');
             return;
         }
 

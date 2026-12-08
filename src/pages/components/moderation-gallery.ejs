@@ -1091,7 +1091,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // src is attached by the observer on first intersection (same as the
             // public gallery): 60 tiles asking for metadata at once is the one
             // thing 'metadata' must not be allowed to mean.
-            video.dataset.src = fileUrl(row);
+            // Fragmented MP4s (iPhone, HLS) play black in Chrome; the admin
+            // preview remuxes those and redirects everything else to fileUrl.
+            video.dataset.src = `/api/v2/admin/mediapreview/${encodeURIComponent(row.pubkey || '')}/${encodeURIComponent(row.filename || '')}`;
             fragment.appendChild(video);
 
             const overlay = document.createElement('div');

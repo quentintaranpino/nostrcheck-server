@@ -26,6 +26,7 @@ setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
@@ -1461,6 +1462,46 @@ const getNotificationStatus = async (origintable: string, ids: number[]): Promis
  * @param res - The response object.
  * @returns A promise that resolves to the response object.
  */
+/**
+ * Video for the moderation views. Regular files redirect to the normal media
+ * URL; fragmented MP4s, which Chrome often renders black, are served as a
+ * remuxed copy so the reviewer sees what was uploaded.
+ */
+const getModerationVideoPreview = async (req: Request, res: Response): Promise<Response | void> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`getModerationVideoPreview - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`getModerationVideoPreview - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "getModerationVideoPreview", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+
+    const pubkey = String(req.params.pubkey || "");
+    const filename = String(req.params.filename || "");
+    if (!/^[A-Za-z0-9._-]{1,200}$/.test(filename) || filename.includes("..") || !/^[A-Za-z0-9]{0,100}$/.test(pubkey)) {
+        return res.status(400).send({"status": "error", "message": "Invalid filename"});
+    }
+
+    const original = `/api/v2/media/${encodeURIComponent(pubkey)}/${encodeURIComponent(filename)}`;
+
+    const filePath = await getFilePath(filename);
+    if (filePath == "" || /^https?:\/\//.test(filePath) || !(await isFragmentedMp4(filePath))) {
+        return res.redirect(302, original);
+    }
+
+    const preview = await getRemuxedPreview(filePath, filename);
+    if (preview == "") return res.redirect(302, original);
+
+    return res.sendFile(preview, { headers: { "Cache-Control": "private, no-store", "Content-Type": "video/mp4" } });
+};
+
 const getMediaModerationData = async (req: Request, res: Response): Promise<Response> => {
 
     // Check if the request IP is allowed
@@ -2163,6 +2204,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 };
 
 export {    serverStatus,
+            getModerationVideoPreview,
             applyCloudflareRules,
             serverUpdates,
             StopServer,
