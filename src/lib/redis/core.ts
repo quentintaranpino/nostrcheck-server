@@ -103,13 +103,10 @@ class RedisService {
     }
   }
 
+  // Only this instance's keys in this database. FLUSHALL took every database
+  // with it: rate windows, anti-replay markers, login codes, the DM counter.
   public async flushAll(): Promise<boolean> {
-    try {
-      await this.client.sendCommand(["flushall"]);
-      return true;
-    } catch (error) {
-      return false;
-    }
+    return await this.flushInstanceKeys();
   }
 
   public async get(key: string): Promise<string | null> {

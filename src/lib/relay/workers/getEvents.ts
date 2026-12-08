@@ -447,7 +447,8 @@ const _getEvents = async (
 
 const cleanRedis = async (): Promise<boolean> => {
   if (redisWorker !== null) {
-    return await redisWorker.flushAll()
+    await redisWorker.delByPattern("filter:*");
+    return true;
   }
    return false;
 };
