@@ -5,7 +5,7 @@ import cors from "cors";
 import { limiter } from "../lib/security/core.js";
 import { getHostInfo } from "../lib/utils.js";
 import { getModuleInfo } from "../lib/config/core.js";
-import { multipartUploadMiddleware } from "../lib/middleware/upload.js";
+import { ipGateMiddleware, multipartUploadMiddleware } from "../lib/middleware/upload.js";
 
 import {
     deleteDBRecord,
@@ -69,7 +69,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), updateSettings);
 
     // Upload frontend settings file (handles files)
-    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), multipartUploadMiddleware(), updateSettingsFile);
+    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), ipGateMiddleware(), multipartUploadMiddleware(), updateSettingsFile);
 
     // Module data endpoints
     app.get(`${base}/moduledata`, limiter(), cors(adminCORS), getModuleData);

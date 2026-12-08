@@ -13,13 +13,19 @@ const multipartUploadMiddleware  = (): RequestHandler => {
         const maxMB = Number(getConfig(host, ["media", "maxMBfilesize"]));
         const upload = multer({
         storage: multer.memoryStorage(),
-        limits: { fileSize: maxMB * 1024 * 1024 },
+        // Only the first file is ever read; more parts would sit in memory for nothing.
+        limits: { fileSize: maxMB * 1024 * 1024, files: 1, fields: 32, fieldSize: 64 * 1024, parts: 40 },
         });
         upload.any()(req, res, err => {
         if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
             logger.warn("uploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
             res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
             return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
+        }
+        if (err instanceof multer.MulterError) {
+            logger.warn(`uploadFile - Upload attempt failed: ${err.code}`, "|", getClientInfo(req).ip);
+            res.setHeader("X-Reason", "Too many parts, send one file per request");
+            return res.status(400).send({ status: "error", message: "Too many parts, send one file per request" });
         }
         next(err);
         });

@@ -327,7 +327,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
  * Handles upload or restore of custom file settings like logos and icons.
  */
 const updateSettingsFile = async (req: Request, res: Response): Promise<Response> => {    
-    const reqInfo = await isIpAllowed(req);
+    const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
     if (reqInfo.banned) {
         logger.warn(`updateSettingsFile - Unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: reqInfo.comments });
