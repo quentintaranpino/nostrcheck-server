@@ -44,7 +44,7 @@ const startServer = async () => {
     await loadAPIs(app, server);
 
     // Memory and event loop stats in the log (logger.memoryLogSeconds).
-    const { startDiagnostics, registerGauge, startStallWatch } = await import("./lib/diagnostics.js");
+    const { startDiagnostics, registerGauge, startStallWatch, startProbe, startHangWatch } = await import("./lib/diagnostics.js");
     const { openRequests } = await import("./app.js");
     registerGauge("http.open", () => openRequests.size);
     registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
@@ -55,6 +55,20 @@ const startServer = async () => {
         .slice(0, 5)
         .map(([req, start]) => `${(req as any).method} ${String((req as any).originalUrl || "").split("?")[0].slice(0, 80)} (${since - start}ms)`)
         .join(", "));
+    startHangWatch((olderThan) => {
+        const stuck = [...openRequests.entries()].filter(([, start]) => start <= olderThan).sort((a, b) => a[1] - b[1]);
+        if (stuck.length == 0) return "";
+        const paths = stuck.slice(0, 8).map(([req, start]) => `${(req as any).method} ${String((req as any).originalUrl || "").split("?")[0].slice(0, 80)} (${Math.round((Date.now() - start) / 1000)}s)`);
+        return `${stuck.length} | ${paths.join(", ")}`;
+    });
+    // fs.stat goes through the libuv pool like every file read and sharp job.
+    const { promises: fsProbe } = await import("fs");
+    startProbe("fs", () => fsProbe.stat("."));
+    const { initRedis } = await import("./lib/redis/client.js");
+    const redisProbe = await initRedis(0, false);
+    startProbe("redis", () => redisProbe.get("diagnostics:probe"));
+    const { dbSimpleSelect } = await import("./lib/database/core.js");
+    startProbe("db", () => dbSimpleSelect("mediafiles", "SELECT 1"));
     startDiagnostics();
 
     // Banned IPs to the Cloudflare list (security.cloudflare). In the background:

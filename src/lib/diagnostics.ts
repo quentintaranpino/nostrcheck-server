@@ -81,4 +81,41 @@ const startStallWatch = (describeOpen: (since: number) => string): void => {
 	}
 };
 
-export { registerGauge, startDiagnostics, logMemoryStats, startStallWatch };
+// Probes. A request can hang with a healthy event loop: waiting on the libuv
+// pool (fs, sharp, crypto), on Redis, or on the DB. Each probe runs every few
+// seconds and reports the slowest answer of the memstats interval, or how long
+// it has been waiting if it never answered. The one that climbs is the culprit.
+const PROBE_EVERY = 5000;
+
+const startProbe = (name: string, probe: () => Promise<unknown>): void => {
+	let worst = 0;
+	let startedAt = 0;
+	registerGauge(`probe.${name}Ms`, () => {
+		const waiting = startedAt > 0 ? Date.now() - startedAt : 0;
+		const value = Math.max(worst, waiting);
+		worst = 0;
+		return value;
+	});
+	setInterval(() => {
+		if (startedAt > 0) return; // previous one still out
+		startedAt = Date.now();
+		probe().catch(() => undefined).finally(() => {
+			worst = Math.max(worst, Date.now() - startedAt);
+			startedAt = 0;
+		});
+	}, PROBE_EVERY).unref();
+};
+
+// Requests open for longer than this get named in the log, every 15 s while
+// they last: the paths are what tells a stuck dependency apart.
+const HANG_LOG_MS = 30000;
+
+const startHangWatch = (describeOpen: (olderThan: number) => string): void => {
+	setInterval(() => {
+		let open = "";
+		try { open = describeOpen(Date.now() - HANG_LOG_MS); } catch { open = "?"; }
+		if (open) logger.warn(`hang - requests open over ${HANG_LOG_MS / 1000}s: ${open}`);
+	}, 15000).unref();
+};
+
+export { registerGauge, startDiagnostics, logMemoryStats, startStallWatch, startProbe, startHangWatch };
