@@ -259,11 +259,14 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
   .mod-grid.mod-safety-blur .mod-tile.is-pending .mod-media { filter: blur(14px); }
   .mod-grid.mod-safety-blur .mod-tile.is-pending:hover .mod-media { filter: none; }
 
-  /* A banned file is covered as soon as the ban lands, in every view, with no
-     hover reveal: once judged, nobody needs to see it again. The viewer still
-     opens it for a recategorisation. */
-  .mod-tile.is-banned .mod-media,
-  .mod-tile.is-banned canvas.mod-placeholder { filter: blur(24px) brightness(0.35); }
+  /* Banned files stay visible so a false positive shows at a glance; the safety
+     blur covers them like pending ones. CSAM is always covered, with no hover
+     reveal; the viewer still opens it for a recategorisation. */
+  .mod-grid.mod-safety-blur .mod-tile.is-banned .mod-media { filter: blur(14px); }
+  .mod-grid.mod-safety-blur .mod-tile.is-banned:hover .mod-media { filter: none; }
+  .mod-tile.is-banned-csam .mod-media,
+  .mod-tile.is-banned-csam:hover .mod-media,
+  .mod-tile.is-banned-csam canvas.mod-placeholder { filter: blur(24px) brightness(0.35) !important; }
 
   .mod-fallback {
     width: 100%;
@@ -884,6 +887,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const applyTileState = (tile, row) => {
         const nsfw = isNsfw(row);
         tile.classList.toggle('is-banned', isFlagOn(row.banned));
+        tile.classList.toggle('is-banned-csam', isFlagOn(row.banned) && String(row.bancategory || '') == 'CSAM');
         tile.classList.toggle('is-nsfw', !isFlagOn(row.banned) && nsfw);
         tile.classList.toggle('is-checked', !isFlagOn(row.banned) && !nsfw && isFlagOn(row.checked));
         tile.classList.toggle('is-pending', !isFlagOn(row.banned) && !isFlagOn(row.checked));
@@ -1720,6 +1724,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 row.checked = 1;
             } else if (field === 'banned') {
                 row.banned = Number(value);
+                // The tile cover depends on it (CSAM stays covered right after the ban).
+                row.bancategory = Number(value) ? (category || '') : '';
             } else {
                 row[field] = Number(value);
             }

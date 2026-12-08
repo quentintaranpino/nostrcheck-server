@@ -27,7 +27,9 @@
 .nc-mod-media { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 img.nc-mod-media { opacity: 0; }
 img.nc-mod-media[data-loaded] { opacity: 1; }
-.nc-mod-grid[data-blur] .nc-mod-tile[data-state="pending"]:not(:hover) .nc-mod-media { filter: blur(24px); }
+.nc-mod-grid[data-blur] .nc-mod-tile:is([data-state="pending"], [data-state="banned"]):not(:hover) .nc-mod-media { filter: blur(24px); }
+/* Banned stays visible so a false positive shows at a glance; CSAM keeps a fixed cover. */
+.nc-mod-tile[data-cover] .nc-mod-media { filter: blur(24px) brightness(0.35) !important; }
 
 .nc-mod-fallback { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3) 3.5rem; text-align: center; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
 .nc-mod-fallback strong { color: var(--ink); font-weight: 600; }
