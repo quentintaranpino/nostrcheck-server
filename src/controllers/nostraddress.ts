@@ -44,7 +44,9 @@ const getNostraddress = async (req: Request, res: Response): Promise<Response> =
 		return res.status(200).send(cached);
 	}
 
-	const pubkey = (await dbMultiSelect(["hex"],"registered", name == "_" ? "username = ?" : "username = ?  and domain = ? and active = 1", name == "_" ? ["public"] : [name, servername]))[0]?.hex;
+	// registered.username is latin1: a name outside it can't be registered, and
+	// comparing it there is a collation error rather than a miss.
+	const pubkey = /[^\x20-\xFF]/.test(name) ? undefined : (await dbMultiSelect(["hex"],"registered", name == "_" ? "username = ?" : "username = ?  and domain = ? and active = 1", name == "_" ? ["public"] : [name, servername]))[0]?.hex;
 	if (pubkey == undefined) {
 		logger.info(`getNostraddress - ${name} is not found on ${servername}`, reqInfo.ip);
 		const result: ResultMessagev2 = {
