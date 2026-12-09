@@ -11,6 +11,10 @@ import { isEventValid } from "../nostr/core.js";
 import { storeEvents } from "../relay/database.js";
 import { dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logAuditEvent } from "../audit/core.js";
+import { isPubkeyAllowed } from "../authorization.js";
+import { initRedis } from "../redis/client.js";
+
+const redisCore = await initRedis(0, false);
 
 
 /**
@@ -104,6 +108,12 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 		return false;
 	}
 
+	// A report from an admin pubkey takes the blob out of service until it is
+	// reviewed again: inactive and not checked, whatever the report type.
+	if (await isPubkeyAllowed(reportEvent.pubkey)) {
+		for (const tag of xTags) await holdForReview(tag[1].toLowerCase(), reportEvent, req);
+	}
+
 	// CSAM-typed x tags trigger an immediate auto-hide of the matching blobs.
 	// Hiding is reversible (active flag), it is not a permanent ban; admins
 	// still need to review and decide.
@@ -172,5 +182,42 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 	logger.info(`saveBlobReport - Stored report event ${reportEvent.id} covering ${xTags.length} blob(s) | ${getClientInfo(req).ip}`);
 	return true;
 }
+
+/**
+ * Deactivates and unchecks every mediafile row of a blob reported by an admin,
+ * so it stops being served and goes back to review.
+ *
+ * @param blobHash - Reported sha256, original or served.
+ * @param reportEvent - The kind 1984 event.
+ * @param req - The request, for tenant and ip.
+ */
+const holdForReview = async (blobHash: string, reportEvent: Event, req: Request): Promise<void> => {
+
+	let rows: any[] = [];
+	try {
+		rows = await dbMultiSelect(["id", "pubkey", "filename", "active", "checked"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
+	} catch (error) {
+		logger.error(`holdForReview - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
+		return;
+	}
+
+	for (const row of rows) {
+		if (row.active == 0 && row.checked == 0) continue;
+		try {
+			await dbUpdate("mediafiles", {"active": 0, "checked": 0}, ["id"], [row.id]);
+		} catch (error) {
+			logger.error(`holdForReview - Cannot hold mediafile ${row.id}: ${error}`);
+			continue;
+		}
+		if (row.filename) await redisCore.delByPattern(`*${row.filename}*`);
+		await redisCore.delByPattern(`*${blobHash}*`);
+
+		const reason = `Held for review by an admin report from ${reportEvent.pubkey}`;
+		if (row.active != 0) await logAuditEvent({eventtype: "deactivated", origintable: "mediafiles", originid: row.id, actor: reportEvent.pubkey, source: "admin", tenant: req.hostname, pubkey: row.pubkey || "", filehash: blobHash, previous_value: row.active, new_value: 0, reason: reason, details: {reporteventid: reportEvent.id}});
+		if (row.checked != 0) await logAuditEvent({eventtype: "checked_unset", origintable: "mediafiles", originid: row.id, actor: reportEvent.pubkey, source: "admin", tenant: req.hostname, pubkey: row.pubkey || "", filehash: blobHash, previous_value: row.checked, new_value: 0, reason: reason, details: {reporteventid: reportEvent.id}});
+	}
+
+	logger.info(`holdForReview - Blob ${blobHash} held for review (${rows.length} row(s)) | reporter: ${reportEvent.pubkey}`);
+};
 
 export { isBUD09ReportValid, saveBlobReport };
