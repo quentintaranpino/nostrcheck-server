@@ -38,8 +38,12 @@ describe("BUD-11 token checks", () => {
 		expect(isServerTagValid([["server", "nostrcheck.me"]], ["cdn.nostrcheck.me"])).toBe(true);
 		expect(isServerTagValid([["server", "other.example"], ["server", "nostrcheck.me"]], hosts)).toBe(true);
 		expect(isServerTagValid([["server", "other.example"]], hosts)).toBe(false);
-		// Domain name only: no URLs, ports, uppercase or comma lists.
-		expect(isServerTagValid([["server", "https://nostrcheck.me"]], hosts)).toBe(false);
+		// An http(s) origin of ours is tolerated; anything else beyond the bare domain is not.
+		expect(isServerTagValid([["server", "https://nostrcheck.me"]], hosts)).toBe(true);
+		expect(isServerTagValid([["server", "https://cdn.nostrcheck.me/"]], hosts)).toBe(true);
+		expect(isServerTagValid([["server", "https://other.example"]], hosts)).toBe(false);
+		expect(isServerTagValid([["server", "https://nostrcheck.me/upload"]], hosts)).toBe(false);
+		expect(isServerTagValid([["server", "https://nostrcheck.me:443"]], hosts)).toBe(false);
 		expect(isServerTagValid([["server", "nostrcheck.me:443"]], hosts)).toBe(false);
 		expect(isServerTagValid([["server", "NOSTRCHECK.ME"]], hosts)).toBe(false);
 		expect(isServerTagValid([["server", "other.example,nostrcheck.me"]], hosts)).toBe(false);

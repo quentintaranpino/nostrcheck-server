@@ -61,7 +61,8 @@ const hasEndpointVerb = (tags: string[][], verb: string): boolean => {
 /**
  * Checks the BUD-11 `server` scoping. Without `server` tags the token is valid
  * everywhere; with them one must be exactly one of our hostnames. A value that
- * is not a lowercase domain name never matches.
+ * is not a lowercase domain name never matches, except an http(s) origin of
+ * one (`https://cdn.nostrcheck.me`), which some clients send.
  *
  * @param tags - The event tags.
  * @param hosts - Hostnames this server answers as.
@@ -71,7 +72,10 @@ const isServerTagValid = (tags: string[][], hosts: string[]): boolean => {
 	const serverTags = tags.filter(tag => tag[0] === "server").map(tag => tag[1] || "");
 	if (serverTags.length == 0) return true;
 	const allowed = new Set(hosts.map(stripCdn).filter(h => h.length > 0));
-	return serverTags.some(value => DOMAIN_NAME.test(value) && allowed.has(stripCdn(value)));
+	return serverTags.some(value => {
+		const domain = value.replace(/^https?:\/\/([^/]+)\/?$/, "$1");
+		return DOMAIN_NAME.test(domain) && allowed.has(stripCdn(domain));
+	});
 };
 
 // Read verbs: BUD-11 lets a token be reused until it expires (clients poll /list with one).
@@ -220,7 +224,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	}
 
     // `server` tag is optional. If present, one of them MUST be our domain name, written as a
-    // lowercase domain and nothing else (BUD-11). `cdn.nostrcheck.me` and `nostrcheck.me` match each other.
+    // lowercase domain (BUD-11), or its http(s) origin. `cdn.nostrcheck.me` and `nostrcheck.me` match each other.
     try {
         const hosts = [req.hostname, getHostInfo(req.hostname).hostname];
         if (!isServerTagValid(authevent.tags, hosts)) {
