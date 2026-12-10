@@ -325,6 +325,23 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
   }
   /* Once the stream is running the play hint gets out of the way. */
   .mod-tile.is-playing .mod-play { display: none; }
+  /* Shown when a video takes a while to give its first frame: the server may be
+     remuxing it, or the file is big. Removed as soon as a frame arrives. */
+  .mod-preparing {
+    position: absolute;
+    /* Under the play icon: the corners hold the checkbox, badges and actions. */
+    left: 50%;
+    top: calc(50% + 1.4rem);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    z-index: 2;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    color: #fff;
+    background: rgba(0,0,0,0.6);
+    pointer-events: none;
+  }
 
   .mod-check {
     position: absolute;
@@ -728,7 +745,19 @@ document.addEventListener('DOMContentLoaded', () => {
     // one of the closest to the centre needs.
     const attachVideo = (video) => {
         if (!video.isConnected) return;
-        if (!video.getAttribute('src')) video.setAttribute('src', video.dataset.src || '');
+        if (video.getAttribute('src')) return;
+        video.setAttribute('src', video.dataset.src || '');
+        // Fragmented MP4s are remuxed on the server before the first byte, and
+        // a big file takes a moment too: say so instead of a silent poster.
+        setTimeout(() => {
+            const tile = video.closest('.mod-tile');
+            if (!tile || !video.isConnected || video.classList.contains('is-loaded') || !video.getAttribute('src')) return;
+            if (tile.querySelector('.mod-preparing')) return;
+            const label = document.createElement('div');
+            label.className = 'mod-preparing';
+            label.textContent = 'Preparing preview…';
+            tile.appendChild(label);
+        }, 1500);
     };
 
     const startVideo = (video) => {
@@ -759,6 +788,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if ((release === true || heavy) && video.getAttribute('src')) {
                 video.removeAttribute('src');
                 video.load();
+                video.closest('.mod-tile')?.querySelector('.mod-preparing')?.remove();
             }
         } catch (e) {
             // Element already detached, nothing left to abort.
@@ -1078,7 +1108,10 @@ document.addEventListener('DOMContentLoaded', () => {
             video.dataset.filesize = String(Number(row.filesize) || 0);
             video.setAttribute('poster', '/static/resources/loading-video.webp');
             // The first frame arriving is what replaces the poster.
-            video.addEventListener('loadeddata', () => video.classList.add('is-loaded'), { once: true });
+            video.addEventListener('loadeddata', () => {
+                video.classList.add('is-loaded');
+                video.closest('.mod-tile')?.querySelector('.mod-preparing')?.remove();
+            }, { once: true });
             // A tile is for judging, not watching; the toolbar selector decides
             // how fast, live for the streams already running too.
             video.addEventListener('loadedmetadata', () => { video.playbackRate = state.videoSpeed; });
@@ -1093,6 +1126,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // stopVideo just detached it, which fires this event too.
                 if ((code !== 3 && code !== 4) || !video.getAttribute('src')) return;
                 const tile = video.closest('.mod-tile');
+                tile?.querySelector('.mod-preparing')?.remove();
                 if (tile) {
                     releaseTileVideo(tile);
                     tile.querySelector('.mod-play')?.remove();
