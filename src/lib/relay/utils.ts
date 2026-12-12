@@ -367,7 +367,14 @@ const expandBuffer = (oldBuffer: SharedArrayBuffer, newSize: number): SharedArra
   return newBuffer;
 };
 
-// With yieldToLoop the loop gives the event loop a turn every ~25 ms. Encoding a
+// How long a chunk encode or decode keeps the event loop before giving it a turn.
+// A turn lets a request in flight advance one I/O round trip, so the slice is
+// what each of its Redis or DB calls costs meanwhile: at 25 ms a WebSocket
+// upgrade or a blob GET took over half a second whenever a chunk was being
+// rebuilt, which is once a minute. Shorter slices don't make the rebuild longer.
+const LOOP_SLICE_MS = 1;
+
+// With yieldToLoop the loop gives the event loop a turn every LOOP_SLICE_MS. Encoding a
 // 20,000 event chunk (compression included) holds it for 8-13 s otherwise, and
 // the boot load does it once per chunk. Only for callers that own the events.
 const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = false, compress: boolean = true): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
@@ -384,7 +391,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
   for (let i = 0; i < events.length; i++) {
     let event = events[i];
 
-    if (yieldToLoop && Date.now() - slice > 25) {
+    if (yieldToLoop && Date.now() - slice > LOOP_SLICE_MS) {
       await new Promise(resolve => setImmediate(resolve));
       slice = Date.now();
     }
@@ -477,12 +484,12 @@ const decodeChunk = async (chunk: SharedChunk, raw: boolean = false): Promise<Me
   const events: MetadataEvent[] = [];
   const view = new DataView(chunk.buffer);
   // Only the main thread decodes whole chunks (persist, unpersist, eviction). A full chunk
-  // takes seconds, so hand the event loop back every 25 ms like encodeEvents does.
+  // takes seconds, so hand the event loop back every LOOP_SLICE_MS like encodeEvents does.
   let slice = Date.now();
   for (let i = 0; i < chunk.indexMap.length; i++) {
     const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i], raw);
     events.push(event);
-    if (Date.now() - slice > 25) {
+    if (Date.now() - slice > LOOP_SLICE_MS) {
       await new Promise(resolve => setImmediate(resolve));
       slice = Date.now();
     }
@@ -502,7 +509,8 @@ const decodeChunk = async (chunk: SharedChunk, raw: boolean = false): Promise<Me
 const updateChunk = async (
   chunk: SharedChunk,
   events: MetadataEvent[],
-  mode: "add" | "remove" = "add"
+  mode: "add" | "remove" = "add",
+  order?: string[]
 ): Promise<SharedChunk> => {
   const existingEvents = await decodeChunk(chunk, true);
 
@@ -525,6 +533,10 @@ const updateChunk = async (
   // on every rebuild was pure CPU).
   const rebuilt = await encodeChunk(updatedEvents, true, false);
   rebuilt.isActive = chunk.isActive;
+  // The ids in the order they were written (encodeChunk sorts the list in place), for
+  // callers that reindex positions: decoding the chunk again just to read them was a
+  // third of the work of every flush.
+  if (order) for (const event of updatedEvents) order.push(event.id);
   return rebuilt;
 };
 

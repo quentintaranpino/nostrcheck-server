@@ -211,13 +211,15 @@ const persistEvents = async () => {
   }
 
   for (const [chunk, evs] of chunkToEvents.entries()) {
-    const updated = await updateChunk(chunk, evs, "add");
+    // updateChunk says where each event ended up: the chunk isn't decoded again for it,
+    // and positions change in the same turn as the chunk.
+    const order: string[] = [];
+    const updated = await updateChunk(chunk, evs, "add", order);
     const idx = eventStore.sharedDBChunks.findIndex(c => c === chunk);
     if (idx !== -1) {
       eventStore.sharedDBChunks[idx] = updated;
-      const decoded = await decodeChunk(updated, true);
-      decoded.forEach((d, pos) => {
-        const e = eventStore.eventIndex.get(d.id);
+      order.forEach((id, pos) => {
+        const e = eventStore.eventIndex.get(id);
         if (e) {
           e.chunkIndex = idx;
           e.position = pos;
@@ -336,13 +338,13 @@ const unpersistEvents = async () => {
     const eventsInChunk = await decodeChunk(chunk, true);
     const eventsToRemove = eventsInChunk.filter(e => idsToRemove.has(e.id));
     if (eventsToRemove.length > 0) {
-      const updatedChunk = await updateChunk(chunk, eventsToRemove, "remove");
+      const order: string[] = [];
+      const updatedChunk = await updateChunk(chunk, eventsToRemove, "remove", order);
       eventStore.sharedDBChunks[idx] = updatedChunk;
       // The events after a removed one moved up: without this getEventById missed them,
       // and a later kind 5 for one of them found nothing to delete.
-      const remaining = await decodeChunk(updatedChunk, true);
-      remaining.forEach((e, pos) => {
-        const entry = eventStore.eventIndex.get(e.id);
+      order.forEach((id, pos) => {
+        const entry = eventStore.eventIndex.get(id);
         if (entry && entry.chunkIndex === idx) entry.position = pos;
       });
     }
