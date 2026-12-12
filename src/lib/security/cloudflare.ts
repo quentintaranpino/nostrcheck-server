@@ -2,7 +2,7 @@ import { isIP } from "net";
 
 import { connect, dbMultiSelect } from "../database/core.js";
 import { logger } from "../logger.js";
-import { getConfig, isModuleEnabled } from "../config/core.js";
+import { getConfig, getTenants, isModuleEnabled } from "../config/core.js";
 import { registerGauge } from "../diagnostics.js";
 import { isPrivateIPv4, isPrivateIPv6 } from "./urls.js";
 
@@ -407,6 +407,8 @@ const syncCloudflareList = (): void => {
 	if (!getSettings().enabled) return;
 	fullSyncRequested = true;
 	processQueue();
+	// Until this answers, blobs go out with the short CDN cache.
+	refreshCloudflarePurge();
 };
 
 // Retries a failed sync and fixes drift once a day.
@@ -433,6 +435,7 @@ interface WafRuleResult {
 	banRule: string;
 	relayRule: string;
 	error: string;
+	cachePurge?: string;
 }
 
 // The zone of a domain: the domain itself or the nearest parent the account has.
@@ -524,10 +527,286 @@ const applyZoneRules = async (apiToken: string, zoneId: string, domain: string, 
 	return { banRule: banStatus, relayRule: "", error: lastError };
 };
 
+// Cache purge by URL. Blobs never change (the URL is their hash), so the edge can keep
+// them for a month, but only where a ban or delete can take them out at once: a domain
+// whose zone this token can purge. Everywhere else media.cdnCacheSeconds, as before.
+// Free, Pro and Business plans take up to 100 URLs per call; 30 if Cloudflare refuses that.
+const PURGE_BATCH = 100;
+const PURGE_BATCH_SMALL = 30;
+const PURGE_CHECK_EVERY = 60 * 60 * 1000;
+// Waits before each retry of a failed batch; after the last one the URLs are dropped.
+const PURGE_RETRY_DELAYS = [60 * 1000, 10 * 60 * 1000, 60 * 60 * 1000];
+// A burst bigger than this (a ban of a whole uploader) waits for the queue to drain.
+const PURGE_MAX_PENDING = 200000;
+// Second pass of every purge, after in-flight responses and the Redis serve flag are gone.
+const PURGE_REPEAT_AFTER = 10 * 60 * 1000;
+// Any URL of the zone works as a probe: purging one that was never cached costs nothing.
+const PURGE_PROBE_PATH = "/.well-known/nostrcheck-purge-check";
+
+interface PurgeState { zoneId: string, ready: boolean, error: string, token: string }
+
+// Served domain -> whether its zone can be purged with the current token.
+const purgeStates = new Map<string, PurgeState>();
+const purgeWarned = new Map<string, string>();
+const pendingPurge = new Map<string, number>();
+let purgeBatch = PURGE_BATCH;
+let purgeRunning = false;
+let purgeChecking = false;
+let purgeCheckedAt = 0;
+
+// Main host and tenants: the domains whose zones the integration looks after.
+const getServedDomains = (): string[] => {
+	const domains = [String(getConfig(null, ["server", "host"]) || ""), ...getTenants().map(t => t.domain)];
+	return [...new Set(domains.map(d => String(d || "").toLowerCase().trim()).filter(d => d.includes(".")))];
+};
+
+// The served domain a hostname belongs to (cdn.<domain>, <domain> or a subdomain), or "".
+const getServedDomain = (hostname: string): string => {
+	const host = String(hostname || "").toLowerCase().trim();
+	let found = "";
+	for (const domain of purgeStates.keys()) {
+		if ((host == domain || host.endsWith("." + domain)) && domain.length > found.length) found = domain;
+	}
+	return found;
+};
+
+/**
+ * Whether blobs served on this hostname can go out with the long CDN cache:
+ * the integration is on and the last check could purge the zone with the current
+ * token. Synchronous, from the state the background check leaves.
+ * @param hostname - The request hostname.
+ */
+const isCloudflarePurgeReady = (hostname: string): boolean => {
+	const settings = getSettings();
+	if (!settings.enabled || settings.apiToken == "") return false;
+	const state = purgeStates.get(getServedDomain(hostname));
+	if (!state || !state.ready) return false;
+	// The token changed since the check: nothing is known about the new one yet.
+	if (state.token != settings.apiToken) {
+		refreshCloudflarePurge();
+		return false;
+	}
+	return true;
+};
+
+/**
+ * Served domains whose zone can be purged right now.
+ * @returns The domains, without the cdn. prefix.
+ */
+const getPurgeDomains = (): string[] => {
+	const settings = getSettings();
+	if (!settings.enabled || settings.apiToken == "") return [];
+	return [...purgeStates.entries()].filter(([, state]) => state.ready && state.token == settings.apiToken).map(([domain]) => domain);
+};
+
+// A missing permission is logged once per domain and error, not on every check.
+const notePurgeState = (domain: string, state: PurgeState): void => {
+	const note = state.ready ? "ready" : state.error;
+	if (purgeWarned.get(domain) == note) return;
+	purgeWarned.set(domain, note);
+	if (state.ready) logger.info(`checkCloudflarePurge - ${domain}: cache purge works, blobs get the long CDN cache`);
+	else logger.warn(`checkCloudflarePurge - ${domain}: cache purge not available (${state.error}), blobs keep the short CDN cache. The token needs Zone > Zone > Read and Zone > Cache Purge > Purge`);
+};
+
+/**
+ * Checks, per served domain, that the token can purge its zone: finds the zone and
+ * purges a probe URL. Updates the state isCloudflarePurgeReady reads.
+ * @returns One line per domain: "ok" or the error.
+ */
+const checkCloudflarePurge = async (): Promise<{ domain: string, cachePurge: string }[]> => {
+
+	const settings = getSettings();
+	if (!settings.enabled || settings.apiToken == "") {
+		purgeStates.clear();
+		return [];
+	}
+
+	const results: { domain: string, cachePurge: string }[] = [];
+	const domains = getServedDomains();
+	for (const domain of [...purgeStates.keys()]) {
+		if (!domains.includes(domain)) purgeStates.delete(domain);
+	}
+	for (const domain of domains) {
+		let state: PurgeState = { zoneId: "", ready: false, error: "", token: settings.apiToken };
+		try {
+			const zone = await getZoneId(settings.apiToken, domain);
+			if (!zone.id) {
+				state.error = zone.error;
+			} else {
+				state.zoneId = zone.id;
+				const probe = await cloudflareRequest(settings.apiToken, "POST", `/zones/${zone.id}/purge_cache`, { files: [`https://${domain}${PURGE_PROBE_PATH}`] });
+				state.ready = probe.success;
+				state.error = probe.error;
+			}
+		} catch (error) {
+			state = { zoneId: "", ready: false, error: String(error), token: settings.apiToken };
+		}
+		purgeStates.set(domain, state);
+		notePurgeState(domain, state);
+		results.push({ domain, cachePurge: state.ready ? "ok" : state.error });
+	}
+	purgeCheckedAt = Date.now();
+	return results;
+};
+
+// Background check, at most one at a time and not more than once a minute.
+const refreshCloudflarePurge = (): void => {
+	if (purgeChecking || Date.now() - purgeCheckedAt < 60 * 1000) return;
+	purgeChecking = true;
+	checkCloudflarePurge()
+		.catch(error => logger.error(`refreshCloudflarePurge - Cache purge check failed: ${error}`))
+		.finally(() => { purgeChecking = false; });
+};
+
+// The permission can be granted or taken away at any time.
+setInterval(() => {
+	if (!getSettings().enabled) { purgeStates.clear(); return; }
+	purgeCheckedAt = 0;
+	refreshCloudflarePurge();
+}, PURGE_CHECK_EVERY).unref();
+
+const isAuthError = (error: string): boolean => error.startsWith("HTTP 401") || error.startsWith("HTTP 403") || error.includes("10000:");
+
+/**
+ * Purges URLs of one zone, in batches of the size the plan takes.
+ * @param apiToken - API token with Zone > Cache Purge > Purge.
+ * @param zoneId - The zone of every URL.
+ * @param urls - Full URLs, scheme and host included.
+ * @returns The URLs that could not be purged and the last error.
+ */
+const purgeZoneUrls = async (apiToken: string, zoneId: string, urls: string[]): Promise<{ failed: string[], error: string }> => {
+
+	const failed: string[] = [];
+	let lastError = "";
+	let i = 0;
+	while (i < urls.length) {
+		const chunk = urls.slice(i, i + purgeBatch);
+		const result = await cloudflareRequest(apiToken, "POST", `/zones/${zoneId}/purge_cache`, { files: chunk });
+		if (result.success) {
+			i += chunk.length;
+			continue;
+		}
+		// Refused for its size: the same URLs again in batches of 30, for the rest of the run.
+		if (result.error.startsWith("HTTP 400") && purgeBatch > PURGE_BATCH_SMALL) {
+			logger.warn(`purgeZoneUrls - Cloudflare refused ${chunk.length} URLs in one call (${result.error}), trying ${PURGE_BATCH_SMALL}`);
+			purgeBatch = PURGE_BATCH_SMALL;
+			continue;
+		}
+		failed.push(...chunk);
+		lastError = result.error;
+		i += chunk.length;
+		// Without permission the next batches fail the same way.
+		if (isAuthError(result.error)) {
+			failed.push(...urls.slice(i));
+			break;
+		}
+	}
+	return { failed, error: lastError };
+};
+
+// Puts failed URLs back after a wait, or drops them after the last retry.
+const retryPurge = (urls: string[], attempt: number, error: string): void => {
+	if (urls.length == 0) return;
+	if (attempt >= PURGE_RETRY_DELAYS.length) {
+		logger.error(`retryPurge - ${urls.length} URL(s) dropped from the Cloudflare purge after ${attempt} retries: ${error}`);
+		return;
+	}
+	setTimeout(() => {
+		for (const url of urls) {
+			if (!pendingPurge.has(url) && pendingPurge.size < PURGE_MAX_PENDING) pendingPurge.set(url, attempt + 1);
+		}
+		processPurgeQueue();
+	}, PURGE_RETRY_DELAYS[attempt]).unref();
+};
+
+// The only purge writer: one zone and one batch at a time, so a big ban can't burst the API.
+const processPurgeQueue = async (): Promise<void> => {
+
+	if (purgeRunning) return;
+	purgeRunning = true;
+
+	try {
+		while (pendingPurge.size > 0) {
+
+			const settings = getSettings();
+			if (!settings.enabled || settings.apiToken == "") {
+				pendingPurge.clear();
+				break;
+			}
+
+			const batch = [...pendingPurge.entries()];
+			pendingPurge.clear();
+
+			// Per zone and attempt. A URL of a domain that can't be purged is skipped:
+			// its blobs never got the long cache there.
+			const groups = new Map<string, { domain: string, zoneId: string, attempt: number, urls: string[] }>();
+			for (const [url, attempt] of batch) {
+				let hostname = "";
+				try { hostname = new URL(url).hostname; } catch { continue; }
+				const domain = getServedDomain(hostname);
+				const state = purgeStates.get(domain);
+				if (!state || !state.ready || !state.zoneId) continue;
+				const key = `${state.zoneId}:${attempt}`;
+				if (!groups.has(key)) groups.set(key, { domain, zoneId: state.zoneId, attempt, urls: [] });
+				groups.get(key)?.urls.push(url);
+			}
+
+			for (const group of groups.values()) {
+				const result = await purgeZoneUrls(settings.apiToken, group.zoneId, group.urls);
+				const purged = group.urls.length - result.failed.length;
+				if (purged > 0) logger.debug(`processPurgeQueue - ${purged} URL(s) purged from Cloudflare in ${group.domain}`);
+				if (result.failed.length == 0) continue;
+				logger.error(`processPurgeQueue - Cannot purge ${result.failed.length} URL(s) from Cloudflare in ${group.domain}: ${result.error}`);
+				// Permission gone: from now on the domain gets the short cache, and the check runs again.
+				if (isAuthError(result.error)) {
+					const state = purgeStates.get(group.domain);
+					if (state) {
+						state.ready = false;
+						state.error = result.error;
+						notePurgeState(group.domain, state);
+					}
+				}
+				retryPurge(result.failed, group.attempt, result.error);
+			}
+		}
+	} catch (error) {
+		logger.error(`processPurgeQueue - Cloudflare purge stopped: ${error}`);
+	} finally {
+		purgeRunning = false;
+	}
+};
+
+/**
+ * Queues URLs for purging from the Cloudflare cache. Returns at once; never throws.
+ * URLs of domains whose zone can't be purged are ignored.
+ * @param urls - Full URLs, scheme and host included.
+ * @param repeat - Purge them again after PURGE_REPEAT_AFTER (or redis.expireTime).
+ */
+const cloudflarePurgeUrls = (urls: string[], repeat: boolean = true): void => {
+	if (getPurgeDomains().length == 0) return;
+	let dropped = 0;
+	for (const url of urls) {
+		if (pendingPurge.has(url)) continue;
+		if (pendingPurge.size >= PURGE_MAX_PENDING) { dropped++; continue; }
+		pendingPurge.set(url, 0);
+	}
+	if (dropped > 0) logger.error(`cloudflarePurgeUrls - Purge queue full, ${dropped} URL(s) not queued`);
+	processPurgeQueue();
+
+	// Once more later: a response already on its way when the file stopped (a long
+	// video, a serve flag still in Redis) can land in the edge after this purge.
+	if (repeat) {
+		const expireTime = Number(getConfig(null, ["redis", "expireTime"])) || 0;
+		const delay = Math.max(PURGE_REPEAT_AFTER, (expireTime + 60) * 1000);
+		setTimeout(() => cloudflarePurgeUrls(urls, false), delay).unref();
+	}
+};
+
 /**
  * Creates or fixes the WAF custom rules in the zone of every served domain:
  * the banned IP list blocked first, then a skip so relay clients are never challenged.
  * Needs Zone > Zone > Read and Zone > Zone WAF > Edit on top of the list permission.
+ * Also reports per domain whether the token can purge the cache (Zone > Cache Purge > Purge).
  * @param domains - Served domains (main host and tenants).
  * @returns One result per domain. Never throws.
  */
@@ -556,6 +835,14 @@ const applyCloudflareWafRules = async (domains: string[]): Promise<{ status: str
 		else logger.info(`applyCloudflareWafRules - ${domain}: banned rule ${applied.banRule}, relay rule ${applied.relayRule}`);
 	}
 
+	// Cache purge is checked here too, so a token without it shows up next to the rules.
+	const purge = await checkCloudflarePurge();
+	for (const row of purge) {
+		const result = results.find(r => r.domain == row.domain);
+		if (result) result.cachePurge = row.cachePurge;
+		else results.push({ domain: row.domain, banRule: "", relayRule: "", error: "", cachePurge: row.cachePurge });
+	}
+
 	const failed = results.filter(r => r.error).length;
 	return {
 		status: failed == results.length && failed > 0 ? "error" : "success",
@@ -564,4 +851,5 @@ const applyCloudflareWafRules = async (domains: string[]): Promise<{ status: str
 	};
 };
 
-export { cloudflareBanIp, cloudflareUnbanIp, syncCloudflareList, toCloudflareIp, cloudflareRequest, applyCloudflareWafRules };
+export { cloudflareBanIp, cloudflareUnbanIp, syncCloudflareList, toCloudflareIp, cloudflareRequest, applyCloudflareWafRules,
+		isCloudflarePurgeReady, getPurgeDomains, checkCloudflarePurge, cloudflarePurgeUrls, purgeZoneUrls };

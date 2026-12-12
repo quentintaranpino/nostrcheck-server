@@ -73,6 +73,11 @@
       Zone &gt; Zone &gt; Read and Zone &gt; Zone WAF &gt; Edit. Without them, create the rule by hand in <b>Security &rarr; WAF &rarr; Custom rules</b>.
       The list is created on the first sync if it doesn't exist. Free, Pro and Business plans allow 10,000 items across all lists; the newest bans are kept.
     </p>
+    <p>
+      With Zone &gt; Cache Purge &gt; Purge on the token, a banned, deleted or deactivated file is purged from the Cloudflare cache at once,
+      and blobs are kept at the edge for 30 days instead of the media CDN cache time. Checked at startup and every hour, per domain;
+      <b>Create WAF rules</b> also shows whether each domain can be purged. Without the permission nothing changes.
+    </p>
 
     <%- include('field', {
       type: "checkbox",
@@ -99,7 +104,7 @@
       type: "password",
       name: "security.cloudflare.apiToken",
       label: "Cloudflare API token",
-      description: "Account > Account Filter Lists > Edit. For Create WAF rules also Zone > Zone > Read and Zone > Zone WAF > Edit.",
+      description: "Account > Account Filter Lists > Edit. For Create WAF rules also Zone > Zone > Read and Zone > Zone WAF > Edit. For the cache purge, Zone > Zone > Read and Zone > Cache Purge > Purge.",
       value: globalCfg.cloudflare?.apiToken,
       globalValue: globalCfg.cloudflare?.apiToken,
       overridable: false

@@ -508,10 +508,10 @@ const applyCloudflareWaf = async () => {
         const data = await response.json().catch(() => ({}));
         for (const row of (data.results || [])) {
             const item = document.createElement('li');
-            item.textContent = row.error
-                ? `${row.domain}: ${row.error}`
-                : `${row.domain}: banned rule ${row.banRule}, relay rule ${row.relayRule}`;
-            if (row.error) item.classList.add('text-danger');
+            const rules = row.error ? row.error : (row.banRule ? `banned rule ${row.banRule}, relay rule ${row.relayRule}` : '');
+            const purge = row.cachePurge === undefined ? '' : (row.cachePurge === 'ok' ? 'cache purge ok' : `no cache purge (${row.cachePurge})`);
+            item.textContent = `${row.domain}: ${[rules, purge].filter(Boolean).join(', ')}`;
+            if (row.error || (row.cachePurge !== undefined && row.cachePurge !== 'ok')) item.classList.add('text-danger');
             list.appendChild(item);
         }
         showMessage(data.message || 'Cloudflare did not answer', data.status === 'success' ? 'alert-primary' : 'alert-danger');
