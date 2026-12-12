@@ -771,6 +771,10 @@ server {
         if (\$http_accept ~* "application/nostr.json") {
             rewrite ^ /api/v2/relay/ break;
         }
+        # NIP-96 uploads and deletes on the root (api_url is the cdn host).
+        if (\$request_method !~ ^(GET|HEAD)\$) {
+            rewrite ^ /api/v2/media/ break;
+        }
         # Anything else on the root: a small page right here instead of a 301 to
         # another host (one round trip, not two plus a new TLS connection).
         default_type text/html;
