@@ -16,7 +16,7 @@ import { checkPow } from "../lib/nostr/NIP13.js";
 import { hasCommentRootScope } from "../lib/nostr/NIP22.js";
 import { getDeletionTargets, getEventAddress } from "../lib/nostr/NIP09.js";
 import { rememberDeletion } from "../lib/relay/deletions.js";
-import { isVanishForRelay } from "../lib/nostr/NIP62.js";
+import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
@@ -39,11 +39,14 @@ const redisCore = await initRedis(0, false);
 await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
-const authSessions: WeakMap<WebSocket, string> = new WeakMap();
+// NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).
+const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
+const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
+const isAuthedAs = (socket: WebSocket, pubkey: string): boolean => authSessions.get(socket)?.has(pubkey) == true;
 
-// NIP-04 / NIP-17: direct messages and gift wraps are only served to the parties of the
-// message, once they have authenticated (NIP-42). Anyone can still publish them.
-const PRIVATE_KINDS = new Set([4, 14, 1059]);
+// NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one) are
+// only served to the parties of the message, once they have authenticated (NIP-42).
+const PRIVATE_KINDS = new Set([4, 14, 1059, 21059]);
 const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (isRelayHidden(event)) return false;
   // Deletions (NIP-09/62, replaced versions) wait in pendingDelete for the worker, which
@@ -51,9 +54,9 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (eventStore.pendingDelete?.has(event.id)) return false;
   if (!PRIVATE_KINDS.has(event.kind)) return true;
   const authed = authSessions.get(socket);
-  if (!authed) return false;
-  if (event.kind == 4 && event.pubkey == authed) return true;
-  return event.tags.some(tag => tag[0] == "p" && tag[1] == authed);
+  if (!authed || authed.size == 0) return false;
+  if (event.kind == 4 && authed.has(event.pubkey)) return true;
+  return event.tags.some(tag => tag[0] == "p" && authed.has(tag[1]));
 };
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
@@ -63,7 +66,8 @@ const MEMBERSHIP_REQUEST_KINDS = new Set([28934, 28936]);
 const MEMBERSHIP_INFO_KINDS = new Set([MEMBERSHIP_LIST_KIND, 33534]);
 const MEMBERSHIP_REQUEST_WINDOW = 300;
 const isMembershipMessage = (type: unknown, args: unknown[]): boolean => {
-  if (type === "EVENT") return MEMBERSHIP_REQUEST_KINDS.has((args[0] as Event)?.kind);
+  // NIP-62: relays that restrict who can post MUST still take requests to vanish.
+  if (type === "EVENT") return MEMBERSHIP_REQUEST_KINDS.has((args[0] as Event)?.kind) || (args[0] as Event)?.kind === 62;
   if (type === "REQ" || type === "COUNT") {
     const filters = args.slice(1) as Filter[];
     return filters.length > 0 && filters.every(f => Array.isArray(f?.kinds) && f.kinds.length > 0 && f.kinds.every(kind => MEMBERSHIP_INFO_KINDS.has(kind)));
@@ -71,6 +75,7 @@ const isMembershipMessage = (type: unknown, args: unknown[]): boolean => {
   return false;
 };
 
+// The challenge stays valid for the whole connection (NIP-42), so it is created once.
 const sendAuthChallenge = async (socket: ExtendedWebSocket): Promise<void> => {
   if (!socket.challenge) socket.challenge = crypto.randomBytes(32).toString("hex");
   await socketSafeSend(socket, ["AUTH", socket.challenge]);
@@ -169,11 +174,12 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
       return;
     }
     const authRequired = getConfig(socket.reqInfo.domain, ["relay","limitation","auth_required"]);
-    if (authRequired === true && !authSessions.has(socket) && !isMembershipMessage(type, args)) {
+    if (authRequired === true && !isAuthed(socket) && !isMembershipMessage(type, args)) {
       if (!socket.challenge) await sendAuthChallenge(socket);
       const reason = "auth-required: this relay requires authentication";
       if (type === "EVENT" && typeof (args[0] as Event)?.id === "string") await socketSafeSend(socket, ["OK", (args[0] as Event).id, false, reason]);
       if ((type === "REQ" || type === "COUNT") && typeof args[0] === "string") await socketSafeSend(socket, ["CLOSED", args[0], reason]);
+      if (type === "NEG-OPEN" && typeof args[0] === "string") await socketSafeSend(socket, ["NEG-ERR", args[0], reason]);
       return;
     }
 
@@ -265,11 +271,20 @@ const getRelayServiceUrls = (domain: string): string[] => {
   return urls;
 };
 
+// NIP-42 `relay` tag: the host is enough ("just checking if the domain name is correct").
+const MAX_AUTH_PUBKEYS = 10;
+const isAuthForRelay = (relayUrl: unknown, domain: string): boolean => {
+  if (typeof relayUrl !== "string" || relayUrl.trim() === "") return false;
+  const hostOf = (url: string): string => normalizeRelayUrl(url).split("/")[0].split(":")[0];
+  const host = hostOf(relayUrl);
+  return host !== "" && getRelayServiceUrls(domain).some(url => url !== "" && hostOf(url) === host);
+};
+
 // Handle EVENT
 const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
 
-  // Check if the event pubkey is banned
-  if (await isEntityBanned(event.pubkey, "registered")) {
+  // Check if the event pubkey is banned. A request to vanish is taken from anyone (NIP-62).
+  if (event.kind !== 62 && await isEntityBanned(event.pubkey, "registered")) {
     logger.debug(`handleEvent - Blocked banned pubkey: ${event.pubkey}`);
     await socketSafeSend(socket, ["NOTICE", "blocked: banned pubkey"]);
     await socketSafeSend(socket, ["OK", event.id, false, "blocked: banned pubkey"]);
@@ -303,9 +318,16 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     return;
   }
 
+  // NIP-42: AUTH events go in AUTH messages and are never broadcast.
+  if (event.kind === 22242) {
+    await socketSafeSend(socket, ["OK", event.id, false, "invalid: kind 22242 is only accepted in AUTH messages"]);
+    return;
+  }
+
   // Restricted writes (#59): AUTH proves who is connected, not who signed the event, so a
   // member could otherwise upload anyone's events. Here the author has to be a member too.
-  if (getConfig(socket.reqInfo.domain, ["relay", "limitation", "restricted_writes"]) === true && !await isRelayMember(event.pubkey)) {
+  // Requests to vanish are the exception (NIP-62: regardless of the user's status).
+  if (event.kind !== 62 && getConfig(socket.reqInfo.domain, ["relay", "limitation", "restricted_writes"]) === true && !await isRelayMember(event.pubkey)) {
     logger.debug(`handleEvent - Blocked event from a non-member author: ${event.id}`);
     await socketSafeSend(socket, ["OK", event.id, false, "restricted: the author of this event is not a member of this relay"]);
     return;
@@ -339,13 +361,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     if (isNaN(expirationTimestamp)) {
       logger.debug(`handleEvent - Blocked event with invalid expiration timestamp: ${event.id}`);
       await socketSafeSend(socket, ["NOTICE", "error: invalid expiration timestamp"]);
-      await socketSafeSend(socket, ["OK", event.id, false, "invalid expiration value"]);
+      await socketSafeSend(socket, ["OK", event.id, false, "invalid: expiration tag is not a timestamp"]);
       return;
     }
     if ( Math.floor(Date.now() / 1000) > expirationTimestamp) {
       logger.debug(`handleEvent - Blocked expired event: ${event.id}, expiration: ${expirationTimestamp}`);
       await socketSafeSend(socket, ["NOTICE", "error: event expired"]);
-      await socketSafeSend(socket, ["OK", event.id, false, "expired event"]);
+      await socketSafeSend(socket, ["OK", event.id, false, "invalid: event has expired"]);
       return;
     }
   }
@@ -373,10 +395,11 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   }
 
   // NIP-70: protected events are only accepted from their authenticated author
-  if (event.tags.some(tag => tag[0] === "-") && authSessions.get(socket) !== event.pubkey) {
+  if (event.tags.some(tag => tag[0] === "-") && !isAuthedAs(socket, event.pubkey)) {
       logger.debug(`handleEvent - Blocked protected event without author authentication: ${event.id}`);
       await sendAuthChallenge(socket);
-      await socketSafeSend(socket, ["OK", event.id, false, "auth-required: this event may only be published by its author"]);
+      const reason = isAuthed(socket) ? "restricted: this event may only be published by its author" : "auth-required: this event may only be published by its author";
+      await socketSafeSend(socket, ["OK", event.id, false, reason]);
       return;
   }
 
@@ -474,28 +497,37 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     }
 
     if (oldEventEntry) {
-      const oldEvent = await getEventById(oldEventEntry[0], eventStore);
+      // A version not flushed yet is only in pending (getEventById reads the chunks). It
+      // used to be dropped without comparing, so an older copy replayed within the minute
+      // replaced the newest one, and the newest never reached the DB.
+      const pendingOld = eventStore.pending.get(oldEventEntry[0]);
+      const oldEvent = pendingOld ?? await getEventById(oldEventEntry[0], eventStore);
 
-      // If the event is not processed yet, we delete it and accept the new one
       if (!oldEvent && !oldEventEntry[1].processed) {
         eventStore.eventIndex.delete(oldEventEntry[0]);
-        eventStore.pending.delete(oldEventEntry[0]);
-      } 
+      }
       else if (oldEvent) {
-        if (event.created_at > oldEvent.created_at || 
+        if (event.created_at > oldEvent.created_at ||
             (event.created_at === oldEvent.created_at && event.id < oldEvent.id)) {
-          const deleteResult = await dbUpdate("events", {"active": "0"}, ["event_id"], [oldEvent.id]);
-          if (!deleteResult) {
-            logger.debug(`handleEvent - Failed to delete replaceable event: ${oldEvent.id}`);
-            await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
-            await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
-            return;
+          if (pendingOld) {
+            // A flush may be writing it right now: pendingDelete removes it afterwards.
+            eventStore.pending.delete(oldEvent.id);
+            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
+            eventStore.eventIndex.delete(oldEvent.id);
+          } else {
+            const deleteResult = await dbUpdate("events", {"active": "0"}, ["event_id"], [oldEvent.id]);
+            if (!deleteResult) {
+              logger.debug(`handleEvent - Failed to delete replaceable event: ${oldEvent.id}`);
+              await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
+              await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
+              return;
+            }
+            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
+            eventStore.eventIndex.delete(oldEvent.id);
           }
-          eventStore.pendingDelete.set(oldEvent.id, oldEvent);
-          eventStore.eventIndex.delete(oldEvent.id);
         } else {
           logger.debug(`handleEvent - Rejected replaceable event: ${event.id}`);
-          await socketSafeSend(socket, ["OK", event.id, false, "rejected: replaceable event is older or equal to existing event"]);
+          await socketSafeSend(socket, ["OK", event.id, false, "duplicate: a newer version of this event is already stored"]);
           return;
         }
       }
@@ -570,9 +602,11 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       deletedInDB += await deleteAddressDB(address, event.created_at, isIsolated ? event.tenantid : undefined);
     }
 
-    // Deleting a deletion or a request to vanish has no effect (NIP-09, NIP-62).
+    // Deleting a deletion or a request to vanish has no effect (NIP-09, NIP-62). Gift wraps
+    // are signed by throwaway keys, so their recipient may delete them (NIP-59).
+    const isOwnGiftWrap = (e: MetadataEvent) => e.kind === 1059 && e.tags.some(tag => tag[0] === "p" && tag[1] === event.pubkey);
     const eventsToDelete = candidates.filter((e): e is MetadataEvent =>
-      !!e && e.kind !== 5 && e.kind !== 62 && e.pubkey === event.pubkey && (!isIsolated || e.tenantid === event.tenantid)
+      !!e && e.kind !== 5 && e.kind !== 62 && (e.pubkey === event.pubkey || isOwnGiftWrap(e)) && (!isIsolated || e.tenantid === event.tenantid)
     );
 
     // Stored even when nothing was found: clients send deletions to every relay, and it
@@ -783,7 +817,7 @@ const handleMembershipRequest = async (socket: ExtendedWebSocket, event: Event):
         await reply(false, "error: could not update the membership");
         return;
       }
-      if (authSessions.get(socket) === event.pubkey) authSessions.delete(socket);
+      authSessions.get(socket)?.delete(event.pubkey);
       logger.info(`handleMembershipRequest - ${event.pubkey} left the relay | IP:`, socket.reqInfo.ip);
       await reply(true, "info: you are no longer a member of this relay.");
       return;
@@ -947,6 +981,11 @@ const addPendingEvents = (filters: Filter[], stored: StoredEventsResult, maxLimi
   };
 
   for (const filter of filters) {
+    // matchFilter knows nothing of NIP-50: a search would get every pending event.
+    if (filter.search) {
+      complete = false;
+      continue;
+    }
     if (filter.ids && filter.ids.length > 0) {
       for (const id of filter.ids) take(pending.get(id), filter);
       continue;
@@ -1061,8 +1100,23 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
     return;
   }
 
+  if (subId.length == 0) {
+    await socketSafeSend(socket, ["CLOSED", subId, "invalid: subscription id can't be empty"]);
+    return;
+  }
+
+  // Over the limit the query used to run anyway, and only the live part was dropped (with a
+  // NOTICE): refuse it before any work. Reusing an open id replaces it, so it doesn't count.
+  const openSubs = subscriptions.get(socket);
+  const maxSubscriptions = Number(getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_subscriptions"])) || 10;
+  if (type === "REQ" && openSubs && !openSubs.has(subId) && openSubs.size >= maxSubscriptions) {
+    logger.debug(`handleReqOrCount - Subscription limit reached: ${subId} |`, socket.reqInfo.ip);
+    await socketSafeSend(socket, ["CLOSED", subId, `blocked: at most ${maxSubscriptions} open subscriptions per connection`]);
+    return;
+  }
+
   // Private kinds need AUTH. Ask for it instead of dropping the connection (NIP-42).
-  if (!authSessions.has(socket)) {
+  if (!isAuthed(socket)) {
     const requestedKinds = filters.flatMap(f => Array.isArray(f?.kinds) ? f.kinds : []);
     if (requestedKinds.some(kind => PRIVATE_KINDS.has(kind))) {
       logger.debug(`handleReqOrCount - Private kinds requested without authentication: ${subId} |`, socket.reqInfo.ip);
@@ -1115,22 +1169,26 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
 
   const isIsolated = getConfig(socket.reqInfo.domain, ["relay","isolated"]) === true;
   const clientFilters = [...filters];
-  if (isIsolated) {
-    filters.push({tenantid: socket.reqInfo.domainId } as any);
-  }
+  // NIP-01: a filter with limit 0 only wants new events; its stored ones are not looked up.
+  const storedFilters = type === "REQ" ? clientFilters.filter(f => f.limit !== 0) : clientFilters;
+  // The worker reads the tenant from an extra filter. Only the worker gets it: matchFilter
+  // ignores unknown keys, so in the live listener it matched every event.
+  const workerFilters: Filter[] = isIsolated ? [...storedFilters, {tenantid: socket.reqInfo.domainId } as any] : [...storedFilters];
 
   // NIP-45: exact counts (and HLL) for selective filters; the rest use the in-memory count.
   if (type === "COUNT" && await handleCount(socket, subId, clientFilters)) return;
 
   try {
    // A discard is only the whole answer for filters by ids or authors.
-   const memory: StoredEventsResult = memoryDiscard
+   const memory: StoredEventsResult = storedFilters.length == 0
+     ? { events: [], more: false, complete: true }
+     : memoryDiscard
      ? { events: [], more: false, complete: clientFilters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0)) }
-     : await getEventsByIdIndex(clientFilters, maxLimit, isIsolated ? socket.reqInfo.domainId : undefined)
-       ?? await getEvents(filters, maxLimit, eventStore.sharedDBChunks);
+     : await getEventsByIdIndex(storedFilters, maxLimit, isIsolated ? socket.reqInfo.domainId : undefined)
+       ?? await getEvents(workerFilters, maxLimit, eventStore.sharedDBChunks);
    const tenantFilter = isIsolated ? socket.reqInfo.domainId : undefined;
-   const withArchive = await addArchivedEvents(clientFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
-   const stored = addPendingEvents(clientFilters, withArchive, maxLimit, tenantFilter);
+   const withArchive = await addArchivedEvents(storedFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
+   const stored = addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
    const eventsList = stored.events.filter(event => canReadEvent(socket, event));
 
    // NIP-67 hint for the EOSE: "more" when a limit left matching events out, "finish" when
@@ -1179,7 +1237,7 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       const listener = async (event: MetadataEvent): Promise<void> => {
       if (isIsolated && event.tenantid !== socket.reqInfo.domainId) return;
       if (!canReadEvent(socket, event)) return;
-      if (filters.some((f) => matchFilter(f, event)) && socket.readyState === WebSocket.OPEN) {
+      if (clientFilters.some((f) => matchFilter(f, event)) && socket.readyState === WebSocket.OPEN) {
         await socketSafeSend(socket, ["EVENT", subId, event]);
       }
       };
@@ -1241,7 +1299,16 @@ const handleAuthMessage = async (socket: ExtendedWebSocket, message: ["AUTH", Au
     return;
   }
 
-  const validEvent = await isEventValid(authData, 60, 10);
+  // The relay tag must name this relay: otherwise an AUTH signed for another relay, which
+  // relayed our challenge to the user, would log its operator in here as that user.
+  if (!isAuthForRelay(relayTag[1], socket.reqInfo.domain)) {
+    logger.debug(`handleAuthMessage - AUTH for another relay: ${relayTag[1]}`);
+    await authFail("invalid: the relay tag is not this relay");
+    return;
+  }
+
+  // NIP-42 suggests ~10 minutes; one minute refused clients with a slow clock.
+  const validEvent = await isEventValid(authData, 600, 600);
   if (validEvent.status !== "success") {
     logger.debug(`handleAuthMessage - Invalid AUTH event: ${validEvent.message}`);
     await authFail(`invalid: ${validEvent.message}`);
@@ -1259,8 +1326,15 @@ const handleAuthMessage = async (socket: ExtendedWebSocket, message: ["AUTH", Au
     }
   }
 
-  authSessions.set(socket, authData.pubkey);
-  delete socket.challenge;
+  // Every pubkey counts as authenticated (NIP-42), and the challenge stays valid for the
+  // connection, so a client can AUTH with more than one key.
+  const pubkeys = authSessions.get(socket) ?? new Set<string>();
+  if (!pubkeys.has(authData.pubkey) && pubkeys.size >= MAX_AUTH_PUBKEYS) {
+    await authFail("restricted: too many pubkeys on this connection");
+    return;
+  }
+  pubkeys.add(authData.pubkey);
+  authSessions.set(socket, pubkeys);
   socket.reqInfo.pubkey = authData.pubkey;
 
   await socketSafeSend(socket, ["OK", authData.id, true, ""]);
@@ -1304,4 +1378,4 @@ const getRelayStatus = async (req: Request, res: Response, wss: WebSocketServer)
   return res.status(200).send(result);
 };
 
-export { handleWebSocketMessage, getRelayStatus };
+export { handleWebSocketMessage, getRelayStatus, sendAuthChallenge };

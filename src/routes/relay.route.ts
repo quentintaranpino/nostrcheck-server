@@ -1,5 +1,5 @@
 import express, { Application} from "express";
-import { getRelayStatus, handleWebSocketMessage } from "../controllers/relay.js";
+import { getRelayStatus, handleWebSocketMessage, sendAuthChallenge } from "../controllers/relay.js";
 import WebSocket, { WebSocketServer, RawData } from "ws";
 import { IncomingMessage } from "http";
 import { logger } from "../lib/logger.js";
@@ -84,6 +84,11 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
       socket.send(JSON.stringify(["NOTICE", socket.reqInfo?.comments]));
       socket.terminate();
       return;
+    }
+
+    // NIP-42: a relay that announces auth_required sends the challenge right away.
+    if (getConfig(socket.reqInfo.domain, ["relay", "limitation", "auth_required"]) === true) {
+      sendAuthChallenge(socket).catch(error => logger.debug(`relay connection - Could not send the AUTH challenge: ${error}`));
     }
 
     socket.on("message", async (data: RawData) => {

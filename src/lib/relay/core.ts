@@ -34,7 +34,7 @@ const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (ev
   const max_subscriptions = getConfig(socket.reqInfo.domain,["relay","limitation","max_subscriptions"]);
   if (clientSubscriptions.size >= max_subscriptions) {
     logger.debug(`addSubscription - Subscription limit reached: ${max_subscriptions} | IP:`, socket.url);
-    socket.send(JSON.stringify(["NOTICE", "error: subscription limit reached"]));
+    socket.send(JSON.stringify(["CLOSED", subId, "blocked: subscription limit reached"]));
     return;
   }
 

@@ -341,6 +341,8 @@ const _getEvents = async (
 
     const rawSearch = filter.search ? filter.search.trim() : "";
     const searchQuery = rawSearch.length >= 3 ? rawSearch.toLowerCase() : null;
+    // Too short to search on: it used to answer as if the filter had no search at all.
+    if (filter.search !== undefined && !searchQuery) continue;
     const until = filter.until !== undefined ? filter.until : now;
     const since = filter.since !== undefined ? filter.since : now - 86400 * 90; // 90 days
     const effectiveLimit = searchQuery ? Math.ceil(maxLimit * 1.5) : maxLimit;
@@ -351,10 +353,17 @@ const _getEvents = async (
       ? `filter:tenant:${tenantId}:${filterHash}`
       : `filter:${filterHash}`;
     const cachedEntryRaw = await redisWorker.get(cacheKey);
+    const cachedEntry = cachedEntryRaw && cachedEntryRaw !== '[]' ? JSON.parse(cachedEntryRaw) : null;
+    // The key rounds since and until to a bucket, so a cached scan answers this filter only
+    // if it covered the whole range; its events are matched again (pagination with until got
+    // events newer than until). A list cut at the cap may lack the oldest ones.
+    const cachedResults: MetadataEvent[] | null = cachedEntry && cachedEntry.since !== undefined && cachedEntry.since <= since &&
+      (filter.until === undefined || cachedEntry.until >= until)
+      ? cachedEntry.data.filter((e: MetadataEvent) => matchFilter(filter, e))
+      : null;
+    const cacheUsable = cachedResults !== null && (cachedEntry.data.length < effectiveLimit || cachedResults.length >= filterLimit);
 
-    if (cachedEntryRaw && cachedEntryRaw !== '[]') {
-      const cachedEntry = JSON.parse(cachedEntryRaw);
-      const cachedResults = cachedEntry.data;
+    if (cacheUsable && cachedResults) {
       const elapsed = Math.floor(Date.now() / 1000) - cachedEntry.timestamp;
       const freshEvents = await scanRecentChunks(chunks, filter, elapsed, tenantId);
       let cachedFiltered: MetadataEvent[];
@@ -369,7 +378,7 @@ const _getEvents = async (
       const combined = [...freshEvents, ...cachedFiltered].slice(0, effectiveLimit);
       if (freshEvents.length + cachedFiltered.length > filterLimit) more = true;
       // A cached list that reached the cap may have stopped before the end.
-      else if (cachedResults.length >= effectiveLimit) complete = false;
+      else if (cachedEntry.data.length >= effectiveLimit) complete = false;
       finalResults.push(...combined.slice(0, filterLimit));
       continue;
     }
@@ -431,9 +440,11 @@ const _getEvents = async (
     finalResults.push(...finalSegmentEvents.slice(0, filterLimit));
     accumulatedResults = [];
 
-    if (!cachedEntryRaw && !incompleteResults) {
+    if (!incompleteResults) {
       const cacheEntry = {
         timestamp: Math.floor(Date.now() / 1000),
+        since: since,
+        until: until,
         data: finalSegmentEvents,
       };
       await redisWorker.set(cacheKey, JSON.stringify(cacheEntry), { EX: FILTER_RESULT_TTL });

@@ -49,6 +49,8 @@ const NIP11Data = async (req: Request, res: Response): Promise<Response> => {
 
 	res.set("access-control-allow-origin", "*");
 	res.set("access-control-allow-methods", "GET");
+	// NIP-11: Allow-Headers is a MUST too.
+	res.set("access-control-allow-headers", "*");
 
 	logger.debug(`NIP11Data - Successfully sent NIP11 data to:`, req.hostname, "|", reqInfo.ip);
 	return res.status(200).send(JSON.stringify(getNIP11file(req.hostname)));
