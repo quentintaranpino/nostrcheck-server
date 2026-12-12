@@ -1072,6 +1072,9 @@ const getEventsByIdIndex = async (filters: Filter[], maxLimit: number, tenantId?
     for (const [index, filter] of filters.entries()) {
       const matched: MetadataEvent[] = [];
       for (const id of candidates[index] as string[]) {
+        // Not flushed yet: addPendingEvents answers it. Falling back to the worker scan
+        // here made reading back a just-published event the slowest REQ there is.
+        if (eventStore.pending.has(id)) continue;
         const event = await getEventById(id, eventStore);
         // Indexed but not where the index says: let the worker scan find it.
         if (!event && eventStore.eventIndex.has(id)) return null;
