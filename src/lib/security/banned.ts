@@ -5,7 +5,8 @@ import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
-import { cloudflareBanIp, cloudflareUnbanIp, getPurgeDomains } from "./cloudflare.js";
+import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
+import { getPurgeDomains } from "./cfpurge.js";
 import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
@@ -130,7 +131,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     // would stall, and the second purge pass comes after the serve flag expires.
                     if (getPurgeDomains().length > 0) {
                         const ownFiles = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "pubkey = ? AND active = '1'", [result[0].hex], false);
-                        void purgeServedFiles(ownFiles, false);
+                        await purgeServedFiles(ownFiles, { localCache: false, priority: 1 });
                     }
                     break;
                 }
@@ -148,7 +149,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                         : [{ filename: result[0].filename }];
                     const bannedNames = bannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
                     if (purgeLater) purgeLater.push(...bannedNames);
-                    else await purgeServedFiles(bannedNames);
+                    else await purgeServedFiles(bannedNames, { priority: 1, csam: category == "CSAM" });
                     break;
                 }
                 case "ips": {

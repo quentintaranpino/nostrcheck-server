@@ -142,7 +142,7 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 				if (updated) {
 					logger.warn(`saveBlobReport - CSAM report received, auto-hid mediafile rows for blob ${blobHash} | reporter: ${reportEvent.pubkey} | ${getClientInfo(req).ip}`);
 					// Hidden in the database only stops new hits: the serve cache and the CDN still hold it.
-					void purgeServedFiles(affected.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })));
+					void purgeServedFiles(affected.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })), { priority: 1, csam: true });
 
 					// The hide is a state change of its own, and the trail has to
 					// answer "who deactivated this file" without going through the
@@ -221,7 +221,7 @@ const holdForReview = async (blobHash: string, reportEvent: Event, req: Request)
 	}
 
 	// The serve cache went above; the CDN copies go here, for every row at once.
-	void purgeServedFiles(rows.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })), false);
+	void purgeServedFiles(rows.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })), { localCache: false });
 
 	logger.info(`holdForReview - Blob ${blobHash} held for review (${rows.length} row(s)) | reporter: ${reportEvent.pubkey}`);
 };

@@ -159,7 +159,7 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 
 	void (async () => {
 		try {
-			await purgeServedFiles(quarantined.map(file => ({ filename: file.filename, original_hash: file.hash, pubkey: file.pubkey })));
+			await purgeServedFiles(quarantined.map(file => ({ filename: file.filename, original_hash: file.hash, pubkey: file.pubkey })), { priority: 1 });
 			for (const file of quarantined) {
 				await logAuditEvent({
 					eventtype: "deactivated",

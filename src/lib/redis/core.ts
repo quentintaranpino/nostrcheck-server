@@ -306,6 +306,103 @@ class RedisService {
     }
   }
 
+  // Keys outside the instance namespace, which init() flushes on every start: for
+  // what must outlive a restart (the Cloudflare purge queue).
+  private durableKey(key: string): string {
+    return `durable:${this.instancePrefix}:${key}`;
+  }
+
+  // onlyNew keeps the score of a member already there (ZADD NX).
+  public async durableZAdd(key: string, members: { score: number, value: string }[], onlyNew: boolean = false): Promise<boolean> {
+    if (members.length == 0) return true;
+    try {
+      for (let i = 0; i < members.length; i += 1000) {
+        const chunk = members.slice(i, i + 1000);
+        if (onlyNew) await this.client.zAdd(this.durableKey(key), chunk, { NX: true });
+        else await this.client.zAdd(this.durableKey(key), chunk);
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Members with a score up to maxScore, lowest first.
+  public async durableZDue(key: string, maxScore: number, count: number): Promise<string[]> {
+    try {
+      return await this.client.zRangeByScore(this.durableKey(key), "-inf", maxScore, { LIMIT: { offset: 0, count } });
+    } catch (error) {
+      return [];
+    }
+  }
+
+  public async durableZRem(key: string, members: string[]): Promise<boolean> {
+    if (members.length == 0) return true;
+    try {
+      for (let i = 0; i < members.length; i += 1000) await this.client.zRem(this.durableKey(key), members.slice(i, i + 1000));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async durableZCard(key: string): Promise<number> {
+    try {
+      return await this.client.zCard(this.durableKey(key));
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  public async durableHashGetAll(key: string): Promise<Record<string, string>> {
+    try {
+      return await this.client.hGetAll(this.durableKey(key));
+    } catch (error) {
+      return {};
+    }
+  }
+
+  public async durableHashGet(key: string, fields: string[]): Promise<(string | null)[]> {
+    if (fields.length == 0) return [];
+    try {
+      return (await this.client.hmGet(this.durableKey(key), fields)).map(value => value ?? null);
+    } catch (error) {
+      return fields.map(() => null);
+    }
+  }
+
+  public async durableHashSet(key: string, fields: Record<string, string>): Promise<boolean> {
+    if (Object.keys(fields).length == 0) return true;
+    try {
+      await this.client.hSet(this.durableKey(key), fields);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async durableHashDel(key: string, fields: string[]): Promise<boolean> {
+    if (fields.length == 0) return true;
+    try {
+      for (let i = 0; i < fields.length; i += 1000) await this.client.hDel(this.durableKey(key), fields.slice(i, i + 1000));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // A lease only one process holds: taken when free, renewed by its owner, lost when it lapses.
+  public async durableLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {
+    try {
+      const script = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end " +
+        "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end return 0";
+      const result = await this.client.eval(script, { keys: [this.durableKey(key)], arguments: [owner, String(ttlSeconds * 1000)] });
+      return Number(result) == 1;
+    } catch (error) {
+      return false;
+    }
+  }
+
   private async flushInstanceKeys(): Promise<boolean> {
     try {
       let cursor = 0;

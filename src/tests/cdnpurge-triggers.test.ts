@@ -15,7 +15,8 @@ vi.mock("../lib/config/core.js", () => ({ getConfig: () => "serverpubkey", isMod
 vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ set: vi.fn(async () => true), del: vi.fn(async () => 1), delByFilenames: vi.fn(async () => 0) })) }));
 vi.mock("../lib/audit/core.js", () => ({ logAuditEvent: vi.fn(async () => true) }));
 vi.mock("../lib/storage/core.js", () => ({ deleteFile: vi.fn(async () => true) }));
-vi.mock("../lib/security/cloudflare.js", () => ({ cloudflareBanIp: vi.fn(), cloudflareUnbanIp: vi.fn(), getPurgeDomains: () => purgeDomains.list }));
+vi.mock("../lib/security/cloudflare.js", () => ({ cloudflareBanIp: vi.fn(), cloudflareUnbanIp: vi.fn() }));
+vi.mock("../lib/security/cfpurge.js", () => ({ getPurgeDomains: () => purgeDomains.list }));
 vi.mock("../lib/servecache.js", () => ({ purgeServedFiles: (...args: any[]) => purgeServedFiles(...args) }));
 vi.mock("../lib/database/core.js", () => ({
 	dbInsert: vi.fn(async () => 1),
@@ -40,7 +41,7 @@ describe("Bans purge what they stop serving", () => {
 	test("a file ban purges every file of the blob", async () => {
 		const result = await banEntity(5, "mediafiles", "", "admin", "admin", "CSAM");
 		expect(result.status).toBe("success");
-		expect(purgeServedFiles).toHaveBeenCalledWith([`${H}.webp`, `${H}.png`]);
+		expect(purgeServedFiles).toHaveBeenCalledWith([`${H}.webp`, `${H}.png`], { priority: 1, csam: true });
 	});
 
 	test("a batch collects the names for one purge at the end", async () => {
@@ -58,6 +59,6 @@ describe("Bans purge what they stop serving", () => {
 		purgeDomains.list = ["nostrcheck.me"];
 		const result = await banEntity(7, "registered", "", "admin", "admin", "SPAM");
 		expect(result.status).toBe("success");
-		expect(purgeServedFiles).toHaveBeenCalledWith(mediaRows, false);
+		expect(purgeServedFiles).toHaveBeenCalledWith(mediaRows, { localCache: false, priority: 1 });
 	});
 });

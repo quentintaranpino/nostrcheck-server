@@ -29,6 +29,7 @@ import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
+import { checkCloudflarePurge } from "../lib/security/cfpurge.js";
 import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
@@ -1775,7 +1776,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             processed++;
         }
         // Banned files leave the CDN as well; unbanned ones only need the serve flag dropped.
-        if (purgeLater.length > 0 && String(value) === "1") await purgeServedFiles([...new Set(purgeLater)]);
+        if (purgeLater.length > 0 && String(value) === "1") await purgeServedFiles([...new Set(purgeLater)], { priority: 1, csam: batchCategory == "CSAM" });
         else if (purgeLater.length > 0) await redisCore.delByFilenames([...new Set(purgeLater)]);
 
     } else if (field === "nsfw") {
@@ -2260,6 +2261,13 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 
     const domains = [String(getConfig(null, ["server", "host"]) || ""), ...getTenants().map(t => t.domain)];
     const result = await applyCloudflareWafRules(domains);
+    // Cache purge is checked here too, so a token without it shows up next to the rules.
+    const purge = await checkCloudflarePurge();
+    for (const row of purge) {
+        const found = result.results.find(r => r.domain == row.domain);
+        if (found) Object.assign(found, { cachePurge: row.cachePurge });
+        else result.results.push(Object.assign({ domain: row.domain, banRule: "", relayRule: "", error: "" }, { cachePurge: row.cachePurge }));
+    }
     logger.info(`applyCloudflareRules - ${result.message}`, "|", reqInfo.ip);
     return res.status(result.status == "success" ? 200 : 502).send(result);
 };

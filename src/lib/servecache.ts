@@ -2,8 +2,9 @@ import path from "path";
 
 import { dbMultiSelect } from "./database/core.js";
 import { logger } from "./logger.js";
+import { getConfig } from "./config/core.js";
 import { initRedis } from "./redis/client.js";
-import { cloudflarePurgeUrls, getPurgeDomains } from "./security/cloudflare.js";
+import { getPurgeDomains, queueCloudflarePurge, PurgePriority } from "./security/cfpurge.js";
 import { thumbnailWidths } from "./storage/local.js";
 
 const redisCore = await initRedis(0, false);
@@ -12,6 +13,10 @@ const redisCore = await initRedis(0, false);
  * Where a stopped file is still cached: the per-file serve flag in Redis and, with
  * the Cloudflare integration, the edge. Both are dropped here, so a ban, delete or
  * deactivation can't clear one and forget the other.
+ *
+ * Only the URL forms the purge covers get the long edge cache (isPurgedForm plus
+ * the name check in getMediabyURL); any other way to reach a file keeps the short
+ * one, so nothing the purge can't reach stays at the edge for a month.
  */
 
 interface ServedFile {
@@ -22,10 +27,18 @@ interface ServedFile {
 	mimetype?: string | null;
 }
 
+interface PurgeOptions {
+	// false skips the Redis scan, for very large sets.
+	localCache?: boolean;
+	priority?: PurgePriority;
+	// CSAM: the hash URLs go before everything else.
+	csam?: boolean;
+}
+
 // With purge the edge keeps blobs this long; a ban or delete purges them.
 const CDN_PURGEABLE_TTL = 30 * 24 * 60 * 60;
 const HEX64 = /^[a-f0-9]{64}$/;
-// What the root route (/<sha256>.ext) accepts.
+// What the root route (/<sha256>.ext) takes, lowercase only: the purge sends lowercase.
 const ROOT_NAME = /^[a-f0-9]{64}(\.[a-zA-Z0-9._-]{1,15})?$/;
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "tif", "tiff"];
 const LOOKUP_CHUNK = 500;
@@ -33,7 +46,7 @@ const LOOKUP_CHUNK = 500;
 /**
  * CDN-Cache-Control for a blob.
  * @param configured - media.cdnCacheSeconds of the tenant.
- * @param purgeReady - Whether the edge of this hostname can be purged.
+ * @param purgeReady - Whether this URL is purged on ban or delete in this hostname's zone.
  * @returns The header value: the configured TTL, raised to 30 days only when purge works.
  */
 const cdnCacheValue = (configured: unknown, purgeReady: boolean): string => {
@@ -45,50 +58,91 @@ const cdnCacheValue = (configured: unknown, purgeReady: boolean): string => {
 };
 
 /**
- * Every URL under which Cloudflare may hold a file in one domain: the hash routes
- * (/<sha256>[.ext]), /media and /api/v2/media with and without the owner, the
- * cdn.<domain> host (nginx maps its root to /api/v2/media) and the grid thumbnails.
- * Other query strings (?nc=...) are separate cache entries and can't be listed.
+ * The names the purge sends for a file: without an owner the stored name, the served
+ * and upload hashes, bare and with the stored extension; with an owner (the pubkey)
+ * what that lookup takes, the stored name and the upload hash.
  * @param file - The mediafiles row.
- * @param domain - Served domain, without cdn.
- * @param owners - Pubkey of the row and its username, if registered.
+ * @param scoped - Names for /<pubkey>/<name> URLs.
  */
-const blobUrlVariants = (file: ServedFile, domain: string, owners: string[]): string[] => {
-
+const purgedNames = (file: ServedFile, scoped: boolean): string[] => {
 	const filename = String(file.filename || "");
-	if (filename == "" || domain == "") return [];
+	if (filename == "") return [];
+	if (scoped) return [...new Set([filename, String(file.original_hash || "")].filter(n => n != ""))];
 	const ext = path.extname(filename);
 	const stem = ext ? filename.slice(0, -ext.length) : filename;
-
 	const hashes = [file.hash, file.original_hash, stem].map(h => String(h || "").toLowerCase()).filter(h => HEX64.test(h));
-	const names = [...new Set([filename, ...hashes, ...(ext ? hashes.map(h => h + ext) : [])])];
-	// With an owner the lookup is by filename or upload hash only.
-	const scopedNames = [...new Set([filename, String(file.original_hash || "")].filter(n => n != ""))];
+	return [...new Set([filename, ...hashes, ...(ext ? hashes.map(h => h + ext) : [])])];
+};
 
-	const urls: string[] = [];
-	for (const name of names) {
-		if (ROOT_NAME.test(name)) urls.push(`https://${domain}/${name}`);
-		urls.push(`https://${domain}/media/${name}`, `https://${domain}/api/v2/media/${name}`, `https://cdn.${domain}/${name}`);
+/**
+ * Whether a request reaches the file through a URL form the purge sends: no query
+ * string; on the main host /<sha256>[.ext], /<pubkey>/<sha256>[.ext] or
+ * /media/<pubkey>/<name>; on cdn.<domain> /<name> or /<pubkey>/<name> (nginx maps
+ * them to /api/v2/media/...). Usernames, /api/... and /media/<name> are left out.
+ * @param hostname - The request hostname.
+ * @param requestPath - req.path, as Express sees it.
+ * @param originalUrl - req.originalUrl, for the query string.
+ */
+const isPurgedForm = (hostname: string, requestPath: string, originalUrl: string): boolean => {
+	if (String(originalUrl || "").includes("?")) return false;
+	const isCdn = String(hostname || "").toLowerCase().startsWith("cdn.");
+	let segments = String(requestPath || "").split("/").filter(s => s != "");
+	let viaMedia = false;
+	if (isCdn) {
+		if (segments[0] != "api" || segments[2] != "media") return false;
+		segments = segments.slice(3);
+	} else if (segments[0] == "media") {
+		if (segments.length != 3) return false;
+		segments = segments.slice(1);
+		viaMedia = true;
+	} else if (segments[0] == "api") {
+		return false;
 	}
-	for (const owner of owners.filter(o => o != "")) {
-		for (const name of scopedNames) {
-			urls.push(`https://${domain}/media/${owner}/${name}`, `https://${domain}/api/v2/media/${owner}/${name}`, `https://cdn.${domain}/${owner}/${name}`);
-			if (HEX64.test(owner) && ROOT_NAME.test(name)) urls.push(`https://${domain}/${owner}/${name}`);
+	if (segments.length == 1) return isCdn || ROOT_NAME.test(segments[0]);
+	if (segments.length == 2) return HEX64.test(segments[0]) && (isCdn || viaMedia || ROOT_NAME.test(segments[1]));
+	return false;
+};
+
+/**
+ * Every URL isPurgedForm accepts for a file in one domain, plus the grid thumbnails
+ * of the URLs the server hands out there (getFileUrl). The hash routes come apart:
+ * they are what clients use most, and go first for CSAM.
+ * @param file - The mediafiles row.
+ * @param domain - Served domain, without cdn.
+ * @param useCdnPrefix - media.useCDNPrefix of the domain: which host thumbnails hang off.
+ */
+const blobUrlVariants = (file: ServedFile, domain: string, useCdnPrefix: boolean = false): { hash: string[], rest: string[] } => {
+
+	const filename = String(file.filename || "");
+	if (filename == "" || domain == "") return { hash: [], rest: [] };
+
+	const hash: string[] = [];
+	for (const name of purgedNames(file, false)) {
+		if (ROOT_NAME.test(name)) hash.push(`https://${domain}/${name}`);
+		hash.push(`https://cdn.${domain}/${name}`);
+	}
+
+	const rest: string[] = [];
+	const owner = String(file.pubkey || "");
+	if (HEX64.test(owner)) {
+		for (const name of purgedNames(file, true)) {
+			rest.push(`https://${domain}/media/${owner}/${name}`, `https://cdn.${domain}/${owner}/${name}`);
+			if (ROOT_NAME.test(name)) rest.push(`https://${domain}/${owner}/${name}`);
 		}
 	}
 
-	// Thumbnails hang off the URLs the server hands out (getFileUrl).
 	const mimetype = String(file.mimetype || "");
-	const isImage = mimetype != "" ? mimetype.startsWith("image/") : IMAGE_EXTENSIONS.includes(ext.slice(1).toLowerCase());
+	const isImage = mimetype != "" ? mimetype.startsWith("image/") : IMAGE_EXTENSIONS.includes(path.extname(filename).slice(1).toLowerCase());
 	if (isImage) {
-		const bases = [`https://${domain}/${filename}`, `https://cdn.${domain}/${filename}`];
-		if (file.pubkey) bases.push(`https://${domain}/media/${file.pubkey}/${filename}`, `https://cdn.${domain}/${file.pubkey}/${filename}`);
+		const bases = useCdnPrefix ? [`https://cdn.${domain}/${filename}`] : [`https://${domain}/${filename}`];
+		if (HEX64.test(owner)) bases.push(useCdnPrefix ? `https://cdn.${domain}/${owner}/${filename}` : `https://${domain}/media/${owner}/${filename}`);
 		for (const base of bases) {
-			for (const width of thumbnailWidths) urls.push(`${base}?w=${width}`);
+			for (const width of thumbnailWidths) rest.push(`${base}?w=${width}`);
 		}
 	}
 
-	return [...new Set(urls)];
+	const hashSet = new Set(hash);
+	return { hash: [...hashSet], rest: [...new Set(rest)].filter(url => !hashSet.has(url)) };
 };
 
 // Rows given by filename only are read back, one entry per row (each uploader is an owner).
@@ -107,62 +161,60 @@ const resolveServedFiles = async (files: ServedFile[]): Promise<ServedFile[]> =>
 	return resolved;
 };
 
-// Legacy URLs carry the username instead of the pubkey (/media/<username>/<file>).
-const getUsernames = async (pubkeys: string[]): Promise<Map<string, string>> => {
-	const usernames = new Map<string, string>();
-	for (let i = 0; i < pubkeys.length; i += LOOKUP_CHUNK) {
-		const chunk = pubkeys.slice(i, i + LOOKUP_CHUNK);
-		const rows = await dbMultiSelect(["hex", "username"], "registered", `hex IN (${chunk.map(() => "?").join(",")})`, chunk, false);
-		for (const row of rows) if (row.username) usernames.set(String(row.hex), String(row.username));
-	}
-	return usernames;
-};
-
 /**
- * Purges every URL variant of these files from Cloudflare, in every domain whose
- * zone can be purged. Never throws.
+ * Queues every purged URL of these files, in every domain whose zone can be purged.
+ * Never throws.
+ * @returns The number of URLs queued.
  */
-const purgeCdnCopies = async (files: ServedFile[]): Promise<number> => {
+const purgeCdnCopies = async (files: ServedFile[], priority: PurgePriority = 2, csam: boolean = false): Promise<number> => {
 	try {
 		const domains = getPurgeDomains();
 		if (domains.length == 0 || files.length == 0) return 0;
 		const rows = await resolveServedFiles(files);
-		const pubkeys = [...new Set(rows.map(row => String(row.pubkey || "")).filter(p => p != ""))];
-		const usernames = await getUsernames(pubkeys);
-		const urls: string[] = [];
-		for (const row of rows) {
-			const owners = row.pubkey ? [String(row.pubkey), usernames.get(String(row.pubkey)) || ""] : [];
-			for (const domain of domains) urls.push(...blobUrlVariants(row, domain, owners));
+		const hash: string[] = [];
+		const rest: string[] = [];
+		for (const domain of domains) {
+			const useCdnPrefix = getConfig(domain, ["media", "useCDNPrefix"]) == true;
+			for (const row of rows) {
+				const urls = blobUrlVariants(row, domain, useCdnPrefix);
+				hash.push(...urls.hash);
+				rest.push(...urls.rest);
+			}
 		}
-		const unique = [...new Set(urls)];
-		cloudflarePurgeUrls(unique);
-		logger.debug(`purgeCdnCopies - ${unique.length} URL(s) of ${rows.length} file(s) queued for the Cloudflare purge`);
-		return unique.length;
+		const hashUrls = [...new Set(hash)];
+		const restUrls = [...new Set(rest)];
+		if (csam) {
+			await queueCloudflarePurge(hashUrls, 0);
+			await queueCloudflarePurge(restUrls, priority < 1 ? priority : 1);
+		} else {
+			await queueCloudflarePurge([...hashUrls, ...restUrls], priority);
+		}
+		logger.debug(`purgeCdnCopies - ${hashUrls.length + restUrls.length} URL(s) of ${rows.length} file(s) queued for the Cloudflare purge`);
+		return hashUrls.length + restUrls.length;
 	} catch (error) {
-		logger.error(`purgeCdnCopies - Cannot queue the Cloudflare purge: ${error}`);
+		logger.error(`purgeCdnCopies - Cannot queue the Cloudflare purge of ${files.length} file(s): ${error}`);
 		return 0;
 	}
 };
 
 /**
  * Drops the cached copies of files that stopped being servable (banned, deleted,
- * deactivated, held): the serve flag in Redis now, the Cloudflare edge in the
- * background. Never throws.
+ * deactivated, held): the serve flag in Redis first, then the Cloudflare edge,
+ * queued durably. Never throws.
  * @param files - Filenames, or rows when they are known (a deleted row can't be read back).
- * @param localCache - false skips the Redis scan, for very large sets.
+ * @param options - localCache, priority (0 CSAM hash URLs, 1 bans, 2 the rest), csam.
  */
-const purgeServedFiles = async (files: (string | ServedFile)[], localCache: boolean = true): Promise<void> => {
+const purgeServedFiles = async (files: (string | ServedFile)[], options: PurgeOptions = {}): Promise<void> => {
 	const entries = files.map(file => typeof file == "string" ? { filename: file } : file).filter(file => !!file && String(file.filename || "") != "");
 	if (entries.length == 0) return;
-	if (localCache) {
+	if (options.localCache !== false) {
 		try {
 			await redisCore.delByFilenames([...new Set(entries.map(file => String(file.filename)))]);
 		} catch (error) {
 			logger.error(`purgeServedFiles - Serve cache purge failed: ${error}`);
 		}
 	}
-	// A Cloudflare round trip must not hold a ban or a delete.
-	if (getPurgeDomains().length > 0) void purgeCdnCopies(entries);
+	if (getPurgeDomains().length > 0) await purgeCdnCopies(entries, options.priority ?? 2, options.csam == true);
 };
 
 /**
@@ -185,5 +237,5 @@ const purgeUnservableByIds = async (ids: (number | string)[]): Promise<void> => 
 	}
 };
 
-export type { ServedFile };
-export { CDN_PURGEABLE_TTL, cdnCacheValue, blobUrlVariants, purgeCdnCopies, purgeServedFiles, purgeUnservableByIds };
+export type { ServedFile, PurgeOptions };
+export { CDN_PURGEABLE_TTL, cdnCacheValue, purgedNames, isPurgedForm, blobUrlVariants, purgeCdnCopies, purgeServedFiles, purgeUnservableByIds };

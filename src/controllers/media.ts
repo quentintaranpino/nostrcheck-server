@@ -38,8 +38,8 @@ import { setAuthCookie } from "../lib/frontend.js";
 import { addIpInfraction, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
-import { isCloudflarePurgeReady } from "../lib/security/cloudflare.js";
-import { cdnCacheValue, purgeServedFiles } from "../lib/servecache.js";
+import { isCloudflarePurgeReady } from "../lib/security/cfpurge.js";
+import { cdnCacheValue, isPurgedForm, purgedNames, purgeServedFiles } from "../lib/servecache.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -1030,7 +1030,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	res.setHeader("Content-Length", String(size));
 	if (isLocal) res.setHeader("Accept-Ranges", "bytes");
 	res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-	res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+	res.setHeader("CDN-Cache-Control", cdnCacheControl(req, res));
 	res.setHeader("ETag", `"${fileData[0].hash || hash}"`);
 
 	logger.info(`headMedia - File found successfully: ${hash}`, "|", reqInfo.ip);
@@ -1526,7 +1526,7 @@ const serveBuffer = (req: Request, res: Response, buffer: Buffer, mime: string, 
 		res.setHeader("Expires", "0");
 	} else {
 		res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-		res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+		res.setHeader("CDN-Cache-Control", cdnCacheControl(req, res));
 	}
 
 	res.setHeader("Content-Type", mime);
@@ -1597,8 +1597,10 @@ const THUMBNAIL_FALLBACK_MAX_AGE = 300;
 // a CDN in front (Cloudflare, ...) only for media.cdnCacheSeconds. A file banned
 // or deleted later then drops out of the CDN within that time. Where the Cloudflare
 // integration can purge the zone, bans and deletes purge it, so the edge keeps
-// blobs for 30 days. CDN-Cache-Control (RFC 9213) is read by CDNs only; 0 leaves it to Cache-Control.
-const cdnCacheControl = (req: Request): string => cdnCacheValue(getConfig(req.hostname, ["media", "cdnCacheSeconds"]), isCloudflarePurgeReady(req.hostname));
+// blobs for 30 days, but only under a URL the purge sends (res.locals.cdnPurged, set
+// by getMediabyURL). CDN-Cache-Control (RFC 9213) is read by CDNs only; 0 leaves it to Cache-Control.
+const cdnCacheControl = (req: Request, res: Response): string =>
+	cdnCacheValue(getConfig(req.hostname, ["media", "cdnCacheSeconds"]), res.locals?.cdnPurged == true && isCloudflarePurgeReady(req.hostname));
 
 const serveFile = (req: Request, res: Response, filePath: string, size: number, mime: string, clientIp: string, noCache: boolean = false, statusCode?: number, maxAge?: number) => {
 
@@ -1614,7 +1616,7 @@ const serveFile = (req: Request, res: Response, filePath: string, size: number, 
 		res.setHeader("Cache-Control", `public, max-age=${maxAge}`);
 	} else {
 		res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-		res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+		res.setHeader("CDN-Cache-Control", cdnCacheControl(req, res));
 	}
 
 	res.setHeader("Content-Type", mime);
@@ -1740,6 +1742,10 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 	// Default filetype
 	let fileType : string = "application/octet-stream";
+
+	// The name as asked for: the lookup below swaps in the stored one.
+	const requestedName = req.params.filename;
+	const purgedForm = isPurgedForm(req.hostname, req.path, req.originalUrl);
 
 	// Blossom-style request: no pubkey segment, the filename is a sha256 with an optional extension.
 	const blossomHash = (req.params.filename || "").split(".")[0].toLowerCase();
@@ -1884,6 +1890,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		servedHash = filedata[0].hash || "";
 		localPath = filedata[0].localPath || "";
 
+		// Long edge cache only for a URL a ban or delete purges (lib/servecache.ts).
+		res.locals.cdnPurged = purgedForm && purgedNames(filedata[0], !!req.params.pubkey).includes(requestedName);
+
 		// The value carries what a cached hit needs to answer without the database: the
 		// served hash (ETag), the mime type and the localPath. "0" still means inactive.
 		// Nothing waits for the write.
@@ -1903,6 +1912,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 	}
 	// Values written before the cache carried the path: the bare hash, or "1".
 	if (cachedStatus && /^[a-f0-9]{64}$/.test(cachedStatus)) servedHash = cachedStatus;
+
+	// A hit is keyed by the stored name, so the name asked for is the stored one.
+	if (cachedStatus) res.locals.cdnPurged = purgedForm;
 
 	if (cachedStatus === "0") {
 		logger.debug(`getMediabyURL -  401 File not active - ${req.url}`, "returning not found media file |", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
@@ -2051,7 +2063,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
 		} else {
 			res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-			res.setHeader("CDN-Cache-Control", cdnCacheControl(req));
+			res.setHeader("CDN-Cache-Control", cdnCacheControl(req, res));
 		}
 		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
 		res.status(200);

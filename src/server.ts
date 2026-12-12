@@ -75,6 +75,9 @@ const startServer = async () => {
     // it waits on the Cloudflare API and must not hold the startup.
     const { syncCloudflareList } = await import("./lib/security/cloudflare.js");
     syncCloudflareList();
+    // Cache purge: shared readiness, lease and the queue left by the previous run.
+    const { startCloudflarePurge } = await import("./lib/security/cfpurge.js");
+    startCloudflarePurge();
 
     // Audit notification sweeper. After the database is up, so the first pass
     // can requeue whatever the previous run left pending.
