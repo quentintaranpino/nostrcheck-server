@@ -37,7 +37,10 @@ app.use((req, res, next) => {
 // forever. A miss ends here instead of walking the whole router.
 app.use(assetsRoute, express.static(assetsDir, { immutable: true, maxAge: "1y", index: false }));
 app.use(assetsRoute, (_req, res) => { res.status(404).end(); });
-app.use(express.static('./src/pages/'));
+// Only /static: mounted on the root, every request (blobs, API, NIP-05) first
+// asked the disk for a file of that name under pages/, a trip through the libuv
+// pool that stalls with it. It also handed out the .ejs templates as files.
+app.use('/static', express.static('./src/pages/static'));
 app.use('/static/js/modules/nostr-tools/', express.static('./node_modules/nostr-tools'));
 // Same-site navigations keep the full referrer (the login page uses it to send
 // people back where they were); other sites only get the origin.
