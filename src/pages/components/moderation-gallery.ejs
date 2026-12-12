@@ -17,6 +17,10 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
   </p>
 
   <div class="row g-2 align-items-end">
+    <%# Status is four independent conditions, ANDed. The preset select sets
+        them in one click (the old buckets); touching a condition by hand turns
+        it into "Custom". Option text carries the facet name so each select can
+        stay narrow without its own label. %>
     <div class="col-12 col-md-3 col-lg-2">
       <label for="moderationGallery-status" class="form-label mb-1">Status</label>
       <select id="moderationGallery-status" class="form-select form-select-sm">
@@ -28,9 +32,35 @@ const modTriggerTabId = typeof triggerTabId !== 'undefined' ? triggerTabId : '';
         <option value="inactive">Inactive</option>
         <option value="banned">Banned</option>
         <option value="all">All files</option>
+        <option value="custom" hidden disabled>Custom</option>
       </select>
     </div>
-    <%# Only means something for banned files, so it shows with that bucket.
+    <div class="col-12 col-md-9 col-lg-6">
+      <span class="form-label d-block mb-1" id="moderationGallery-facets-label">Conditions</span>
+      <div class="d-flex flex-wrap gap-1" role="group" aria-labelledby="moderationGallery-facets-label">
+        <select id="moderationGallery-facet-active" class="form-select form-select-sm w-auto flex-fill" aria-label="Active" title="Active">
+          <option value="">Active: any</option>
+          <option value="1">Active</option>
+          <option value="0">Inactive</option>
+        </select>
+        <select id="moderationGallery-facet-checked" class="form-select form-select-sm w-auto flex-fill" aria-label="Reviewed" title="Reviewed (checked)">
+          <option value="">Reviewed: any</option>
+          <option value="1">Reviewed</option>
+          <option value="0">Not reviewed</option>
+        </select>
+        <select id="moderationGallery-facet-nsfw" class="form-select form-select-sm w-auto flex-fill" aria-label="NSFW" title="NSFW">
+          <option value="">NSFW: any</option>
+          <option value="1">NSFW</option>
+          <option value="0">Not NSFW</option>
+        </select>
+        <select id="moderationGallery-facet-banned" class="form-select form-select-sm w-auto flex-fill" aria-label="Banned" title="Banned">
+          <option value="">Banned: any</option>
+          <option value="1">Banned</option>
+          <option value="0">Not banned</option>
+        </select>
+      </div>
+    </div>
+    <%# Only means something for banned files, so it shows with Banned = yes.
         Mirrors banCategories in interfaces/admin.ts, like modal.js does. %>
     <div class="col-12 col-md-3 col-lg-2" id="moderationGallery-category-wrap" hidden>
       <label for="moderationGallery-category" class="form-label mb-1">Ban category</label>
@@ -584,8 +614,23 @@ document.addEventListener('DOMContentLoaded', () => {
     const storeFilters = 'moderationGalleryFilters';
     const storeVideoSpeed = 'moderationGalleryVideoSpeed';
 
+    // The four status conditions, '1' yes / '0' no / '' any, ANDed. The presets
+    // are the old buckets and must stay identical to mediaModerationStatusFacets
+    // in interfaces/admin.ts.
+    const facetKeys = ['active', 'checked', 'nsfw', 'banned'];
+    const statusPresets = {
+        pending:  { active: '1', checked: '0', nsfw: '',  banned: '0' },
+        checked:  { active: '',  checked: '1', nsfw: '',  banned: '' },
+        safe:     { active: '',  checked: '1', nsfw: '0', banned: '' },
+        nsfw:     { active: '',  checked: '',  nsfw: '1', banned: '' },
+        active:   { active: '1', checked: '',  nsfw: '',  banned: '' },
+        inactive: { active: '0', checked: '',  nsfw: '',  banned: '' },
+        banned:   { active: '',  checked: '',  nsfw: '',  banned: '1' },
+        all:      { active: '',  checked: '',  nsfw: '',  banned: '' },
+    };
+
     const state = {
-        status: 'pending',
+        facets: { ...statusPresets.pending },
         // The default lens: the operator's real work is what can be judged by
         // looking. "All types" is one click away and remembered once chosen.
         mimetype: 'visual',
@@ -618,6 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const el = {
         grid: document.getElementById('moderationGallery-grid'),
         status: document.getElementById('moderationGallery-status'),
+        facet: Object.fromEntries(facetKeys.map(key => [key, document.getElementById(`moderationGallery-facet-${key}`)])),
         mimetype: document.getElementById('moderationGallery-mimetype'),
         sort: document.getElementById('moderationGallery-sort'),
         category: document.getElementById('moderationGallery-category'),
@@ -701,23 +747,24 @@ document.addEventListener('DOMContentLoaded', () => {
         return notification !== null && notification.status !== 'sent' && Number(notification.id) > 0;
     };
 
+    // Which preset the current conditions spell, or '' when they are a custom mix.
+    const currentPreset = () => Object.keys(statusPresets).find(name => facetKeys.every(key => statusPresets[name][key] === state.facets[key])) || '';
+
     // A row stops belonging to the current view when the action just taken
     // pushes it out of the status filter. Dropping the tile is the feedback:
     // the queue visibly shrinks as you work through it.
-    // Mirrors mediaModerationWhere on the server, including its two overlaps: a
-    // banned file is no longer pending, and "checked" still holds the nsfw ones
-    // (the badge is what tells them apart).
+    // Mirrors mediaModerationWhere on the server: every condition set must hold.
+    // "checked" still holds the nsfw ones (the badge is what tells them apart).
     const matchesStatus = (row) => {
-        switch (state.status) {
-            case 'pending':  return !isFlagOn(row.checked) && !isFlagOn(row.banned);
-            case 'checked':  return isFlagOn(row.checked);
-            case 'safe':     return isFlagOn(row.checked) && !isNsfw(row);
-            case 'nsfw':     return isNsfw(row);
-            case 'active':   return isFlagOn(row.active);
-            case 'inactive': return !isFlagOn(row.active);
-            case 'banned':   return isFlagOn(row.banned);
-            default:         return true;
-        }
+        const flags = { active: isFlagOn(row.active), checked: isFlagOn(row.checked), nsfw: isNsfw(row), banned: isFlagOn(row.banned) };
+        return facetKeys.every(key => state.facets[key] === '' || flags[key] === (state.facets[key] === '1'));
+    };
+
+    // Request params for the status conditions. All four always travel, any as
+    // '': their presence is what tells the server this is not a legacy status call.
+    const setFacetParams = (params) => {
+        for (const key of facetKeys) params.set(key, state.facets[key]);
+        if (state.facets.banned === '1' && state.category) params.set('category', state.category);
     };
 
     const paintBlurhash = (canvas, hash) => {
@@ -1245,7 +1292,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const processed = state.spent.size;
         const loaded = state.rows.size - processed;
-        const bucket = state.status === 'all' ? 'files' : state.status;
+        const preset = currentPreset();
+        const bucket = preset === 'all' ? 'files' : preset === '' ? 'matching' : preset;
         const parts = [];
 
         if (state.globalPending !== null) {
@@ -1274,7 +1322,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // is the same predicate the server counts. Adjusting it locally is what makes
     // the number visibly go down while working instead of standing still until the
     // next refresh; the next real fetch corrects any drift.
-    const isGlobalPending = (row) => !isFlagOn(row.checked) && !isFlagOn(row.banned);
+    const isGlobalPending = (row) => isFlagOn(row.active) && !isFlagOn(row.checked) && !isFlagOn(row.banned);
 
     const isVisualRow = (row) => {
         const kind = mediaKind(row.mimetype);
@@ -1389,11 +1437,10 @@ document.addEventListener('DOMContentLoaded', () => {
         state.metaAborter = new AbortController();
 
         const params = new URLSearchParams();
-        params.set('status', state.status);
+        setFacetParams(params);
         params.set('limit', '0');
         params.set('count', '1');
         if (state.mimetype) params.set('mimetype', state.mimetype);
-        if (state.status === 'banned' && state.category) params.set('category', state.category);
         if (state.pubkey) params.set('pubkey', state.pubkey);
         if (state.since) params.set('since', state.since);
         if (state.until) params.set('until', state.until);
@@ -1444,13 +1491,12 @@ document.addEventListener('DOMContentLoaded', () => {
         state.aborter = new AbortController();
 
         const params = new URLSearchParams();
-        params.set('status', state.status);
+        setFacetParams(params);
         params.set('limit', String(pageSize));
         if (state.sort !== 'newest') params.set('sort', state.sort);
         if (state.cursor > 0) params.set('cursor', String(state.cursor));
         if (state.cursor > 0 && state.sort === 'largest') params.set('cursorsize', String(state.cursorSize));
         if (state.mimetype) params.set('mimetype', state.mimetype);
-        if (state.status === 'banned' && state.category) params.set('category', state.category);
         if (state.pubkey) params.set('pubkey', state.pubkey);
         if (state.since) params.set('since', state.since);
         if (state.until) params.set('until', state.until);
@@ -2075,14 +2121,28 @@ document.addEventListener('DOMContentLoaded', () => {
     // survive the session, like autoplay and the safety blur already do.
     const persistFilters = () => {
         try {
-            localStorage.setItem(storeFilters, JSON.stringify({ status: state.status, mimetype: state.mimetype, sort: state.sort }));
+            localStorage.setItem(storeFilters, JSON.stringify({ facets: state.facets, mimetype: state.mimetype, sort: state.sort }));
         } catch (e) { /* storage blocked */ }
     };
 
-    const syncCategory = () => {
-        if (el.categoryWrap) el.categoryWrap.hidden = state.status !== 'banned';
+    // Puts state.facets on screen: the four selects, the preset that matches
+    // (or Custom) and the ban category, which only applies to banned files.
+    const syncStatusControls = () => {
+        for (const key of facetKeys) if (el.facet[key]) el.facet[key].value = state.facets[key];
+        el.status.value = currentPreset() || 'custom';
+        if (el.categoryWrap) el.categoryWrap.hidden = state.facets.banned !== '1';
     };
-    syncCategory();
+    syncStatusControls();
+
+    // The type lens survives a status change: whoever is triaging images keeps
+    // triaging images. The facets refresh will drop an exact type that doesn't
+    // exist in the new selection.
+    const applyStatusChange = () => {
+        syncStatusControls();
+        persistFilters();
+        resetGrid(true);
+        loadPage();
+    };
 
     el.category?.addEventListener('change', () => {
         state.category = el.category.value;
@@ -2091,15 +2151,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     el.status.addEventListener('change', () => {
-        state.status = el.status.value;
-        syncCategory();
-        // The type lens survives the bucket change: whoever is triaging images
-        // keeps triaging images. The facets refresh will drop an exact type that
-        // doesn't exist in the new bucket.
-        persistFilters();
-        resetGrid(true);
-        loadPage();
+        if (!Object.hasOwn(statusPresets, el.status.value)) return;
+        state.facets = { ...statusPresets[el.status.value] };
+        applyStatusChange();
     });
+
+    for (const key of facetKeys) {
+        el.facet[key]?.addEventListener('change', () => {
+            const value = el.facet[key].value;
+            state.facets[key] = value === '1' || value === '0' ? value : '';
+            applyStatusChange();
+        });
+    }
 
     el.mimetype.addEventListener('change', () => {
         state.mimetype = el.mimetype.value;
@@ -2340,11 +2403,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (filtersPref !== null) {
             try {
                 const stored = JSON.parse(filtersPref);
-                if (typeof stored.status === 'string' && el.status.querySelector(`option[value="${CSS.escape(stored.status)}"]`)) {
-                    state.status = stored.status;
-                    el.status.value = stored.status;
-                    syncCategory();
+                // Current shape stores the conditions; older entries a bucket
+                // name, which is migrated to its preset.
+                if (stored.facets && typeof stored.facets === 'object') {
+                    for (const key of facetKeys) {
+                        const value = stored.facets[key];
+                        state.facets[key] = value === '1' || value === '0' ? value : '';
+                    }
+                } else if (typeof stored.status === 'string' && Object.hasOwn(statusPresets, stored.status)) {
+                    state.facets = { ...statusPresets[stored.status] };
                 }
+                syncStatusControls();
                 if (typeof stored.sort === 'string' && el.sort.querySelector(`option[value="${CSS.escape(stored.sort)}"]`)) {
                     state.sort = stored.sort;
                     el.sort.value = stored.sort;

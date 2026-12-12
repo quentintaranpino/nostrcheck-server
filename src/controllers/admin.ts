@@ -9,10 +9,10 @@ import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
 import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
 import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
-import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationStatus, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
+import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
-import { dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk } from "../lib/admin.js";
+import { dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
@@ -1524,9 +1524,14 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
     setAuthCookie(res, eventHeader.authkey);
 
-    // Status. Unknown buckets fall back to the pending queue, which is the default view.
-    const requestedStatus = typeof req.query.status === "string" ? req.query.status : "";
-    const status = mediaModerationStatus.includes(requestedStatus) ? requestedStatus : "pending";
+    // Facets (active, checked, nsfw, banned: 1 | 0 | any). Old clients still send
+    // status=<bucket>, which maps to its facets; unknown buckets fall back to the
+    // pending queue, the default view. A malformed facet is an error, not "any".
+    const conditions = parseMediaModerationFacets(req.query as Record<string, unknown>);
+    if (conditions === null) {
+        logger.warn(`getMediaModerationData - Invalid facet filter`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid filter, active/checked/nsfw/banned must be 1, 0 or any"});
+    }
 
     // Mimetype. An exact type, a "image/*" style group, or "visual" (the
     // gallery's image-or-video lens, resolved in mediaModerationWhere).
@@ -1570,9 +1575,10 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
         logger.warn(`getMediaModerationData - Invalid category filter: ${requestedCategory}`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid category filter"});
     }
-    const category = requestedCategory;
+    // Only meaningful for banned files; dropped otherwise so it can't empty a "not banned" view.
+    const category = conditions.banned == "1" ? requestedCategory : "";
 
-    const filters : mediaModerationFilters = {status, mimetype, pubkey, since, until, category};
+    const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category};
     const cursor = Number(req.query.cursor) || 0;
     const limitRaw = Number(req.query.limit);
     // limit=0 is the metadata call: facets and count without touching a page.
@@ -1613,7 +1619,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const total = req.query.count === "1" ? await dbCountMediaModeration(filters) : -1;
     const facets = req.query.facets === "1" ? await dbSelectMediaModerationFacets(filters) : undefined;
 
-    logger.info(`getMediaModerationData - Data retrieved succesfully, status: ${status} | rows: ${data.rows.length} | total: ${total}`, "|", reqInfo.ip);
+    logger.info(`getMediaModerationData - Data retrieved succesfully, facets: ${mediaModerationFacetTag(conditions)} | rows: ${data.rows.length} | total: ${total}`, "|", reqInfo.ip);
     return res.status(200).send({
         status: "success",
         message: "Moderation data retrieved succesfully",

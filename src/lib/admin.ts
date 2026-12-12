@@ -1,4 +1,4 @@
-import { mediaModerationFilters, mediaModerationSelectFields, ModuleDataTables, moduleDataSelectFields, moduleDataWhereFields } from "../interfaces/admin.js";
+import { mediaModerationFacetKeys, mediaModerationFacets, mediaModerationFilters, mediaModerationSelectFields, mediaModerationStatus, mediaModerationStatusFacets, ModuleDataTables, moduleDataSelectFields, moduleDataWhereFields } from "../interfaces/admin.js";
 import { dbMultiSelect, dbSelect, dbSimpleSelect } from "./database/core.js";
 import { logger } from "./logger.js";
 import { initRedis } from "./redis/client.js";
@@ -336,13 +336,57 @@ async function dbSelectModuleData(module:string, offset:number, limit:number, or
 // to keep banned files out of the pending one.
 const mediaBannedExists = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1')";
 
+// Hardcoded SQL for each facet value. The request only ever picks a key here,
+// nothing it sends is written into the query.
+// checked = 1 includes the nsfw files on purpose: flagging is a review decision.
+// A ban does not write checked = 1 (that would falsify "reviewed" for every other
+// consumer of the column), so "pending" excludes banned files explicitly instead.
+const mediaModerationFacetClauses: { [facet: string]: { [value: string]: string } } = {
+	active:  { "1": "mediafiles.active = 1",  "0": "mediafiles.active <> 1" },
+	checked: { "1": "mediafiles.checked = 1", "0": "mediafiles.checked <> 1" },
+	nsfw:    { "1": "mediafiles.nsfw = 1",    "0": "mediafiles.nsfw <> 1" },
+	banned:  { "1": mediaBannedExists,        "0": "NOT " + mediaBannedExists },
+};
+
+/**
+ * Reads the gallery's facets from a request query. The four facet params win
+ * when any of them is present (absent ones mean any); otherwise the legacy
+ * status bucket is mapped to its facets, and no status at all is the pending
+ * queue.
+ *
+ * @param query - The request query.
+ * @returns The facets, or null when a facet param holds anything but 1, 0, "" or "any".
+ */
+const parseMediaModerationFacets = (query: Record<string, unknown>): mediaModerationFacets | null => {
+
+	const hasFacet = mediaModerationFacetKeys.some(key => query[key] !== undefined);
+	if (!hasFacet) {
+		const status = typeof query.status === "string" && mediaModerationStatus.includes(query.status) ? query.status : "pending";
+		return { ...mediaModerationStatusFacets[status] };
+	}
+
+	const facets: mediaModerationFacets = { active: "", checked: "", nsfw: "", banned: "" };
+	for (const key of mediaModerationFacetKeys) {
+		const value = query[key];
+		if (value === undefined || value === "" || value === "any") continue;
+		if (value !== "1" && value !== "0") return null;
+		facets[key] = value;
+	}
+	return facets;
+};
+
+// Compact tag of the facets for cache keys and logs: a1c0n*b0 = active, not
+// reviewed, any nsfw, not banned.
+const mediaModerationFacetTag = (facets: mediaModerationFacets): string =>
+	`a${facets.active || "*"}c${facets.checked || "*"}n${facets.nsfw || "*"}b${facets.banned || "*"}`;
+
 /**
  * Builds the WHERE clause for the moderation gallery.
  * Every value the operator can type (mimetype, pubkey) travels as a bound
- * parameter, the status only ever picks a hardcoded clause. dbSelectModuleData
+ * parameter, the facets only ever pick hardcoded clauses. dbSelectModuleData
  * concatenates its filters into the SQL and we don't want to widen that.
  *
- * @param filters - status bucket, mimetype ("image/webp" or "image/*") and pubkey.
+ * @param filters - facets (ANDed), mimetype ("image/webp" or "image/*"), pubkey, dates and ban category.
  * @returns The clause and its bound parameters.
  */
 const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string; params: (string | number)[] } => {
@@ -350,47 +394,9 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 	const clauses: string[] = [];
 	const params: (string | number)[] = [];
 
-	switch (filters.status) {
-		case "pending":
-			// A ban is a decision already taken, so it leaves the queue. Done
-			// here rather than by forcing checked = 1 on ban: checked means "the
-			// classifier or the operator reviewed this" and writing it from the
-			// ban path would falsify that for every other consumer of the column.
-			// Inactive files aren't served to anyone: they wait in the "inactive" bucket,
-			// not here, or 70k quarantined and deleted uploads buried the real queue.
-			clauses.push("mediafiles.checked <> 1 AND mediafiles.active = 1 AND NOT " + mediaBannedExists);
-			break;
-		case "checked":
-			// Deliberately every reviewed file, nsfw ones included. "checked" is
-			// the column and it means reviewed, nothing more; splitting it here
-			// would make this view disagree with the hosted files table and hide
-			// files from the very list the reviewer uses to audit their own work.
-			// The nsfw bucket below is the way to look at that subset, and the
-			// gallery badges each tile so the two never look alike.
-			clauses.push("mediafiles.checked = 1");
-			break;
-		case "safe":
-			// The other half of "checked": reviewed and kept public. This is the
-			// bucket to sweep for false safes, files marked reviewed that should
-			// have been flagged nsfw.
-			clauses.push("mediafiles.checked = 1 AND mediafiles.nsfw <> 1");
-			break;
-		case "nsfw":
-			// Its own flag now, so the uploader's visibility switch no longer
-			// leaks into this bucket.
-			clauses.push("mediafiles.nsfw = 1");
-			break;
-		case "active":
-			clauses.push("mediafiles.active = 1");
-			break;
-		case "inactive":
-			clauses.push("mediafiles.active <> 1");
-			break;
-		case "banned":
-			clauses.push(mediaBannedExists);
-			break;
-		default:
-			break;
+	for (const key of mediaModerationFacetKeys) {
+		const clause = mediaModerationFacetClauses[key][filters[key]];
+		if (clause) clauses.push(clause);
 	}
 
 	if (filters.mimetype != "") {
@@ -413,7 +419,9 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 		params.push(filters.pubkey);
 	}
 
-	if (filters.category) {
+	// A category only narrows banned files; anywhere else it would silently turn
+	// "not banned" into "nothing".
+	if (filters.category && filters.banned == "1") {
 		clauses.push("EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' AND banned.category = ?)");
 		params.push(filters.category);
 	}
@@ -466,7 +474,7 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
  */
 const dbCountPendingOverview = async (): Promise<{ total: number; visual: number }> => {
 
-	const { clause, params } = mediaModerationWhere({ status: "pending", mimetype: "", pubkey: "", since: "", until: "" });
+	const { clause, params } = mediaModerationWhere({ ...mediaModerationStatusFacets.pending, mimetype: "", pubkey: "", since: "", until: "" });
 	const visualClause = `${clause} AND (mediafiles.mimetype LIKE 'image/%' OR mediafiles.mimetype LIKE 'video/%')`;
 
 	const readCount = async (cacheKey: string, whereClause: string): Promise<number> => {
@@ -501,7 +509,7 @@ const dbCountPendingOverview = async (): Promise<{ total: number; visual: number
  * were never looked at. Sorted by id only (never by a user supplied column)
  * and capped at 200 rows per call.
  *
- * @param filters - status bucket, mimetype and pubkey.
+ * @param filters - facets, mimetype and pubkey.
  * @param cursor - Last id of the previous page, 0 for the first page.
  * @param limit - Rows to return (1-200).
  * @param order - "ASC" or "DESC", anything else falls back to "DESC".
@@ -543,7 +551,7 @@ const dbSelectMediaModerationData = async (filters: mediaModerationFilters, curs
 									false,
 									`LIMIT ${safeLimit}`);
 
-	logger.debug(`dbSelectMediaModerationData - status: ${filters.status} | mimetype: ${filters.mimetype} | pubkey: ${filters.pubkey} | cursor: ${safeCursor} | rows: ${rows.length}`);
+	logger.debug(`dbSelectMediaModerationData - facets: ${mediaModerationFacetTag(filters)} | mimetype: ${filters.mimetype} | pubkey: ${filters.pubkey} | cursor: ${safeCursor} | rows: ${rows.length}`);
 
 	return { rows: rows || [] };
 };
@@ -553,7 +561,7 @@ const dbSelectMediaModerationData = async (filters: mediaModerationFilters, curs
  * the gallery can ask for it asynchronously: the pending predicate is an
  * inequality plus a NOT EXISTS, a full scan the first paint must never wait on.
  *
- * @param filters - status bucket, mimetype and pubkey.
+ * @param filters - facets, mimetype and pubkey.
  * @returns Matching rows.
  */
 const dbCountMediaModeration = async (filters: mediaModerationFilters): Promise<number> => {
@@ -564,20 +572,20 @@ const dbCountMediaModeration = async (filters: mediaModerationFilters): Promise<
 };
 
 /**
- * Counts files per mimetype and per uploader inside a status bucket, so the
+ * Counts files per mimetype and per uploader inside the current facets, so the
  * gallery toolbar can offer real options instead of a blank text field. The
  * uploader list is what makes the backlog tractable: a couple of pubkeys
  * usually hold most of it.
  *
- * @param filters - status bucket (mimetype and pubkey are ignored on purpose).
+ * @param filters - facets (mimetype and pubkey are ignored on purpose).
  * @returns Mimetypes and uploaders with their counts, most files first.
  */
 const dbSelectMediaModerationFacets = async (filters: mediaModerationFilters): Promise<{ mimetypes: Record<string, unknown>[]; pubkeys: Record<string, unknown>[]; pending: { total: number; visual: number } }> => {
 
 	// Two GROUP BY scans over the whole bucket. Memoised like the counts: the
 	// figures move slower than the operator, and a stale-by-45s toolbar beats
-	// paying both scans on every status flip.
-	const cacheKey = `admincount:v1:facets:${filters.status}`;
+	// paying both scans on every status flip. v2: keyed by facets, not bucket.
+	const cacheKey = `admincount:v2:facets:${mediaModerationFacetTag(filters)}`;
 	const cached = await countCacheGet(cacheKey);
 	if (cached !== null) {
 		try {
@@ -587,7 +595,7 @@ const dbSelectMediaModerationFacets = async (filters: mediaModerationFilters): P
 		}
 	}
 
-	const { clause, params } = mediaModerationWhere({ status: filters.status, mimetype: "", pubkey: "", since: "", until: "" });
+	const { clause, params } = mediaModerationWhere({ active: filters.active, checked: filters.checked, nsfw: filters.nsfw, banned: filters.banned, mimetype: "", pubkey: "", since: "", until: "" });
 
 	const mimetypes = await dbMultiSelect(["mediafiles.mimetype", "COUNT(*) as 'count'"],
 										"mediafiles",
@@ -685,4 +693,4 @@ const dbSelectNotificationStatusBulk = async (origintable: string, ids: number[]
 	return result;
 };
 
-export { dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk };
+export { dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };

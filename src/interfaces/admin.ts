@@ -125,6 +125,33 @@ const banCategoryNames: string[] = banCategories.map(category => category.name);
 // audit for false safes.
 const mediaModerationStatus = ["pending", "checked", "safe", "nsfw", "active", "inactive", "banned", "all"];
 
+// The gallery filters on four independent conditions, ANDed. Each is "1" (yes),
+// "0" (no) or "" (any). The old status buckets are just named combinations of
+// them, kept so old clients and stored filters keep working.
+type mediaModerationFacet = "" | "0" | "1";
+
+interface mediaModerationFacets {
+    active: mediaModerationFacet;   // active = 1 / active <> 1
+    checked: mediaModerationFacet;  // reviewed: checked = 1 / checked <> 1
+    nsfw: mediaModerationFacet;     // nsfw = 1 / nsfw <> 1
+    banned: mediaModerationFacet;   // active row in banned / none
+}
+
+const mediaModerationFacetKeys: (keyof mediaModerationFacets)[] = ["active", "checked", "nsfw", "banned"];
+
+const mediaModerationStatusFacets: { [status: string]: mediaModerationFacets } = {
+    // Inactive and banned files leave the queue: nobody is served them, so they
+    // would only bury the real work.
+    pending:  { active: "1", checked: "0", nsfw: "",  banned: "0" },
+    checked:  { active: "",  checked: "1", nsfw: "",  banned: "" },
+    safe:     { active: "",  checked: "1", nsfw: "0", banned: "" },
+    nsfw:     { active: "",  checked: "",  nsfw: "1", banned: "" },
+    active:   { active: "1", checked: "",  nsfw: "",  banned: "" },
+    inactive: { active: "0", checked: "",  nsfw: "",  banned: "" },
+    banned:   { active: "",  checked: "",  nsfw: "",  banned: "1" },
+    all:      { active: "",  checked: "",  nsfw: "",  banned: "" },
+};
+
 // Fields the "nsfw" action writes, and the value each one takes. The flag never
 // travels alone: marking also sets checked = 1 because deciding a file is nsfw
 // *is* reviewing it, and unmarking leaves checked where it was. visibility is
@@ -135,8 +162,7 @@ const mediaModerationNsfwFields: { [key: string]: { nsfw: number; checked: numbe
     "0": { nsfw: 0, checked: 1 },
 };
 
-interface mediaModerationFilters {
-    status: string;
+interface mediaModerationFilters extends mediaModerationFacets {
     mimetype: string;
     pubkey: string;
     since: string;   // "YYYY-MM-DD" or "" (inclusive, from midnight)
@@ -488,6 +514,10 @@ export { allowedTableNames,
          banCategoryNames,
          mediaModerationSelectFields,
          mediaModerationStatus,
+         mediaModerationStatusFacets,
+         mediaModerationFacetKeys,
+         mediaModerationFacet,
+         mediaModerationFacets,
          mediaModerationNsfwFields,
          mediaModerationFilters,
          notificationStatusRow };
