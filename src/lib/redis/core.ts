@@ -136,6 +136,21 @@ class RedisService {
     }
   }
 
+  // Many keys, same value and TTL, in one round trip per chunk (a reload of
+  // thousands of keys one SET at a time is thousands of round trips).
+  public async setMany(keys: string[], value: string, options: { EX?: number } = {}): Promise<boolean> {
+    try {
+      for (let i = 0; i < keys.length; i += 1000) {
+        const multi = this.client.multi();
+        for (const key of keys.slice(i, i + 1000)) multi.set(this.withPrefix(key), value, options);
+        await multi.exec();
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   public async setNX(key: string, value: string, expireSeconds: number): Promise<boolean> {
     try {
       const result = await this.client.set(this.withPrefix(key), value, { EX: expireSeconds, NX: true });

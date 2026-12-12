@@ -1737,10 +1737,12 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // banEntity / unbanEntity record their own audit event, so the only thing
         // needed here is the attribution: without actor and source the ban would
         // land in the log as "system".
+        // Serve cache of the whole batch dropped in one pass at the end.
+        const purgeLater : string[] = [];
         for (const id of ids) {
             const result = String(value) === "1"
-                            ? await banEntity(id, table, req.body.reason || "", eventHeader.pubkey, "admin", batchCategory)
-                            : await unbanEntity(id, table, eventHeader.pubkey, "admin");
+                            ? await banEntity(id, table, req.body.reason || "", eventHeader.pubkey, "admin", batchCategory, purgeLater)
+                            : await unbanEntity(id, table, eventHeader.pubkey, "admin", purgeLater);
             if (result.status === "error") {
                 logger.warn(`bulkModerateRecords - Failed to ban record ${id}: ${result.message}`, "|", reqInfo.ip);
                 failed.push(id);
@@ -1753,6 +1755,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             }
             processed++;
         }
+        if (purgeLater.length > 0) await redisCore.delByFilenames([...new Set(purgeLater)]);
 
     } else if (field === "nsfw") {
 
