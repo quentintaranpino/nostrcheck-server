@@ -39,7 +39,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             break;
     
         case "mediafiles":
-            whereFields.push("original_hash");
+            whereFields.push("original_hash", "id", "filename");
             keyField = "original_hash";
             break;
     
@@ -74,6 +74,10 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
     if (result.length == 0) {
         return { status: "error", message: "Record not found" };
     }
+
+    // Files from before hashing (2023) have no original_hash: `original_hash = NULL`
+    // matches nothing, so they are banned by their own row.
+    if (originTable == "mediafiles" && !result[0].original_hash) keyField = "id";
 
     // Find all records with the same keyField value
     const resultRecords = await dbMultiSelect(["id"], originTable, `${keyField} = ?`, [result[0][keyField]], false);
@@ -121,13 +125,17 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "mediafiles": {
-                    const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
-                    await redisCore.set(redisKeyHash, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    if (result[0].original_hash) {
+                        const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
+                        await redisCore.set(redisKeyHash, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    }
 
                     // getMediabyURL caches a per-file "servable" flag under `<filename>-<pubkey>`
                     // (plus host-prefixed variants), and a cache hit short-circuits this very ban
                     // check. Drop those keys or the file keeps being served until they expire.
-                    const bannedFiles = await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false);
+                    const bannedFiles = result[0].original_hash
+                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        : [{ filename: result[0].filename }];
                     for (const bannedFile of bannedFiles) {
                         if (bannedFile.filename) await redisCore.delByPattern(`*${bannedFile.filename}*`);
                     }
@@ -157,11 +165,12 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "mediafiles": {
-                    const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
-                    await redisCore.del(redisKeyHash);
+                    if (result[0].original_hash) await redisCore.del(`banned:${originTable}:${result[0].original_hash}`);
 
                     // Same cache as in the ban branch: clear it so the file is servable again at once.
-                    const unbannedFiles = await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false);
+                    const unbannedFiles = result[0].original_hash
+                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        : [{ filename: result[0].filename }];
                     for (const unbannedFile of unbannedFiles) {
                         if (unbannedFile.filename) await redisCore.delByPattern(`*${unbannedFile.filename}*`);
                     }
@@ -405,7 +414,8 @@ const loadBannedEntities = async (): Promise<void> => {
             }
             case "mediafiles": {
                 const mediaResult = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [entity.originid], true);
-                if (mediaResult.length > 0) {
+                // A pre-hash row would write `banned:mediafiles:null`, matching any lookup with a null hash.
+                if (mediaResult.length > 0 && mediaResult[0].original_hash) {
                     const redisKeyHash = `banned:mediafiles:${mediaResult[0].original_hash}`;
                     await redisCore.set(redisKeyHash, JSON.stringify("1"), { EX: BAN_KEY_TTL });
                 }
