@@ -752,11 +752,27 @@ server {
     proxy_set_header X-Forwarded-For \$remote_addr;
     proxy_set_header CF-Connecting-IP "";
     proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection \$nostrcheck_connection;
     proxy_read_timeout 300s;
     proxy_send_timeout 300s;
 
     location /static {
         proxy_pass http://127.0.0.1:${port}/static;
+    }
+
+    # Some clients list wss://cdn.${host} as a relay: a WebSocket upgrade on the
+    # root goes to the relay, anything else on the root is media as before.
+    location = / {
+        if (\$http_upgrade ~* "websocket") {
+            rewrite ^ /api/v2/relay/ break;
+        }
+        # NIP-11 document of that relay.
+        if (\$http_accept ~* "application/nostr.json") {
+            rewrite ^ /api/v2/relay/ break;
+        }
+        rewrite ^ /api/v2/media/ break;
+        proxy_pass http://127.0.0.1:${port};
     }
 
     location / {

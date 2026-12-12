@@ -267,7 +267,9 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
 const getRelayServiceUrls = (domain: string): string[] => {
   const hosts = new Set([String(getConfig(domain, ["server", "host"]) || ""), domain].filter(host => host !== ""));
   const urls = [String(getConfig(domain, ["relay", "url"]) || "")];
-  for (const host of hosts) urls.push(host, `relay.${host}`, `${host}/relay`, `${host}/api/v2/relay`);
+  // cdn.<host> too: some clients list the media host as a relay, and nginx passes its
+  // root WebSocket upgrades here.
+  for (const host of hosts) urls.push(host, `relay.${host}`, `cdn.${host}`, `${host}/relay`, `${host}/api/v2/relay`);
   return urls;
 };
 
