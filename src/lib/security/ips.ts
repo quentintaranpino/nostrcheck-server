@@ -46,13 +46,15 @@ const logNewIp = async      (ip: string):
     const now = Date.now();
     const redisKey = `ips:${ip}`;
     const redisWindowKey = `ips:window:${ip}`;
-    const reqcount = await redisCore.slidingWindowIncrement(redisWindowKey, now, 60000, 70);
-    const redisData = await redisCore.hashGetAll(redisKey);
+    // Window, hash and oldest entry in one round trip: this runs on every request.
+    const window = await redisCore.slidingWindowIncrementWithHash(redisWindowKey, now, 60000, 70, redisKey);
+    const reqcount = window.count;
+    const redisData = window.hash;
 
     let firstseenValue: string;
     let oldestTimestamp: number | null = null;
     if (!redisData || !redisData.firstseen) {
-        oldestTimestamp = await redisCore.slidingWindowOldest(redisWindowKey);
+        oldestTimestamp = window.oldest;
         firstseenValue = (oldestTimestamp ?? now).toString();
     } else {
         firstseenValue = redisData.firstseen; 
@@ -107,10 +109,11 @@ const logNewIp = async      (ip: string):
         };
     
     } else {
-        await redisCore.hashSet(redisKey, { 
-            firstseen: firstseenValue, 
-            lastseen: now.toString(), 
-            reqcount: reqcount.toString() 
+        // Bookkeeping the answer doesn't depend on: the request doesn't wait for it.
+        redisCore.hashSet(redisKey, {
+            firstseen: firstseenValue,
+            lastseen: now.toString(),
+            reqcount: reqcount.toString()
         }, 60);
         queueIpUpdate(redisData.dbid, Number(redisData.lastseen), now, 1);
   

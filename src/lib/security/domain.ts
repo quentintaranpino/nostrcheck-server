@@ -33,10 +33,28 @@ const loadAllDomains = async (): Promise<void> => {
   }
 };
 
+// Answers kept in the process for a while. The lookup below is up to four Redis
+// round trips and runs on every request (isIpAllowed), for a list that only
+// changes when an admin edits the domains. Hosts come from the client: bounded.
+const DOMAIN_MEMO_MS = 30000;
+const DOMAIN_MEMO_MAX = 2000;
+const domainMemo = new Map<string, { id: number | null, at: number }>();
+
 const getDomainId = async (domain: string): Promise<number | null> => {
   if (!domain) return null;
 
   const host = domain.split(":")[0].replace(/\.$/, "").toLowerCase();
+
+  const known = domainMemo.get(host);
+  if (known && Date.now() - known.at < DOMAIN_MEMO_MS) return known.id;
+
+  const id = await lookupDomainId(host);
+  if (domainMemo.size >= DOMAIN_MEMO_MAX) domainMemo.clear();
+  domainMemo.set(host, { id, at: Date.now() });
+  return id;
+};
+
+const lookupDomainId = async (host: string): Promise<number | null> => {
 
   if (await redisCore.get("domains:cache") === null) {
     await loadAllDomains();
