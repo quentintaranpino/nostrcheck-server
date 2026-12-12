@@ -884,7 +884,14 @@ const getMedia = async (req: Request, res: Response, version:string) => {
 	// Get media by URL
 	if (req.params.param2 || (req.params.param1 && req.params.param1.length >= 11)) {
 		req.params.filename = req.params.param2 ?? req.params.param1;
-		if (req.params.param2) req.params.pubkey = req.params.param1; 
+		if (req.params.param2) req.params.pubkey = req.params.param1;
+		// The root route (/<sha256>.ext) captures the hash without its extension, and the
+		// serve cache is keyed by the stored name: it never matched there. Same name as
+		// /api/vN/media/<sha256>.ext gets. The lookup is by hash either way.
+		const lastSegment = req.path.split("/").pop() || "";
+		if (!req.params.param2 && /^[a-fA-F0-9]{64}$/.test(req.params.filename) && lastSegment.length <= 70 && lastSegment.startsWith(req.params.filename + ".") && /^[a-fA-F0-9]{64}(\.[a-zA-Z0-9_]+)+$/.test(lastSegment)) {
+			req.params.filename = lastSegment;
+		}
 		return getMediabyURL(req, res);
 	}
 
