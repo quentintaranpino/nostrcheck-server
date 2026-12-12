@@ -20,6 +20,36 @@ const registerGauge = (name: string, read: () => number): void => {
 	gauges.set(name, read);
 };
 
+// A gauge read every second that reports its peak since the last line: for
+// values that spike between two lines (a full libuv pool lasts seconds).
+const PEAK_EVERY = 1000;
+
+const registerPeakGauge = (name: string, read: () => number): void => {
+	let peak = 0;
+	setInterval(() => {
+		try { peak = Math.max(peak, read()); } catch { /* keeps the last peak */ }
+	}, PEAK_EVERY).unref();
+	registerGauge(name, () => {
+		const value = peak;
+		peak = 0;
+		return value;
+	});
+};
+
+// Requests that hold or wait for a libuv pool thread right now: fs calls and
+// dns.lookup. Above the pool size (pool.size) the rest are queued, and every
+// file read waits behind them. Node doesn't list crypto, zlib or sharp work:
+// sharp reports its own (sharp.queue, sharp.active).
+const POOL_REQUEST = /^FSReq|^GetAddrInfoReqWrap$|^GetNameInfoReqWrap$/;
+
+const poolRequests = (): number => {
+	let count = 0;
+	for (const type of process.getActiveResourcesInfo()) {
+		if (POOL_REQUEST.test(type)) count++;
+	}
+	return count;
+};
+
 const mb = (bytes: number): string => `${Math.round(bytes / 1048576)}MB`;
 
 const loopDelay = monitorEventLoopDelay({ resolution: 20 });
@@ -41,6 +71,8 @@ const startDiagnostics = (): void => {
 	if (every == 0) return;
 
 	loopDelay.enable();
+	registerPeakGauge("pool.requests", poolRequests);
+	registerGauge("pool.size", () => Number(process.env.UV_THREADPOOL_SIZE) || 4);
 	const boot = setInterval(logMemoryStats, 30000);
 	boot.unref();
 	setTimeout(() => {
@@ -118,4 +150,4 @@ const startHangWatch = (describeOpen: (olderThan: number) => string): void => {
 	}, 15000).unref();
 };
 
-export { registerGauge, startDiagnostics, logMemoryStats, startStallWatch, startProbe, startHangWatch };
+export { registerGauge, registerPeakGauge, startDiagnostics, logMemoryStats, startStallWatch, startProbe, startHangWatch };

@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { getConfig } from "../config/core.js";
 import sharp from "sharp";
 import { createSlots } from "../utils.js";
-import { registerGauge } from "../diagnostics.js";
+import { registerGauge, registerPeakGauge } from "../diagnostics.js";
 
 const createLocalFolder = async (path: string) : Promise<boolean> => {
     try {
@@ -188,6 +188,9 @@ const deleteLocalThumbnails = async (filePath: string) : Promise<void> => {
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("thumbs.jobs", () => thumbnailJobs.size);
 registerGauge("thumbs.failures", () => thumbnailFailures.size);
+// sharp jobs share the libuv pool with every file read: waiting for a thread, and running.
+registerPeakGauge("sharp.queue", () => sharp.counters().queue);
+registerPeakGauge("sharp.active", () => sharp.counters().process);
 
 export { 
     createLocalFolder, 
