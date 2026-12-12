@@ -38,6 +38,8 @@ import { setAuthCookie } from "../lib/frontend.js";
 import { addIpInfraction, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
+import { isCloudflarePurgeReady } from "../lib/security/cloudflare.js";
+import { cdnCacheValue, purgeServedFiles } from "../lib/servecache.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -1593,13 +1595,10 @@ const THUMBNAIL_FALLBACK_MAX_AGE = 300;
 
 // Browsers keep a blob for a year (the URL is its hash, it never changes), but
 // a CDN in front (Cloudflare, ...) only for media.cdnCacheSeconds. A file banned
-// or deleted later then drops out of the CDN within that time, with no purge API.
-// CDN-Cache-Control (RFC 9213) is read by CDNs only; 0 leaves it to Cache-Control.
-const cdnCacheControl = (req: Request): string => {
-	const seconds = Number(getConfig(req.hostname, ["media", "cdnCacheSeconds"]));
-	const ttl = Number.isFinite(seconds) && seconds >= 0 ? Math.floor(seconds) : 3600;
-	return ttl == 0 ? "public, max-age=31536000, immutable" : `public, max-age=${ttl}`;
-};
+// or deleted later then drops out of the CDN within that time. Where the Cloudflare
+// integration can purge the zone, bans and deletes purge it, so the edge keeps
+// blobs for 30 days. CDN-Cache-Control (RFC 9213) is read by CDNs only; 0 leaves it to Cache-Control.
+const cdnCacheControl = (req: Request): string => cdnCacheValue(getConfig(req.hostname, ["media", "cdnCacheSeconds"]), isCloudflarePurgeReady(req.hostname));
 
 const serveFile = (req: Request, res: Response, filePath: string, size: number, mime: string, clientIp: string, noCache: boolean = false, statusCode?: number, maxAge?: number) => {
 
@@ -2233,7 +2232,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	// only for an all-digits id, for the same reason.
 	const idHash = req.params.id.split(".")[0].toLowerCase();
 	const byId = eventHeader.kind != BUDKinds.BUD11_auth && /^\d+$/.test(req.params.id);
-	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash"],
+	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash", "mimetype"],
 												"mediafiles",
 												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
 												byId ? [eventHeader.pubkey, idHash, idHash, req.params.id, req.params.id, idHash] : [eventHeader.pubkey, idHash, idHash, req.params.id, idHash],
@@ -2305,6 +2304,10 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 		res.setHeader("X-Reason", "Mediafile not found on database");
 		return res.status(404).send(result);
 	}
+
+	// The row is gone, so it goes as it was read. Other uploaders of the same blob keep
+	// it servable; their URLs only miss the edge once. The Redis scan doesn't hold the answer.
+	void purgeServedFiles([{ filename: filename, hash: selectedFile[0].hash, original_hash: selectedFile[0].original_hash, pubkey: eventHeader.pubkey, mimetype: selectedFile[0].mimetype }]);
 
 	// The mediafiles row is gone, so this entry is the only trace left of the
 	// file. It carries the filename and both hashes for that reason.

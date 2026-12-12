@@ -29,6 +29,7 @@ import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
+import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
 import { getConfig, getTenants, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
@@ -41,6 +42,9 @@ import { getLatestRelease, compareVersions } from "../lib/updater.js";
 import { AuditEvent } from "../interfaces/audit.js";
 
 const redisCore = await initRedis(0, false);
+
+// mediafiles columns that decide whether a file is served (getServeState).
+const servingFields = ["active", "held", "checked"];
 
 let hits = 0;
 /**
@@ -298,6 +302,9 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
         if (redisTableIndex && req.body.field === redisTableIndex) {
             await redisCore.set(`${table}:${req.body.value}`, req.body.id.toString());
         }
+
+        // Switched off or back to review: out of the serve cache and the CDN.
+        if (table === "mediafiles" && servingFields.includes(req.body.field)) void purgeUnservableByIds([req.body.id]);
 
         // If we are updating ips table, we need to update the Redis cache
         if (table === "ips") {
@@ -573,7 +580,11 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     const deleteSnapshot = await readModerationSnapshot(table, recordKeyFields[table] || [], [Number(req.body.id)]);
 
     // Special case for mediafiles table
+    let deletedFile : ServedFile | null = null;
     if (table == "mediafiles") {
+        // Read now: once the row is gone its URLs can't be worked out for the purge.
+        const servedRow = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "id = ?", [req.body.id]);
+        if (servedRow.length > 0) deletedFile = servedRow[0];
         let fileName = await dbMultiSelect(["filename"], "mediafiles", "id = ?", [req.body.id]);
         fileName = await dbMultiSelect(["filename"], "mediafiles", "filename = ?", [fileName[0].filename], false);
         if (fileName.length == 0) {
@@ -665,6 +676,8 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Delete record from table
     const deletedRecord = await dbDelete(table, ['id'], [req.body.id]);
     if(deletedRecord){
+
+        if (deletedFile) void purgeServedFiles([deletedFile]);
 
         // A deletion is the one change nobody can reconstruct from the data
         // afterwards, so it gets the same trail as the rest. previous_value keeps
@@ -1761,7 +1774,9 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             }
             processed++;
         }
-        if (purgeLater.length > 0) await redisCore.delByFilenames([...new Set(purgeLater)]);
+        // Banned files leave the CDN as well; unbanned ones only need the serve flag dropped.
+        if (purgeLater.length > 0 && String(value) === "1") await purgeServedFiles([...new Set(purgeLater)]);
+        else if (purgeLater.length > 0) await redisCore.delByFilenames([...new Set(purgeLater)]);
 
     } else if (field === "nsfw") {
 
@@ -1953,6 +1968,8 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         }
 
         await recordModerationEvents(events);
+
+        if (table === "mediafiles" && servingFields.includes(field)) void purgeUnservableByIds([...updated]);
 
         // Same cache refresh updateDBRecord does for the ips table.
         if (table === "ips") {

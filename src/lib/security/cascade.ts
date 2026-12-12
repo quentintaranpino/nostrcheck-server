@@ -2,15 +2,14 @@ import net from "net";
 import { dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
-import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { banEntity, unbanEntity } from "./banned.js";
 import { getIpRowId } from "./ips.js";
 import { getPubkeyRowId, setRelayMember } from "../relay/members.js";
 import { setRelayPubkeyBan } from "../relay/bans.js";
 import { isTorExit, startTorExitList } from "./tor.js";
+import { purgeServedFiles } from "../servecache.js";
 
-const redisCore = await initRedis(0, false);
 startTorExitList();
 
 // Categories where banning a file is not enough: whoever uploaded it is banned
@@ -160,7 +159,7 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 
 	void (async () => {
 		try {
-			await redisCore.delByFilenames(quarantined.map(file => file.filename));
+			await purgeServedFiles(quarantined.map(file => ({ filename: file.filename, original_hash: file.hash, pubkey: file.pubkey })));
 			for (const file of quarantined) {
 				await logAuditEvent({
 					eventtype: "deactivated",

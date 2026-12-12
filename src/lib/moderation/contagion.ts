@@ -5,6 +5,7 @@ import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { isPublicIp, isCloudflareEdge } from "../security/cascade.js";
 import { isTorExit } from "../security/tor.js";
+import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -218,14 +219,9 @@ const spreadContagion = async (file: { id: number | string, pubkey: string, ip_a
 		});
 	}
 
-	// The serve cache purge scans Redis, so it doesn't hold the queue.
-	void (async () => {
-		try {
-			await redisCore.delByFilenames(changed.map(row => String(row.filename || "")));
-		} catch (error) {
-			logger.error(`spreadContagion - Cache purge for media ${file.id} failed: ${error}`);
-		}
-	})();
+	// The serve cache purge scans Redis, so it doesn't hold the queue. A held file
+	// stops being served when it loses checked; the rest only miss the CDN once.
+	void purgeServedFiles(changed.map(row => ({ filename: String(row.filename || ""), original_hash: row.original_hash, pubkey: row.pubkey })));
 
 	logger.info(`spreadContagion - media ${file.id} (${verdict}) | ${changed.length} file(s) back to pending | skipped (reviewed): ${reviewed.length}`);
 	return changed.length;

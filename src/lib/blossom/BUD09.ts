@@ -13,6 +13,7 @@ import { dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logAuditEvent } from "../audit/core.js";
 import { isPubkeyAllowed } from "../authorization.js";
 import { initRedis } from "../redis/client.js";
+import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -128,7 +129,7 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 		let affected: any[] = [];
 		try {
 			// A transformed file is served (and reported) under its final hash, stored under the upload one.
-			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
+			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active", "filename", "hash", "original_hash", "mimetype"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
 		} catch (error) {
 			logger.error(`saveBlobReport - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
 		}
@@ -140,6 +141,8 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 				const updated = updatedOriginal || updatedServed;
 				if (updated) {
 					logger.warn(`saveBlobReport - CSAM report received, auto-hid mediafile rows for blob ${blobHash} | reporter: ${reportEvent.pubkey} | ${getClientInfo(req).ip}`);
+					// Hidden in the database only stops new hits: the serve cache and the CDN still hold it.
+					void purgeServedFiles(affected.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })));
 
 					// The hide is a state change of its own, and the trail has to
 					// answer "who deactivated this file" without going through the
@@ -195,7 +198,7 @@ const holdForReview = async (blobHash: string, reportEvent: Event, req: Request)
 
 	let rows: any[] = [];
 	try {
-		rows = await dbMultiSelect(["id", "pubkey", "filename", "active", "checked"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
+		rows = await dbMultiSelect(["id", "pubkey", "filename", "active", "checked", "hash", "original_hash", "mimetype"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
 	} catch (error) {
 		logger.error(`holdForReview - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
 		return;
@@ -216,6 +219,9 @@ const holdForReview = async (blobHash: string, reportEvent: Event, req: Request)
 		if (row.active != 0) await logAuditEvent({eventtype: "deactivated", origintable: "mediafiles", originid: row.id, actor: reportEvent.pubkey, source: "admin", tenant: req.hostname, pubkey: row.pubkey || "", filehash: blobHash, previous_value: row.active, new_value: 0, reason: reason, details: {reporteventid: reportEvent.id}});
 		if (row.checked != 0) await logAuditEvent({eventtype: "checked_unset", origintable: "mediafiles", originid: row.id, actor: reportEvent.pubkey, source: "admin", tenant: req.hostname, pubkey: row.pubkey || "", filehash: blobHash, previous_value: row.checked, new_value: 0, reason: reason, details: {reporteventid: reportEvent.id}});
 	}
+
+	// The serve cache went above; the CDN copies go here, for every row at once.
+	void purgeServedFiles(rows.map(row => ({ filename: String(row.filename || ""), hash: row.hash, original_hash: row.original_hash, pubkey: row.pubkey, mimetype: row.mimetype })), false);
 
 	logger.info(`holdForReview - Blob ${blobHash} held for review (${rows.length} row(s)) | reporter: ${reportEvent.pubkey}`);
 };

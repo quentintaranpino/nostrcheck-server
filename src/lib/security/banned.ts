@@ -5,7 +5,8 @@ import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
-import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
+import { cloudflareBanIp, cloudflareUnbanIp, getPurgeDomains } from "./cloudflare.js";
+import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -15,8 +16,8 @@ const redisCore = await initRedis(0, false);
 // re-populates them when needed.
 const BAN_KEY_TTL = 7 * 24 * 60 * 60; // 7 days
 
-// purgeLater: filenames whose serve cache the caller drops itself, in one pass for a
-// whole batch (one SCAN per file made a 200 file ban stall every request).
+// purgeLater: filenames of banned files the caller purges itself (purgeServedFiles), in
+// one pass for a whole batch (one SCAN per file made a 200 file ban stall every request).
 const manageEntity = async (originId: number, originTable: string, action: "ban" | "unban", reason?: string, actor?: string, source?: string, category?: string, purgeLater?: string[]): Promise<ResultMessagev2> => {
 
     if (!isModuleEnabled("security", ""))  return { status: "error", message: "Security module is not enabled" };
@@ -124,6 +125,13 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     // Unregistered pubkeys share the registered key: every pubkey check reads it.
                     const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.set(redisKeyHex, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    // Their files stop being served too (areRowsBanned looks at the uploader),
+                    // so they leave the CDN. Not the Redis scan: one per file of a big uploader
+                    // would stall, and the second purge pass comes after the serve flag expires.
+                    if (getPurgeDomains().length > 0) {
+                        const ownFiles = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "pubkey = ? AND active = '1'", [result[0].hex], false);
+                        void purgeServedFiles(ownFiles, false);
+                    }
                     break;
                 }
                 case "mediafiles": {
@@ -140,7 +148,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                         : [{ filename: result[0].filename }];
                     const bannedNames = bannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
                     if (purgeLater) purgeLater.push(...bannedNames);
-                    else await redisCore.delByFilenames(bannedNames);
+                    else await purgeServedFiles(bannedNames);
                     break;
                 }
                 case "ips": {

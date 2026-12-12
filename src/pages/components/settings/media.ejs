@@ -80,7 +80,7 @@
       type: "number",
       name: "media.cdnCacheSeconds",
       label: "CDN cache time (seconds)",
-      description: "How long a CDN in front of the server (Cloudflare, Bunny...) may keep a file, sent as CDN-Cache-Control. Browsers still keep files for a year. A banned or deleted file drops out of the CDN within this time without purging it by hand. 3600 (one hour) by default; 0 lets the CDN keep files for a year, as before.",
+      description: "How long a CDN in front of the server (Cloudflare, Bunny...) may keep a file, sent as CDN-Cache-Control. Browsers still keep files for a year. A banned or deleted file drops out of the CDN within this time without purging it by hand. 3600 (one hour) by default; 0 lets the CDN keep files for a year, as before. When the Cloudflare integration can purge the domain (Security settings), files are purged on ban or delete and the CDN keeps them for 30 days.",
       value: cfg.cdnCacheSeconds,
       globalValue: globalCfg.cdnCacheSeconds,
       placeholder: "e.g. 3600",
