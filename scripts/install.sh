@@ -771,7 +771,10 @@ server {
         if (\$http_accept ~* "application/nostr.json") {
             rewrite ^ /api/v2/relay/ break;
         }
-        rewrite ^ /api/v2/media/ break;
+        # Anything else on the root: a small page right here instead of a 301 to
+        # another host (one round trip, not two plus a new TLS connection).
+        default_type text/html;
+        return 200 '<!doctype html><meta charset="utf-8"><title>Media CDN</title><meta name="robots" content="noindex"><link rel="canonical" href="//${host}/media"><meta http-equiv="refresh" content="0;url=//${host}/media"><p><a href="//${host}/media">${host} media</a></p>';
         proxy_pass http://127.0.0.1:${port};
     }
 
