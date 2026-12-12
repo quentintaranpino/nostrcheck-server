@@ -3,7 +3,7 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 import { Request, Response } from "express";
 
 import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate } from "../lib/relay/core.js";
-import { compressEvent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
+import { compressEvent, expandContent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
 import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
 import { isEventValid } from "../lib/nostr/core.js";
@@ -979,7 +979,9 @@ const addPendingEvents = (filters: Filter[], stored: StoredEventsResult, maxLimi
     seen.add(e.id);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { metadata, tenantid: _tenantid, ...event } = e;
-    extra.push(event);
+    // Pending keeps the content compressed, like the chunks: the client got "lz:..." for
+    // what it had just published, until the flush.
+    extra.push({ ...event, content: expandContent(event.content) });
   };
 
   for (const filter of filters) {

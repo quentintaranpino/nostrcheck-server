@@ -40,6 +40,20 @@ const decompressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
 };
 
 /**
+ * Content of a stored event as the client sent it (stored content may be lz: compressed).
+ * @param content Stored content
+ * @returns The original content
+ */
+const expandContent = (content: string): string => {
+    try {
+        if (!content || !content.startsWith('lz:')) return content;
+        return LZString.decompressFromBase64(content.substring(3)) ?? content;
+    } catch (error: any) {
+        return content;
+    }
+};
+
+/**
  * Parse a relay message using NIP01_event schema
  * @param data Raw data to parse
  * @returns Parsed data or null if parsing fails
@@ -774,7 +788,8 @@ const dynamicTimeout = (filters: Filter[], isHeavy: boolean, lightQueueLength: n
     return timeout;
 }
 
-export {  compressEvent, 
+export {  expandContent,
+          compressEvent, 
           decompressEvent, 
           parseRelayMessage, 
           parseEventMetadata, 
