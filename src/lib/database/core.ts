@@ -47,19 +47,32 @@ const connOptions : ConnectionOptions = {
 	keepAliveInitialDelay: 60000,
 };
 
-const connect = async (source: string, name: PoolName = "core"): Promise<Pool> => {
+// Last time each pool handed out a connection. Within a second of that the
+// pool is returned as it is: checking before every query was a second pass
+// through the pool's queue, twice the wait whenever it was full.
+const POOL_CHECK_MS = 1000;
+const poolCheckedAt: Record<PoolName, number> = { core: 0, relay: 0 };
+
+// source is only read to log a problem: a function keeps callers from building
+// the text (JSON.stringify of the fields) on every query.
+const connect = async (source: string | (() => string), name: PoolName = "core"): Promise<Pool> => {
 
 	const current = pools[name];
+	if (current && Date.now() - poolCheckedAt[name] < POOL_CHECK_MS) return current;
+
+	const sourceText = (): string => typeof source == "function" ? source() : source;
+
 	if (current) {
 		try {
 			const conn = await current.getConnection();
 			conn.release();
+			poolCheckedAt[name] = Date.now();
 			return current
 		} catch (error) {
 			// A full queue is load, not a broken pool: recreating it would leave
 			// the old connections open. The query itself fails in the caller.
 			if (String(error).includes("Queue limit reached")) {
-				logger.warn(`connect - ${name} pool queue full: ${source}`);
+				logger.warn(`connect - ${name} pool queue full: ${sourceText()}`);
 				return current;
 			}
 			logger.warn(`Pool ${name} is not functional, recreating...`);
@@ -73,7 +86,8 @@ const connect = async (source: string, name: PoolName = "core"): Promise<Pool> =
 
 		const conn = await pool.getConnection();
 		conn.release();
-		logger.info(`Created a new ${name} connection pool from ${source}`);
+		poolCheckedAt[name] = Date.now();
+		logger.info(`Created a new ${name} connection pool from ${sourceText()}`);
 		retry = 0;
 		return pool;
 	} catch (error) {
@@ -113,7 +127,7 @@ const dbUpdate = async (
 		return false;
 	}
   
-	const pool = await connect("dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
+	const pool = await connect(() => "dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
   
 	try {
 
@@ -200,7 +214,7 @@ const dbInsert = async (tableName: string, fields: string[], values: (string | n
  */
 const dbSelect = async (queryStatement: string, returnField :string, whereFields: string[], onlyFirstResult = true): Promise<string | string[]> => {
 
-	const pool = await connect("dbSimpleSelect: " + queryStatement + " | Fields: " + whereFields.join(", "));
+	const pool = await connect(() => "dbSimpleSelect: " + queryStatement + " | Fields: " + whereFields.join(", "));
 
     try {
         const [rows] = await pool.execute<RowDataPacket[]>(queryStatement, whereFields);
@@ -234,7 +248,7 @@ const dbMultiSelect = async (queryFields: string[], fromStatement: string, where
         return [];
     }
 
-	const pool = await connect("dbMultiSelect: " + queryFields.join(',') + " | Fields: " + whereFields.join(", "));
+	const pool = await connect(() => "dbMultiSelect: " + queryFields.join(',') + " | Fields: " + whereFields.join(", "));
     try {
         const [rows] = await pool.execute<RowDataPacket[]>(`SELECT ${queryFields.join(',')} FROM ${fromStatement} WHERE ${whereStatement} ${limitClause}`, whereFields);
         if (onlyFirstResult){
@@ -441,7 +455,7 @@ const dbUpdateByIds = async (tableName: string, fields: Record<string, any>, ids
 	const fieldKeys = Object.keys(fields);
 	if (uniqueIds.length == 0 || fieldKeys.length == 0) return [];
 
-	const pool = await connect("dbUpdateByIds: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
+	const pool = await connect(() => "dbUpdateByIds: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
 
 	try {
 		const setClause = fieldKeys.map(key => `${key} = ?`).join(", ");
