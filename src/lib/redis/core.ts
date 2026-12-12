@@ -189,8 +189,11 @@ class RedisService {
   public async hashSet(key: string, fields: Record<string, string | number>, timeWindow: number = 0): Promise<boolean> {
     try {
       if (timeWindow > 0) {
-        // Both in one round trip.
-        await this.client.multi().hSet(this.withPrefix(key), fields).expire(this.withPrefix(key), timeWindow).exec();
+        // Sent in the same tick, both travel in one round trip.
+        await Promise.all([
+          this.client.hSet(this.withPrefix(key), fields),
+          this.client.expire(this.withPrefix(key), timeWindow),
+        ]);
       } else {
         await this.client.hSet(this.withPrefix(key), fields);
       }
@@ -260,24 +263,24 @@ class RedisService {
 
   // slidingWindowIncrement plus the read of a hash and of the window's oldest
   // entry, in one round trip: what the IP gate needs on every request.
+  // A failed command counts as 0, as in slidingWindowIncrement.
   public async slidingWindowIncrementWithHash(key: string, now: number, windowMs: number, expireSeconds: number, hashKey: string): Promise<{ count: number, oldest: number, hash: Record<string, string> }> {
     try {
       const prefixedKey = this.withPrefix(key);
-      const pipeline = this.client.multi();
 
-      pipeline.zRemRangeByScore(prefixedKey, 0, now - windowMs);
-      pipeline.zAdd(prefixedKey, { score: now, value: now.toString() });
-      pipeline.zCard(prefixedKey);
-      pipeline.expire(prefixedKey, expireSeconds);
-      pipeline.zRange(prefixedKey, 0, 0);
-      pipeline.hGetAll(this.withPrefix(hashKey));
+      // Commands sent in the same tick go out together and keep their order. No
+      // MULTI: nothing here needs to be atomic, and it costs two commands more
+      // and a transaction object per request.
+      const [, , count, , first, hash] = await Promise.all([
+        this.client.zRemRangeByScore(prefixedKey, 0, now - windowMs),
+        this.client.zAdd(prefixedKey, { score: now, value: now.toString() }),
+        this.client.zCard(prefixedKey),
+        this.client.expire(prefixedKey, expireSeconds),
+        this.client.zRange(prefixedKey, 0, 0),
+        this.client.hGetAll(this.withPrefix(hashKey)),
+      ]);
 
-      const results = await pipeline.exec() as unknown[];
-      const count = (results && typeof results[2] === "number") ? results[2] as number : 0;
-      const first = results && Array.isArray(results[4]) ? results[4] as string[] : [];
-      const hash = results && results[5] && typeof results[5] == "object" ? results[5] as Record<string, string> : {};
-
-      return { count, oldest: first.length > 0 ? Number(first[0]) : 0, hash };
+      return { count: typeof count === "number" ? count : 0, oldest: first.length > 0 ? Number(first[0]) : 0, hash: hash || {} };
     } catch (error) {
       return { count: 0, oldest: 0, hash: {} };
     }
