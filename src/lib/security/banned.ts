@@ -384,6 +384,42 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
 
     if (id === "" || table === "") return true;
 
+    await bannedCacheReady();
+
+    const redisKey = `banned:${table}:${id}`;
+    const cachedStatus = await redisCore.get(redisKey);
+    if (cachedStatus !== null) {
+        logger.debug(`isEntityBanned - Content is banned: ${id} | ${table}`);
+        return true;
+    }
+
+    return false;
+};
+
+/**
+ * Checks several entities at once: true when at least one is banned. One Redis
+ * round trip for all of them, where a blob GET made one per key (the hash, each
+ * row's id and hashes, its uploader).
+ * @param entities - Ids and their tables. Entries without an id are skipped.
+ * @returns Promise resolving to `true` if any entity is banned, otherwise `false`.
+ */
+const isAnyEntityBanned = async (entities: { id: string | number | null | undefined, table: string }[]): Promise<boolean> => {
+
+    if (!isModuleEnabled("security", ""))  return false;
+
+    const keys = [...new Set(entities
+        .filter(entity => entity.id !== null && entity.id !== undefined && String(entity.id) !== "" && entity.table !== "")
+        .map(entity => `banned:${entity.table}:${entity.id}`))];
+    if (keys.length == 0) return false;
+
+    await bannedCacheReady();
+
+    return await redisCore.countExisting(keys) > 0;
+};
+
+// Makes sure the banned keys are in Redis before they are read.
+const bannedCacheReady = async (): Promise<void> => {
+
     // Refreshed ahead of expiry, so requests don't find the flag gone: when they
     // did, the first one waited for the whole reload (about a second every 200 s,
     // on every blob GET, upload and relay connect).
@@ -414,15 +450,6 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
             bannedCacheSeenAt = Date.now();
         }
     }
-
-    const redisKey = `banned:${table}:${id}`;
-    const cachedStatus = await redisCore.get(redisKey);
-    if (cachedStatus !== null) {
-        logger.debug(`isEntityBanned - Content is banned: ${id} | ${table}`);
-        return true;
-    }
-    
-    return false;
 };
 
 
@@ -471,4 +498,4 @@ const loadBannedEntities = async (): Promise<void> => {
 };
 
 
-export { banEntity, unbanEntity, isEntityBanned, deleteBannedObjects };
+export { banEntity, unbanEntity, isEntityBanned, isAnyEntityBanned, deleteBannedObjects };

@@ -17,7 +17,7 @@ import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.j
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
 import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
-import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { deleteFile, getFilePath, getLocalFilePath } from "../lib/storage/core.js";
 import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
@@ -27,7 +27,7 @@ import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
 import { blossomRequestPath, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
-import { isEntityBanned } from "../lib/security/banned.js";
+import { isAnyEntityBanned, isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
@@ -87,11 +87,7 @@ const resolveBlob = async (hash: string, fields: string[], tenant: string): Prom
 	}
 	if (rows.length == 0) return null;
 
-	let banned = await isEntityBanned(hash, "mediafiles");
-	for (const row of rows) {
-		if (banned) break;
-		banned = (await getServeState(row)).banned;
-	}
+	const banned = await areRowsBanned(rows, hash);
 
 	let chosen = rows[0];
 	for (const row of rows) {
@@ -125,15 +121,43 @@ interface ServeState {
  * the file or its uploader banned, held for review (guest upload through Tor), inactive.
  */
 const getServeState = async (row: any): Promise<ServeState> => {
-	let banned = await isEntityBanned(row.id, "mediafiles");
-	// Bans are also cached by hash; an empty value would read as banned.
-	if (!banned && row.original_hash) banned = await isEntityBanned(row.original_hash, "mediafiles");
-	if (!banned && row.hash) banned = await isEntityBanned(row.hash, "mediafiles");
-	const pubkeyId = await dbMultiSelect(["id"], "registered", "hex = ?", [row.pubkey], true);
-	if (!banned && pubkeyId.length > 0 && (await isEntityBanned(pubkeyId[0].id, "registered") == true)) {banned = true}
-	// Unregistered uploaders are banned by hex (same cache key), not by a registered row.
-	if (!banned && row.pubkey && (await isEntityBanned(row.pubkey, "registered") == true)) {banned = true}
+	const banned = await areRowsBanned([row]);
 	return { banned, held: row.held == "1" && row.checked != "1", inactive: row.active != "1" };
+};
+
+// Registered id of an uploader, remembered for a minute. An account ban is keyed
+// by that id, and asking for it was a query on every GET that missed the serve
+// cache. A ban also writes the key by hex, so one made meanwhile still shows.
+const REGISTERED_ID_MS = 60000;
+const REGISTERED_ID_MAX = 5000;
+const registeredIds = new Map<string, { id: string, at: number }>();
+
+const getRegisteredId = async (hex: string): Promise<string> => {
+	const known = registeredIds.get(hex);
+	if (known && Date.now() - known.at < REGISTERED_ID_MS) return known.id;
+	const found = await dbMultiSelect(["id"], "registered", "hex = ?", [hex], true);
+	const id = found.length > 0 ? String(found[0].id) : "";
+	if (registeredIds.size >= REGISTERED_ID_MAX) registeredIds.clear();
+	registeredIds.set(hex, { id, at: Date.now() });
+	return id;
+};
+
+/**
+ * Whether any of these rows is banned: by row id, by either hash, or through its
+ * uploader (registered id, or hex for the unregistered). Every key of every row
+ * goes in one Redis round trip; it was up to five per row, plus a query.
+ * @param rows - mediafiles rows with id, hash, original_hash and pubkey.
+ * @param hash - A requested hash to check as well, if any.
+ */
+const areRowsBanned = async (rows: any[], hash: string = ""): Promise<boolean> => {
+	const entities: { id: string | number | null | undefined, table: string }[] = [];
+	if (hash != "") entities.push({ id: hash, table: "mediafiles" });
+	for (const row of rows) {
+		entities.push({ id: row.id, table: "mediafiles" }, { id: row.original_hash, table: "mediafiles" }, { id: row.hash, table: "mediafiles" });
+		if (row.pubkey == null) continue;
+		entities.push({ id: row.pubkey, table: "registered" }, { id: await getRegisteredId(String(row.pubkey)), table: "registered" });
+	}
+	return await isAnyEntityBanned(entities);
 };
 
 const uploadMedia = async (req: Request, res: Response, version: string, mode: UploadMode): Promise<Response> => {
@@ -910,7 +934,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	res.setHeader("Content-Security-Policy", "script-src 'none'; object-src 'none';");
 
 	// Check if file exist on database
-	const blob = await resolveBlob(hash, ["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid"], req.hostname);
+	const blob = await resolveBlob(hash, ["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid", "localPath"], req.hostname);
 	const fileData = blob ? [blob.row] : [];
 	if (blob == null) {
 		logger.info(`headMedia - 404 Not found - file not found in database: ${hash}`, "|", reqInfo.ip);
@@ -939,8 +963,20 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 		return sendUnavailable(res, 404);
 	}
 
-	// Check if file exist on storage server
-	const filePath = await getFilePath(fileData[0].filename);
+	// Check if file exist on storage server. The row says where a local file is,
+	// and the stat that gives its size tells if it is there: no second query.
+	// Rows without localPath ask as before.
+	let filePath = getLocalFilePath(fileData[0].localPath, fileData[0].filename);
+	let localSize = -1;
+	if (filePath != "") {
+		try {
+			localSize = (await fs.promises.stat(filePath)).size;
+		} catch {
+			filePath = "";
+		}
+	} else {
+		filePath = await getFilePath(fileData[0].filename);
+	}
 	if (filePath == "") {
 		logger.info(`headMedia - 404 Not found - file not found on storage server: ${hash}`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "File not found");
@@ -973,7 +1009,9 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	const mime = fileData[0].mimetype || (await getMimeType(ext)) || "application/octet-stream";
 	const isLocal = getConfig(req.hostname, ["storage", "type"]) == "local";
 	let size = 0;
-	if (isLocal) {
+	if (isLocal && localSize >= 0) {
+		size = localSize;
+	} else if (isLocal) {
 		try {
 			size = (await fs.promises.stat(filePath)).size;
 		} catch { /* no-op */ }
@@ -1704,6 +1742,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 	// Hash of the served bytes, for the ETag. Known after the lookup below, or from the cache.
 	let servedHash = "";
 
+	// localPath of the row, from the lookup below or from the cache: where a local file is.
+	let localPath = "";
+
 	// Check if the file is cached, if not, we check the database for the file.
 	const cachedStatus = await redisCore.get(req.params.filename + "-" + req.params.pubkey);
 	if (cachedStatus === null || cachedStatus === undefined) {
@@ -1725,7 +1766,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			whereValues = [req.params.filename, req.params.filename];
 		}
 
-		const fileFields = ["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked"];
+		const fileFields = ["id", "active", "transactionid", "filesize", "filename", "pubkey", "mimetype", "hash", "original_hash", "visibility", "held", "checked", "localPath"];
 
 		// Blossom GET /<sha256>(.ext): the hash names the blob, the extension doesn't matter (BUD-01),
 		// and every row of the blob decides together (resolveBlob).
@@ -1835,14 +1876,26 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 		
 		servedHash = filedata[0].hash || "";
+		localPath = filedata[0].localPath || "";
 
-		// The value is the served hash (for the ETag of cached hits); "0" still means inactive.
+		// The value carries what a cached hit needs to answer without the database: the
+		// served hash (ETag), the mime type and the localPath. "0" still means inactive.
+		// Nothing waits for the write.
 		if (!adminRequest && loggedPubkey == "") {
-			await redisCore.set(req.params.filename + "-" + req.params.pubkey, servedHash || "1", {EX: getConfig(req.hostname, ["redis", "expireTime"])});
+			redisCore.set(req.params.filename + "-" + req.params.pubkey, JSON.stringify({ h: servedHash, m: fileType, p: localPath }), {EX: getConfig(req.hostname, ["redis", "expireTime"])});
 		}
 
 	}
 
+	if (cachedStatus && cachedStatus.startsWith("{")) {
+		try {
+			const cached = JSON.parse(cachedStatus);
+			if (typeof cached.h == "string" && /^[a-f0-9]{64}$/.test(cached.h)) servedHash = cached.h;
+			if (typeof cached.m == "string" && cached.m != "") fileType = cached.m;
+			if (typeof cached.p == "string") localPath = cached.p;
+		} catch { /* unreadable value: served as the bare flag below */ }
+	}
+	// Values written before the cache carried the path: the bare hash, or "1".
 	if (cachedStatus && /^[a-f0-9]{64}$/.test(cachedStatus)) servedHash = cachedStatus;
 
 	if (cachedStatus === "0") {
@@ -1866,9 +1919,11 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			return sendUnavailable(res, 500);
 		}
 
-		// Check if file exist on storage server
-		const fileName = await getFilePath(req.params.filename);
-		if (fileName == ""){ 
+		// Check if file exist on storage server. The row (or the cached hit) already
+		// says where it is, and the stat below tells if it is there; without a
+		// localPath the database is asked as before.
+		const fileName = getLocalFilePath(localPath, req.params.filename) || await getFilePath(req.params.filename);
+		if (fileName == ""){
 			logger.debug(`getMediabyURL - 404 Not found - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
 			res.setHeader('X-Original-Content-Type', fileType);
 			res.setHeader("X-Reason", "File not found");
@@ -1896,7 +1951,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			const fileStat = await fs.promises.stat(fileName);
 			fileSize = fileStat.size;
 		} catch (err) {
-			logger.error(`getMediabyURL - 404 Not found - unable to stat ${fileName}: ${err}`, "|", reqInfo.ip);
+			// A file that isn't there is an ordinary 404, as when getFilePath found none.
+			if ((err as NodeJS.ErrnoException).code == "ENOENT") logger.debug(`getMediabyURL - 404 Not found - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
+			else logger.error(`getMediabyURL - 404 Not found - unable to stat ${fileName}: ${err}`, "|", reqInfo.ip);
 			res.setHeader('X-Original-Content-Type', fileType);
 			res.setHeader("X-Reason", "File not found");
 			return sendUnavailable(res, 404);
