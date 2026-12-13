@@ -794,7 +794,12 @@ server {
         # Anything else on the root: a small page right here instead of a 301 to
         # another host (one round trip, not two plus a new TLS connection).
         default_type text/html;
-        return 200 '<!doctype html><meta charset="utf-8"><title>Media CDN</title><meta name="robots" content="noindex"><link rel="canonical" href="//${host}/media"><meta http-equiv="refresh" content="0;url=//${host}/media"><p><a href="//${host}/media">${host} media</a></p>';
+        # The header sits inside the if: at location level it would be added to the
+        # proxied answers too, which already carry their own.
+        if (\$request_method ~ ^(GET|HEAD)\$) {
+            add_header Access-Control-Allow-Origin *;
+            return 200 '<!doctype html><meta charset="utf-8"><title>Media CDN</title><meta name="robots" content="noindex"><link rel="canonical" href="//${host}/media"><meta http-equiv="refresh" content="0;url=//${host}/media"><p><a href="//${host}/media">${host} media</a></p>';
+        }
         proxy_pass http://127.0.0.1:${port};
     }
 
