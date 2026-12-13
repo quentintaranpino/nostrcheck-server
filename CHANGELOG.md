@@ -52,6 +52,20 @@
 - Blossom: 30 s of clock skew allowed on created_at, PUT /upload needs t=upload, banned files keep answering 451.
 - Event loop stalls are logged with the requests that were running.
 - A domain's first settings override no longer lands in the global config; Save works again outside the Appearance tab.
+- Security: fixed a path traversal in /static/resources and a script injection through profile fields, and settings no longer send saved secrets to the browser.
+- Client IP headers are only trusted from loopback, private networks or Cloudflare.
+- Static files are only served under /static; the page templates are no longer downloadable.
+- Cloudflare: one button creates the WAF rules for every domain, and blobs are purged from the edge when they are banned, deleted or disabled. The API token needs Zone > Cache Purge > Purge and Zone > Zone > Read.
+- With the purge working, Cloudflare keeps blobs for 30 days instead of one hour.
+- Faster media: blobs are served without going back to the database and the IP checks take two Redis round trips instead of eight.
+- Faster relay: events not stored yet are answered with their real content, and chunk rebuilds no longer stall the server.
+- Relay: AUTH has to name this relay, ephemeral gift wraps need AUTH, older replaceable events no longer overwrite newer ones, and `wss://cdn.<host>` works too.
+- Redis: the relay no longer wipes every database when it recycles its workers.
+- Installer and Docker: Redis keeps every change on disk (appendonly). Other installs can turn it on with `redis-cli CONFIG SET appendonly yes` and `CONFIG REWRITE`.
+- Moderation: combined status filters, sort by oldest or largest, faster bulk actions, and old files without a hash can be banned.
+- A report signed by an admin takes the blob out until it is reviewed.
+- Uploads take one file per request; extra files get a 400.
+- The cdn host answers Blossom requests like the main domain.
 
 ## 0.7.0
 

@@ -100,7 +100,7 @@ It pulls the latest code, rebuilds and restarts the service. Configuration, data
 > Installs from before 0.7.1 have an updater that no longer works. Bring the new one in by hand once, as the owner of the checkout:
 >
 > ```bash
-> cd nostrcheck-server && git pull --ff-only && ./scripts/update.sh -y --force
+> cd nostrcheck-server && git checkout -- package.json package-lock.json && git pull --ff-only && ./scripts/update.sh -y --force
 > ```
 
 ### Installation (docker)
