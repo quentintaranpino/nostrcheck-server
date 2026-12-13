@@ -83,6 +83,18 @@ services:
     networks:
      - localnet
     image: redis:6
+    # Every change goes to disk (appendonly). Redis ignores dump.rdb when it
+    # starts with appendonly on, so data from an older install is loaded first
+    # and appendonly is turned on once Redis is up.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -f /data/dump.rdb ] && ! ls -d /data/appendonly* >/dev/null 2>&1; then
+          (until [ "$$(redis-cli config set appendonly yes 2>/dev/null)" = OK ]; do sleep 1; done) &
+          exec docker-entrypoint.sh redis-server
+        fi
+        exec docker-entrypoint.sh redis-server --appendonly yes
     volumes:
       - ./data/redis:/data
     restart: always

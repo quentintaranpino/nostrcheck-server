@@ -234,6 +234,17 @@ svc_start() {
     fi
 }
 
+# Redis writes every change to disk: the queue of files to purge from Cloudflare
+# has to survive a crash. Set on the running server, because a Redis that starts
+# with appendonly on and no log yet ignores the data in its dump.rdb.
+# redis-cli exits 0 on errors, so the replies are compared.
+redis_persist() {
+    wait_for 15 redis-cli ping || return 1
+    [ "$(redis-cli CONFIG GET appendonly 2>/dev/null | tail -n 1)" != "yes" ] || return 0
+    [ "$(redis-cli CONFIG SET appendonly yes 2>/dev/null)" = "OK" ] || return 1
+    [ "$(redis-cli CONFIG REWRITE 2>/dev/null)" = "OK" ]
+}
+
 INTERACTIVE="no"
 ask() {
     local reply=""
@@ -611,6 +622,11 @@ main() {
     # --- 6. Database -----------------------------------------------------------
     step "MariaDB and Redis"
     svc_start redis-server
+    if redis_persist; then
+        info "Redis keeps every change on disk (appendonly)"
+    else
+        warn "could not turn on appendonly in Redis: a Redis crash can lose its last changes. Set \"appendonly yes\" with redis-cli CONFIG SET and then CONFIG REWRITE"
+    fi
     svc_start mariadb
     local mysql
     mysql=$(command -v mariadb || command -v mysql || true)
