@@ -116,6 +116,39 @@ const getReplayKey = (eventId: string, method: string, target: string): string =
 	return `auth:seen:${eventId}:${scope}`;
 };
 
+/**
+ * The blob a write request uses the token for, so a token with several `x` tags
+ * covers each of them once on the endpoints whose path doesn't name the blob. The
+ * body decides when there is one; a mirror is checked before the download, and only
+ * a token with several `x` tags looks at the source URL, so changing the URL never
+ * gives a single-blob token a second use.
+ *
+ * @param xTags - The event `x` tags.
+ * @param bodyHash - The sha256 of the received body, "" without one.
+ * @param sourceUrl - The url of a mirror request, "" without one.
+ * @returns The blob sha256, or "" when it can't be told.
+ */
+const getReplayBlob = (xTags: string[], bodyHash: string, sourceUrl: string): string => {
+	if (bodyHash != "") return bodyHash;
+	const blobs = [...new Set(xTags.map(x => String(x).toLowerCase()))];
+	if (blobs.length == 1) return blobs[0];
+	const urlHash = /[a-f0-9]{64}/.exec(sourceUrl.toLowerCase())?.[0] || "";
+	return blobs.includes(urlHash) ? urlHash : "";
+};
+
+/**
+ * Seconds to remember a used token: as long as it would be accepted again, which is
+ * until its expiration or until it is older than MAX_REPLAY_TTL.
+ *
+ * @param createdAt - The event created_at.
+ * @param expiration - The event expiration.
+ * @param now - Current unix time in seconds.
+ * @returns The TTL of the anti-replay key.
+ */
+const getReplayTTL = (createdAt: number, expiration: number, now: number): number => {
+	return Math.max(1, Math.ceil(Math.min(expiration, createdAt + MAX_REPLAY_TTL)) - now + 1);
+};
+
 
 /**
  * Parses a Blossom authorization event (kind 24242) and checks if it is valid. Visit for more information:
@@ -170,7 +203,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
         // Check if created_at is in the past
         if (!isCreatedAtValid(created_at, now)) {
 			logger.warn(`isBUD11AuthValid - Auth header event created_at is not in the past, header: ${created_at} <> server: ${now} | ${getClientInfo(req).ip}`);
-            return {status: "error", message: "Auth header event created_at is not in the past", authkey: "", pubkey: "", kind: 0};
+            return {status: "error", message: `Auth header event created_at is not in the past: ${created_at}, server time ${now}`, authkey: "", pubkey: "", kind: 0};
         }
 	} catch (error) {
 		logger.error(`isBUD11AuthValid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
@@ -216,7 +249,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		}
 		if (!devMode && !hasEndpointVerb(authevent.tags, requiredVerb)) {
 			logger.warn(`isBUD11AuthValid - Auth header (Blossom) event endpoint is not valid: ${eventEndpoint} <> ${requiredVerb} | ${getClientInfo(req).ip}`);
-			return {status: "error", message: `Auth header (Blossom) event endpoint is not valid: ${eventEndpoint} <> ${requiredVerb}`, authkey: "", pubkey: "", kind: 0};
+			return {status: "error", message: `Auth event has t=${eventEndpoint}, this endpoint needs t=${requiredVerb}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
 		logger.error(`isBUD11AuthValid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
@@ -230,7 +263,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
         if (!isServerTagValid(authevent.tags, hosts)) {
             const serverTags = authevent.tags.filter(tag => tag[0] === "server").map(tag => tag[1]);
             logger.warn(`isBUD11AuthValid - Auth header server tag does not include this host: ${serverTags.join(",")} <> ${hosts.join("|")} | ${getClientInfo(req).ip}`);
-            return {status: "error", message: "Auth header server tag does not include this host", authkey: "", pubkey: "", kind: 0};
+            return {status: "error", message: `Auth header server tag does not include this host, expected ${hosts[0]}`, authkey: "", pubkey: "", kind: 0};
         }
     } catch (error) {
         logger.error(`isBUD11AuthValid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
@@ -246,11 +279,13 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	// For upload/delete the `x` tag is required and must scope to the blob being acted upon.
 	// Cross-check against (a) the uploaded file buffer when present, (b) the `X-SHA-256` header
 	// when present (BUD-11 HEAD /upload pre-flight). Multiple `x` tags are allowed per spec.
+	let replayBlob = "";
 	if (X_TAG_REQUIRED_ENDPOINTS.has(endpoint)) {
+		let bodyHash = "";
 		const xTags = authevent.tags.filter(tag => tag[0] === "x").map(tag => tag[1]);
 		if (xTags.length == 0) {
 			logger.warn(`isBUD11AuthValid - Missing x tag on ${endpoint} auth | ${getClientInfo(req).ip}`);
-			return {status: "error", message: `Missing x tag on ${endpoint} auth`, authkey: "", pubkey: "", kind: 0};
+			return {status: "error", message: `Missing x tag on ${endpoint} auth, it must carry the blob sha256`, authkey: "", pubkey: "", kind: 0};
 		}
 
 		const xSha256Header = Array.isArray(req.headers['x-sha-256']) ? req.headers['x-sha-256'][0] : req.headers['x-sha-256'];
@@ -276,7 +311,9 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 				logger.warn(`isBUD11AuthValid - Blob hash mismatch: ${xTags.join(",")} <> ${fileHash} | ${getClientInfo(req).ip}`);
 				return {status: "error", message: "Blob hash mismatch", authkey: "", pubkey: "", kind: 0};
 			}
+			bodyHash = fileHash;
 		}
+		replayBlob = getReplayBlob(xTags, bodyHash, typeof req.body?.url == "string" ? req.body.url : "");
 	}
 
 	// The replay memory lasts MAX_REPLAY_TTL at most, so a write token older than that
@@ -284,24 +321,32 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	const checkReplay = !REPLAY_FREE_VERBS.has(requiredVerb);
 	if (checkReplay && Math.floor(Date.now() / 1000) - authevent.created_at > MAX_REPLAY_TTL) {
 		logger.warn(`isBUD11AuthValid - Auth event older than the replay window: ${authevent.id} | ${getClientInfo(req).ip}`);
-		return {status: "error", message: "Auth event is too old", authkey: "", pubkey: "", kind: 0};
+		return {status: "error", message: "Auth event is older than 24 hours, sign a new one", authkey: "", pubkey: "", kind: 0};
 	}
 
 	// Anti-replay: reject if the same event.id was already used for this same request
-	// (method + target) before its expiration. TTL is capped so a far-future `expiration`
-	// can't pin the key indefinitely. HEAD requests are skipped: BUD-06 pre-flight reuses
+	// (method + target + blob) before its expiration. TTL is capped so a far-future
+	// `expiration` can't pin the key indefinitely. HEAD requests are skipped: BUD-06 pre-flight reuses
 	// the same auth event for the subsequent PUT. Read verbs are skipped too.
 	if (checkReplay && req.method !== "HEAD") {
-		const ttl = Math.min(MAX_REPLAY_TTL, Math.max(1, expiration - Math.floor(Date.now() / 1000)));
-		const seen = await redisCore.setNX(getReplayKey(authevent.id, req.method, getReplayTarget(req.path, req.query as Record<string, unknown>)), "1", ttl);
-		if (!seen) {
-			logger.info(`isBUD11AuthValid - Auth event already used (replay): ${authevent.id} | ${getClientInfo(req).ip}`);
-			return {status: "error", message: "Auth event already used", authkey: "", pubkey: "", kind: 0};
+		const ttl = getReplayTTL(authevent.created_at, expiration, Math.floor(Date.now() / 1000));
+		const replayKey = getReplayKey(authevent.id, req.method, `${getReplayTarget(req.path, req.query as Record<string, unknown>)} ${replayBlob}`);
+		const isFirstUse = await redisCore.setNX(replayKey, "1", ttl);
+		if (!isFirstUse) {
+			// setNX is also false when Redis fails: then there is no key, and the token wasn't used.
+			const used = await redisCore.get(replayKey) !== null;
+			logger.warn(`isBUD11AuthValid - ${used ? "Auth event already used (replay)" : "Replay check failed"}: ${authevent.id} | ${getClientInfo(req).ip}`);
+			return {status: "error", message: used ? "Auth event already used, sign a new one" : "The authorization could not be checked, try again", authkey: "", pubkey: "", kind: 0};
 		}
+		// A refused request (unpaid, wrong type, failed mirror...) did nothing, so its token
+		// can be sent again: BUD-07 clients pay the 402 and retry the same request.
+		req.res?.once("finish", () => {
+			if ((req.res?.statusCode || 0) >= 400) redisCore.del(replayKey);
+		});
 	}
 
 	logger.info(`isBUD11AuthValid - Auth header is valid: ${authevent.id} | ${getClientInfo(req).ip}`);
     return {status: "success", message: "Auth header is valid", authkey: "", pubkey: authevent.pubkey, kind: +authevent.kind};
 }
 
-export { isBUD11AuthValid, isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey };
+export { isBUD11AuthValid, isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey, getReplayBlob, getReplayTTL };

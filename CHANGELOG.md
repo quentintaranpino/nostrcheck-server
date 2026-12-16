@@ -54,6 +54,7 @@
 - Converted videos keep their aspect ratio, and failed processing reaches the client as a 422.
 - A rejected Lightning preimage answers 400, and a valid one now unlocks paid files on GET (BUD-07).
 - NIP-96 uploads accept the payload hash in hex or base64, or no payload tag, to work with more clients.
+- A refused or unpaid upload no longer uses up its signed event, and rejections say what to fix: id, signature, clock, kind or tag.
 - Fixed the authentication event tags in the built-in uploader.
 - The cdn host answers Blossom requests like the main domain.
 

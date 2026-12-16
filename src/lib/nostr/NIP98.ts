@@ -31,10 +31,13 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 
 	// Check if event is valid
 	try {
-		const isValid = (await isEventValid(authevent)).status === "success";
-		if (!isValid) {
-			logger.warn(`isNIP98Valid - Auth header event is not valid`, "|", getClientInfo(req).ip);
-			return {status: "error", message: "Auth header event is not valid", authkey: "", pubkey: "", kind: 0};
+		const validEvent = await isEventValid(authevent);
+		if (validEvent.status !== "success") {
+			const reason = validEvent.message == "Event timestamp is not valid"
+				? `created_at ${authevent.created_at} is more than 60 s away from the server time ${Math.floor(Date.now() / 1000)}`
+				: validEvent.message;
+			logger.warn(`isNIP98Valid - Auth header event is not valid: ${reason}`, "|", getClientInfo(req).ip);
+			return {status: "error", message: `Auth header event is not valid: ${reason}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
 		logger.error(`isNIP98Valid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
@@ -74,7 +77,8 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 
 	// Event endpoint
 	const u = authevent.tags.find((t) => t.length === 2 && t[0] === "u")?.[1]
-	if (!u) return {status: "error", message: "Auth header event endpoint is not valid", authkey: "", pubkey: "", kind: 0};
+	if (!u) return {status: "error", message: "Auth header event has no u tag", authkey: "", pubkey: "", kind: 0};
+	if (!URL.canParse(u)) return {status: "error", message: "Auth header event u tag is not an absolute URL", authkey: "", pubkey: "", kind: 0};
 	// cdn. and relay. are the same server (NIP-86 signs the relay URL)
 	const eventHost = new URL(u).hostname.toLowerCase().replace(/^(cdn|relay)\./, '').replace(/\/+$/, '');
 
@@ -99,7 +103,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 	try {
 		if (eventMethod == null || eventMethod == undefined || eventMethod != req.method) {
 			logger.warn(`isNIP98Valid - Auth header event method is not valid: ${eventMethod} <> ${req.method}`, "|", getClientInfo(req).ip);
-			return {status: "error", message: `Auth header event method is not valid`, authkey: "", pubkey: "", kind: 0};
+			return {status: "error", message: `Auth header event method is not valid: ${eventMethod} <> ${req.method}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
 		logger.error(`isNIP98Valid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
@@ -168,7 +172,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 	}
 
 	// Anti-replay: reject if the same event.id was already used within the allowed window
-	const ttl = Math.max(1, 60 - (Math.floor(Date.now() / 1000) - authevent.created_at));
+	const ttl = Math.max(1, 61 - (Math.floor(Date.now() / 1000) - authevent.created_at));
 	const seen = await redisCore.setNX(`auth:seen:${authevent.id}`, "1", ttl);
 	if (!seen) {
 		logger.info(`isNIP98Valid - Auth event already used (replay): ${authevent.id}`, "|", getClientInfo(req).ip);

@@ -36,10 +36,10 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
 	// Check if event is valid (id, sig, basic shape). created_at must be in the
 	// past (30 s of clock skew), with no maximum age: a report can be signed long before it is sent.
 	try {
-		const isValid = (await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 30)).status === "success";
-		if (!isValid) {
-			logger.warn(`isBUD09ReportValid - Report event is not valid`, "|", getClientInfo(req).ip);
-			return {status: "error", message: "Report event is not valid"};
+		const validEvent = await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 30);
+		if (validEvent.status !== "success") {
+			logger.warn(`isBUD09ReportValid - Report event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
+			return {status: "error", message: `Report event is not valid: ${validEvent.message}`};
 		}
 	} catch (error) {
 		logger.error(`isBUD09ReportValid - Internal server error: ${error}`, "|", getClientInfo(req).ip);

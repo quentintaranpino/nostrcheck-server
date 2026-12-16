@@ -7,7 +7,7 @@ import { Request, Response } from "express";
 import { logger } from "../lib/logger.js";
 import { getIpRowId, isIpAllowed } from "../lib/security/ips.js";
 import { isModuleEnabled, getConfig } from "../lib/config/core.js";
-import { parseAuthHeader } from "../lib/authorization.js";
+import { getNostrToken, parseAuthHeader } from "../lib/authorization.js";
 import { banEntity, unbanEntity } from "../lib/security/banned.js";
 import { dbMultiSelect } from "../lib/database/core.js";
 import { setRelayEventBan, setRelayPubkeyBan } from "../lib/relay/bans.js";
@@ -38,8 +38,7 @@ const reasonOf = (value: unknown): string => typeof value == "string" ? value.sl
 // reads the payload tag back.
 const getAuthPayloadTag = (req: Request): string => {
 	try {
-		const raw = (req.headers.authorization || "").split(" ")[1] || "";
-		const event = JSON.parse(Buffer.from(raw, "base64").toString("utf8"));
+		const event = JSON.parse(Buffer.from(getNostrToken(req.headers.authorization), "base64").toString("utf8"));
 		const tag = (event.tags || []).find((t: string[]) => t[0] == "payload");
 		return tag && typeof tag[1] == "string" ? tag[1].toLowerCase() : "";
 	} catch {

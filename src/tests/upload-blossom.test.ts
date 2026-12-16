@@ -18,6 +18,9 @@ beforeAll(async () => {
 	fileHash = crypto.createHash("sha256").update(png).digest("hex");
 });
 
+// Another client address, so these uploads don't eat the per-minute limit of the other tests.
+const OWN_IP = { "X-Forwarded-For": "198.51.100.7" };
+
 const authHeader = (event: unknown) => "Nostr " + Buffer.from(JSON.stringify(event)).toString("base64");
 
 const signBud11 = (sk: Uint8Array, verb: string, extraTags: string[][] = [], expirationOffsetSec = 300) =>
@@ -48,6 +51,53 @@ describe("Blossom upload auth (BUD-11 binding)", () => {
 
 		const replay = await fetch(url, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png" }, body: png });
 		expect(replay.status).toEqual(401);
+	});
+
+	test("A refused upload doesn't use up the token", async () => {
+		const body = new TextEncoder().encode("plain text " + crypto.randomUUID());
+		const hash = crypto.createHash("sha256").update(body).digest("hex");
+		const header = authHeader(signBud11(generateSecretKey(), "upload", [["x", hash]]));
+		const put = () => fetch(`${BASE}/upload`, { method: "PUT", headers: { Authorization: header, "Content-Type": "application/x-unknown", ...OWN_IP }, body });
+		expect((await put()).status).toEqual(415);
+		await new Promise(r => setTimeout(r, 100));
+		expect((await put()).status).toEqual(415);
+	});
+
+	test("A token with two x tags uploads each blob once", async () => {
+		const make = async (r: number) => new Uint8Array(await sharp({ create: { width: 32, height: 32, channels: 3, background: { r, g: crypto.randomInt(256), b: crypto.randomInt(256) } } }).png().toBuffer());
+		const blobs = [await make(10), await make(200)];
+		const tags = blobs.map(b => ["x", crypto.createHash("sha256").update(b).digest("hex")]);
+		const header = authHeader(signBud11(generateSecretKey(), "upload", tags));
+		const put = (body: Uint8Array<ArrayBuffer>) => fetch(`${BASE}/upload`, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png", ...OWN_IP }, body });
+		expect([200, 201]).toContain((await put(blobs[0])).status);
+		expect([200, 201]).toContain((await put(blobs[1])).status);
+		expect((await put(blobs[0])).status).toEqual(401);
+		expect((await put(blobs[1])).status).toEqual(401);
+	});
+
+	test("created_at a few seconds ahead is accepted, a minute is not", async () => {
+		const at = async (offset: number) => {
+			const now = Math.floor(Date.now() / 1000);
+			const event = finalizeEvent({ kind: 24242, created_at: now + offset, content: "Upload", tags: [["t", "upload"], ["x", fileHash], ["expiration", String(now + 300)]] }, generateSecretKey());
+			return fetch(`${BASE}/upload`, { method: "HEAD", headers: { Authorization: authHeader(event), "X-SHA-256": fileHash, "X-Content-Type": "image/png", "X-Content-Length": "100" } });
+		};
+		expect((await at(20)).status).toEqual(200);
+		const late = await at(60);
+		expect(late.status).toEqual(401);
+		expect(late.headers.get("x-reason")).toContain("server time");
+	});
+
+	test("Authorization: any scheme case, and a reason the client can act on", async () => {
+		const head = (authorization: string) => fetch(`${BASE}/upload`, { method: "HEAD", headers: { Authorization: authorization, "X-SHA-256": fileHash, "X-Content-Type": "image/png", "X-Content-Length": "100" } });
+		const token = authHeader(signBud11(generateSecretKey(), "upload", [["x", fileHash]])).split(" ")[1];
+		expect((await head(`nostr ${token}`)).status).toEqual(200);
+		expect((await head(`Bearer ${token}`)).headers.get("x-reason")).toContain("scheme");
+		expect((await head("Nostr")).headers.get("x-reason")).toContain("Malformed");
+		const other = finalizeEvent({ kind: 1, created_at: 1, content: "", tags: [] }, generateSecretKey());
+		expect((await head(authHeader(other))).headers.get("x-reason")).toContain("kind: 1 ");
+		// Tags quoted in the reason can't break the response header.
+		const odd = await head(authHeader(signBud11(generateSecretKey(), "ñ\n🚀", [["x", fileHash]])));
+		expect(odd.status).not.toEqual(500);
 	});
 
 	test("401 when x tag is missing on an upload", async () => {

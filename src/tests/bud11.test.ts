@@ -6,7 +6,7 @@ vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ setNX
 vi.mock("../lib/authorization.js", () => ({ isPubkeyValid: vi.fn(async () => true) }));
 vi.mock("../lib/security/ips.js", () => ({ getClientInfo: () => ({ ip: "127.0.0.1" }) }));
 
-import { isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey } from "../lib/blossom/BUD11.js";
+import { isCreatedAtValid, hasEndpointVerb, isServerTagValid, getReplayTarget, getReplayKey, getReplayBlob, getReplayTTL } from "../lib/blossom/BUD11.js";
 
 describe("BUD-11 token checks", () => {
 
@@ -69,6 +69,27 @@ describe("BUD-11 token checks", () => {
 		expect(getReplayKey(id, "PUT", "/upload")).not.toEqual(getReplayKey(id, "HEAD", "/upload"));
 		expect(getReplayKey(id, "PUT", "/upload")).toEqual(getReplayKey(id, "PUT", "/upload"));
 		expect(getReplayKey(id, "PUT", "/upload").startsWith(`auth:seen:${id}:`)).toBe(true);
+	});
+
+	test("replay blob: the body decides, and a single x tag ignores the source URL", () => {
+		const a = "a".repeat(64);
+		const b = "b".repeat(64);
+		expect(getReplayBlob([a, b], b, "")).toEqual(b);
+		expect(getReplayBlob([a, b], "", `https://x.example/${b}.png`)).toEqual(b);
+		expect(getReplayBlob([a, b], "", "https://x.example/file.png")).toEqual("");
+		expect(getReplayBlob([a, b], "", `https://x.example/${"c".repeat(64)}`)).toEqual("");
+		expect(getReplayBlob([a], "", `https://x.example/${b}`)).toEqual(a);
+		expect(getReplayBlob([a, a.toUpperCase()], "", "https://x.example/1")).toEqual(a);
+	});
+
+	test("replay memory outlives the token", () => {
+		const now = 1_800_000_000;
+		const day = 60 * 60 * 24;
+		expect(getReplayTTL(now, now + 300, now)).toEqual(301);
+		// Signed 30 s ahead with a far expiration: accepted until created_at + 24 h.
+		expect(getReplayTTL(now + 30, now + day * 30, now)).toEqual(day + 31);
+		expect(getReplayTTL(now, now + 300.5, now)).toEqual(302);
+		expect(getReplayTTL(now - day, now, now)).toEqual(1);
 	});
 
 });

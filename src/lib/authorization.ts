@@ -21,6 +21,23 @@ import { initRedis } from "./redis/client.js";
 const redisCore = await initRedis(0, false);
 
 /**
+ * The base64 token of an `Authorization: Nostr <token>` header. The scheme name is
+ * case-insensitive (RFC 9110).
+ *
+ * @param header - The Authorization header.
+ * @returns The token, or "" when the scheme is another one or there is no token.
+ */
+const getNostrToken = (header: string | undefined): string => {
+	return /^nostr +(\S+)\s*$/i.exec(header || "")?.[1] || "";
+};
+
+// Rejection reasons travel in the X-Reason header and may quote the client's own tags:
+// anything outside printable ASCII would make setHeader throw.
+const toSafeReason = (result: authHeaderResult): authHeaderResult => {
+	return { ...result, message: result.message.replace(/[^\x20-\x7e]/g, "?").substring(0, 300) };
+};
+
+/**
  * Parses the authorization header and checks if it is valid. (Authkey, NIP98 or BUD11)
  * Always check if the header's pubkey is banned.
  * 
@@ -48,36 +65,38 @@ const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPr
 	}
 
 	// NIP98 or BUD11. Nostr / Blossom token
-	if (req.headers.authorization.startsWith('Nostr ')) {
+	if (/^nostr( |$)/i.test(req.headers.authorization)) {
 		let authevent: Event;
 		logger.debug(`parseAuthHeader - NIP98 / BUD11 auth present on request`, "|", getClientInfo(req).ip);
 		try {
-			authevent = JSON.parse(
-				Buffer.from(
-					req.headers.authorization.split(' ')[1],
-					"base64"
-				).toString("utf8")
-			);
-
-			// Check NIP98 / BUD11
-			if (authevent.kind == BUDKinds.BUD11_auth) {
-				return await isBUD11AuthValid(authevent, req, endpoint, checkAdminPrivileges, checkRegistered, checkActive);
-			}
-
-			if (authevent.kind == NIPKinds.NIP98){
-				return await isNIP98Valid(authevent, req, checkAdminPrivileges, checkRegistered, checkActive);
-			}
-
+			authevent = JSON.parse(Buffer.from(getNostrToken(req.headers.authorization), "base64").toString("utf8"));
+			if (authevent === null || typeof authevent != "object") throw new Error("the token is not a JSON event");
 		} catch (error) {
 			logger.warn(`parseAuthHeader - 400 Bad request - ${error}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: "Malformed authorization header", pubkey:"", authkey : "", kind: 0};
 		}
-		
+
+		// Check NIP98 / BUD11
+		try {
+			if (authevent.kind == BUDKinds.BUD11_auth) {
+				return toSafeReason(await isBUD11AuthValid(authevent, req, endpoint, checkAdminPrivileges, checkRegistered, checkActive));
+			}
+
+			if (authevent.kind == NIPKinds.NIP98){
+				return toSafeReason(await isNIP98Valid(authevent, req, checkAdminPrivileges, checkRegistered, checkActive));
+			}
+		} catch (error) {
+			logger.error(`parseAuthHeader - Internal server error: ${error}`, "|", getClientInfo(req).ip);
+			return {status: "error", message: "The authorization could not be checked, try again", pubkey:"", authkey : "", kind: 0};
+		}
+
+		logger.warn(`parseAuthHeader - Unsupported auth event kind`, "|", getClientInfo(req).ip);
+		return toSafeReason({status: "error", message: `Unsupported auth event kind: ${authevent.kind} (expected ${BUDKinds.BUD11_auth} or ${NIPKinds.NIP98})`, pubkey:"", authkey:"", kind: 0});
 	}
 	
 	// If none of the above, return error
-	logger.warn(`parseAuthHeader - Authorization header not found`, "|", getClientInfo(req).ip);
-	return {status: "error", message: "Authorization header not found", pubkey:"", authkey:"", kind: 0};
+	logger.warn(`parseAuthHeader - Unsupported Authorization scheme`, "|", getClientInfo(req).ip);
+	return {status: "error", message: "Unsupported Authorization scheme (expected Nostr)", pubkey:"", authkey:"", kind: 0};
 
 };
 
@@ -350,5 +369,6 @@ export { 	isPubkeyValid,
 			generateOTC,
 			verifyOTC, 
 			parseAuthHeader,
+			getNostrToken,
 			generateAuthToken 
 };

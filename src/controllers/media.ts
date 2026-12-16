@@ -8,7 +8,7 @@ import { Event } from "nostr-tools";
 
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
-import { isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
+import { getNostrToken, isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
 import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { requestQueue } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
@@ -354,7 +354,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		// Mirror auth check happens before download, so the x-tag binding has
 		// to be re-verified now against the actual blob bytes (BUD-04: 409).
 		try {
-			const raw = (req.headers.authorization || "").split(" ")[1];
+			const raw = getNostrToken(req.headers.authorization);
 			if (raw) {
 				const ev: Event = JSON.parse(Buffer.from(raw, "base64").toString("utf8"));
 				const xTags = ev.tags.filter(t => t[0] === "x").map(t => t[1]);
