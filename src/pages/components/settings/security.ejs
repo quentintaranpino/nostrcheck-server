@@ -53,7 +53,7 @@
       type: "number",
       name: "security.relay.maxMessageMinute",
       label: "Max relay messages per minute",
-      description: "This value is used for the maximum allowed relay messages per minute.",
+      description: "Messages per minute each IP can keep sending to the relay. Short bursts of at least 100 are always allowed, and expensive queries count as several messages.",
       value: globalCfg.relay?.maxMessageMinute,
       globalValue: globalCfg.relay?.maxMessageMinute,
       placeholder: "ex. 300",

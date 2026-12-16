@@ -267,7 +267,7 @@ const defaultConfig = {
 			"maxRegisterDay": 2,
 		},
 		"relay" : {
-			"maxMessageMinute": 150,
+			"maxMessageMinute": 600,
 		},
 		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
 		"cloudflare" : {

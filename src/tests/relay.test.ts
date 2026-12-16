@@ -315,7 +315,7 @@ describe("Core protocol (Tier 1)", () => {
     ws.close();
   });
 
-  test("Resending the same event id is rejected as duplicate", async () => {
+  test("Resending the same event id is answered as duplicate (NIP-01)", async () => {
     const dupSk = generateSecretKey();
     const ws = await openSocket();
     await authenticateIfRequired(ws, dupSk);
@@ -338,7 +338,7 @@ describe("Core protocol (Tier 1)", () => {
 
     ws.send(JSON.stringify(["EVENT", event]));
     const secondOk = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "OK" && m[1] === event.id);
-    expect(secondOk[2]).toBe(false);
+    expect(secondOk[2]).toBe(true);
     expect(String(secondOk[3] || "")).toMatch(/duplicate/i);
 
     ws.close();
@@ -487,4 +487,124 @@ describe("Declared-NIP coverage (Tier 2)", () => {
     ws.close();
   });
 
+});
+
+describe("Relay rate limit and subscription lifecycle", () => {
+  // The limit is per IP: each test uses its own (X-Forwarded-For is trusted from loopback).
+  let nextIp = 10;
+  const connect = (): Promise<WebSocket> =>
+    new Promise((resolve, reject) => {
+      const ws = new WebSocket(relayUrl, { headers: { "X-Forwarded-For": `198.51.100.${nextIp++}` } });
+      ws.on("open", () => resolve(ws));
+      ws.on("error", reject);
+    });
+  const collect = (ws: WebSocket): any[] => {
+    const messages: any[] = [];
+    ws.on("message", (data) => messages.push(JSON.parse(data.toString())));
+    return messages;
+  };
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const note = (key: Uint8Array, kind: number, tags: string[][] = [], content = "limit-test " + Math.random()) =>
+    finalizeEvent({ kind, created_at: Math.floor(Date.now() / 1000), tags, content }, key);
+  const publish = async (event: Event): Promise<any> => {
+    const ws = await connect();
+    const answer = waitForMatchingMessage(ws, (m) => m[0] === "OK" && m[1] === event.id);
+    ws.send(JSON.stringify(["EVENT", event]));
+    const ok = await answer;
+    ws.close();
+    return ok;
+  };
+  const unknownId = "e".repeat(64);
+
+  test("A burst of 90 REQs is served", async () => {
+    const ws = await connect();
+    const messages = collect(ws);
+    for (let i = 0; i < 90; i++) ws.send(JSON.stringify(["REQ", "same", { ids: [unknownId] }]));
+    await wait(1500);
+    expect(messages.filter((m) => m[0] === "CLOSED" || m[0] === "NOTICE")).toEqual([]);
+    expect(messages.some((m) => m[0] === "EOSE")).toBe(true);
+    ws.close();
+  });
+
+  test("Over the limit every message gets its answer, and CLOSE still works", async () => {
+    const key = generateSecretKey();
+    const ws = await connect();
+    const messages = collect(ws);
+    ws.send(JSON.stringify(["REQ", "live", { kinds: [20555], authors: [getPublicKey(key)] }]));
+    await wait(500);
+    for (let i = 0; i < 180; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
+    // Bigger than the old 8 KB limit for looking into a refused message.
+    const big = note(key, 1, [], "\"id\":\"" + "a".repeat(64) + "\"" + "z".repeat(20000));
+    ws.send(JSON.stringify(["EVENT", big]));
+    ws.send(JSON.stringify(["NEG-OPEN", "neg", { kinds: [1] }, "61"]));
+    ws.send(JSON.stringify(["CLOSE", "live"]));
+    await wait(500);
+    expect(messages.some((m) => m[0] === "CLOSED" && String(m[2]).startsWith("rate-limited:"))).toBe(true);
+    expect(messages.find((m) => m[0] === "OK" && m[1] === big.id)?.[2]).toBe(false);
+    expect(messages.some((m) => m[0] === "NEG-ERR" && m[1] === "neg")).toBe(true);
+
+    expect((await publish(note(key, 20555)))[2]).toBe(true);
+    await wait(500);
+    expect(messages.filter((m) => m[0] === "EVENT" && m[1] === "live")).toEqual([]);
+    ws.close();
+  });
+
+  test("A flood that never stops loses the connection", async () => {
+    const ws = await connect();
+    const closed = new Promise<number>((resolve) => ws.on("close", resolve));
+    for (let i = 0; i < 600; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
+    expect(await closed).toBe(1008);
+  });
+
+  test("A CLOSE that arrives before the REQ is answered leaves nothing open", async () => {
+    const key = generateSecretKey();
+    const ws = await connect();
+    const messages = collect(ws);
+    ws.send(JSON.stringify(["REQ", "race", { kinds: [20556], "#t": [unknownId] }]));
+    ws.send(JSON.stringify(["CLOSE", "race"]));
+    await wait(1500);
+    expect((await publish(note(key, 20556, [["t", unknownId]])))[2]).toBe(true);
+    await wait(500);
+    expect(messages.filter((m) => m[1] === "race" && m[0] === "EVENT")).toEqual([]);
+    ws.close();
+  });
+
+  test("A REQ with the same id replaces the one being answered", async () => {
+    const key = generateSecretKey();
+    const ws = await connect();
+    const messages = collect(ws);
+    ws.send(JSON.stringify(["REQ", "twice", { kinds: [20557], "#t": ["old"] }]));
+    ws.send(JSON.stringify(["REQ", "twice", { ids: [unknownId] }]));
+    await wait(1500);
+    expect(messages.filter((m) => m[0] === "EOSE" && m[1] === "twice").length).toBe(1);
+    expect((await publish(note(key, 20557, [["t", "old"]])))[2]).toBe(true);
+    await wait(500);
+    expect(messages.filter((m) => m[0] === "EVENT")).toEqual([]);
+    ws.close();
+  });
+
+  test("An unknown author in one filter doesn't hide what another filter matches", async () => {
+    const tag = "mix-" + Math.random().toString(36).substring(2);
+    const event = note(generateSecretKey(), 1, [["t", tag]]);
+    expect((await publish(event))[2]).toBe(true);
+    await wait(300);
+    const ws = await connect();
+    const messages = collect(ws);
+    ws.send(JSON.stringify(["REQ", "mix", { kinds: [0], authors: ["d".repeat(64)] }, { kinds: [1], "#t": [tag] }]));
+    await waitForMatchingMessage(ws, (m) => m[0] === "EOSE" && m[1] === "mix");
+    expect(messages.some((m) => m[0] === "EVENT" && m[2].id === event.id)).toBe(true);
+    ws.close();
+  });
+
+  test("Live events carry only the NIP-01 fields", async () => {
+    const key = generateSecretKey();
+    const ws = await connect();
+    ws.send(JSON.stringify(["REQ", "fields", { kinds: [20558], authors: [getPublicKey(key)] }]));
+    await waitForMatchingMessage(ws, (m) => m[0] === "EOSE" && m[1] === "fields");
+    const live = waitForMatchingMessage(ws, (m) => m[0] === "EVENT" && m[1] === "fields");
+    const event = note(key, 20558);
+    await publish(event);
+    expect(Object.keys((await live)[2]).sort()).toEqual(["content", "created_at", "id", "kind", "pubkey", "sig", "tags"]);
+    ws.close();
+  });
 });

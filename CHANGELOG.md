@@ -68,7 +68,10 @@
 - Deletions (NIP-09) and vanish requests (NIP-62) apply everywhere and block re-publication; older replaceable events no longer overwrite newer ones.
 - `restricted_writes` lets only members publish, and `min_pow_difficulty` is really checked.
 - NIP-04 DMs are capped per author and day (`relay.dmMaxPerDay`, default 1000).
-- Tag values over 512 characters (zap receipts) are kept whole, and rate-limited REQs get a CLOSED.
+- Tag values over 512 characters (zap receipts) are kept whole.
+- Message limit per IP reworked: bursts of 100, every refused message gets its answer, CLOSE always works and floods are disconnected. New installs allow 600 messages per minute; existing ones keep the value in Settings (it was 150).
+- Closing or replacing a subscription while it is being answered no longer leaves the old one open.
+- Events the relay already has are answered before checking the signature, and with OK true as NIP-01 says.
 - Configurable public URL (`relay.url`), and `wss://cdn.<host>` works too.
 
 ### Security

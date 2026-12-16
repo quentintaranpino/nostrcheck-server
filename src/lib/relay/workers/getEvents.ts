@@ -316,6 +316,8 @@ const _getEvents = async (
   timeout: number 
 ): Promise<StoredEventsResult> => {
 
+  // The pool starts workers on demand, so each one sets itself up on its first query.
+  if (!redisWorker) await initWorker();
   if (!redisWorker) return { events: [], more: false, complete: false };
 
   let tenantId: number | undefined;

@@ -129,24 +129,33 @@ const socketSafeSend = async (ws: ExtendedWebSocket, payload: any, highWaterMark
 
 /**
  * Check and enforce rate limiting for WebSocket connections based on a token bucket algorithm.
- * @param key Unique identifier for the connection (e.g., IP address).
- * @param ratePerSec Number of allowed messages per second.
- * @param burst Maximum number of messages allowed in a burst.
+ * @param key Unique identifier for the client (e.g., IP address).
+ * @param ratePerSec Tokens given back per second, fractions included.
+ * @param burst Maximum number of tokens a client can save up.
+ * @param cost Tokens this message takes. One token left is enough, the rest is owed.
+ * @returns Whether the message is allowed, and the messages refused since the bucket was last full.
  */
 const buckets = new Map<string, WSConnectionBucket>();
-const checkWSConnectionRate = (key: string, ratePerSec: number, burst: number) => {
+const checkWSConnectionRate = (key: string, ratePerSec: number, burst: number, cost = 1) => {
   const now = Date.now();
   let b = buckets.get(key);
   if (!b) { b = { tokens: burst, lastRefill: now, overflows: 0, lastSeen: now }; buckets.set(key, b); }
-  const elapsed = now - b.lastRefill;
-  if (elapsed >= 1000) {
-    const refill = Math.floor(elapsed / 1000) * ratePerSec;
-    b.tokens = Math.min(b.tokens + refill, burst);
-    b.lastRefill = now;
-  }
+  b.tokens = Math.min(b.tokens + (now - b.lastRefill) / 1000 * ratePerSec, burst);
+  b.lastRefill = now;
   b.lastSeen = now;
-  if (b.tokens > 0) { b.tokens -= 1; return { ok: true, overflows: b.overflows }; }
+  if (b.tokens >= burst) b.overflows = 0;
+  if (b.tokens >= 1) { b.tokens -= cost; return { ok: true, overflows: b.overflows }; }
   b.overflows += 1;  return { ok: false, overflows: b.overflows };
+}
+
+/**
+ * Take extra tokens for a message that turned out to be expensive after it was let in.
+ * @param key The same key given to checkWSConnectionRate.
+ * @param cost Tokens to take.
+ */
+const chargeWSConnection = (key: string, cost: number): void => {
+  const b = buckets.get(key);
+  if (b) b.tokens -= cost;
 }
 
 // Clean up old buckets
@@ -161,4 +170,4 @@ registerGauge("relay.socketsClosed", () => { let n = 0; for (const socket of sub
 registerGauge("relay.subs", () => { let n = 0; for (const subs of subscriptions.values()) n += subs.size; return n; });
 registerGauge("relay.rateBuckets", () => buckets.size);
 
-export {subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate};
+export {subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate, chargeWSConnection};

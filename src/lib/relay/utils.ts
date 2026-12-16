@@ -656,6 +656,8 @@ const getEventsByTimerange = async (startTime: number, endTime: number, eventSto
 const filterEarlyDiscard = (filters: Filter[], eventStore: RelayEvents): boolean => {
   let discard = false;
   for (const filter of filters) {
+    // Filters are OR'ed: one that asks for anything else has to be looked up.
+    if (!filter.ids?.length && !filter.authors?.length) return false;
     if (filter.ids?.length) {
       discard = true;
       if (filter.ids.some(id => eventStore.globalIds.has(id))) {

@@ -2,7 +2,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { Event, Filter, matchFilter } from "nostr-tools";
 import { Request, Response } from "express";
 
-import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate } from "../lib/relay/core.js";
+import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandContent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
 import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
@@ -81,20 +81,46 @@ const sendAuthChallenge = async (socket: ExtendedWebSocket): Promise<void> => {
   await socketSafeSend(socket, ["AUTH", socket.challenge]);
 };
 
-const RATE_LIMITED_PARSE_MAX = 8192;
-const rateLimitedReply = (data: WebSocket.RawData): unknown[] | null => {
-  try {
-    const text = Buffer.isBuffer(data) ? data : typeof data === "string" ? Buffer.from(data) : null;
-    if (!text || text.length > RATE_LIMITED_PARSE_MAX) return null;
-    const message = JSON.parse(text.toString("utf8"));
-    if (!Array.isArray(message) || typeof message[1] !== "string" && typeof message[1] !== "object") return null;
-    if ((message[0] == "REQ" || message[0] == "COUNT") && typeof message[1] === "string") return ["CLOSED", message[1], "rate-limited: too many messages"];
-    if (message[0] == "EVENT" && message[1] && typeof message[1].id === "string") return ["OK", message[1].id, false, "rate-limited: too many messages"];
-    return null;
-  } catch {
-    return null;
-  }
+// Rate limit: the type of a message is read from its first bytes, so a flood is refused
+// without parsing it. The expensive ones take more than one token.
+const MIN_BURST = 100;
+const MESSAGE_COST: Record<string, number> = { "COUNT": 5, "NEG-OPEN": 10 };
+// Extra tokens for a REQ that memory lookups can't answer and goes to the worker pool.
+const SCAN_COST = 2;
+// Refused messages, without a pause long enough to fill the bucket, before hanging up.
+const FLOOD_MAX = 300;
+const RATE_LIMITED_REASON = "rate-limited: too many messages";
+
+const getMessageType = (data: WebSocket.RawData): string => {
+  if (!Buffer.isBuffer(data)) return "";
+  return /^\s*\[\s*"([A-Z-]{1,10})"/.exec(data.toString("latin1", 0, 64))?.[1] ?? "";
 };
+
+const getRateKey = (socket: ExtendedWebSocket): string => socket.reqInfo.ip;
+
+// The answer a refused message is owed (NIP-01, NIP-42, NIP-45, NIP-77), whatever its size:
+// without it the client keeps waiting for an OK or an EOSE that never comes.
+const rateLimitedReply = (type: string, data: WebSocket.RawData): unknown[] => {
+  const notice = ["NOTICE", RATE_LIMITED_REASON];
+  if (!Buffer.isBuffer(data)) return notice;
+  if (type == "EVENT" || type == "AUTH") {
+    // Quotes inside a content are escaped, so this only matches a key of the event.
+    const id = /"id"\s*:\s*"([0-9a-f]{64})"/.exec(data.toString("latin1"))?.[1];
+    return id ? ["OK", id, false, RATE_LIMITED_REASON] : notice;
+  }
+  const quotedId = /^\s*\[\s*"[A-Z-]+"\s*,\s*("(?:[^"\\]|\\.)*")/.exec(data.toString("utf8", 0, 1024))?.[1];
+  if (!quotedId) return notice;
+  try {
+    const subId = JSON.parse(quotedId);
+    if (type == "REQ" || type == "COUNT") return ["CLOSED", subId, RATE_LIMITED_REASON];
+    if (type == "NEG-OPEN" || type == "NEG-MSG") return ["NEG-ERR", subId, RATE_LIMITED_REASON];
+  } catch { /* not a valid string */ }
+  return notice;
+};
+
+// REQs being answered, by subscription id. A CLOSE, or another REQ with the same id, that
+// arrives meanwhile takes the entry away: the older one then stops and never goes live.
+const openRequests: WeakMap<WebSocket, Map<string, object>> = new WeakMap();
 
 const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket.RawData, req: IncomingMessage) => {
 
@@ -102,16 +128,25 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
 
   // Check if the WS connection is rate limited
   if (!socket.reqInfo) socket.reqInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security","relay","maxMessageMinute"]));
-  const maxMessageMinute = getConfig(socket.reqInfo.domain, ["security","relay", "maxMessageMinute"]) || 150;
-  const ratePerSec = Math.max(1, Math.floor(maxMessageMinute / 60));
-  const burst = Math.max(20, ratePerSec * 2);
-  const { ok, overflows } = checkWSConnectionRate(`${socket.reqInfo.domain}:${socket.reqInfo.ip}`, ratePerSec, burst);
-  if (!ok) {
-    // NIP-01: a dropped REQ or COUNT gets its CLOSED and a dropped EVENT its OK false, or the
-    // client keeps waiting for an EOSE that never comes. Only small messages are looked at:
-    // parsing a flood of big ones is what the limit is there to avoid.
-    const dropped = rateLimitedReply(data);
-    await socketSafeSend(socket, dropped ?? ["NOTICE", "rate-limited: too many messages"]);
+  const maxMessageMinute = Number(getConfig(socket.reqInfo.domain, ["security","relay", "maxMessageMinute"])) || 600;
+  const ratePerSec = Math.max(1, maxMessageMinute / 60);
+  const burst = Math.max(MIN_BURST, ratePerSec * 10);
+  const messageType = getMessageType(data);
+  // Closing frees resources, so it is free and goes through even over the limit: dropped, the
+  // subscription stayed open and kept receiving events.
+  const isClosing = messageType == "CLOSE" || messageType == "NEG-CLOSE";
+  // No IP means the security module is off: everyone would share one bucket.
+  const { ok, overflows } = socket.reqInfo.ip == ""
+    ? { ok: true, overflows: 0 }
+    : checkWSConnectionRate(getRateKey(socket), ratePerSec, burst, isClosing ? 0 : MESSAGE_COST[messageType] ?? 1);
+  if (!ok && overflows >= FLOOD_MAX) {
+    logger.debug(`handleWebSocketMessage - Message flood, closing connection | IP: ${socket.reqInfo.ip}`);
+    removeAllSubscriptions(socket, 1008);
+    return;
+  }
+  if (!ok && !isClosing) {
+    // Never waits for a client that doesn't read: one waiting reply per message added up.
+    if (socket.bufferedAmount < (1 << 20)) void socketSafeSend(socket, rateLimitedReply(messageType, data));
     if (overflows === 1 || overflows % 5 === 0) {
       socket.reqInfo = await isIpAllowed(req, maxMessageMinute); 
       if (socket.reqInfo.banned) {
@@ -186,6 +221,10 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
     switch (type) {
       case "EVENT" : {
           const task = await enqueueRelayTask({fn: handleEvent, args: [socket, args[0] as Event]});
+          // The queue hands back what the handler threw. NIP-01: every EVENT gets its OK.
+          if (task.result instanceof Error) {
+            await socketSafeSend(socket, ["OK", (args[0] as Event).id, false, "error: could not process the event, try again later"]);
+          }
           if (!task.enqueued) {
             logger.debug(`handleWebSocketMessage - Relay queue limit reached: ${getRelayQueueLength()}`);
             await socketSafeSend(socket, ["NOTICE", "error: relay queue limit reached"]);
@@ -239,12 +278,8 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
       }
 
       case "CLOSE": {
-        const task = await enqueueRelayTask({fn: handleClose, args: [socket, typeof args[0] === 'string' ? args[0] : undefined]});
-        if (!task.enqueued) {
-          logger.debug(`handleWebSocketMessage - Relay queue limit reached: ${getRelayQueueLength()}`);
-          await socketSafeSend(socket, ["NOTICE", "error: relay queue limit reached"]);
-          socket.close(1009, "error: relay queue limit reached");
-        }
+        // Not queued: behind a pile of EVENTs it could run after a newer REQ with the same id.
+        handleClose(socket, typeof args[0] === 'string' ? args[0] : undefined);
         break;
       }
 
@@ -303,6 +338,19 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     return;
   }
 
+  // Rebroadcasts of an event in memory are most of the traffic: answered before the signature
+  // is checked, which is the expensive part. NIP-01: a duplicate is an OK true.
+  const isIsolated = getConfig(socket.reqInfo.domain, ["relay","isolated"]) === true;
+  const isDuplicate = (): boolean => {
+    const stored = eventStore.eventIndex.get(event.id);
+    return stored !== undefined && (!isIsolated || stored.tenantid === socket.reqInfo.domainId);
+  };
+  if (isDuplicate()) {
+    logger.debug(`handleEvent - Duplicate event: ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, true, "duplicate: already have this event"]);
+    return;
+  }
+
   // Check if the event is valid
   const validEvent = await isEventValid(event, getConfig(socket.reqInfo.domain, ["relay", "limitation", "created_at_lower_limit"]),
   getConfig(socket.reqInfo.domain, ["relay", "limitation", "created_at_upper_limit"]));
@@ -353,8 +401,6 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
 
   // set the tenant id for the event
   event.tenantid = socket.reqInfo.domainId;
-
-  const isIsolated = getConfig(socket.reqInfo.domain, ["relay","isolated"]) === true;
 
   // NIP-40 Event expiration
   const expirationTag = event.tags.find(tag => tag[0] === "expiration");
@@ -416,9 +462,9 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   // Check if the event is duplicated. In isolated mode the check is scoped to
   // the current tenant; otherwise any matching id is a duplicate.
   const existing = eventStore.eventIndex.get(event.id);
-  if (existing && (!isIsolated || existing.tenantid === event.tenantid)) {
+  if (isDuplicate()) {
     logger.debug(`handleEvent - Duplicate event in tenant ${event.tenantid}: ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "duplicate: already have this event"]);
+    await socketSafeSend(socket, ["OK", event.id, true, "duplicate: already have this event"]);
     return;
   }
 
@@ -426,7 +472,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   const isArchived = eventStore.memoryHorizon > 0 && event.created_at < eventStore.memoryHorizon && !isEphemeral(event.kind);
   if (!existing && isArchived && (eventStore.pendingArchive.has(event.id) || await isEventStoredDB(event.id))) {
     logger.debug(`handleEvent - Duplicate archived event: ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "duplicate: already have this event"]);
+    await socketSafeSend(socket, ["OK", event.id, true, "duplicate: already have this event"]);
     return;
   }
 
@@ -1099,7 +1145,38 @@ const getEventsByIdIndex = async (filters: Filter[], maxLimit: number, tenantId?
   }
 };
 
+// Live events go to many subscriptions: the event is serialized once, and only with the
+// fields of NIP-01 (the tenant id is ours).
+const liveEventJson: WeakMap<object, string> = new WeakMap();
+const getLiveEventJson = (event: MetadataEvent): string => {
+  let json = liveEventJson.get(event);
+  if (json === undefined) {
+    const { id, pubkey, created_at, kind, tags, content, sig } = event;
+    json = JSON.stringify({ id, pubkey, created_at, kind, tags, content, sig });
+    liveEventJson.set(event, json);
+  }
+  return json;
+};
+// Unsent bytes after which a client is considered gone.
+const LIVE_BUFFER_MAX = 8 * 1024 * 1024;
+
 const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filters: Filter[], type: string) => {
+  if (type !== "REQ") return answerReqOrCount(socket, subId, filters, type, () => true);
+  let requests = openRequests.get(socket);
+  if (!requests) {
+    requests = new Map();
+    openRequests.set(socket, requests);
+  }
+  const request = {};
+  requests.set(subId, request);
+  try {
+    await answerReqOrCount(socket, subId, filters, type, () => requests.get(subId) === request);
+  } finally {
+    if (requests.get(subId) === request) requests.delete(subId);
+  }
+};
+
+const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filters: Filter[], type: string, isCurrent: () => boolean) => {
 
   if (!filters || !Array.isArray(filters) || filters.length === 0) {
     logger.debug(`handleReqOrCount - No filters provided: ${subId}`);
@@ -1163,14 +1240,9 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
     return;
   }
 
-  // Early discard filters that not match the event store (pubkey or id). With a memory
-  // horizon the ids/authors may still be in the DB, so only the memory lookup is skipped.
+  // Early discard filters that not match the event store (pubkey or id). Only the memory
+  // lookup is skipped: the DB may have older ones, and the subscription still goes live.
   const memoryDiscard = type === "REQ" && filterEarlyDiscard(filters, eventStore);
-  if (memoryDiscard && !eventStore.memoryHorizon) {
-    logger.debug(`handleReqOrCount - Filter early discard: ${subId}`);
-    await socketSafeSend(socket, ["EOSE", subId]);
-    return;
-  }
 
   const maxLimit = Math.min(Number(getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_limit"])) || 5000, 5000);
 
@@ -1185,6 +1257,11 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
   // NIP-45: exact counts (and HLL) for selective filters; the rest use the in-memory count.
   if (type === "COUNT" && await handleCount(socket, subId, clientFilters)) return;
 
+  const scanMemory = (): Promise<StoredEventsResult> => {
+    chargeWSConnection(getRateKey(socket), SCAN_COST);
+    return getEvents(workerFilters, maxLimit, eventStore.sharedDBChunks);
+  };
+
   try {
    // A discard is only the whole answer for filters by ids or authors.
    const memory: StoredEventsResult = storedFilters.length == 0
@@ -1192,7 +1269,8 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
      : memoryDiscard
      ? { events: [], more: false, complete: clientFilters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0)) }
      : await getEventsByIdIndex(storedFilters, maxLimit, isIsolated ? socket.reqInfo.domainId : undefined)
-       ?? await getEvents(workerFilters, maxLimit, eventStore.sharedDBChunks);
+       ?? await scanMemory();
+   if (!isCurrent()) return;
    const tenantFilter = isIsolated ? socket.reqInfo.domainId : undefined;
    const withArchive = await addArchivedEvents(storedFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
@@ -1222,6 +1300,7 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
     let aborted = false;
     const batchSize = 100;
     for (let i = 0; i < eventsList.length && !aborted; i += batchSize) {
+      if (!isCurrent()) return;
       const batch = eventsList.slice(i, i + batchSize);
       for (const event of batch) {
         if (socket.readyState !== WebSocket.OPEN) { aborted = true; break; }
@@ -1236,17 +1315,24 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       await new Promise(resolve => setImmediate(resolve));
     }
 
+    if (!isCurrent()) return;
     if (type === "REQ" && !aborted && socket.readyState === WebSocket.OPEN) {
       await socketSafeSend(socket, eoseHint ? ["EOSE", subId, [eoseHint]] : ["EOSE", subId]);
     }
 
-    if (type === "REQ") {
-      const listener = async (event: MetadataEvent): Promise<void> => {
+    // A CLOSE can also arrive while the EOSE is on its way out.
+    if (type === "REQ" && isCurrent()) {
+      const listener = (event: MetadataEvent): void => {
+      if (socket.readyState !== WebSocket.OPEN) return;
       if (isIsolated && event.tenantid !== socket.reqInfo.domainId) return;
       if (!canReadEvent(socket, event)) return;
-      if (clientFilters.some((f) => matchFilter(f, event)) && socket.readyState === WebSocket.OPEN) {
-        await socketSafeSend(socket, ["EVENT", subId, event]);
+      if (!clientFilters.some((f) => matchFilter(f, event))) return;
+      if (socket.bufferedAmount > LIVE_BUFFER_MAX) {
+        logger.debug(`handleReqOrCount - Client not reading, closing connection | IP: ${socket.reqInfo.ip}`);
+        socket.terminate();
+        return;
       }
+      socket.send(`["EVENT",${JSON.stringify(subId)},${getLiveEventJson(event)}]`);
       };
       addSubscription(subId, socket, listener);
     }
@@ -1262,6 +1348,7 @@ const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
 
 // Handle CLOSE
 const handleClose = (socket: ExtendedWebSocket, subId?: string) => {
+  if (subId !== undefined) openRequests.get(socket)?.delete(subId);
   removeSubscription(subId, socket);
 };
 

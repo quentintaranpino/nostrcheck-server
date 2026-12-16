@@ -243,4 +243,12 @@ const handleNegClose = (socket: ExtendedWebSocket, args: unknown[]): void => {
 	if (typeof args[0] == "string") closeSession(socket, args[0]);
 };
 
-export { collectRecords, handleNegOpen, handleNegMsg, handleNegClose };
+/**
+ * Drop every sync of a connection that closed, instead of keeping its records until they time out.
+ * @param socket - The client connection.
+ */
+const closeNegSessions = (socket: ExtendedWebSocket): void => {
+	for (const subId of [...(negSessions.get(socket)?.keys() ?? [])]) closeSession(socket, subId);
+};
+
+export { closeNegSessions, collectRecords, handleNegOpen, handleNegMsg, handleNegClose };

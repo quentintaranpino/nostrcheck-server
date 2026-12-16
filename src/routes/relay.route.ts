@@ -1,5 +1,6 @@
 import express, { Application} from "express";
 import { getRelayStatus, handleWebSocketMessage, sendAuthChallenge } from "../controllers/relay.js";
+import { closeNegSessions } from "../controllers/nip77.js";
 import WebSocket, { WebSocketServer, RawData } from "ws";
 import { IncomingMessage } from "http";
 import { logger } from "../lib/logger.js";
@@ -102,6 +103,7 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
     socket.on("close", (code, reason) => {
       logger.debug(`Socket closed | Code: ${code} | Reason: ${reason.toString()}`);
       removeAllSubscriptions(socket, 1000);
+      closeNegSessions(socket);
     });
   
     socket.on("error", (err: Error) => {
