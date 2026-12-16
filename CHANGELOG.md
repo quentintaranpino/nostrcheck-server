@@ -48,7 +48,7 @@
 - New in Blossom: PUT /media, uploads and mirrors by hash in the path (BUD-13), NIP-94 tags in descriptors (BUD-08), and cursor and limit on /list (BUD-12).
 - PUT /upload stores the file untouched. PUT /media descriptors use the hash of the converted file; links with the old upload hash still work.
 - A blob that already exists is not stored twice and still lands in the uploader's list. Guests can delete what they uploaded.
-- Mirroring validates every source, caps the download size and checks each redirect against private addresses.
+- Mirroring validates every source, caps the download size and checks each redirect against private addresses. A domain that leads to a home network is refused, no longer banned.
 - Range requests for every file type, and STL uploads work again.
 - Uploads whose bytes aren't the image, video or audio they claim are rejected.
 - Converted videos keep their aspect ratio, and failed processing reaches the client as a 422.

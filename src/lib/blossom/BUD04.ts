@@ -14,7 +14,11 @@ const REFUSED_TARGET = "EREFUSEDTARGET";
 
 type MirrorResult =
 	| { status: "success", file: Express.Multer.File }
-	| { status: "invalid" | "refused" | "unreachable" | "too_large", message: string };
+	| { status: "invalid" | "unreachable" | "too_large", message: string }
+	// probe: the url itself names an internal address, instead of a domain that leads to one.
+	| { status: "refused", message: string, probe: boolean };
+
+const REFUSED_MESSAGE = "Mirror source is on a private address, it must be reachable from the internet";
 
 const isPrivateAddress = (address: string, family: number): boolean =>
 	family == 6 ? isPrivateIPv6(address) : isPrivateIPv4(address);
@@ -74,7 +78,7 @@ const mirrorFile = async (url: string, maxBytes: number, signal?: AbortSignal): 
 		const literal = isIP(host);
 		if (literal != 0 && isPrivateAddress(host, literal)) {
 			logger.warn(`mirrorFile - Refused private target: ${current.href}`);
-			return { status: "refused", message: "Refused mirror target" };
+			return { status: "refused", message: REFUSED_MESSAGE, probe: true };
 		}
 
 		let response: http.IncomingMessage;
@@ -83,7 +87,7 @@ const mirrorFile = async (url: string, maxBytes: number, signal?: AbortSignal): 
 		} catch (err: any) {
 			if (err?.code == REFUSED_TARGET) {
 				logger.warn(`mirrorFile - Refused private target: ${current.href}`);
-				return { status: "refused", message: "Refused mirror target" };
+				return { status: "refused", message: REFUSED_MESSAGE, probe: /^(.+\.)?localhost\.?$/i.test(host) };
 			}
 			logger.info(`mirrorFile - Unable to fetch ${current.href}: ${err?.message || err}`);
 			return { status: "unreachable", message: "Mirror target unreachable" };

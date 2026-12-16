@@ -1,4 +1,5 @@
 import { describe, test, expect, vi } from "vitest";
+import dns from "dns";
 
 // Unit tests: no running server or database needed.
 vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -83,6 +84,18 @@ describe("BUD-04 mirror fetch", () => {
 		expect((await mirrorFile("http://[::ffff:7f00:1]/x", 1024)).status).toEqual("refused");
 		expect((await mirrorFile("http://[::ffff:a9fe:a9fe]/latest/meta-data", 1024)).status).toEqual("refused");
 		expect((await mirrorFile("http://[64:ff9b::a00:1]/x", 1024)).status).toEqual("refused");
+	});
+
+	test("a domain that resolves to a private address is refused, but is not a probe", async () => {
+		const lookup = vi.spyOn(dns, "lookup").mockImplementation(((_host: string, _options: unknown, callback: (err: null, addresses: dns.LookupAddress[]) => void) =>
+			callback(null, [{ address: "192.168.1.155", family: 4 }])) as unknown as typeof dns.lookup);
+		try {
+			expect(await mirrorFile("https://blossom.example.org/x", 1024)).toMatchObject({ status: "refused", probe: false });
+			expect(await mirrorFile("http://localhost:3000/x", 1024)).toMatchObject({ status: "refused", probe: true });
+			expect(await mirrorFile("http://192.168.1.155/x", 1024)).toMatchObject({ status: "refused", probe: true });
+		} finally {
+			lookup.mockRestore();
+		}
 	});
 
 	test("IPv6 forms carrying a private IPv4 are private", () => {

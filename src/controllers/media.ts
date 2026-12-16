@@ -308,8 +308,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			return res.status(502).send({status: MediaStatus[1], message: "No source could be resolved"});
 		}
 
-		// Sources are tried in order until one gives the right bytes. A private target is a
-		// probe (400 and an IP infraction), an oversized blob a 413, the rest is the origin's fault.
+		// Sources are tried in order until one gives the right bytes. A private target is a 400,
+		// and an IP infraction only if the url names the address: a domain that leads to one is
+		// usually somebody's home server, and three of those banned them for good. An oversized blob a 413, the rest is the origin's fault.
 		const maxBytes = getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024;
 		// One deadline for the whole mirror, every source and redirect included.
 		const deadline = AbortSignal.timeout(MIRROR_DEADLINE_MS);
@@ -318,8 +319,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			if (deadline.aborted) break;
 			const fetched = await mirrorFile(source, maxBytes, deadline);
 			if (fetched.status == "refused") {
-				logger.warn(`uploadMedia - SSRF attempt on mirror: ${source}`, "|", reqInfo.ip);
-				await addIpInfraction(reqInfo.ip, `SSRF attempt on mirror: ${source}`);
+				logger.warn(`uploadMedia - ${fetched.probe ? "SSRF attempt on mirror" : "Mirror source on a private network"}: ${source}`, "|", reqInfo.ip);
+				if (fetched.probe) await addIpInfraction(reqInfo.ip, `SSRF attempt on mirror: ${source}`);
 				res.setHeader("X-Reason", fetched.message);
 				if(version != "v2"){return res.status(400).send({"result": false, "description" : fetched.message});}
 				return res.status(400).send({status: MediaStatus[1], message: fetched.message});
