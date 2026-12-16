@@ -135,12 +135,12 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 
 	// Check if event is valid
 	try {
-		// No age limit here: created_at only has to be in the past (checked below)
-		// and the token lives until its expiration.
-		const isValid = (await isEventValid(authevent, Number.MAX_SAFE_INTEGER, 0)).status === "success";
-		if (!isValid) {
-			logger.warn(`isBUD11AuthValid - Auth header event is not valid`, "|", getClientInfo(req).ip);
-			return {status: "error", message: "Auth header event is not valid", authkey: "", pubkey: "", kind: 0};
+		// Id and signature only. created_at is checked below, with CLOCK_SKEW; a limit
+		// here would reject a slightly fast clock before that check is reached.
+		const validEvent = await isEventValid(authevent, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+		if (validEvent.status !== "success") {
+			logger.warn(`isBUD11AuthValid - Auth header event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
+			return {status: "error", message: `Auth header event is not valid: ${validEvent.message}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
 		logger.error(`isBUD11AuthValid - Internal server error: ${error}`, "|", getClientInfo(req).ip);
