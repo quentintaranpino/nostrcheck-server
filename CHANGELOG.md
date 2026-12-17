@@ -17,10 +17,9 @@
 - Relay page redesigned: note feed, live stats and texts the operator can edit per domain.
 - Gallery rewritten for 100k+ items: uniform grid, virtual scroll, blurhash placeholders and cursor pagination.
 - Thumbnails (`?w=200|400|800`) for the home page and the gallery, instead of loading the originals.
-- New Tools page (`/tools`): key converter, keypair generator, event verifier and blob hash, all in the browser. `/converter` redirects to it.
 - Popups to view images, videos, audio, PDF, STL files and Nostr notes, and a file-details panel shared by gallery, profile and admin.
 - Documentation rewritten: every endpoint, supported NIPs / BUDs and links to the wiki.
-- Tools, Terms, Privacy and Legal run on a new layout with no third-party requests.
+- Terms, Privacy and Legal run on a new layout with no third-party requests.
 - Register form: availability and price show as you type, and the invite code field also appears on servers with a single domain.
 - Login returns to the page you came from, and refuses an nsec typed by mistake before it leaves the browser.
 - SEO: `robots.txt`, structured data, alt texts and the site's own name in link previews.
