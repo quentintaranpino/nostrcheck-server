@@ -56,7 +56,7 @@ In either case, all parameters can be changed later from the settings page of th
 
 ### Installation (standalone)
 
-For Debian 12/13 and Ubuntu 22.04/24.04. Run it as root or as a user with sudo. You can read the script [here](https://github.com/quentintaranpino/nostrcheck-server/blob/main/scripts/install.sh).
+For Debian 12/13 and Ubuntu 22.04/24.04. Run it as root or as a user with sudo. You can read the script [here](https://github.com/quentintaranpino/nostrcheck-server/blob/main/scripts/install.sh). It is downloaded with `curl`, which a minimal Debian doesn't include: `sudo apt update && sudo apt install -y curl`.
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh && bash install.sh
