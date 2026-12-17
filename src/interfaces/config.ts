@@ -369,7 +369,7 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"tools":     { 	"title": "{server.host} — Nostr tools",
+			"converter": { 	"title": "{server.host} — Converter",
 							"description": "",
 							"noindex": false
 			},

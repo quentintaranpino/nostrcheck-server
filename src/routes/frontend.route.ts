@@ -11,7 +11,7 @@ import { 	loadDashboardPage,
 			loadGalleryPage,
 			loadRegisterPage,
 			loadDirectoryPage,
-			loadToolsPage,
+			loadConverterPage,
 			loadResource,
 			loadTheme,
 			loadSitemap,
@@ -120,15 +120,10 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		loadDirectoryPage(req,res,version);
 	});
 
-	// Tools
-	app.get([`/api/${version}/tools`, `/tools`], limiter(), async (req, res) => {
+	// Converter. /tools shows it too: browsers remember an old permanent redirect from /converter to /tools.
+	app.get([`/api/${version}/converter`, `/converter`, `/tools`], limiter(), async (req, res) => {
 		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-		loadToolsPage(req,res,version);
-	});
-
-	// The converter grew into a set of tools; keep the old address working.
-	app.get([`/api/${version}/converter`, `/converter`], limiter(), (_req, res) => {
-		res.redirect(301, "/tools");
+		loadConverterPage(req,res,version);
 	});
 
 	// Dashboard

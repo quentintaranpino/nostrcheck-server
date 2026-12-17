@@ -57,7 +57,7 @@ const sitemapPages: Page[] = [
 		priority: 0.0
 	},
 	{
-		path: "/tools",
+		path: "/converter",
 		lastmod: new Date().toISOString(),
 		changefreq: "monthly",
 		priority: 0.0
