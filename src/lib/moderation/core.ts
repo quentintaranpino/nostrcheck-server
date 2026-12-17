@@ -51,9 +51,10 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
     // A SAFE verdict doesn't publish two kinds of upload, they wait for a person:
     // guest uploads through Tor (held at upload) and uploaders with files flagged
     // in the last 24 h.
-    const heldBy = !isMedia || checkedValue != "1" ? ""
-                 : taskData[0].held == "1" ? "tor guest"
+    const hold = !isMedia || checkedValue != "1" ? { by: "", from: 0 }
+                 : taskData[0].held == "1" ? { by: "tor guest", from: 0 }
                  : await getSuspectHold(taskData[0].pubkey, taskData[0].ip_address);
+    const heldBy = hold.by;
     if (heldBy != "") {
         checkedValue = "0";
         logger.info(`moderateFile - SAFE verdict held for review (${heldBy}) | ${task.originTable}#${task.originId}`);
@@ -78,7 +79,7 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
             new_value: checkedValue,
             action: checkedValue === "1" ? "record approved" : heldBy != "" ? `record left unchecked, ${heldBy == "tor guest" ? "Tor guest upload" : HELD_REASON}` : "record left unchecked",
             reason: result.description || "",
-            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(heldBy != "" ? {heldBy} : {})},
+            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
         });
     }
 

@@ -31,6 +31,7 @@
 - New moderation gallery: filters by status, type, uploader and date, sort by oldest or largest, bulk actions, undo, and video autoplay with selectable speed.
 - Triage modal: keyboard navigation through every file (↑/↓) and instant checked / visibility toggles (Space / V).
 - Ban categories. Banning a file as CSAM or service abuse also bans its uploader's pubkeys and IPs and holds their other files for review.
+- A file flagged by the classifier holds the uploader's other uploads of that day for review. Approving it releases them; marking it NSFW or banning it keeps them held.
 - Blob reports (BUD-09) with their own review queue; a report signed by an admin takes the blob out until it is reviewed.
 - NSFW is now its own flag and keeps a file out of every public listing.
 - Audit log with the history of every file, and signed webhook notifications for the serious events.

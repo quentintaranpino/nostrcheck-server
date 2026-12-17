@@ -664,7 +664,7 @@ const initMediaModal = async (filename, checked, visible, showButtons = true, fi
             method: 'POST',
             contentType: 'application/json',
             data: JSON.stringify({ table: 'filesData', ids: [id], field: field, value: String(value) }),
-            success: function () {
+            success: function (payload) {
                 if (field === 'checked') { curChecked = value; curRow.checked = value; }
                 if (field === 'visibility') { curVisible = value; curRow.visibility = value; }
                 if (field === 'active') { curActive = value; curRow.active = value; }
@@ -678,7 +678,7 @@ const initMediaModal = async (filename, checked, visible, showButtons = true, fi
                 }
                 // Tell the opener so what is behind the modal matches the database.
                 if (navOnPersist) {
-                    try { navOnPersist(curRow, field, value, previous); } catch (e) { console.error('media modal - onPersist failed', e); }
+                    try { navOnPersist(curRow, field, value, previous, payload); } catch (e) { console.error('media modal - onPersist failed', e); }
                 }
                 if (typeof refreshTable === 'function') {
                     try { refreshTable('#filesData'); } catch (e) { /* table may not exist on this page */ }

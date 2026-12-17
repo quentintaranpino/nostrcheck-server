@@ -26,6 +26,7 @@ setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { releaseContagion, reholdContagion } from "../lib/moderation/contagion.js";
 import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
@@ -46,6 +47,23 @@ const redisCore = await initRedis(0, false);
 
 // mediafiles columns that decide whether a file is served (getServeState).
 const servingFields = ["active", "held", "checked"];
+
+/**
+ * Files that follow an admin decision on the ones the classifier flagged:
+ * approving them releases what they held, taking the approval back holds it again.
+ *
+ * @param ids - Media ids the action was applied to.
+ * @param field - checked, nsfw or banned. Anything else does nothing.
+ * @param value - Value written.
+ * @param tenant - Tenant of the request.
+ * @returns The ids released and held by this action.
+ */
+const followContagion = async (ids: number[], field: string, value: unknown, tenant: string): Promise<{released: number[], held: number[]}> => {
+    // nsfw = 0 is not an approval here: undoing an NSFW mark writes it on its way back to pending.
+    if (field === "checked" && String(value) === "1") return { released: await releaseContagion(ids, tenant), held: [] };
+    if (field === "checked" || ((field === "nsfw" || field === "banned") && String(value) === "1")) return { released: [], held: await reholdContagion(ids, tenant) };
+    return { released: [], held: [] };
+};
 
 let hits = 0;
 /**
@@ -298,6 +316,8 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 new_value: String(req.body.value),
             });
         }
+
+        if (table === "mediafiles" && singleEventType !== "") await followContagion([Number(req.body.id)], req.body.field, req.body.value, req.hostname);
 
         // Create redis key if necessary
         if (redisTableIndex && req.body.field === redisTableIndex) {
@@ -1294,6 +1314,7 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
     if (table == "mediafiles") {
         const cascade = await cascadeMediaBan(Number(req.body.id), banCategory, req.body.reason || "", eventHeader.pubkey);
         if (cascade) cascadeMessage = ` ${cascade.message}`;
+        await followContagion([Number(req.body.id)], "banned", 1, req.hostname);
     }
 
     logger.info(`banDBRecord - Record banned succesfully`, "|", reqInfo.ip);
@@ -1984,6 +2005,11 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         }
     }
 
+    // Files of the same uploaders that changed along with these.
+    const follow = table === "mediafiles" && processed > 0
+                    ? await followContagion(ids.filter(id => !failed.includes(id)), field, value, req.hostname)
+                    : { released: [], held: [] };
+
     if (processed === 0) {
         logger.error(`bulkModerateRecords - Failed to apply ${field} to ${ids.length} records`, "|", reqInfo.ip);
         return res.status(500).send({"status": "error", "message": `Failed to update ${ids.length} records`, "processed": 0, "failed": failed});
@@ -1995,6 +2021,8 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         message: failed.length === 0 ? `${processed} records updated succesfully` : `${processed} records updated, ${failed.length} failed`,
         processed,
         failed,
+        released: follow.released,
+        held: follow.held,
     });
 
 }

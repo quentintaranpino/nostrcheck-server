@@ -1610,6 +1610,7 @@ document.addEventListener('DOMContentLoaded', () => {
         banned:   'banned',
         active:   'deactivated',
         visibility: 'visibility changed',
+        released: 'approved with the flagged one',
     };
 
     // A processed card does not leave the grid. It stays in its own cell showing
@@ -1663,6 +1664,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const isSpent = (id) => state.spent.has(id);
 
+    // Back to a normal card, in the same cell it never left.
+    const unspend = (id, row) => {
+        state.spent.delete(id);
+        const tile = tileOf(id);
+        if (!tile) return;
+        tile.classList.remove('is-spent');
+        tile.querySelector('.mod-spent')?.remove();
+        applyTileState(tile, row);
+    };
+
+    // Files the server moved along with the ones of the action: approving a
+    // flagged file releases the ones it was holding, undoing it holds them again.
+    const applyFollow = ({ released = [], held = [] }) => {
+
+        for (const id of released) {
+            const row = state.rows.get(id);
+            if (!row || isSpent(id)) continue;
+            const previous = { checked: Number(row.checked) || 0 };
+            row.checked = 1;
+            if (matchesStatus(row)) {
+                const tile = tileOf(id);
+                if (tile) applyTileState(tile, row);
+            } else {
+                markSpent(id, 'released', previous);
+            }
+        }
+
+        for (const id of held) {
+            const row = state.rows.get(id);
+            if (!row) continue;
+            row.checked = 0;
+            if (state.spent.get(id)?.field === 'released') {
+                unspend(id, row);
+            } else {
+                const tile = tileOf(id);
+                if (tile) applyTileState(tile, row);
+            }
+        }
+
+        if (released.length === 0 && held.length === 0) return;
+        // Most of them may not be on screen: ask for the totals instead of guessing.
+        state.needFacets = true;
+        fetchMeta();
+        if (released.length > 0) toast(`${released.length} held file(s) of the same uploader approved too`, 'alert-success');
+        if (held.length > 0) toast(`${held.length} file(s) of the same uploader back to pending`, 'alert-warning');
+    };
+
     // Restores the fields the action changed, in an order that survives the
     // nsfw rule: nsfw always forces checked = 1 on the way in, so checked is
     // restored last or it would be overwritten.
@@ -1681,6 +1729,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const wasPending = isGlobalPending(row);
         let failed = false;
         let lastError = '';
+        const follow = { released: [], held: [] };
 
         for (const field of steps) {
             // Clamp to the values the server accepts. A file caught mid-scan
@@ -1688,7 +1737,9 @@ document.addEventListener('DOMContentLoaded', () => {
             // not restorable: back to 0 means back to the queue, which is what
             // undo promises.
             const restoreValue = Number(previous[field]) === 1 ? 1 : 0;
-            const { processed, failed: rejected, lastError: error } = await postBulk(tableKey, [id], field, restoreValue);
+            const { processed, failed: rejected, lastError: error, released, held } = await postBulk(tableKey, [id], field, restoreValue);
+            follow.released.push(...released);
+            follow.held.push(...held);
             if (processed === 0 || rejected.has(id)) {
                 failed = true;
                 lastError = error;
@@ -1707,14 +1758,8 @@ document.addEventListener('DOMContentLoaded', () => {
         // Undo puts the file back in the queue, so the global figure goes back up.
         trackGlobalPending(row, wasPending);
 
-        // Back to a normal card, in the same cell it never left.
-        state.spent.delete(id);
-        const tile = tileOf(id);
-        if (tile) {
-            tile.classList.remove('is-spent');
-            tile.querySelector('.mod-spent')?.remove();
-            applyTileState(tile, row);
-        }
+        unspend(id, row);
+        applyFollow(follow);
         // total can still be null if the metadata call hasn't landed: null + 1
         // is 1 in JavaScript and the counter would claim "1 pending".
         if (matchesStatus(row) && state.total !== null) state.total++;
@@ -1760,6 +1805,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const postBulk = async (table, ids, field, value, reason, category) => {
 
         const failed = new Set();
+        const released = [];
+        const held = [];
         let processed = 0;
         let lastError = '';
 
@@ -1780,6 +1827,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 processed += Number(payload.processed) || 0;
                 for (const id of (payload.failed || [])) failed.add(Number(id));
+                released.push(...(payload.released || []).map(Number));
+                held.push(...(payload.held || []).map(Number));
             } catch (err) {
                 console.error('moderation gallery - action failed', err);
                 lastError = err.message;
@@ -1787,7 +1836,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        return { processed, failed, lastError };
+        return { processed, failed, lastError, released, held };
     };
 
     // Applies a moderation action to media rows and only touches the local state
@@ -1807,7 +1856,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         setBusy(ids, true);
-        const { processed, failed, lastError } = await postBulk(tableKey, ids, field, value, reason, category);
+        const { processed, failed, lastError, released, held } = await postBulk(tableKey, ids, field, value, reason, category);
         setBusy(ids, false);
 
         for (const id of ids) {
@@ -1847,6 +1896,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (processed > 0) {
             toast(`${processed} file(s) updated`, 'alert-success');
         }
+        applyFollow({ released, held });
     };
 
     const confirmAction = async (ids, actionText, askReason) => {
@@ -2067,8 +2117,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 },
                 // One behaviour, two entry points: a change made inside the popup
                 // leaves exactly the same informative slot as its card button.
-                onPersist: (changedRow, field, value, previous) => {
+                onPersist: (changedRow, field, value, previous, payload) => {
                     applyModalChange(Number(changedRow.id), field, value, previous);
+                    applyFollow({ released: (payload?.released || []).map(Number), held: (payload?.held || []).map(Number) });
                 },
                 onBan: async (targetRow) => {
                     const banned = await banFiles([Number(targetRow.id)]);
