@@ -6,8 +6,15 @@ const reloadOnChangeFields = [
   ];
 
 async function saveSettings() {
-    const formFields = document.querySelectorAll('.form input, .form select, .form textarea');
-    
+    // Scope to the active tab: each section's Save button must only persist
+    // its own fields. Unscoped, one click silently saved dirty fields from
+    // every other tab too.
+    // Direct child only: Appearance has nested tabs whose first one stays .active
+    // while another section is shown, and the save got scoped to it.
+    const activePane = document.querySelector('#settingsTabsContent > .tab-pane.active');
+    const scope = activePane || document;
+    const formFields = scope.querySelectorAll('.form input, .form select, .form textarea');
+
     const selectedDomain = document.getElementById('domainSelector')?.value || null;
 
     let shouldReload = false;
@@ -220,7 +227,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const gradientBar = document.getElementById("appearance.dynamicbackground.gradientbar");
     const particlesSelect = document.getElementById("appearance.dynamicbackground.particles");
     const dynamicBackgroundThemeSelect = document.getElementById("appearance.dynamicbackground.theme");
-    console.log(dynamicBackgroundThemeSelect);
 
     handleParticlesChange(particlesSelect);
 
@@ -446,6 +452,30 @@ function resetToGlobal(fieldName, globalValue) {
     input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+// Warn before leaving the page with unsaved settings changes.
+const isDirtySettingsField = (field) => {
+    if (field.id === 'domainSelector') return false;
+    if (field.type === 'checkbox') return field.checked !== field.defaultChecked;
+    if (field.tagName.toLowerCase() === 'select') {
+        const def = field.dataset.defaultValue
+            ?? (Array.from(field.options).find(o => o.defaultSelected)?.value || field.value);
+        return field.value !== def;
+    }
+    if (field.type === 'file') return field.files.length > 0;
+    return field.value !== (field.dataset.defaultValue || field.defaultValue);
+};
+
+window.addEventListener('beforeunload', (e) => {
+    const fields = document.querySelectorAll('.form input, .form select, .form textarea');
+    for (const field of fields) {
+        if (isDirtySettingsField(field)) {
+            e.preventDefault();
+            e.returnValue = '';
+            return;
+        }
+    }
+});
+
 // Intercept Ctrl+S for save settings
 (function () {
 document.addEventListener('keydown', function (e) {
@@ -453,7 +483,7 @@ document.addEventListener('keydown', function (e) {
         if (e.repeat) return; 
         e.preventDefault();
 
-        const activePane = document.querySelector('#settingsTabsContent .tab-pane.active');
+        const activePane = document.querySelector('#settingsTabsContent > .tab-pane.active');
         const saveBtn = activePane?.querySelector('button[onclick="saveSettings()"], button[name="Submit"]');
 
         if (document.activeElement) document.activeElement.blur?.();
@@ -466,3 +496,28 @@ document.addEventListener('keydown', function (e) {
     }
 }, { passive: false });
 })();
+
+// Creates or fixes the Cloudflare WAF rules in every served domain and lists the outcome per domain.
+const applyCloudflareWaf = async () => {
+    const button = document.getElementById('cloudflare-waf-button');
+    const list = document.getElementById('cloudflare-waf-result');
+    button.disabled = true;
+    list.replaceChildren();
+    try {
+        const response = await fetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
+        const data = await response.json().catch(() => ({}));
+        for (const row of (data.results || [])) {
+            const item = document.createElement('li');
+            const rules = row.error ? row.error : (row.banRule ? `banned rule ${row.banRule}, relay rule ${row.relayRule}` : '');
+            const purge = row.cachePurge === undefined ? '' : (row.cachePurge === 'ok' ? 'cache purge ok' : `no cache purge (${row.cachePurge})`);
+            item.textContent = `${row.domain}: ${[rules, purge].filter(Boolean).join(', ')}`;
+            if (row.error || (row.cachePurge !== undefined && row.cachePurge !== 'ok')) item.classList.add('text-danger');
+            list.appendChild(item);
+        }
+        showMessage(data.message || 'Cloudflare did not answer', data.status === 'success' ? 'alert-primary' : 'alert-danger');
+    } catch (error) {
+        console.error('Error:', error);
+        showMessage('Cloudflare WAF rules could not be applied', 'alert-danger');
+    }
+    button.disabled = false;
+};

@@ -52,7 +52,7 @@ const PrepareNIP96_listEvent = async (filedata : FileData): Promise<NIP94_data> 
     const event : NIP94_data = {
             tags: [
                     ["url", filedata.url],
-                    ["m", filedata.originalmime != '' ? filedata.originalmime : await getMimeType(filedata.filename.split('.').pop() || '') || ''],
+                    ["m", filedata.mimetype || filedata.originalmime || (await getMimeType(filedata.filename.split('.').pop() || '')) || ''],
                     ["x", filedata.hash],
                     ["ox", filedata.originalhash],
                     ["size", filedata.filesize?.toString()],
@@ -62,7 +62,8 @@ const PrepareNIP96_listEvent = async (filedata : FileData): Promise<NIP94_data> 
                     ["no_transform", filedata.no_transform.valueOf().toString() ],
                     ["payment_request", filedata.payment_request],
                     ["visibility", filedata.visibility.valueOf().toString()],
-            ],              
+                    ["nsfw", filedata.nsfw ? filedata.nsfw.valueOf().toString() : "0"],
+            ],
             content: '',
             created_at: Number(filedata.date),}
 

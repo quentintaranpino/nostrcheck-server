@@ -11,6 +11,9 @@ import { getConfig } from '../config/core.js';
 
 let localModel: PythonShell | null = null;
 
+const START_TIMEOUT = 30000;
+const KILL_GRACE = 5000;
+
 /**
  * Start the local AI moderation server using a Python virtual environment
  * @returns {Promise<boolean>}
@@ -40,11 +43,17 @@ const localEngineStart = async (): Promise<boolean> => {
 
         logger.debug(`localEngineStart - Starting local AI moderation server using Python virtual environment: ${venvPythonPath}`);
 
+        // This start's own shell. The handlers below only clear localModel while it
+        // is still this one: a failed start closing late used to null the next,
+        // healthy start, which then ran on as an orphan holding port 3001 while every
+        // later start failed on the port (a spawn per classification).
+        let shell: PythonShell;
         try{
-            localModel =  new PythonShell(localModelPath, {
+            shell = new PythonShell(localModelPath, {
                 pythonPath: venvPythonPath,  
                 pythonOptions: ['-u'],
             });
+            localModel = shell;
         } catch (error) {
             logger.error(`localEngineStart - Failed to start local AI moderation server: ${error}`);
             reject(false);
@@ -52,24 +61,52 @@ const localEngineStart = async (): Promise<boolean> => {
         }
 
 
-        localModel.on('message', (message) => {
+        // Settle once: without this the queue (concurrency 1) waits forever when the
+        // port is already taken by an orphaned python, which never writes to stdout.
+        let settled = false;
+        const settle = (value: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(startTimer);
+            resolve(value);
+        };
+
+        const startTimer = setTimeout(() => {
+            logger.error(`localEngineStart - Local AI moderation server did not start in ${START_TIMEOUT}ms.`);
+            if (localModel === shell) localEngineStop();
+            else { try { shell.terminate(); } catch { /* already gone */ } }
+            settle(false);
+        }, START_TIMEOUT);
+
+        shell.on('message', (message) => {
             logger.debug(`localEngineStart - ${message}`);
             logger.debug(`localEngineStart - Local AI moderation server started successfully.`);
-            resolve(true); 
+            settle(true);
             return;
         });
 
-        localModel.on('error', (err) => {
+        // Python writes the bind error here, not to stdout.
+        shell.on('stderr', (stderr) => {
+            logger.debug(`localEngineStart - ${stderr}`);
+            if (stderr.toString().includes("Address already in use") || stderr.toString().includes("EADDRINUSE")) {
+                logger.error(`localEngineStart - Port 3001 already in use, another instance is still running.`);
+                if (localModel === shell) localEngineStop();
+                else { try { shell.terminate(); } catch { /* already gone */ } }
+                settle(false);
+            }
+        });
+
+        shell.on('error', (err) => {
             logger.error(`localEngineStart - Local AI moderation server failed to start with error: ${err}`);
-            localModel = null;
-            reject(false); 
+            if (localModel === shell) localModel = null;
+            settle(false);
             return;
         });
 
-        localModel.on('close', () => {
+        shell.on('close', () => {
             logger.debug('localEngineStart - Local AI moderation server stopped.');
-            localModel = null;
-			resolve(false);
+            if (localModel === shell) localModel = null;
+			settle(false);
             return;
         });
     });
@@ -84,6 +121,8 @@ const localEngineStop = () => {
         logger.debug(`localEngineStop - AI server already stopped.`);
         return;
     }
+    const pid = localModel.childProcess?.pid;
+
     try {
         localModel.terminate();
     } catch (e) {
@@ -91,6 +130,20 @@ const localEngineStop = () => {
     } finally {
         localModel = null;
         logger.debug(`localEngineStop - Local AI moderation server stopped.`);
+    }
+
+    // terminate() sends SIGTERM and flask with a loaded model does not always die,
+    // leaving an orphan holding port 3001 and its model in memory.
+    if (pid) {
+        setTimeout(() => {
+            try {
+                process.kill(pid, 0);
+                process.kill(pid, 'SIGKILL');
+                logger.warn(`localEngineStop - Server did not exit, killed pid ${pid}`);
+            } catch {
+                // already gone
+            }
+        }, KILL_GRACE);
     }
 };
 
@@ -101,7 +154,7 @@ const localEngineStop = () => {
  * @param {string} filePath - The path to the file to be moderated
  * @returns {Promise<string>} The response from the server
  */
-const sendRequest = async (modelName: string, endpoint: string,  filePath: string = ""): Promise<string> => {
+const sendRequest = async (modelName: string, endpoint: string,  filePath: string = "", strictness: number = 0): Promise<string> => {
 
     try{
         
@@ -120,7 +173,7 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
         logger.debug(`sendRequest - Sending request to local AI moderation server: ${endpoint}`);
 
 		if (endpoint === "classify"){
-			const response = await axios.post(`http://localhost:3001/${endpoint}?model_name=${modelName}`, 
+			const response = await axios.post(`http://localhost:3001/${endpoint}?model_name=${modelName}&strictness=${strictness}`, 
                 form,
                 {
                     headers: {...form.getHeaders()},
@@ -147,8 +200,13 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
         } else {
             logger.error(`sendRequest - There was an error running the model script: ${error}`);
         }
-        // Stop the local model if it fails.
-        localEngineStop();
+
+        // Only stop the model when the server itself is unreachable. A 4xx/5xx on one
+        // file used to kill it for every file behind it, and the next one paid a cold
+        // start plus model load inside the same 60s budget.
+        const engineDown = error instanceof AggregateError || (axios.isAxiosError(error) && !error.response);
+        if (engineDown) localEngineStop();
+
         return endpoint === "classify" ? "99:Unknown" : "No classes found";
     }
 }
@@ -180,6 +238,8 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
 	}
 
     const modelName = getConfig(tenant, ["media", "mediainspector", "local", "modelName"]);
+    // How close (0-1) a stricter label has to come to the winner to take over. 0 is plain argmax.
+    const strictness = Math.min(0.5, Math.max(0, Number(getConfig(tenant, ["media", "mediainspector", "local", "strictness"])) || 0));
     let moderationResult : string = "";
 
     const fileExtension = filePath.split('.').pop();
@@ -190,7 +250,7 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
         if (frames.length == 0) return emptyModerationCategory;
         let unsafeFrames = 0;
         for (const f of frames) {
-            const reqResult = await sendRequest(modelName, "classify", f);
+            const reqResult = await sendRequest(modelName, "classify", f, strictness);
             const frameResult = parseResult(reqResult);
             if (frameResult.code != '0') unsafeFrames++;
             const deleteFrame = await deleteLocalFile(f);
@@ -205,7 +265,7 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
     }
     
     // Image files can be moderated directly
-    moderationResult = await sendRequest(modelName, "classify", filePath);
+    moderationResult = await sendRequest(modelName, "classify", filePath, strictness);
 
     logger.info(`localEngineClassify - File moderation result: ${moderationResult}`);
 

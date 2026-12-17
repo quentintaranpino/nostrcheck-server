@@ -67,33 +67,9 @@ const accounts = [
     
 ];
 
-interface paymentResultMessage extends ResultMessagev2 {
-    payment_request: string;
-}
-
 interface invoiceReturnMessage extends ResultMessagev2 {
     invoice: Invoice;
 }
-
-interface amountReturnMessage extends ResultMessagev2 {
-    amount: number;
-}
-
-interface Macaroon {
-    ID: string;
-    version: string;
-    payment_hash: string;
-    token_id: string;
-    location: string;
-    caveats: string[];
-}
-
-interface MacaroonResult  extends ResultMessagev2 {
-    macaroon?: string;
-    Invoice?: string;
-    satoshi?: number;
-}
-
 
 const tableCalculateMode: { [key: string]: "normal" | "reversed" } = {
     "registered": "reversed",
@@ -101,4 +77,4 @@ const tableCalculateMode: { [key: string]: "normal" | "reversed" } = {
    
 };
 
-export { Invoice, emptyInvoice, Transaction, emptyTransaction, accounts, paymentResultMessage, invoiceReturnMessage, amountReturnMessage, Macaroon, MacaroonResult, tableCalculateMode}
+export { Invoice, emptyInvoice, Transaction, emptyTransaction, accounts, invoiceReturnMessage, tableCalculateMode}

@@ -1,9 +1,34 @@
-import { ConnectionOptions, createPool, Pool, RowDataPacket } from "mysql2/promise";
+import { ConnectionOptions, createPool, Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
+import { registerGauge } from "../diagnostics.js";
 
-let pool: Pool | undefined;
+// Two pools: the relay (boot load, every REQ, bulk inserts) used to take all
+// 20 connections and leave the web waiting minutes behind its queue. Now each
+// side has its own, and neither can starve the other.
+type PoolName = "core" | "relay";
+const pools: Record<PoolName, Pool | undefined> = { core: undefined, relay: undefined };
 let retry: number = 0;
+
+// A full queue fails at once ("Queue limit reached.") instead of keeping the
+// request waiting until the client or the watchdog gives up.
+const poolLimits: Record<PoolName, { connectionLimit: number, queueLimit: number }> = {
+	core:  { connectionLimit: 20, queueLimit: 200 },
+	relay: { connectionLimit: 10, queueLimit: 1000 },
+};
+
+// Tables that belong to the relay go to its pool.
+const relayTables = ["events", "eventtags", "eventmetadata", "jobstate"];
+const poolFor = (table: string): PoolName => relayTables.includes(table) ? "relay" : "core";
+
+// Pool usage for the memstats line: a full pool (free 0, queue > 0) stalls every request that queries.
+const poolState = (name: PoolName): any => (pools[name] as any)?.pool;
+for (const name of ["core", "relay"] as PoolName[]) {
+	const prefix = name == "core" ? "db" : "db.relay";
+	registerGauge(`${prefix}.all`, () => poolState(name)?._allConnections?.length ?? 0);
+	registerGauge(`${prefix}.free`, () => poolState(name)?._freeConnections?.length ?? 0);
+	registerGauge(`${prefix}.queue`, () => poolState(name)?._connectionQueue?.length ?? 0);
+}
 
 const connOptions : ConnectionOptions = {
 	host: process.env.DATABASE_HOST || getConfig(null, ["database", "host"]),
@@ -11,31 +36,58 @@ const connOptions : ConnectionOptions = {
 	password: process.env.DATABASE_PASSWORD || getConfig(null, ["database", "password"]),
 	database: process.env.DATABASE_DATABASE || getConfig(null, ["database", "database"]),
 	waitForConnections: true,
-	connectionLimit: 20,
+	// mysql2 caches prepared statements per connection (16000 by default) and
+	// never closes them. Queries with a variable number of placeholders make a
+	// new statement each time, so 20 connections ran MariaDB into its global
+	// max_prepared_stmt_count (16382) and every query failed. Evicted entries
+	// are closed, so this keeps both pools (30 connections) under 9000.
+	maxPreparedStatements: 300,
 	connectTimeout: 5000,
 	enableKeepAlive: true,
 	keepAliveInitialDelay: 60000,
 };
 
-const connect = async (source: string): Promise<Pool> => {
+// Last time each pool handed out a connection. Within a second of that the
+// pool is returned as it is: checking before every query was a second pass
+// through the pool's queue, twice the wait whenever it was full.
+const POOL_CHECK_MS = 1000;
+const poolCheckedAt: Record<PoolName, number> = { core: 0, relay: 0 };
 
-	if (pool) {
+// source is only read to log a problem: a function keeps callers from building
+// the text (JSON.stringify of the fields) on every query.
+const connect = async (source: string | (() => string), name: PoolName = "core"): Promise<Pool> => {
+
+	const current = pools[name];
+	if (current && Date.now() - poolCheckedAt[name] < POOL_CHECK_MS) return current;
+
+	const sourceText = (): string => typeof source == "function" ? source() : source;
+
+	if (current) {
 		try {
-			const conn = await pool.getConnection();
+			const conn = await current.getConnection();
 			conn.release();
-			return pool
+			poolCheckedAt[name] = Date.now();
+			return current
 		} catch (error) {
-			logger.warn("Pool is not functional, recreating...");
-			pool = undefined;
+			// A full queue is load, not a broken pool: recreating it would leave
+			// the old connections open. The query itself fails in the caller.
+			if (String(error).includes("Queue limit reached")) {
+				logger.warn(`connect - ${name} pool queue full: ${sourceText()}`);
+				return current;
+			}
+			logger.warn(`Pool ${name} is not functional, recreating...`);
+			pools[name] = undefined;
 		}
 	}
 
 	try {
-		pool = await createPool(connOptions);
+		const pool = await createPool({ ...connOptions, ...poolLimits[name] });
+		pools[name] = pool;
 
 		const conn = await pool.getConnection();
 		conn.release();
-		logger.info(`Created a new connection pool from ${source}`);
+		poolCheckedAt[name] = Date.now();
+		logger.info(`Created a new ${name} connection pool from ${sourceText()}`);
 		retry = 0;
 		return pool;
 	} catch (error) {
@@ -48,7 +100,7 @@ const connect = async (source: string): Promise<Pool> => {
 
 		logger.warn(`Retrying to connect... Attempt ${retry}/3`);
 		await new Promise((resolve) => setTimeout(resolve, 10000));
-		return await connect(source);
+		return await connect(source, name);
 	}
 
 };
@@ -75,7 +127,7 @@ const dbUpdate = async (
 		return false;
 	}
   
-	const pool = await connect("dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName);
+	const pool = await connect(() => "dbUpdate: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
   
 	try {
 
@@ -132,7 +184,7 @@ const dbInsert = async (tableName: string, fields: string[], values: (string | n
 		return 0;
 	}
 
-	const pool = await connect("dbInsert:" + tableName);
+	const pool = await connect("dbInsert:" + tableName, poolFor(tableName));
 	try{
 		const [dbFileInsert] = await pool.execute(
 			"INSERT INTO " + tableName + " (" + fields.join(", ") + ") VALUES (" + Array(fields.length).fill("?").join(", ") + ")",
@@ -162,7 +214,7 @@ const dbInsert = async (tableName: string, fields: string[], values: (string | n
  */
 const dbSelect = async (queryStatement: string, returnField :string, whereFields: string[], onlyFirstResult = true): Promise<string | string[]> => {
 
-	const pool = await connect("dbSimpleSelect: " + queryStatement + " | Fields: " + whereFields.join(", "));
+	const pool = await connect(() => "dbSimpleSelect: " + queryStatement + " | Fields: " + whereFields.join(", "));
 
     try {
         const [rows] = await pool.execute<RowDataPacket[]>(queryStatement, whereFields);
@@ -196,7 +248,7 @@ const dbMultiSelect = async (queryFields: string[], fromStatement: string, where
         return [];
     }
 
-	const pool = await connect("dbMultiSelect: " + queryFields.join(',') + " | Fields: " + whereFields.join(", "));
+	const pool = await connect(() => "dbMultiSelect: " + queryFields.join(',') + " | Fields: " + whereFields.join(", "));
     try {
         const [rows] = await pool.execute<RowDataPacket[]>(`SELECT ${queryFields.join(',')} FROM ${fromStatement} WHERE ${whereStatement} ${limitClause}`, whereFields);
         if (onlyFirstResult){
@@ -222,15 +274,15 @@ const dbMultiSelect = async (queryFields: string[], fromStatement: string, where
 /* @param {string} extraCommand - Additional command to be sent to the database (e.g. "SET SESSION group_concat_max_len = 4194304;").
 /* @returns {Promise<string>} A promise that resolves to the result of the query, or an empty string if an error occurs or if the result is empty.
  */
-const dbSimpleSelect = async (table:string, query:string, extraCommand : string = ""): Promise<string> =>{
+const dbSimpleSelect = async (table:string, query:string, extraCommand : string = "", params: (string | number)[] = []): Promise<string> =>{
 
-	const pool = await connect("dbSimpleSelect " + table);
+	const pool = await connect("dbSimpleSelect " + table, poolFor(table));
 
 	try{
 		if (extraCommand != "") {
 			await pool.execute(extraCommand);
 		}
-		const [dbResult] = await pool.execute(query);
+		const [dbResult] = await pool.execute(query, params);
 		const rowstemp = JSON.parse(JSON.stringify(dbResult));
 		if (rowstemp[0] == undefined || rowstemp[0] == "") {
 			return "";
@@ -252,31 +304,45 @@ const dbSimpleSelect = async (table:string, query:string, extraCommand : string 
  * @param whereFieldValues - An array of corresponding values for the field names in `whereFieldNames` that will be used in the WHERE clause of the DELETE query.
  * @returns A Promise that resolves to a boolean. The Promise will resolve to `true` if the deletion was successful, and `false` otherwise.
  */
-const dbDelete = async (tableName :string, whereFieldNames :string[], whereFieldValues: string[]): Promise<boolean> =>{
-	
-	// Check if wherefieldValue is not empty
-	if (whereFieldValues.length == 0){
-		logger.error(`dbDelete - Error deleting data from ${tableName} table, whereFieldValue is empty`);
-		return false;
-	}
+const dbDelete = async (tableName: string, whereFieldNames: string[], whereFieldValues: (string | number)[]): Promise<boolean> => {
 
-	const pool = await connect("dbDelete:" + tableName);
+  if (!whereFieldNames.length || !whereFieldValues.length) {
+    logger.error(`dbDelete - Error deleting data from ${tableName} table, whereFieldNames or whereFieldValues is empty`);
+    return false;
+  }
 
-	try{
-		const [dbFileDelete] = await pool.execute(
-			"DELETE FROM " + tableName + " WHERE " + whereFieldNames.join(" = ? and ") + " = ?",
-			[...whereFieldValues]
-		);
-		if (!dbFileDelete) {
-			logger.error(`dbDelete - Error deleting data from ${tableName} table | Fields: ${whereFieldNames.join(", ")} | Values: ${whereFieldValues.join(", ")}`);
-			return false;
-		}
-		return true;
-	} catch (error) {
-		logger.error(`dbDelete - Error deleting data from ${tableName} table with error: ${error}`);
-		return false;
-	}
-}
+  const pool = await connect("dbDelete:" + tableName, poolFor(tableName));
+
+  let deleteStatement: string;
+  let params: (string | number)[];
+
+  if (whereFieldNames.length === 1) {
+    const field = whereFieldNames[0];
+    if (whereFieldValues.length === 1) {
+      deleteStatement = `DELETE FROM ${tableName} WHERE ${field} = ?`;
+      params = whereFieldValues;
+    } else {
+      const placeholders = whereFieldValues.map(() => "?").join(", ");
+      deleteStatement = `DELETE FROM ${tableName} WHERE ${field} IN (${placeholders})`;
+      params = whereFieldValues;
+    }
+  } else {
+    deleteStatement = `DELETE FROM ${tableName} WHERE ${whereFieldNames.map(name => `${name} = ?`).join(" AND ")}`;
+    params = whereFieldValues;
+  }
+
+  try {
+    const [result] = await pool.execute(deleteStatement, params);
+    const ok = (result as ResultSetHeader).affectedRows > 0;
+    if (!ok) {
+      logger.debug(`dbDelete - 0 rows affected | ${deleteStatement} | params=${JSON.stringify(params)}`);
+    }
+    return ok;
+  } catch (error) {
+    logger.error(`dbDelete - Error deleting data from ${tableName} table with error: ${error}`);
+    return false;
+  }
+};
 
 /**
  * Inserts or updates a record in the specified table in the database.
@@ -310,7 +376,7 @@ const dbUpsert = async (tableName: string, data: Record<string, string | number 
     `;
 
 	const values = columns.map(col => data[col]);
-	const pool = await connect("dbUpsert:" + tableName);
+	const pool = await connect("dbUpsert:" + tableName, poolFor(tableName));
 
 	try {
 		const [result] = await pool.execute(sql, values);
@@ -337,7 +403,7 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
 
 	if (valuesArray.length === 0) return 0;
 
-  const pool = await connect("bulkInsert:" + table);
+  const pool = await connect("bulkInsert:" + table, poolFor(table));
   const placeholdersPerRow = columns.length;
   const maxRowsPerChunk = Math.floor(1000 / Math.max(1, placeholdersPerRow));
   let totalInserted = 0;
@@ -364,6 +430,84 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
   return totalInserted;
 };
 
+// pool.query escapes on the client. An object would be expanded into
+// `key` = value pairs there, so it goes as the JSON text execute() would send.
+const asQueryValue = (value: any): any => {
+	if (value != null && typeof value == "object" && !(value instanceof Date) && !Buffer.isBuffer(value)) return JSON.stringify(value);
+	return value;
+}
+
+/**
+ * Sets the same fields on several rows with a single UPDATE.
+ *
+ * Runs through pool.query on purpose: an id list of variable length through
+ * execute() prepares one statement per distinct length, and that is what ran
+ * MariaDB out of max_prepared_stmt_count once.
+ *
+ * @param tableName - The name of the table to update. Must come from an allowlist.
+ * @param fields - Fields to write and their values (e.g. { checked: 1 }). Names must come from an allowlist.
+ * @param ids - Ids of the rows to update.
+ * @returns The ids that were updated. Ids with no row behind are left out; empty on error.
+ */
+const dbUpdateByIds = async (tableName: string, fields: Record<string, any>, ids: number[]): Promise<number[]> => {
+
+	const uniqueIds = [...new Set(ids)];
+	const fieldKeys = Object.keys(fields);
+	if (uniqueIds.length == 0 || fieldKeys.length == 0) return [];
+
+	const pool = await connect(() => "dbUpdateByIds: " + JSON.stringify(fields) + " | Table: " + tableName, poolFor(tableName));
+
+	try {
+		const setClause = fieldKeys.map(key => `${key} = ?`).join(", ");
+		const [result]: any[] = await pool.query(
+			`UPDATE ${tableName} SET ${setClause} WHERE id IN (?)`,
+			[...fieldKeys.map(key => asQueryValue(fields[key])), uniqueIds]
+		);
+
+		if (!result) {
+			logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+			return [];
+		}
+
+		logger.debug(`dbUpdateByIds - Updated ${result.affectedRows} of ${uniqueIds.length} rows in ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+		if (result.affectedRows >= uniqueIds.length) return uniqueIds;
+
+		// Some ids matched nothing. Which ones is not in the result, ask.
+		const [rows]: any[] = await pool.query(`SELECT id FROM ${tableName} WHERE id IN (?)`, [uniqueIds]);
+		return (rows as RowDataPacket[]).map(row => Number(row.id));
+
+	} catch (error) {
+		logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)} with error: ${error}`);
+		return [];
+	}
+};
+
+/**
+ * Inserts several rows with a single INSERT. Unlike dbBulkInsert there is no
+ * IGNORE: a row that doesn't fit fails the statement instead of being dropped
+ * or truncated without a word.
+ *
+ * @param tableName - The name of the table to insert into.
+ * @param fields - Column names, the same for every row.
+ * @param rows - One array of values per row, in the order of `fields`.
+ * @returns The number of rows inserted, 0 on error (nothing is inserted then).
+ */
+const dbInsertRows = async (tableName: string, fields: string[], rows: (string | number | boolean | null)[][]): Promise<number> => {
+
+	if (fields.length == 0 || rows.length == 0) return 0;
+
+	const pool = await connect("dbInsertRows:" + tableName, poolFor(tableName));
+
+	try {
+		const [result]: any[] = await pool.query(`INSERT INTO ${tableName} (${fields.join(", ")}) VALUES ?`, [rows]);
+		logger.debug(`dbInsertRows - Inserted ${result.affectedRows} records into ${tableName}`);
+		return Number(result.affectedRows) || 0;
+	} catch (error) {
+		logger.error(`dbInsertRows - Error inserting ${rows.length} records into ${tableName} with error: ${error}`);
+		return 0;
+	}
+};
+
 export {
 	connect, 
 	dbSelect,
@@ -373,5 +517,7 @@ export {
 	dbSimpleSelect,
 	dbInsert,
 	dbUpsert,
-	dbBulkInsert
+	dbBulkInsert,
+	dbUpdateByIds,
+	dbInsertRows
 };

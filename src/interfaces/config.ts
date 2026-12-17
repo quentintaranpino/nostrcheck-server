@@ -32,11 +32,13 @@ const defaultConfig = {
 	"server": {
 		"host": "localhost",
 		"port": 3000,
+		"listenHost": "",
 		"pubkey": "",
 		"secretKey": "",
 		"tosFilePath" : "resources/tos.md",
 		"privacyFilePath" : "resources/privacy.md",
 		"legalFilePath" : "resources/legal.md",
+		"updateSource": "https://api.github.com/repos/quentintaranpino/nostrcheck-server/releases/latest",
 		"legal" : {
 			"entityType": "individual",
 			"email": "",
@@ -138,8 +140,7 @@ const defaultConfig = {
 		"host": "127.0.0.1",
 		"user": "",
 		"password": "",
-		"database": "",
-		"droptables": false
+		"database": ""
 	},
 	"redis": {
 		"host": "127.0.0.1",
@@ -151,7 +152,12 @@ const defaultConfig = {
 	},
 	"media" : {
 		"maxMBfilesize": 100,
+		"cdnCacheSeconds": 3600,
+		"maxInputPixels": 200000000,
 		"allowPublicUploads" : true,
+		"reports" : {
+			"enabled" : true
+		},
 		"returnURL" : "",
 		"useCDNPrefix" : false,
 		"transform" : {
@@ -184,6 +190,7 @@ const defaultConfig = {
 			"type" : "local",
 			"local" : {
 				"modelName": "quentintaranpino/nsfw-image-classifier",
+				"strictness": 0,
 			},
 			"remote" : {
 				"endpoint": "",
@@ -195,10 +202,15 @@ const defaultConfig = {
 	"logger" :  {
 		"minLevel": "5", 
 		"filename": "nostrcheck-api",
-		"size": "50M", 
-		"interval": "60d",
-		"compression": "gzip",
-		"logPath": "logs/"
+		// Rotation. These are the names the logger reads; the values are what
+		// it was already falling back to.
+		"fileSize": "10M",
+		"fileInterval": "1d",
+		"fileCompress": "gzip",
+		"logPath": "logs/",
+		"memoryLogSeconds": 300,
+		"sendDM": false,
+		"sendPubkey": ""
 	},
 	"session" : {
 		"secret": "",
@@ -255,7 +267,37 @@ const defaultConfig = {
 			"maxRegisterDay": 2,
 		},
 		"relay" : {
-			"maxMessageMinute": 150,
+			"maxMessageMinute": 600,
+		},
+		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
+		"cloudflare" : {
+			"enabled": false,
+			"apiToken": "",
+			"accountId": "",
+			"listName": "nostrcheck_banned",
+		},
+	},
+	// Outbound notices only. The audit log itself is always written: it is the
+	// record of what happened, not a feature you turn off.
+	"notifications" : {
+		"enabled": true,
+		"webhook" : {
+			"url": "",
+			"secret": "",
+		},
+		"retries": 3,
+		"timeout": 10000,
+		"dedupeWindow": 300,
+		"maxPerMinute": 20,
+		"events" : {
+			"csam_report": true,
+			"illegal_report": true,
+			"banned_hash_reupload": true,
+			"banned": true,
+		},
+		"reporter" : {
+			"enabled": false,
+			"provider": "noop",
 		},
 	},
 	"plugins" : {
@@ -276,14 +318,20 @@ const defaultConfig = {
 			"max_content_length": 20000,
 			"min_pow_difficulty": 0,
 			"auth_required": false,
+			// Only accept events whose author is a relay member (registered, allowed or joined).
+			"restricted_writes": false,
 			"created_at_lower_limit": 94608000,
 			"created_at_upper_limit": 300,
-			"max_time_range": 5184000,
 		},
 		"language_tags": ["en", "es"],
 		"tags": [],
 		"workers": 2,
 		"isolated": false,
+		"memoryDays": 90,
+		// NIP-04 DMs accepted per author and day (0 = no limit).
+		"dmMaxPerDay": 1000,
+		// Public WebSocket URL shown on the pages. Empty means wss://relay.<host>.
+		"url": "",
 	},
 	"appearance": {
 		"siteName": "",
@@ -303,6 +351,7 @@ const defaultConfig = {
 							"noindex": false,
 							"pageTitle" : "",
 							"pageSubtitle" : "",
+							"intro": "",
 			},
 			"login":    { 	"title": "{server.host} — Login",
 							"description": "",
@@ -320,7 +369,7 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"converter": { 	"title": "{server.host} — Converter",
+			"tools":     { 	"title": "{server.host} — Nostr tools",
 							"description": "",
 							"noindex": false
 			},
@@ -358,7 +407,10 @@ const defaultConfig = {
 			},
 			"relay":     { 	"title": "{server.host} — Relay",
 							"description": "",
-							"noindex": false
+							"noindex": false,
+							"pageTitle" : "",
+							"pageSubtitle" : "",
+							"intro": "",
 			}
 		}
 	}

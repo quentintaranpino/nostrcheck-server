@@ -3,7 +3,7 @@ import multer from "multer";
 
 import { getConfig } from "../config/core.js";
 import { logger } from "../logger.js";
-import { getClientInfo } from "../security/ips.js";
+import { getClientInfo, isIpAllowed } from "../security/ips.js";
 import getRawBody from "raw-body";
 import { Readable } from "stream";
 
@@ -13,12 +13,19 @@ const multipartUploadMiddleware  = (): RequestHandler => {
         const maxMB = Number(getConfig(host, ["media", "maxMBfilesize"]));
         const upload = multer({
         storage: multer.memoryStorage(),
-        limits: { fileSize: maxMB * 1024 * 1024 },
+        // Only the first file is ever read; more parts would sit in memory for nothing.
+        limits: { fileSize: maxMB * 1024 * 1024, files: 1, fields: 32, fieldSize: 64 * 1024, parts: 40 },
         });
         upload.any()(req, res, err => {
         if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
             logger.warn("uploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+            res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
             return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
+        }
+        if (err instanceof multer.MulterError) {
+            logger.warn(`uploadFile - Upload attempt failed: ${err.code}`, "|", getClientInfo(req).ip);
+            res.setHeader("X-Reason", "Too many parts, send one file per request");
+            return res.status(400).send({ status: "error", message: "Too many parts, send one file per request" });
         }
         next(err);
         });
@@ -49,11 +56,33 @@ const rawUploadMiddleware  = (): RequestHandler => {
       } catch (err: any) {
         if (err.type === "entity.too.large") {
           logger.warn("rawUploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+          res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
           return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
         }
-        next(err);
+        // Aborted or malformed body (raw-body sets the status): answer it here, with a reason.
+        logger.warn(`rawUploadFile - Upload attempt failed: ${err.message}`, "|", getClientInfo(req).ip);
+        const status = Number(err.status) >= 400 && Number(err.status) < 500 ? Number(err.status) : 400;
+        res.setHeader("X-Reason", "Malformed request body");
+        return res.status(status).send({ status: "error", message: "Malformed request body" });
       }
     };
 };
 
-export { multipartUploadMiddleware, rawUploadMiddleware };
+// Banned or rate-limited IPs are refused before the body is read: multer and raw-body
+// buffer the whole file in memory, so a refused client could still fill the heap.
+// The result is kept for the controller, so the request is only counted once.
+const ipGateMiddleware = (): RequestHandler => {
+    return async (req: Request, res: Response, next: NextFunction) => {
+      const reqInfo = await isIpAllowed(req);
+      if (reqInfo.banned == true) {
+        logger.warn(`ipGate - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        res.setHeader("X-Reason", reqInfo.comments);
+        res.setHeader("Connection", "close");
+        return res.status(403).send({ status: "error", message: reqInfo.comments });
+      }
+      res.locals.reqInfo = reqInfo;
+      next();
+    };
+};
+
+export { ipGateMiddleware, multipartUploadMiddleware, rawUploadMiddleware };

@@ -3,7 +3,7 @@ import { getConfig } from "../config/core.js";
 import { dbMultiSelect, dbSelect, dbUpdate } from "../database/core.js";
 import { getHashedPath } from "../hash.js";
 import { logger } from "../logger.js";
-import { copyLocalFile, createLocalFolder, getLocalFile, deleteLocalFile } from "./local.js";
+import { copyLocalFile, createLocalFolder, getLocalFile, deleteLocalFile, deleteLocalThumbnails } from "./local.js";
 import { deleteRemoteFile, getRemoteFile, saveRemoteFile } from "./remote.js";
 
 /**
@@ -88,6 +88,21 @@ const getFilePath = async (value: string) : Promise<string> => {
 }
 
 /**
+ * Path of a local file from the localPath of its mediafiles row, for callers
+ * that already have the row: getFilePath asks the database for it again.
+ * Doesn't check the disk, the caller's stat does.
+ * @param localPath localPath of the row
+ * @param filename File name
+ * @returns The path, or "" when storage is not local or the row has no localPath.
+ */
+const getLocalFilePath = (localPath: string | null | undefined, filename: string) : string => {
+
+    if (!localPath || !filename || getConfig(null, ["storage", "type"]) !== "local") return "";
+
+    return getConfig(null, ["storage", "local", "mediaPath"]) + localPath + "/" + filename;
+}
+
+/**
  * Delete file
  * @param fileName File name
  * @param forceLocal Force local
@@ -103,9 +118,20 @@ const deleteFile = async (fileName: string, forceLocal : boolean = false) : Prom
         const localPath = await dbSelect("SELECT localPath FROM mediafiles WHERE filename = ?", "localPath", [fileName]);
         const filePath = mediaPath + localPath +  "/" + fileName;
 
+        // A thumbnail is a copy of the file: it goes with it, banned files included.
+        // After the original, so a thumbnail generated meanwhile finds it gone and drops itself.
         if (await getLocalFile(filePath)){
-            return await deleteLocalFile(filePath);
+            const deleted = await deleteLocalFile(filePath);
+            await deleteLocalThumbnails(filePath);
+            return deleted;
         }
+        await deleteLocalThumbnails(filePath);
+
+        // Not on disk (cleaned by hand, lost, or a null localPath): there is
+        // nothing left to unlink, and failing here pins the database record
+        // forever. Deleting something already gone is a success.
+        logger.info(`deleteFile - File not found on disk, treating as already deleted: ${fileName}`);
+        return true;
 
     }
 
@@ -116,4 +142,4 @@ const deleteFile = async (fileName: string, forceLocal : boolean = false) : Prom
     return false;
 }
 
-export { saveFile, getFilePath, deleteFile};
+export { saveFile, getFilePath, getLocalFilePath, deleteFile};

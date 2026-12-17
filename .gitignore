@@ -16,6 +16,7 @@ media/*
 files/*
 tmp/*
 config/local.json*
+config/test.json
 nostrcheck-api.log*
 .VSCodeCounter/*
 installation.md
@@ -42,3 +43,11 @@ debug.log
 src/pages/static/resources/tenants/*
 
 profiles/*
+.claude/*
+
+# Installer and updater logs
+install.log
+update.log
+
+# update.sh --backup-db
+backups/

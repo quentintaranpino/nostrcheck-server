@@ -1,6 +1,6 @@
 import LZString from "lz-string";
 import WebSocket from "ws";
-import { Event, Filter } from "nostr-tools";
+import { Filter } from "nostr-tools";
 import { NIP01_event, NIP01_Filter } from "../../interfaces/nostr.js";
 import { getTextLanguage } from "../language.js";
 import { EventIndex, MetadataEvent, RelayEvents, SharedChunk } from "../../interfaces/relay.js";
@@ -13,7 +13,9 @@ import crypto from "crypto";
  */
 const compressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
     try {
-        if (!e.content) return e;
+        // Already compressed: a chunk rebuild decodes events with their lz: content
+        // and used to compress all of it again, only to throw the result away.
+        if (!e.content || e.content.startsWith("lz:")) return e;
         const compressed = LZString.compressToBase64(e.content);
         if (!compressed || e.content.length <= compressed.length) return e;
         return { ...e, content: `lz:${compressed}` };
@@ -34,6 +36,20 @@ const decompressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
         return { ...e, content: decompressed };
     } catch (error: any) {
         return e;
+    }
+};
+
+/**
+ * Content of a stored event as the client sent it (stored content may be lz: compressed).
+ * @param content Stored content
+ * @returns The original content
+ */
+const expandContent = (content: string): string => {
+    try {
+        if (!content || !content.startsWith('lz:')) return content;
+        return LZString.decompressFromBase64(content.substring(3)) ?? content;
+    } catch (error: any) {
+        return content;
     }
 };
 
@@ -129,35 +145,6 @@ const fillEventMetadata = async (event: MetadataEvent): Promise<MetadataEvent> =
 
 
 /**
- * Parse search tokens from a search string
- * @param search Search string
- * @returns Parsed tokens and text
- * @example
- * parseSearchTokens("tag:value -tag2:value2")
- */
-const parseSearchTokens = (search: string): { plainSearch: string, specialTokens: Record<string, string[]> } => {
-  const tokens = search.split(/\s+/);
-  let plainSearch = "";
-  const specialTokens: Record<string, string[]> = {};
-  for (const token of tokens) {
-    const m = token.match(/^(-?)(\w+):(.+)$/);
-    if (m) {
-      const negated = m[1] === "-"; 
-      const key = m[2].toLowerCase();
-      const value = m[3].toLowerCase();
-
-      if (key === "language" && !negated) {
-        specialTokens[key] = specialTokens[key] || [];
-        specialTokens[key].push(value);
-        continue;
-      }
-    }
-    plainSearch += token + " ";
-  }
-  return { plainSearch: plainSearch.trim(), specialTokens };
-};
-
-/**
  * Decodes an event from the SharedArrayBuffer starting at a given offset.
  * Returns the decoded event along with the new offset after reading.
  *
@@ -184,7 +171,8 @@ const textDecoder = new TextDecoder();
 const decodeEvent = async (
   sharedDB: SharedArrayBuffer,
   view: DataView,
-  offset: number
+  offset: number,
+  raw: boolean = false
 ): Promise<{ event: MetadataEvent; newOffset: number }> => {
   const { header, offset: offsetAfterHeader } = decodeEventHeaders(sharedDB, view, offset);
   offset = offsetAfterHeader;
@@ -232,7 +220,7 @@ const decodeEvent = async (
 
   let event: MetadataEvent = { created_at, id, kind, pubkey, sig, tags, content, metadata, tenantid };
 
-  if (content.startsWith('lz:')) {
+  if (!raw && content.startsWith('lz:')) {
     event = await decompressEvent(event);
   }
 
@@ -387,82 +375,42 @@ export const encodeEvent = async (
   return offset;
 };
 
-
-/**
- * Binary search for the index of the first element in indexMap that is less than the target.
- * @param indexMap - The index map containing offsets.
- * @param target - The target timestamp.
- * @param view - DataView of the shared buffer.
- * @param strict - If true, uses a strict comparison.
- * @returns The index in the indexMap.
- */
-const binarySearchDescendingIndexMap = (
-  indexMap: Uint32Array,
-  target: number,
-  view: DataView,
-  strict = false
-): number => {
-  let low = 0;
-  let high = indexMap.length;
-
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    const offset = indexMap[mid];
-    const created_at = view.getInt32(offset, true);
-
-    if (strict ? created_at >= target : created_at > target) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-};
-
-/**
- * Returns the index where an event should be inserted in a sorted array.
- * 
- * This function performs a binary search on a sorted array of events and returns the index
- * at which a new event should be inserted to maintain the order of the array.
- * using the `created_at` timestamp as the sorting criterion.
- * 
- * @param {Event[]} arr - The sorted array of events.
- * @param {number} target - The timestamp to compare against.
- * @returns {number}
-*/
-const binarySearchCreatedAt = (arr: Event[], target: number): number => {
-  let low = 0;
-  let high = arr.length;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (arr[mid].created_at < target) {
-      high = mid;
-    } else {
-      low = mid + 1;
-    }
-  }
-  return low;
-}
-
 const expandBuffer = (oldBuffer: SharedArrayBuffer, newSize: number): SharedArrayBuffer => {
   const newBuffer = new SharedArrayBuffer(newSize);
   new Uint8Array(newBuffer).set(new Uint8Array(oldBuffer));
   return newBuffer;
 };
 
-const encodeEvents = async (events: MetadataEvent[]): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
+// How long a chunk encode or decode keeps the event loop before giving it a turn.
+// A turn lets a request in flight advance one I/O round trip, so the slice is
+// what each of its Redis or DB calls costs meanwhile: at 25 ms a WebSocket
+// upgrade or a blob GET took over half a second whenever a chunk was being
+// rebuilt, which is once a minute. Shorter slices don't make the rebuild longer.
+const LOOP_SLICE_MS = 1;
+
+// With yieldToLoop the loop gives the event loop a turn every LOOP_SLICE_MS. Encoding a
+// 20,000 event chunk (compression included) holds it for 8-13 s otherwise, and
+// the boot load does it once per chunk. Only for callers that own the events.
+const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = false, compress: boolean = true): Promise<{ buffer: SharedArrayBuffer; indexMap: Uint32Array; usedBytes: number }> => {
+  let slice = Date.now();
   const estimatedSize = Math.max(1 * 1024 * 1024, events.length * 2048);
   let bufferSize = estimatedSize; 
   let buffer = new SharedArrayBuffer(bufferSize);
   let view = new DataView(buffer);
-  const indexMap = new Uint32Array(events.length);
+  // Shared like the buffer: a plain array was copied to every worker on each REQ.
+  const indexMap = new Uint32Array(new SharedArrayBuffer(Math.max(1, events.length) * 4), 0, events.length);
   let offset = 0;
 
   // Fixed header size is 153 bytes (for the fixed-length fields)
   for (let i = 0; i < events.length; i++) {
     let event = events[i];
 
-    if (event.content.length > 64) {
+    if (yieldToLoop && Date.now() - slice > LOOP_SLICE_MS) {
+      await new Promise(resolve => setImmediate(resolve));
+      slice = Date.now();
+    }
+
+    if (compress && event.content.length > 64 && !event.content.startsWith("lz:")) {
       event = await compressEvent(event);
     }
 
@@ -508,7 +456,7 @@ const encodeEvents = async (events: MetadataEvent[]): Promise<{ buffer: SharedAr
  * @param events - The array of MetadataEvent objects to encode.
  * @returns A SharedChunk object containing the encoded events and index map.
  */
-const encodeChunk = async (events: MetadataEvent[]): Promise<SharedChunk> => {
+const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false, compress: boolean = true): Promise<SharedChunk> => {
   if (events.length === 0) {
     return { 
               id: crypto.randomUUID(),
@@ -520,7 +468,7 @@ const encodeChunk = async (events: MetadataEvent[]): Promise<SharedChunk> => {
             };
   }
   events.sort((a, b) => b.created_at - a.created_at);
-  const { buffer, indexMap, usedBytes } = await encodeEvents(events);
+  const { buffer, indexMap, usedBytes } = await encodeEvents(events, yieldToLoop, compress);
   const newTimeRange = {
     max: events[0].created_at,
     min: events[events.length - 1].created_at,
@@ -543,35 +491,26 @@ const encodeChunk = async (events: MetadataEvent[]): Promise<SharedChunk> => {
  * @param chunk - The shared memory chunk to decode.
  * @returns A Promise that resolves to an array of decoded MetadataEvent objects.
  */
-const decodeChunk = async (chunk: SharedChunk): Promise<MetadataEvent[]> => {
+// raw keeps compressed content as stored (lz:...). The main thread only decodes
+// whole chunks to rebuild them or to read ids, and decompressing 20000 events to
+// compress them straight back held it at 100% CPU every flush.
+const decodeChunk = async (chunk: SharedChunk, raw: boolean = false): Promise<MetadataEvent[]> => {
   const events: MetadataEvent[] = [];
   const view = new DataView(chunk.buffer);
+  // Only the main thread decodes whole chunks (persist, unpersist, eviction). A full chunk
+  // takes seconds, so hand the event loop back every LOOP_SLICE_MS like encodeEvents does.
+  let slice = Date.now();
   for (let i = 0; i < chunk.indexMap.length; i++) {
-    const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i]);
+    const { event } = await decodeEvent(chunk.buffer, view, chunk.indexMap[i], raw);
     events.push(event);
+    if (Date.now() - slice > LOOP_SLICE_MS) {
+      await new Promise(resolve => setImmediate(resolve));
+      slice = Date.now();
+    }
   }
   return events;
 };
 
-
-/**
- * Decode all event headers from a shared memory chunk.
- * This function decodes the headers of all events in the chunk,
- * returning an array of event headers with their offsets.
- * 
- * @param chunk - The shared memory chunk to decode.
- * @returns An array of event headers with their offsets.
- */
-const decodeChunkHeaders = (chunk: SharedChunk): { offset: number, header: { created_at: number, kind: number, pubkey: string, id: string, sig: string, contentSize: number } }[] => {
-  const headers = [];
-  const view = new DataView(chunk.buffer);
-  for (let i = 0; i < chunk.indexMap.length; i++) {
-    const baseOffset = chunk.indexMap[i];
-    const { header } = decodeEventHeaders(chunk.buffer, view, baseOffset);
-    headers.push({ offset: baseOffset, header });
-  }
-  return headers;
-};
 
 /**
  * Update a chunk by adding or removing events.
@@ -584,9 +523,10 @@ const decodeChunkHeaders = (chunk: SharedChunk): { offset: number, header: { cre
 const updateChunk = async (
   chunk: SharedChunk,
   events: MetadataEvent[],
-  mode: "add" | "remove" = "add"
+  mode: "add" | "remove" = "add",
+  order?: string[]
 ): Promise<SharedChunk> => {
-  const existingEvents = await decodeChunk(chunk);
+  const existingEvents = await decodeChunk(chunk, true);
 
   let updatedEvents: MetadataEvent[];
 
@@ -600,8 +540,17 @@ const updateChunk = async (
 
   updatedEvents.sort((a, b) => b.created_at - a.created_at);
 
-  const rebuilt = await encodeChunk(updatedEvents);
+  // Rebuilding a chunk of 20000 events blocked the loop 10-20 s every minute in
+  // production once the active chunk filled up; yield while encoding. No
+  // compression: stored events already went through it, and new ones were
+  // compressed by handleEvent (encrypted content never shrinks, so trying again
+  // on every rebuild was pure CPU).
+  const rebuilt = await encodeChunk(updatedEvents, true, false);
   rebuilt.isActive = chunk.isActive;
+  // The ids in the order they were written (encodeChunk sorts the list in place), for
+  // callers that reindex positions: decoding the chunk again just to read them was a
+  // third of the work of every flush.
+  if (order) for (const event of updatedEvents) order.push(event.id);
   return rebuilt;
 };
 
@@ -647,12 +596,15 @@ const getEventById = async (id: string, eventStore : RelayEvents): Promise<Metad
  * @returns A Promise that resolves to an array of Event objects.
  */
 const getEventsByTimerange = async (startTime: number, endTime: number, eventStore: RelayEvents, filter?: (entry: EventIndex) => boolean): Promise<MetadataEvent[]> => {
-  const matchingEntries: [string, EventIndex][] = Array.from(eventStore.eventIndex.entries())
-    .filter(([_, entry]) => 
-      entry.created_at >= startTime && 
-      entry.created_at <= endTime && 
-      (!filter || filter(entry))
-    );
+  // Millions of entries: walk them without copying the index, and let the loop breathe.
+  const matchingEntries: [string, EventIndex][] = [];
+  let seen = 0;
+  for (const [id, entry] of eventStore.eventIndex) {
+    if (entry.created_at >= startTime && entry.created_at <= endTime && (!filter || filter(entry))) {
+      matchingEntries.push([id, entry]);
+    }
+    if (++seen % 50000 === 0) await new Promise(resolve => setImmediate(resolve));
+  }
   
   if (matchingEntries.length === 0) return [];
   
@@ -684,7 +636,7 @@ const getEventsByTimerange = async (startTime: number, endTime: number, eventSto
         const { metadata, ...eventWithoutMetadata } = event;
         results.push(eventWithoutMetadata);
       } catch (error) {
-        console.error(`Error decodificando evento en chunk ${chunkIndex}, posición ${entry.position}:`, error);
+        console.error(`getEventsByTimerange - Error decoding event in chunk ${chunkIndex}, position ${entry.position}:`, error);
       }
     }
   }));
@@ -704,6 +656,8 @@ const getEventsByTimerange = async (startTime: number, endTime: number, eventSto
 const filterEarlyDiscard = (filters: Filter[], eventStore: RelayEvents): boolean => {
   let discard = false;
   for (const filter of filters) {
+    // Filters are OR'ed: one that asks for anything else has to be looked up.
+    if (!filter.ids?.length && !filter.authors?.length) return false;
     if (filter.ids?.length) {
       discard = true;
       if (filter.ids.some(id => eventStore.globalIds.has(id))) {
@@ -836,18 +790,15 @@ const dynamicTimeout = (filters: Filter[], isHeavy: boolean, lightQueueLength: n
     return timeout;
 }
 
-export {  compressEvent, 
+export {  expandContent,
+          compressEvent, 
           decompressEvent, 
           parseRelayMessage, 
           parseEventMetadata, 
-          parseSearchTokens, 
           fillEventMetadata, 
-          binarySearchDescendingIndexMap,
-          binarySearchCreatedAt, 
           encodeChunk,
           decodeChunk, 
           updateChunk,
-          decodeChunkHeaders,
           getEventById, 
           getEventsByTimerange,
           validateFilter,

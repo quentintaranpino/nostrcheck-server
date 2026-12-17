@@ -6,31 +6,64 @@ import sharp from "sharp";
 
 import { getLogHistory, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
-import { ResultMessagev2, ServerStatusMessage } from "../interfaces/server.js";
+import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
-import { dbDelete, dbInsert, dbMultiSelect, dbUpdate } from "../lib/database/core.js";
-import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex } from "../interfaces/admin.js";
+import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
+import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
-import { dbCountModuleData, dbCountMonthModuleData, dbSelectModuleData } from "../lib/admin.js";
+import { dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
-import { banEntity, unbanEntity } from "../lib/security/banned.js";
+import { banEntity, unbanEntity, deleteBannedObjects } from "../lib/security/banned.js";
+import { cascadeMediaBan, recategorizeMediaBan } from "../lib/security/cascade.js";
+import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
+
+// Old CSAM / SERVICE_ABUSE media bans get the uploader cascade too. Ten minutes
+// in, so it doesn't compete with the relay load at startup.
+setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
 import { setAuthCookie } from "../lib/frontend.js";
-import { deleteFile } from "../lib/storage/core.js";
+import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { releaseContagion, reholdContagion } from "../lib/moderation/contagion.js";
+import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
+import { applyCloudflareWafRules } from "../lib/security/cloudflare.js";
+import { checkCloudflarePurge } from "../lib/security/cfpurge.js";
+import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
-import { isModuleEnabled, setConfig } from "../lib/config/core.js";
+import { getConfig, getTenants, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
 import { IpInfo } from "../interfaces/security.js";
+import { getLatestRelease, compareVersions } from "../lib/updater.js";
+import { AuditEvent } from "../interfaces/audit.js";
 
 const redisCore = await initRedis(0, false);
+
+// mediafiles columns that decide whether a file is served (getServeState).
+const servingFields = ["active", "held", "checked"];
+
+/**
+ * Files that follow an admin decision on the ones the classifier flagged:
+ * approving them releases what they held, taking the approval back holds it again.
+ *
+ * @param ids - Media ids the action was applied to.
+ * @param field - checked, nsfw or banned. Anything else does nothing.
+ * @param value - Value written.
+ * @param tenant - Tenant of the request.
+ * @returns The ids released and held by this action.
+ */
+const followContagion = async (ids: number[], field: string, value: unknown, tenant: string): Promise<{released: number[], held: number[]}> => {
+    // nsfw = 0 is not an approval here: undoing an NSFW mark writes it on its way back to pending.
+    if (field === "checked" && String(value) === "1") return { released: await releaseContagion(ids, tenant), held: [] };
+    if (field === "checked" || ((field === "nsfw" || field === "banned") && String(value) === "1")) return { released: [], held: await reholdContagion(ids, tenant) };
+    return { released: [], held: [] };
+};
 
 let hits = 0;
 /**
@@ -76,6 +109,50 @@ const serverStatus = async (req: Request, res: Response): Promise<Response> => {
 	return res.status(200).send(result);
 };
 
+/**
+ * Retrieves the server update status.
+ *  
+ * @param req - The request object.
+ * @param res - The response object.
+ * @returns A promise that resolves to the server update status response.
+ **/
+const serverUpdates = async (req: Request, res: Response): Promise<Response> => {
+
+    // Check if the request IP is allowed
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`serverUpdates - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    // Check if current module is enabled
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn("serverUpdates - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    // Check if authorization header is valid
+	const eventHeader = await parseAuthHeader(req,"serverUpdates", true, true, true);
+	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+	const currentVersion = process.env.npm_package_version || "0.0.0";
+	const latest = await getLatestRelease();
+	const checkFailed = latest.version === null;
+
+	const result: ServerUpdateMessage = {
+        status: "success",
+        message: "Nostrcheck-server update status.",
+        currentVersion,
+        latestVersion: latest.version,
+        updateAvailable: !checkFailed && compareVersions(latest.version!, currentVersion) > 0,
+        releaseUrl: latest.url,
+        checkFailed,
+    };
+
+	return res.status(200).send(result);
+    
+};
 
 /**
  * Stops the server.
@@ -207,7 +284,13 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
         }
     }
 
-    let update; 
+    // Audit snapshot, taken before the write. This endpoint is the one the file
+    // viewer switches (Space / V / N) and the table toolbar buttons post to, so
+    // without this the fastest moderation path in the admin would leave no trace.
+    const singleEventType = table != "plugins" ? moderationEventType(req.body.field, req.body.value) : "";
+    const singleSnapshot = singleEventType !== "" ? await readModerationSnapshot(table, [req.body.field], [Number(req.body.id)]) : {};
+
+    let update;
     if (table == "plugins"){
         // Special case for plugins
         update = await setConfig(req.body.tenant, ["plugins", "list", req.body.id, "enabled"], Boolean(req.body.value));
@@ -217,10 +300,32 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
     }
     if (update) {
 
+        if (singleEventType !== "") {
+            const before = singleSnapshot[String(req.body.id)];
+            await recordModerationEvent({
+                eventtype: singleEventType,
+                origintable: table,
+                originid: String(req.body.id),
+                actor: eventHeader.pubkey,
+                source: "admin",
+                tenant: req.hostname,
+                pubkey: before ? String(before.pubkey || "") : "",
+                ip: reqInfo.ip,
+                filehash: before ? String(before.original_hash || "") : "",
+                previous_value: before ? String(before[req.body.field]) : "",
+                new_value: String(req.body.value),
+            });
+        }
+
+        if (table === "mediafiles" && singleEventType !== "") await followContagion([Number(req.body.id)], req.body.field, req.body.value, req.hostname);
+
         // Create redis key if necessary
         if (redisTableIndex && req.body.field === redisTableIndex) {
             await redisCore.set(`${table}:${req.body.value}`, req.body.id.toString());
         }
+
+        // Switched off or back to review: out of the serve cache and the CDN.
+        if (table === "mediafiles" && servingFields.includes(req.body.field)) void purgeUnservableByIds([req.body.id]);
 
         // If we are updating ips table, we need to update the Redis cache
         if (table === "ips") {
@@ -251,7 +356,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
  * Handles upload or restore of custom file settings like logos and icons.
  */
 const updateSettingsFile = async (req: Request, res: Response): Promise<Response> => {    
-    const reqInfo = await isIpAllowed(req);
+    const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
     if (reqInfo.banned) {
         logger.warn(`updateSettingsFile - Unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: reqInfo.comments });
@@ -273,12 +378,28 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
 
     const domain = typeof req.body?.domain === "string" ? req.body.domain : "global";
 
+    // Domain maps to a subdirectory, so it MUST be a simple tenant label.
+    // Reject anything with path separators, traversal sequences, or non-safe chars.
+    if (!/^[a-zA-Z0-9._-]+$/.test(domain) || domain == "." || domain == "..") {
+        logger.warn(`updateSettingsFile - Rejected unsafe domain value: ${domain} | ${reqInfo.ip}`);
+        return res.status(400).send({ status: "error", message: "Invalid domain" });
+    }
+
+    const tenantsBase = path.resolve("./src/pages/static/resources/tenants");
+
     for (const settingKey of acceptedSettigsFiles) {
         const file = (req.files as Express.Multer.File[]).find(f => f.fieldname === settingKey);
         const restore = req.body[`${settingKey}.default`] === "true";
-    
+
         const config = settingsFileConfig[settingKey] || settingsFileConfig["default"];
-        const outputPath = path.resolve(`./src/pages/static/resources/tenants/${domain}`);
+        const outputPath = path.resolve(tenantsBase, domain);
+
+        // Defence in depth: the resolved path must still sit inside the tenants dir.
+        if (outputPath !== tenantsBase && !outputPath.startsWith(tenantsBase + path.sep)) {
+            logger.warn(`updateSettingsFile - Path escapes tenants dir: ${outputPath} | ${reqInfo.ip}`);
+            return res.status(400).send({ status: "error", message: "Invalid domain" });
+        }
+
         const baseFilename = settingKey.replace(/\./g, "-");
     
         const targetExtension = config.format;
@@ -313,7 +434,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
     
             await fs.promises.mkdir(outputPath, { recursive: true });
     
-            const sharpFile = sharp(file.buffer).resize(config.width, config.height, {
+            const sharpFile = sharp(file.buffer, { limitInputPixels: getConfig(null, ["media", "maxInputPixels"]) }).resize(config.width, config.height, {
                 fit: sharp.fit.contain,
                 background: config.background
             });
@@ -474,8 +595,17 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
         return res.status(400).send(result);
     }
 
+    // Read what is about to disappear, before anything touches it. This has to
+    // happen here and not next to the audit call: by then the row is gone and all
+    // that could be recorded is an id nobody will be able to interpret later.
+    const deleteSnapshot = await readModerationSnapshot(table, recordKeyFields[table] || [], [Number(req.body.id)]);
+
     // Special case for mediafiles table
+    let deletedFile : ServedFile | null = null;
     if (table == "mediafiles") {
+        // Read now: once the row is gone its URLs can't be worked out for the purge.
+        const servedRow = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "id = ?", [req.body.id]);
+        if (servedRow.length > 0) deletedFile = servedRow[0];
         let fileName = await dbMultiSelect(["filename"], "mediafiles", "id = ?", [req.body.id]);
         fileName = await dbMultiSelect(["filename"], "mediafiles", "filename = ?", [fileName[0].filename], false);
         if (fileName.length == 0) {
@@ -560,11 +690,41 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     }
 
     // Unban the record if it was banned and delete it from banned redis cache.
-    await unbanEntity(req.body.id, table);
+    // Attributed too: the unban this triggers is an admin decision, not the
+    // server's own.
+    await unbanEntity(req.body.id, table, eventHeader.pubkey, "admin");
 
     // Delete record from table
     const deletedRecord = await dbDelete(table, ['id'], [req.body.id]);
     if(deletedRecord){
+
+        if (deletedFile) void purgeServedFiles([deletedFile]);
+
+        // A deletion is the one change nobody can reconstruct from the data
+        // afterwards, so it gets the same trail as the rest. previous_value keeps
+        // the human key of the row (filename, username, ip...), new_value says it
+        // is gone, and details carries the remaining key columns.
+        const before = deleteSnapshot[String(req.body.id)];
+        const keyFields = recordKeyFields[table] || [];
+        const details : Record<string, unknown> = { table };
+        for (const keyField of keyFields) {
+            if (before && before[keyField] != undefined) details[keyField] = String(before[keyField]);
+        }
+        await recordModerationEvent({
+            eventtype: "deleted",
+            origintable: table,
+            originid: String(req.body.id),
+            actor: eventHeader.pubkey,
+            source: "admin",
+            tenant: req.hostname,
+            pubkey: before ? String(before.pubkey || "") : "",
+            ip: reqInfo.ip,
+            filehash: before ? String(before.original_hash || "") : "",
+            previous_value: before && keyFields.length > 0 ? String(before[keyFields[0]] || "") : "",
+            new_value: "deleted",
+            details,
+        });
+
         const result : ResultMessagev2 = {
             status: "success",
             message: "Record deleted succesfully",
@@ -755,7 +915,11 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     const keyPath = name.split(".");
     const targetDomain = typeof domain === "string" ? domain : ""; 
 
-    const success = await setConfig(targetDomain, keyPath, value);
+    // Lists (relay.tags, relay.language_tags) arrive as the text of the field.
+    // Stored like that they stayed strings and the readers expected arrays.
+    const newValue = isConfigList(keyPath) && typeof value == "string" ? toConfigList(value) : value;
+
+    const success = await setConfig(targetDomain, keyPath, newValue);
 
     if (!success) {
         logger.error(`updateSettings - Failed to update settings, field:${name} `, "|", reqInfo.ip);
@@ -829,7 +993,6 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
 
     logger.debug("module, offset, limit, order, search, sort, filter) : ", module, offset, limit, order, search, sort, filterObject);
  
-   // const data = module === "logs" ? await getLogHistory(offset, limit, order, sort, search, filterObject) : await dbSelectModuleData(module,offset,limit,order,sort,search,filterObject);
     
     let data;
     if (module === "logs") {
@@ -864,8 +1027,59 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             totalNotFiltered: reqInfos.length,
             rows: reqInfos.slice(offset, offset + limit)
         };
+    } else if (module == "reports") {
+
+        // BUD-09 reports are stored as kind 1984 nostr events. Each `x` tag in
+        // the event spawns one row in the admin view, joined to mediafiles by
+        // hash so the admin can see which blob each row refers to.
+        // dbSimpleSelect doesn't take params arrays, so search and sort have
+        // to be sanitised in-place (same approach dbSelectModuleData uses).
+        const sortColumn = sort && /^[a-zA-Z0-9_.]+$/.test(sort) ? sort : "events.created_at";
+        const sortOrder = order && /^(ASC|DESC)$/i.test(order) ? order : "DESC";
+        const safeSearch = (search || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
+        const searchClause = safeSearch.length > 0 ? `AND (events.pubkey LIKE '%${safeSearch}%' OR events.content LIKE '%${safeSearch}%' OR eventtags.tag_value LIKE '%${safeSearch}%')` : "";
+
+        // Custom filter handling. The frontend toolbar uses {checked: "!1"} to
+        // mean "show only pending reports". We honour it here to scope the
+        // SQL; same convention dbSelectModuleData uses for the other tables.
+        let extraFilterClause = "";
+        if (Array.isArray(filterObject)) {
+            for (const item of filterObject as { field: string, value: string }[]) {
+                if (item.field === "checked" && typeof item.value === "string") {
+                    if (item.value.startsWith("!")) {
+                        const v = item.value.split("!")[1];
+                        if (v === "0" || v === "1") extraFilterClause += ` AND events.checked != '${v}'`;
+                    } else if (item.value === "0" || item.value === "1") {
+                        extraFilterClause += ` AND events.checked = '${item.value}'`;
+                    }
+                }
+            }
+        }
+
+        const baseFrom = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x' ${searchClause} ${extraFilterClause}`;
+        const baseFromUnfiltered = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x'`;
+
+        const totalRow = await dbSimpleSelect("events", `SELECT COUNT(*) as total ${baseFrom}`);
+        const totalNotFilteredRow = await dbSimpleSelect("events", `SELECT COUNT(*) as total ${baseFromUnfiltered}`);
+
+        const rows = await dbSimpleSelect("events",
+            `SELECT events.id, events.event_id, events.checked, events.pubkey AS reporter, events.content, events.created_at,
+                    eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra,
+                    (SELECT mediafiles.id FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_id,
+                    (SELECT mediafiles.active FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_active,
+                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_filename
+             ${baseFrom}
+             ORDER BY ${sortColumn} ${sortOrder}
+             LIMIT ${Number(offset) || 0}, ${Number(limit) || 50}`
+        );
+
+        data = {
+            total: totalRow ? JSON.parse(JSON.stringify(totalRow[0])).total : 0,
+            totalNotFiltered: totalNotFilteredRow ? JSON.parse(JSON.stringify(totalNotFilteredRow[0])).total : 0,
+            rows: rows || []
+        };
     }
-    
+
     else {
         data = await dbSelectModuleData(module, offset, limit, order, sort, search, filterObject);
     }
@@ -915,6 +1129,11 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     const module : string = req.query.module as string;
     const action : string = req.query.action as string;
     const field : string = req.query.field as string;
+    // The field goes into the SQL as a column name: only plain identifiers.
+    if (field != undefined && field != "" && field != "undefined" && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field)) {
+        logger.warn(`getModuleCountData - Invalid field: ${String(field).slice(0, 80)}`, "|", reqInfo.ip);
+        return res.status(400).send({status: "error", message: "Invalid field"});
+    }
 
     if (module == "payments" && action == "serverBalance") {
         const data =  await getBalance(req.hostname, 1000);
@@ -929,7 +1148,10 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
         return res.status(200).send({total: logHistory.total, field: logHistory.total});
     }
     if (module == "relay" && action == "countSynced") {
-        return res.status(200).send({total: await dbCountModuleData(module), field: (eventStore?.eventIndex?.size - eventStore?.pending?.size - eventStore?.pendingDelete?.size)  | 0});
+        // The total may be an information_schema estimate on a table this size:
+        // the flag rides along so the card can show it as approximate.
+        const relayRows = await dbCountTableRows(module);
+        return res.status(200).send({total: relayRows.count, approximate: relayRows.approximate, field: (eventStore?.eventIndex?.size - eventStore?.pending?.size - eventStore?.pendingDelete?.size)  | 0});
     }
 
     if (action == "monthCount") {
@@ -937,10 +1159,20 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
         return res.status(200).send({data: count});
     }
 
+    if (action == "bucketCount") {
+        const bucketParam = (req.query.bucket || "month").toString();
+        const bucket: "week" | "month" | "year" =
+            (["week","month","year"] as const).includes(bucketParam as any)
+                ? (bucketParam as "week" | "month" | "year")
+                : "month";
+        const count = await dbCountBucketModuleData(module, field, bucket);
+        return res.status(200).send({data: count, bucket});
+    }
+
     if (field != "" && field != undefined && field != 'undefined') {
         const countField = await dbCountModuleData(module, field);
-        const countTotal = await dbCountModuleData(module);
-        return res.status(200).send({total: countTotal, field: countField});
+        const countTotal = await dbCountTableRows(module);
+        return res.status(200).send({total: countTotal.count, approximate: countTotal.approximate, field: countField});
     }
     
     logger.debug(`getModuleCountData - Data retrieved succesfully`, "|", reqInfo.ip);
@@ -1030,11 +1262,16 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
 
     logger.info(`banDBRecord - ${req.method} ${req.path}`, "|", reqInfo.ip, "|", req.body.id, "|", req.body.table);
 
-    if (req.body.reason === "" || req.body.reason === null || req.body.reason === undefined) {
+    // The category replaces the old "reason cannot be empty" rule: it is the
+    // closed set the ban dialog offers, so bans can be grouped and filtered by
+    // type. The comment stays optional.
+    const banCategory = typeof req.body.category === "string" ? req.body.category.trim().toUpperCase() : "";
+    if (!banCategoryNames.includes(banCategory)) {
         const result: ResultMessagev2 = {
             status: "error",
-            message: "Reason cannot be empty",
+            message: "A ban needs one of these categories: " + banCategoryNames.join(", "),
         }
+        logger.warn(`banDBRecord - Ban rejected, invalid category: ${banCategory}`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1049,28 +1286,1039 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
         return res.status(400).send(result);
     }
 
-    const banResult = await banEntity(req.body.id, table, req.body.reason);
+    // Attribution: banEntity writes its own audit row, and without these it would
+    // be filed under "system" instead of the admin who pressed the button.
+    const banResult = await banEntity(req.body.id, table, req.body.reason || "", eventHeader.pubkey, "admin", banCategory);
 
     if (banResult.status == "error") {
         logger.error(`banDBRecord - Failed to ban record`, "|", reqInfo.ip);
         return res.status(500).send({status: "error", message: banResult.message});
     }
 
+    // Deleting the object is a separate action from banning it, and the ban is
+    // what protects the server: a storage failure here is reported in the message
+    // and never turns a successful ban into an error. Only media files have
+    // objects to delete.
+    let deleteMessage = "";
+    if (req.body.deleteContent == true && table == "mediafiles") {
+        const deleteResult = await deleteBannedObjects(req.body.id, eventHeader.pubkey, "admin", req.body.reason || banCategory);
+        deleteMessage = ` ${deleteResult.message}`;
+        if (deleteResult.failed > 0) {
+            logger.warn(`banDBRecord - Record banned but ${deleteResult.failed} object(s) not deleted`, "|", reqInfo.ip);
+        }
+    }
+
+    // CSAM and SERVICE_ABUSE also ban whoever uploaded it (pubkey and IP) and
+    // quarantine the rest of their files. Other categories stop at the file.
+    let cascadeMessage = "";
+    if (table == "mediafiles") {
+        const cascade = await cascadeMediaBan(Number(req.body.id), banCategory, req.body.reason || "", eventHeader.pubkey);
+        if (cascade) cascadeMessage = ` ${cascade.message}`;
+        await followContagion([Number(req.body.id)], "banned", 1, req.hostname);
+    }
+
     logger.info(`banDBRecord - Record banned succesfully`, "|", reqInfo.ip);
-    return res.status(200).send({status: "success", message: banResult.message});
+    return res.status(200).send({status: "success", message: banResult.message + deleteMessage + cascadeMessage});
         
 }
 
-export {    serverStatus, 
-            StopServer, 
-            resetUserPassword, 
-            updateDBRecord, 
-            deleteDBRecord, 
-            insertDBRecord, 
+// The audit layer exports getNotificationStatusBulk(origintable, ids) from
+// lib/audit/core. The specifier is held in a variable so this compiles and runs
+// on installations where that module (or its table) isn't there yet: the import
+// fails, we fall back to the bridge reader, and the worst case is a gallery with
+// no notification badges.
+// Pending, once that layer settles its schema: read the delivery state only from
+// rows with notified = 1, or audit-only events would show up as "not notified".
+const auditCorePath = "../lib/audit/core.js";
+
+// Maps a moderation write to its audit event type. Fields that aren't moderation
+// decisions (comments, username, ...) return "" and are not recorded: the event
+// vocabulary is closed and inventing names would fragment the timeline.
+const moderationEventType = (field: string, value: string | number): string => {
+
+    const on = String(value) === "1";
+
+    switch (field) {
+        case "checked":    return on ? "checked_set" : "checked_unset";
+        case "active":     return on ? "activated" : "deactivated";
+        case "nsfw":       return on ? "nsfw_set" : "nsfw_unset";
+        case "visibility": return "visibility_changed";
+        default:           return "";
+    }
+};
+
+/**
+ * Reads the columns an audit entry needs before they are overwritten.
+ *
+ * previous_value has to be the value that was actually there. Taking it from the
+ * request would only record what the client asked for, which is the one thing we
+ * already know.
+ *
+ * @param table - Real table name.
+ * @param fields - Columns whose previous value matters.
+ * @param ids - Rows about to change.
+ * @returns Map of row id to its pre-update row, empty when it can't be read.
+ */
+const readModerationSnapshot = async (table: string, fields: string[], ids: number[]): Promise<Record<string, Record<string, unknown>>> => {
+
+    const snapshot: Record<string, Record<string, unknown>> = {};
+    if (ids.length === 0 || fields.length === 0) return snapshot;
+
+    // pubkey and the hash make the trail answerable by uploader and by blob, and
+    // they cost nothing here since the row is already being read.
+    const extra = table === "mediafiles" ? ["pubkey", "original_hash"] : [];
+
+    try {
+        const rows = await dbMultiSelect(["id", ...fields, ...extra],
+                                        table,
+                                        `id IN (${ids.map(() => "?").join(",")})`,
+                                        ids,
+                                        false);
+        for (const row of rows) snapshot[String(row.id)] = row;
+    } catch (error) {
+        logger.error(`readModerationSnapshot - Could not read the previous values of ${table}: ${error}`);
+    }
+
+    return snapshot;
+};
+
+/**
+ * The pubkey and the blob hash of the objects a set of `banned` rows points at.
+ *
+ * A `banned` row is a pointer, so an entry about it has to be recorded against
+ * the file or the user it refers to: that is where a timeline is read from, and
+ * on a CSAM filing the hash is the part that identifies what was reported. Two
+ * queries at most whatever the size of the batch.
+ *
+ * @param origins - originid / origintable pairs read from the `banned` table.
+ * @returns Map of "origintable:originid" to its pubkey and hash, empty on error.
+ */
+const readBannedOriginKeys = async (origins: { originid: string; origintable: string }[]): Promise<Record<string, { pubkey: string; filehash: string }>> => {
+
+    const keys: Record<string, { pubkey: string; filehash: string }> = {};
+
+    const idsOf = (originTable: string): number[] => {
+        const ids = origins.filter(origin => origin.origintable == originTable)
+                           .map(origin => Number(origin.originid))
+                           .filter(id => Number.isInteger(id) && id > 0);
+        return [...new Set(ids)];
+    };
+
+    try {
+        const mediaIds = idsOf("mediafiles");
+        if (mediaIds.length > 0) {
+            const rows = await dbMultiSelect(["id", "pubkey", "original_hash"], "mediafiles", `id IN (${mediaIds.map(() => "?").join(",")})`, mediaIds, false);
+            for (const row of rows) keys[`mediafiles:${row.id}`] = { pubkey: String(row.pubkey || ""), filehash: String(row.original_hash || "") };
+        }
+    } catch (error) {
+        logger.error(`readBannedOriginKeys - Could not read the media origins of ${origins.length} ban(s): ${error}`);
+    }
+
+    try {
+        const userIds = idsOf("registered");
+        if (userIds.length > 0) {
+            const rows = await dbMultiSelect(["id", "hex"], "registered", `id IN (${userIds.map(() => "?").join(",")})`, userIds, false);
+            for (const row of rows) keys[`registered:${row.id}`] = { pubkey: String(row.hex || ""), filehash: "" };
+        }
+    } catch (error) {
+        logger.error(`readBannedOriginKeys - Could not read the user origins of ${origins.length} ban(s): ${error}`);
+    }
+
+    return keys;
+};
+
+/**
+ * Records one moderation change in the audit log.
+ *
+ * A logging failure never aborts the moderation that was already applied, but a
+ * change with no trace is exactly what this exists to prevent, so every miss is
+ * written to the application log.
+ *
+ * @param event - The audit event to record.
+ */
+const recordModerationEvent = async (event: AuditEvent): Promise<void> => {
+
+    try {
+        const auditCore = await import(auditCorePath);
+        if (typeof auditCore.logAuditEvent !== "function") {
+            logger.warn(`recordModerationEvent - audit core exports no logAuditEvent, ${event.eventtype} on ${event.origintable}:${event.originid} goes unrecorded`);
+            return;
+        }
+        const result = await auditCore.logAuditEvent(event);
+        if (result && result.status === "error") {
+            logger.error(`recordModerationEvent - Could not record ${event.eventtype} on ${event.origintable}:${event.originid}: ${result.message}`);
+        }
+    } catch (error) {
+        logger.error(`recordModerationEvent - Could not record ${event.eventtype} on ${event.origintable}:${event.originid}: ${error}`);
+    }
+};
+
+const normaliseNotificationStatus = (bulk: Record<string, unknown>): Record<string, notificationStatusRow> => {
+
+    const result: Record<string, notificationStatusRow> = {};
+
+    for (const [key, value] of Object.entries(bulk)) {
+        if (!value || typeof value !== "object") continue;
+        const row = value as Partial<notificationStatusRow>;
+        result[key] = {
+            id: Number(row.id) || 0,
+            status: String(row.status || ""),
+            attempts: Number(row.attempts) || 0,
+            lasterror: String(row.lasterror || ""),
+        };
+    }
+
+    return result;
+};
+
+const getNotificationStatus = async (origintable: string, ids: number[]): Promise<Record<string, notificationStatusRow>> => {
+
+    try {
+        const auditCore = await import(auditCorePath);
+        if (typeof auditCore.getNotificationStatusBulk === "function") {
+            const bulk = await auditCore.getNotificationStatusBulk(origintable, ids);
+            // The contract only promises "a map by id", so take either a Map or
+            // a plain object and coerce the fields we render.
+            if (bulk instanceof Map) return normaliseNotificationStatus(Object.fromEntries(bulk));
+            if (bulk && typeof bulk === "object") return normaliseNotificationStatus(bulk);
+        }
+        logger.debug(`getNotificationStatus - audit core exports no getNotificationStatusBulk, falling back to the bridge reader`);
+    } catch (error) {
+        logger.debug(`getNotificationStatus - audit core not available, falling back to the bridge reader`);
+    }
+
+    return await dbSelectNotificationStatusBulk(origintable, ids);
+};
+
+/**
+ * Retrieves a page of media files for the moderation gallery.
+ *
+ * @param req - The request object. Query: status, mimetype, pubkey, cursor, limit (0 = metadata only), order, facets, count.
+ * @param res - The response object.
+ * @returns A promise that resolves to the response object.
+ */
+/**
+ * Video for the moderation views. Regular files redirect to the normal media
+ * URL; fragmented MP4s, which Chrome often renders black, are served as a
+ * remuxed copy so the reviewer sees what was uploaded.
+ */
+const getModerationVideoPreview = async (req: Request, res: Response): Promise<Response | void> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`getModerationVideoPreview - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`getModerationVideoPreview - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "getModerationVideoPreview", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+
+    const pubkey = String(req.params.pubkey || "");
+    const filename = String(req.params.filename || "");
+    if (!/^[A-Za-z0-9._-]{1,200}$/.test(filename) || filename.includes("..") || !/^[A-Za-z0-9]{0,100}$/.test(pubkey)) {
+        return res.status(400).send({"status": "error", "message": "Invalid filename"});
+    }
+
+    const original = `/api/v2/media/${encodeURIComponent(pubkey)}/${encodeURIComponent(filename)}`;
+
+    const filePath = await getFilePath(filename);
+    if (filePath == "" || /^https?:\/\//.test(filePath) || !(await isFragmentedMp4(filePath))) {
+        return res.redirect(302, original);
+    }
+
+    const preview = await getRemuxedPreview(filePath, filename);
+    if (preview == "") return res.redirect(302, original);
+
+    return res.sendFile(preview, { headers: { "Cache-Control": "private, no-store", "Content-Type": "video/mp4" } });
+};
+
+const getMediaModerationData = async (req: Request, res: Response): Promise<Response> => {
+
+    // Check if the request IP is allowed
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`getMediaModerationData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    // Check if current module is enabled
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`getMediaModerationData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    logger.debug(`getMediaModerationData - ${req.method} ${req.path}`, "|", reqInfo.ip);
+
+    // Check if authorization header is valid
+    const eventHeader = await parseAuthHeader(req, "getMediaModerationData", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    // Facets (active, checked, nsfw, banned: 1 | 0 | any). Old clients still send
+    // status=<bucket>, which maps to its facets; unknown buckets fall back to the
+    // pending queue, the default view. A malformed facet is an error, not "any".
+    const conditions = parseMediaModerationFacets(req.query as Record<string, unknown>);
+    if (conditions === null) {
+        logger.warn(`getMediaModerationData - Invalid facet filter`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid filter, active/checked/nsfw/banned must be 1, 0 or any"});
+    }
+
+    // Mimetype. An exact type, a "image/*" style group, or "visual" (the
+    // gallery's image-or-video lens, resolved in mediaModerationWhere).
+    const requestedMimetype = typeof req.query.mimetype === "string" ? req.query.mimetype : "";
+    const mimetype = requestedMimetype === "visual" || /^[a-zA-Z0-9.+-]+\/([a-zA-Z0-9.+-]+|\*)$/.test(requestedMimetype) ? requestedMimetype : "";
+    if (requestedMimetype != "" && mimetype == "") {
+        logger.warn(`getMediaModerationData - Invalid mimetype filter: ${requestedMimetype}`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid mimetype filter"});
+    }
+
+    // Pubkey. npub is accepted for convenience, everything is stored as hex.
+    // A malformed npub decodes to an empty string, don't let that silently turn
+    // into "no filter at all".
+    let pubkey = typeof req.query.pubkey === "string" ? req.query.pubkey.trim() : "";
+    const pubkeyWasNpub = pubkey.startsWith("npub");
+    if (pubkeyWasNpub) pubkey = await npubToHex(pubkey);
+    if ((pubkeyWasNpub && pubkey == "") || (pubkey != "" && !/^[a-f0-9]{64}$/i.test(pubkey))) {
+        logger.warn(`getMediaModerationData - Invalid pubkey filter`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid pubkey filter"});
+    }
+
+    // Upload date window. Both ends optional and inclusive; the shape is checked
+    // here so the SQL layer only ever sees a well formed day or nothing. The
+    // calendar validity (2026-02-31) is MySQL's problem: an impossible day just
+    // matches nothing.
+    const parseDay = (value: unknown): string | null => {
+        if (value === undefined) return "";
+        if (typeof value !== "string" || value.trim() === "") return "";
+        return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? value.trim() : null;
+    };
+    const since = parseDay(req.query.since);
+    const until = parseDay(req.query.until);
+    if (since === null || until === null) {
+        logger.warn(`getMediaModerationData - Invalid date filter`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid date filter, expected YYYY-MM-DD"});
+    }
+
+    // Ban category, one of the closed set or nothing.
+    const requestedCategory = typeof req.query.category === "string" ? req.query.category.trim().toUpperCase() : "";
+    if (requestedCategory != "" && !banCategoryNames.includes(requestedCategory)) {
+        logger.warn(`getMediaModerationData - Invalid category filter: ${requestedCategory}`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid category filter"});
+    }
+    // Only meaningful for banned files; dropped otherwise so it can't empty a "not banned" view.
+    const category = conditions.banned == "1" ? requestedCategory : "";
+
+    const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category};
+    const cursor = Number(req.query.cursor) || 0;
+    const limitRaw = Number(req.query.limit);
+    // limit=0 is the metadata call: facets and count without touching a page.
+    const limit = Number.isFinite(limitRaw) && limitRaw >= 0 ? limitRaw : 60;
+    const sort = req.query.sort === "oldest" || req.query.sort === "largest" ? req.query.sort : "newest";
+    const order = sort === "oldest" ? "ASC" : typeof req.query.order === "string" ? req.query.order : "DESC";
+    const cursorSize = Number(req.query.cursorsize) || 0;
+
+    const data = limit === 0 ? { rows: [] as Record<string, unknown>[] } : await dbSelectMediaModerationData(filters, cursor, limit, order, sort, cursorSize);
+
+    if (data.rows.length > 0) {
+        // Notification state for the page, in one lookup instead of one per tile.
+        const notifications = await getNotificationStatus("mediafiles", data.rows.map(row => Number(row.id)));
+
+        // A manual retry writes the auditlog row by id. The audit layer's status map
+        // now carries that id, so this normally resolves nothing; it stays as the
+        // safety net for any reader that doesn't supply one, and it only asks about
+        // rows that could actually be retried (almost none in a healthy queue).
+        const pendingRetry = Object.keys(notifications).filter(key => {
+            const status = notifications[key].status;
+            return notifications[key].id === 0 && status !== "" && status !== "sent";
+        });
+        if (pendingRetry.length > 0) {
+            const retryTargets = await dbSelectNotificationStatusBulk("mediafiles", pendingRetry.map(key => Number(key)));
+            for (const key of pendingRetry) {
+                if (retryTargets[key] && retryTargets[key].id > 0) notifications[key].id = retryTargets[key].id;
+            }
+        }
+
+        for (const row of data.rows) {
+            row.notification = notifications[String(row.id)] || null;
+        }
+    }
+
+    // Count and facets never ride with a page: both scan the whole predicate and
+    // the grid must paint in the time a LIMIT takes. The gallery asks for them in
+    // a parallel limit=0 call and fills the toolbar when they land.
+    const total = req.query.count === "1" ? await dbCountMediaModeration(filters) : -1;
+    const facets = req.query.facets === "1" ? await dbSelectMediaModerationFacets(filters) : undefined;
+
+    logger.info(`getMediaModerationData - Data retrieved succesfully, facets: ${mediaModerationFacetTag(conditions)} | rows: ${data.rows.length} | total: ${total}`, "|", reqInfo.ip);
+    return res.status(200).send({
+        status: "success",
+        message: "Moderation data retrieved succesfully",
+        total,
+        cursor,
+        limit,
+        rows: data.rows,
+        facets,
+    });
+
+}
+
+/**
+ * Records the changes of a bulk action, in as few writes as the audit layer
+ * allows. Same contract as recordModerationEvent: never aborts, every miss logged.
+ *
+ * @param events - The audit events to record, in order.
+ */
+const recordModerationEvents = async (events: AuditEvent[]): Promise<void> => {
+
+    if (events.length === 0) return;
+
+    try {
+        const auditCore = await import(auditCorePath);
+        if (typeof auditCore.logAuditEvents !== "function") {
+            for (const event of events) await recordModerationEvent(event);
+            return;
+        }
+        const result = await auditCore.logAuditEvents(events);
+        if (result && result.status === "error") {
+            logger.error(`recordModerationEvents - Could not record ${events[0].eventtype} on ${events.length} record(s) of ${events[0].origintable}: ${result.message}`);
+        }
+    } catch (error) {
+        logger.error(`recordModerationEvents - Could not record ${events[0].eventtype} on ${events.length} record(s) of ${events[0].origintable}: ${error}`);
+    }
+};
+
+/**
+ * Applies one moderation action to several records at once.
+ *
+ * The gallery selects dozens of files at a time, one request per file would
+ * burn the rate limit before the batch is done. Field and table go through the
+ * same allowlists updateDBRecord uses, and banning is delegated to banEntity.
+ *
+ * `reported` is the third special field, next to `banned` and `nsfw`: it marks
+ * rows of the `banned` table as filed with an authority, and `value` carries the
+ * reference of that filing for the whole selection.
+ *
+ * @param req - The request object. Body: table, ids, field, value and reason (bans only).
+ * @param res - The response object.
+ * @returns A promise that resolves to the response object.
+ */
+const bulkModerateRecords = async (req: Request, res: Response): Promise<Response> => {
+
+    // Check if the request IP is allowed
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`bulkModerateRecords - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    // Check if current module is enabled
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`bulkModerateRecords - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    logger.info(`bulkModerateRecords - ${req.method} ${req.path}`, "|", reqInfo.ip);
+    res.setHeader('Content-Type', 'application/json');
+
+    // Check if authorization header is valid
+    const eventHeader = await parseAuthHeader(req, "bulkModerateRecords", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    // Check if the request has the required parameters
+    if (!req.body.table || !req.body.field || !Array.isArray(req.body.ids) || req.body.ids.length === 0) {
+        logger.error(`bulkModerateRecords - Invalid parameters`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid parameters"});
+    }
+
+    // One batch, one bite. Bigger selections come back as more requests.
+    if (req.body.ids.length > 500) {
+        logger.warn(`bulkModerateRecords - Too many records in a single batch: ${req.body.ids.length}`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Too many records in a single batch (max 500)"});
+    }
+
+    const ids : number[] = req.body.ids.map((id: string | number) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0);
+    if (ids.length === 0) {
+        logger.error(`bulkModerateRecords - No valid ids received`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "No valid ids received"});
+    }
+
+    // Don't show the user the real table names
+    const table = moduleDataKeys[req.body.table];
+    if (!table || !allowedTableNames.includes(table)) {
+        logger.warn(`bulkModerateRecords - Invalid table name`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Invalid table name"});
+    }
+
+    const field : string = String(req.body.field);
+    const value = req.body.value;
+    const failed : number[] = [];
+    let processed = 0;
+
+    // Ban / unban. It lives in its own table so it can't go through dbUpdate.
+    if (field === "banned") {
+
+        if (String(value) !== "0" && String(value) !== "1") {
+            logger.error(`bulkModerateRecords - Invalid value for banned field`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "Invalid value for banned field"});
+        }
+
+        // One category for the whole batch, same closed set as the single ban.
+        const batchCategory = typeof req.body.category === "string" ? req.body.category.trim().toUpperCase() : "";
+        if (String(value) === "1" && !banCategoryNames.includes(batchCategory)) {
+            logger.warn(`bulkModerateRecords - Ban rejected, invalid category: ${batchCategory}`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "A ban needs one of these categories: " + banCategoryNames.join(", ")});
+        }
+
+        // banEntity / unbanEntity record their own audit event, so the only thing
+        // needed here is the attribution: without actor and source the ban would
+        // land in the log as "system".
+        // Serve cache of the whole batch dropped in one pass at the end.
+        const purgeLater : string[] = [];
+        for (const id of ids) {
+            const result = String(value) === "1"
+                            ? await banEntity(id, table, req.body.reason || "", eventHeader.pubkey, "admin", batchCategory, purgeLater)
+                            : await unbanEntity(id, table, eventHeader.pubkey, "admin", purgeLater);
+            if (result.status === "error") {
+                logger.warn(`bulkModerateRecords - Failed to ban record ${id}: ${result.message}`, "|", reqInfo.ip);
+                failed.push(id);
+                continue;
+            }
+            // Same cascade as the single ban. Uploaders shared by several files of
+            // the batch are banned once; the later passes find them already banned.
+            if (String(value) === "1" && table === "mediafiles") {
+                await cascadeMediaBan(id, batchCategory, req.body.reason || "", eventHeader.pubkey);
+            }
+            processed++;
+        }
+        // Banned files leave the CDN as well; unbanned ones only need the serve flag dropped.
+        if (purgeLater.length > 0 && String(value) === "1") await purgeServedFiles([...new Set(purgeLater)], { priority: 1, csam: batchCategory == "CSAM" });
+        else if (purgeLater.length > 0) await redisCore.delByFilenames([...new Set(purgeLater)]);
+
+    } else if (field === "nsfw") {
+
+        // nsfw is a real column, but it is never written alone: flagging a file
+        // is a review decision, so checked goes to 1 with it. Both in the same
+        // UPDATE so the pair can't come apart halfway through a 200 file batch. visibility is left alone on purpose,
+        // that switch belongs to the uploader.
+        if (String(value) !== "0" && String(value) !== "1") {
+            logger.error(`bulkModerateRecords - Invalid value for nsfw field`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "Invalid value for nsfw field"});
+        }
+
+        // Only mediafiles carries these columns.
+        if (table !== "mediafiles") {
+            logger.warn(`bulkModerateRecords - nsfw is only available for media files, table: ${table}`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "nsfw is only available for media files"});
+        }
+
+        const nsfwFields = mediaModerationNsfwFields[String(value)];
+
+        // Same allowlist gate the plain field path goes through, applied to each
+        // of the two columns this action writes.
+        for (const [nsfwField, nsfwValue] of Object.entries(nsfwFields)) {
+            const nsfwRule = allowedFieldNamesAndValues.find(e => e.field === nsfwField);
+            const nsfwAllowedValues = (nsfwRule?.values || []) as (string | number)[];
+            if (!allowedFieldNames.includes(nsfwField) || !nsfwRule || !nsfwAllowedValues.includes(nsfwValue)) {
+                logger.warn(`bulkModerateRecords - nsfw would write a field that is not allowed: ${nsfwField}`, "|", reqInfo.ip);
+                return res.status(400).send({"status": "error", "message": "Invalid field name"});
+            }
+        }
+
+        // Read before writing: the flag each row had is the previous_value.
+        const snapshot = await readModerationSnapshot(table, ["nsfw"], ids);
+
+        // One UPDATE and one audit INSERT for the batch, not a pair per row.
+        const updated = new Set(await dbUpdateByIds(table, { ...nsfwFields }, ids));
+        const events : AuditEvent[] = [];
+
+        for (const id of ids) {
+            if (!updated.has(id)) {
+                logger.warn(`bulkModerateRecords - Failed to update record ${id}`, "|", reqInfo.ip);
+                failed.push(id);
+                continue;
+            }
+            processed++;
+
+            const before = snapshot[String(id)];
+            events.push({
+                eventtype: moderationEventType("nsfw", value),
+                origintable: table,
+                originid: String(id),
+                actor: eventHeader.pubkey,
+                source: "admin",
+                tenant: req.hostname,
+                pubkey: before ? String(before.pubkey || "") : "",
+                ip: reqInfo.ip,
+                filehash: before ? String(before.original_hash || "") : "",
+                previous_value: before ? String(before.nsfw) : "",
+                new_value: String(nsfwFields.nsfw),
+                reason: req.body.reason || "",
+            });
+        }
+
+        await recordModerationEvents(events);
+
+    } else if (field == "reported") {
+
+        // Reporting adds to the ban, it does not replace it: the object stays
+        // banned and `active` is not touched here.
+        if (table != "banned") {
+            logger.warn(`bulkModerateRecords - reported is only available for banned objects, table: ${table}`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "reported is only available for banned objects"});
+        }
+
+        // One reference for the whole batch: a filing covers several objects at
+        // once and all of them have to point back to the same one.
+        const reference = typeof value == "string" ? value.trim() : "";
+        if (reference == "" || reference.length > 150) {
+            logger.warn(`bulkModerateRecords - Report rejected, reference of ${reference.length} character(s)`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "A report needs a reference of 1 to 150 characters"});
+        }
+
+        // UTC, like auditlog and unlike getNewDate(), which returns the local time
+        // of the box. One instant for the whole batch, because it was one filing.
+        const reportedDate = new Date().toISOString().slice(0, 19).replace("T", " ");
+
+        // reported comes back formatted so it stays the UTC text that is stored: a
+        // raw datetime arrives as a Date and gets reinterpreted on the way out.
+        const snapshot = await readModerationSnapshot(table, ["DATE_FORMAT(reported, '%Y-%m-%d %H:%i:%s') as reported", "reportref", "originid", "origintable"], ids);
+        const originKeys = await readBannedOriginKeys(Object.values(snapshot).map(row => ({originid: String(row.originid || ""), origintable: String(row.origintable || "")})));
+
+        for (const id of ids) {
+
+            const before = snapshot[String(id)];
+            const update = await dbUpdate(table, {"reported": reportedDate, "reportref": reference}, ["id"], [id]);
+            if (!update) {
+                logger.warn(`bulkModerateRecords - Failed to mark record ${id} as reported`, "|", reqInfo.ip);
+                failed.push(id);
+                continue;
+            }
+            processed++;
+
+            // This row is the proof, the column of `banned` is convenience: it is
+            // recorded against the reported object so it shows up in its timeline.
+            const origin = before ? originKeys[`${before.origintable}:${before.originid}`] : undefined;
+            await recordModerationEvent({
+                eventtype: "reported",
+                origintable: before ? String(before.origintable) : table,
+                originid: before ? String(before.originid) : String(id),
+                actor: eventHeader.pubkey,
+                source: "admin",
+                tenant: req.hostname,
+                pubkey: origin ? origin.pubkey : "",
+                ip: reqInfo.ip,
+                filehash: origin ? origin.filehash : "",
+                // A second filing over the same object keeps the first date here
+                // rather than claiming it had never been reported.
+                previous_value: before && before.reported ? String(before.reported) : "not reported",
+                new_value: reportedDate,
+                reason: reference,
+                details: {banid: id, previous_reference: before && before.reportref ? String(before.reportref) : ""},
+            });
+        }
+
+    } else {
+
+        // Check if the provided field name is allowed.
+        if (!allowedFieldNames.includes(field) || !allowedFieldNamesAndValues.some(e => e.field === field)) {
+            logger.warn(`bulkModerateRecords - Invalid field name: ${field}`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": "Invalid field name"});
+        }
+
+        // Redis index fields (filename, domain, ...) are not moderation flags,
+        // rewriting them in bulk would desync the cache.
+        if (moduleDataIndex[req.body.table] === field) {
+            logger.warn(`bulkModerateRecords - Field ${field} cannot be updated in bulk`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": `Field ${field} cannot be updated in bulk`});
+        }
+
+        if (value === "" || value === null || value === undefined) {
+            logger.error(`bulkModerateRecords - ${field} cannot be empty`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": field + " cannot be empty."});
+        }
+
+        // Flag fields only accept their declared values. Those can be numbers
+        // (0/1 switches) or a set of strings (auditlog.status), so check both
+        // forms before rejecting.
+        const fieldRule = allowedFieldNamesAndValues.find(e => e.field === field);
+        const allowedValues = (fieldRule?.values || []) as (string | number)[];
+        const freeform = allowedValues.includes("string") || allowedValues.includes("number");
+        if (fieldRule && !freeform && !allowedValues.includes(Number(value)) && !allowedValues.includes(String(value))) {
+            logger.warn(`bulkModerateRecords - Invalid value for field ${field}: ${value}`, "|", reqInfo.ip);
+            return res.status(400).send({"status": "error", "message": `Invalid value for field ${field}`});
+        }
+
+        // Only moderation flags produce an audit event; the snapshot is skipped
+        // entirely for anything else.
+        const eventtype = moderationEventType(field, value);
+        const snapshot = eventtype !== "" ? await readModerationSnapshot(table, [field], ids) : {};
+
+        // One UPDATE and one audit INSERT for the batch, not a pair per row.
+        const updated = new Set(await dbUpdateByIds(table, { [field]: value }, ids));
+        const events : AuditEvent[] = [];
+
+        for (const id of ids) {
+            if (!updated.has(id)) {
+                logger.warn(`bulkModerateRecords - Failed to update record ${id}`, "|", reqInfo.ip);
+                failed.push(id);
+                continue;
+            }
+            processed++;
+
+            if (eventtype === "") continue;
+            const before = snapshot[String(id)];
+            events.push({
+                eventtype,
+                origintable: table,
+                originid: String(id),
+                actor: eventHeader.pubkey,
+                source: "admin",
+                tenant: req.hostname,
+                pubkey: before ? String(before.pubkey || "") : "",
+                ip: reqInfo.ip,
+                filehash: before ? String(before.original_hash || "") : "",
+                previous_value: before ? String(before[field]) : "",
+                new_value: String(value),
+                reason: req.body.reason || "",
+            });
+        }
+
+        await recordModerationEvents(events);
+
+        if (table === "mediafiles" && servingFields.includes(field)) void purgeUnservableByIds([...updated]);
+
+        // Same cache refresh updateDBRecord does for the ips table.
+        if (table === "ips") {
+            const ipRows = await dbMultiSelect(["ip", "checked", "active"], table, `id IN (${ids.map(() => "?").join(",")})`, ids, false);
+            for (const ipData of ipRows) {
+                await redisCore.hashSet(`ips:${ipData.ip}`, {
+                    checked: ipData.checked.toString(),
+                    active: ipData.active.toString()
+                });
+            }
+        }
+    }
+
+    // Files of the same uploaders that changed along with these.
+    const follow = table === "mediafiles" && processed > 0
+                    ? await followContagion(ids.filter(id => !failed.includes(id)), field, value, req.hostname)
+                    : { released: [], held: [] };
+
+    if (processed === 0) {
+        logger.error(`bulkModerateRecords - Failed to apply ${field} to ${ids.length} records`, "|", reqInfo.ip);
+        return res.status(500).send({"status": "error", "message": `Failed to update ${ids.length} records`, "processed": 0, "failed": failed});
+    }
+
+    logger.info(`bulkModerateRecords - ${field} set to ${value} on ${processed} records from ${req.body.table}, ${failed.length} failed`, "|", reqInfo.ip);
+    return res.status(200).send({
+        status: "success",
+        message: failed.length === 0 ? `${processed} records updated succesfully` : `${processed} records updated, ${failed.length} failed`,
+        processed,
+        failed,
+        released: follow.released,
+        held: follow.held,
+    });
+
+}
+
+/**
+ * Reports whether the stored object of each selected ban is still on storage.
+ *
+ * This cannot be a column of the `banned` query: it is a filesystem stat or a
+ * remote HEAD, one per row. The table paints from SQL and fills this in
+ * afterwards for the rows the operator can actually see, so a page of 25 costs
+ * 25 storage calls and never blocks the render.
+ */
+const getBannedObjectStatus = async (req: Request, res: Response): Promise<Response> => {
+
+	// Check if the request IP is allowed
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		logger.warn(`getBannedObjectStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": reqInfo.comments});
+	}
+
+	// Check if current module is enabled
+	if (!isModuleEnabled("admin", "")) {
+		logger.warn(`getBannedObjectStatus - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+	}
+
+	// Check if authorization header is valid
+	const eventHeader = await parseAuthHeader(req, "getBannedObjectStatus", true, true, true);
+	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+	setAuthCookie(res, eventHeader.authkey);
+
+	if (Array.isArray(req.body.ids) == false || req.body.ids.length == 0) {
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
+	// A page of the table, not the whole table: this is capped so a crafted
+	// request cannot ask for thousands of storage calls in one go.
+	const ids = req.body.ids.slice(0, 200).map((id: any) => Number(id)).filter((id: number) => id > 0);
+	if (ids.length == 0) {
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
+	const objects: {[key: string]: boolean} = {};
+
+	for (const banId of ids) {
+		const banRecord = await dbMultiSelect(["originid", "origintable"], "banned", "id = ?", [banId], true);
+		if (banRecord.length == 0 || banRecord[0].origintable != "mediafiles") continue;
+
+		const fileRecord = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [banRecord[0].originid], true);
+		if (fileRecord.length == 0 || !fileRecord[0].original_hash) continue;
+
+		try {
+			const filePath = await getFilePath(fileRecord[0].original_hash);
+			objects[String(banId)] = filePath != "";
+		} catch (error) {
+			logger.error(`getBannedObjectStatus - Cannot check storage for ban ${banId}: ${error}`, "|", reqInfo.ip);
+			continue;
+		}
+	}
+
+	return res.status(200).send({status: "success", message: `${Object.keys(objects).length} object(s) checked`, objects: objects});
+
+}
+
+/**
+ * Deletes the stored object of one ban, from the banned objects view.
+ *
+ * Takes a `banned.id` because that is what the row in that table is keyed by;
+ * the media file id is resolved from it. The record is never removed, only the
+ * bytes, and `deleteBannedObjects` writes the audit row.
+ */
+const deleteBannedObject = async (req: Request, res: Response): Promise<Response> => {
+
+	// Check if the request IP is allowed
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		logger.warn(`deleteBannedObject - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": reqInfo.comments});
+	}
+
+	// Check if current module is enabled
+	if (!isModuleEnabled("admin", "")) {
+		logger.warn(`deleteBannedObject - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+	}
+
+	// Check if authorization header is valid
+	const eventHeader = await parseAuthHeader(req, "deleteBannedObject", true, true, true);
+	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+	setAuthCookie(res, eventHeader.authkey);
+
+	const banId = Number(req.body.id);
+	if (!banId || banId < 1) {
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
+	const banRecord = await dbMultiSelect(["originid", "origintable", "reason"], "banned", "id = ?", [banId], true);
+	if (banRecord.length == 0) {
+		logger.warn(`deleteBannedObject - Ban not found: ${banId}`, "|", reqInfo.ip);
+		return res.status(404).send({status: "error", message: "Ban not found"});
+	}
+	if (banRecord[0].origintable != "mediafiles") {
+		return res.status(400).send({status: "error", message: "That ban has no stored object"});
+	}
+
+	const deleteResult = await deleteBannedObjects(Number(banRecord[0].originid), eventHeader.pubkey, "admin", banRecord[0].reason || "");
+
+	logger.info(`deleteBannedObject - ban: ${banId} | ${deleteResult.message}`, "|", reqInfo.ip);
+
+	return res.status(deleteResult.status == "error" ? 500 : 200).send({status: deleteResult.status, message: deleteResult.message});
+
+}
+
+/**
+ * Deletes the stored objects of a selection of bans.
+ *
+ * Same shape as the report action of the banned objects view: one confirmation
+ * for the whole selection. Every object still gets its own audit row, written by
+ * deleteBannedObjects. Ids beyond the first 200 are dropped, same cap and same
+ * reasoning as getBannedObjectStatus: this loops sequentially, and each ban can
+ * itself fan out into several storage deletes (one per distinct filename sharing
+ * the hash), so an uncapped array is an uncapped number of blocking storage calls.
+ */
+const deleteBannedObjectsBulk = async (req: Request, res: Response): Promise<Response> => {
+
+	// Check if the request IP is allowed
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		logger.warn(`deleteBannedObjectsBulk - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": reqInfo.comments});
+	}
+
+	// Check if current module is enabled
+	if (!isModuleEnabled("admin", "")) {
+		logger.warn(`deleteBannedObjectsBulk - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+	}
+
+	// Check if authorization header is valid
+	const eventHeader = await parseAuthHeader(req, "deleteBannedObjectsBulk", true, true, true);
+	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+	setAuthCookie(res, eventHeader.authkey);
+
+	if (Array.isArray(req.body.ids) == false || req.body.ids.length == 0) {
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
+	// Same cap as objectstatus: a page of the table, not the whole table.
+	const ids = req.body.ids.slice(0, 200).map((id: any) => Number(id)).filter((id: number) => id > 0);
+	if (ids.length == 0) {
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
+	let deleted = 0;
+	let failed = 0;
+	let skipped = 0;
+
+	for (const banId of ids) {
+		const banRecord = await dbMultiSelect(["originid", "origintable", "reason"], "banned", "id = ?", [banId], true);
+		if (banRecord.length == 0 || banRecord[0].origintable != "mediafiles") {
+			skipped++;
+			continue;
+		}
+		const deleteResult = await deleteBannedObjects(Number(banRecord[0].originid), eventHeader.pubkey, "admin", banRecord[0].reason || "");
+		deleted += deleteResult.deleted;
+		failed += deleteResult.failed;
+	}
+
+	logger.info(`deleteBannedObjectsBulk - ${ids.length} ban(s) | deleted: ${deleted} | failed: ${failed} | skipped: ${skipped}`, "|", reqInfo.ip);
+
+	return res.status(200).send({status: "success", message: `${deleted} object(s) deleted, ${failed} failed, ${skipped} without a stored object`});
+
+}
+
+/**
+ * Changes the category of banned media files. The ban stays; leaving CSAM or
+ * SERVICE_ABUSE undoes the uploader cascade, entering them runs it.
+ * Body: { ids: number[] (mediafiles ids, max 200), category, reason? }
+ */
+const recategorizeBans = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`recategorizeBans - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn(`recategorizeBans - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "recategorizeBans", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    const category = typeof req.body.category === "string" ? req.body.category.trim().toUpperCase() : "";
+    if (!banCategoryNames.includes(category)) {
+        return res.status(400).send({"status": "error", "message": "A ban needs one of these categories: " + banCategoryNames.join(", ")});
+    }
+    if (!Array.isArray(req.body.ids) || req.body.ids.length == 0 || req.body.ids.length > 200) {
+        return res.status(400).send({"status": "error", "message": "Send between 1 and 200 ids"});
+    }
+    const ids: number[] = req.body.ids.map((id: unknown) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0);
+    const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
+
+    logger.info(`recategorizeBans - ${ids.length} file(s) to ${category}`, "|", reqInfo.ip);
+
+    // Files of the same hash share the ban, so a hash done once is skipped.
+    const doneHashes = new Set<string>();
+    const failed: number[] = [];
+    const messages: string[] = [];
+    let processed = 0;
+    for (const id of ids) {
+        const row = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [id], true);
+        const hash = row.length > 0 ? String(row[0].original_hash || "") : "";
+        if (hash && doneHashes.has(hash)) { processed++; continue; }
+        try {
+            const result = await recategorizeMediaBan(id, category, reason, eventHeader.pubkey);
+            if (!result) { failed.push(id); continue; }
+            if (hash) doneHashes.add(hash);
+            messages.push(result.message);
+            processed++;
+        } catch (error) {
+            logger.error(`recategorizeBans - File ${id} failed: ${error}`, "|", reqInfo.ip);
+            failed.push(id);
+        }
+    }
+
+    return res.status(failed.length > 0 && processed == 0 ? 400 : 200).send({
+        "status": processed > 0 ? "success" : "error",
+        "message": processed > 0 ? (ids.length == 1 ? messages[0] || "" : `${processed} file(s) moved to ${category}.`) : "No banned file among the selection",
+        processed,
+        failed,
+    });
+};
+
+/**
+ * Creates or fixes the Cloudflare WAF custom rules (banned list, relay skip) in the
+ * zone of every served domain.
+ *
+ * @param req - The request object.
+ * @param res - The response object.
+ * @returns A promise that resolves to the response object.
+ */
+const applyCloudflareRules = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`applyCloudflareRules - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn("applyCloudflareRules - Attempt to access a non-active module:", "admin", "|", "IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    res.setHeader("Content-Type", "application/json");
+    const eventHeader = await parseAuthHeader(req, "applyCloudflareRules", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message": eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    const domains = [String(getConfig(null, ["server", "host"]) || ""), ...getTenants().map(t => t.domain)];
+    const result = await applyCloudflareWafRules(domains);
+    // Cache purge is checked here too, so a token without it shows up next to the rules.
+    const purge = await checkCloudflarePurge();
+    for (const row of purge) {
+        const found = result.results.find(r => r.domain == row.domain);
+        if (found) Object.assign(found, { cachePurge: row.cachePurge });
+        else result.results.push(Object.assign({ domain: row.domain, banRule: "", relayRule: "", error: "" }, { cachePurge: row.cachePurge }));
+    }
+    logger.info(`applyCloudflareRules - ${result.message}`, "|", reqInfo.ip);
+    return res.status(result.status == "success" ? 200 : 502).send(result);
+};
+
+export {    serverStatus,
+            getModerationVideoPreview,
+            applyCloudflareRules,
+            serverUpdates,
+            StopServer,
+            resetUserPassword,
+            updateDBRecord,
+            deleteDBRecord,
+            insertDBRecord,
             moderateDBRecord,
-            updateSettings, 
+            updateSettings,
             updateSettingsFile,
             getModuleData,
             getModuleCountData,
-            banDBRecord   
+            banDBRecord,
+            getMediaModerationData,
+            bulkModerateRecords,
+            getBannedObjectStatus,
+            deleteBannedObject,
+            deleteBannedObjectsBulk,
+            recategorizeBans
         };

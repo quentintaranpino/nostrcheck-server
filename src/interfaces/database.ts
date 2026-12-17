@@ -66,9 +66,11 @@ interface MediafilesTableStructure extends RowDataPacket {
 	filesize: string;
 	comments: string;
 	checked: string;
+	nsfw: string;
 	transactionid: string;
 	localPath: string;
 	banid: string;
+	held: string;
 	type: string;
 }
 
@@ -88,21 +90,63 @@ const mediafilesTableFields: MediafilesTableStructure = {
 	magnet: "varchar(512)",
 	blurhash: "varchar(256)",
 	dimensions: "varchar(15)",
-	filesize: "varchar(15)",
+	filesize: "bigint unsigned NOT NULL DEFAULT 0",
 	comments: "varchar(150)",
 	checked: "boolean NOT NULL DEFAULT 0",
+	// Reviewed and legal, but not for the shop window. Independent from
+	// visibility (which belongs to the uploader): an nsfw file stays out of every
+	// public listing even with visibility = 1, and is still served by direct URL.
+	nsfw: "boolean NOT NULL DEFAULT 0",
 	transactionid: "int(11)",
 	localPath: "varchar(4)",
 	banid: "int(11)",
+	// Uploaded by a guest through a Tor exit: not served until moderation checks it.
+	held: "boolean NOT NULL DEFAULT 0",
 	type: "varchar(15)",
 	_indexes: [
 		"INDEX idx_filename_hash_pubkey (filename, original_hash, pubkey)",
 		"INDEX idx_filename (filename)",
 		"INDEX idx_original_hash (original_hash)",
+		// Blossom looks blobs up by the hash of the served bytes (GET / HEAD / DELETE /<sha256>).
+		"INDEX idx_hash (hash)",
 		"INDEX idx_filename_original_hash (filename, original_hash)",
 		"INDEX idx_localPath (localPath)",
 		"INDEX idx_checked (checked)",
-		"INDEX idx_checked_active (checked, active)"
+		"INDEX idx_checked_active (checked, active)",
+		"INDEX idx_public_id (active, visibility, checked, id)",
+		// Public listings now carry a fourth flag. New name rather than a change
+		// to idx_public_id: checkAndCreateIndexes only ever adds missing indexes,
+		// it never redefines one that already exists.
+		"INDEX idx_public_nsfw_id (active, visibility, checked, nsfw, id)",
+		// Leading nsfw, for the moderation gallery bucket.
+		"INDEX idx_nsfw (nsfw)",
+		// The moderation gallery filters by uploader and by mimetype, and without
+		// these two it scans the whole table for both.
+		//
+		// Simple and not composite with checked, on purpose. Every gallery query
+		// ends in ORDER BY id DESC with an id keyset, and in InnoDB a secondary
+		// index already carries the primary key as its row locator, so (pubkey) is
+		// physically (pubkey, id) and the optimizer can use that suffix for the
+		// ordering. Adding checked instead would help only the checked = 1 bucket:
+		// "pending" filters checked <> 1 (an inequality, so nothing after it in the
+		// index is usable) and the active / nsfw / banned buckets don't mention
+		// checked at all. With three distinct values over ~280k rows its
+		// selectivity after a pubkey equality is nil, so it would be a composite
+		// that never pays for itself.
+		//
+		// mimetype is also queried as a prefix range (LIKE 'image/%'), and no
+		// column after a range can be used either, which rules out
+		// (mimetype, checked) for the filter that gets used most.
+		//
+		// Neither one overlaps what is already there: no existing index on this
+		// table starts with pubkey or mimetype (idx_filename_hash_pubkey has pubkey
+		// third, which a lookup cannot use).
+		"INDEX idx_pubkey (pubkey)",
+		"INDEX idx_mimetype (mimetype)",
+		// The moderation gallery's date window resolves its id bounds with
+		// MIN(id)/MAX(id) over a date range; without this index each of those
+		// probes is a full scan.
+		"INDEX idx_date (date)"
 	],
 	constructor: {
 		name: 'RowDataPacket',
@@ -256,7 +300,10 @@ interface BannedTableStructure extends RowDataPacket{
 	originid: string;
 	origintable: string
 	createddate: string;
+	category: string;
 	reason: string;
+	reported: string;
+	reportref: string;
 }
 
 const bannedTableFields: BannedTableStructure = {
@@ -265,9 +312,107 @@ const bannedTableFields: BannedTableStructure = {
 	"originid" : "varchar(11) NOT NULL",
 	"origintable" : "varchar(50) NOT NULL",
 	"createddate" : "bigint NOT NULL",
+	// Why the ban exists, as one of a closed set: CSAM, ILLEGAL, VIOLENCE,
+	// QUESTIONABLE, OTHER. Before this column the category lived inside the reason
+	// text, which produced 32 spellings for five real categories (typos included)
+	// and made grouping impossible.
+	"category" : "varchar(20)",
+	// Free comment, still optional. It no longer has to carry the category.
 	"reason" : "varchar(150)",
+	// When the object was reported to an authority. NULL means not reported yet,
+	// which is the operator's to-do list. Reporting adds to the ban, it does not
+	// replace it, so `active` is untouched by it.
+	//
+	// datetime in UTC like auditlog, not epoch seconds like createddate above: an
+	// evidence date must not depend on the timezone of the box, and createddate
+	// stays as it is because 488 existing rows are stored that way.
+	"reported" : "datetime",
+	// Reference of the filing ("Policía Nacional, denuncia 12345", "NCMEC
+	// CyberTipline 987654"). Its own column and not `reason`, which is why the ban
+	// exists and answers a different question.
+	"reportref" : "varchar(150)",
 	_indexes: [
 		"INDEX idx_origin (originid, origintable, active)",
+		// No index on category or reported on purpose: the whole table is 488 rows
+		// and only grows one moderation decision at a time, so filtering or
+		// grouping by them is a scan of a few hundred rows. An index here would be
+		// rent paid for nothing.
+	],
+	constructor: {
+		name: 'RowDataPacket',
+	},
+}
+
+/**
+ * Audit trail of the life cycle of a record: one row per state change, saying
+ * what happened, when (UTC), to which file or user, who did it (`actor`), where
+ * the change came from (`source`) and what the value went from and to.
+ *
+ * Some of those events also have to reach the operator. Those carry `notified = 1`
+ * and the delivery columns (`channel`, `status`, `attempts`, `lasterror`,
+ * `sentdate`), which stay NULL on rows that are only audited. Notification is an
+ * attribute of an event, not the reason the row exists.
+ *
+ * `payload` is the structured record of the event; on notifiable rows it holds
+ * the exact bytes that were signed and sent, so the HMAC stays verifiable
+ * afterwards.
+ */
+interface AuditlogTableStructure extends RowDataPacket{
+	id: string;
+	active: string;
+	eventtype: string;
+	origintable: string;
+	originid: string;
+	tenant: string;
+	actor: string;
+	source: string;
+	pubkey: string;
+	ip: string;
+	filehash: string;
+	previous_value: string;
+	new_value: string;
+	reason: string;
+	payload: string;
+	notified: string;
+	channel: string;
+	status: string;
+	attempts: string;
+	lasterror: string;
+	createddate: string;
+	sentdate: string;
+}
+
+const auditlogTableFields: AuditlogTableStructure = {
+	"id" : "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	"active" : "boolean NOT NULL DEFAULT 1",
+	"eventtype" : "varchar(50) NOT NULL",
+	"origintable" : "varchar(50) NOT NULL",
+	"originid" : "varchar(64) NOT NULL",
+	"tenant" : "varchar(64)",
+	"actor" : "varchar(64)",
+	"source" : "varchar(20)",
+	"pubkey" : "varchar(64)",
+	"ip" : "varchar(64)",
+	"filehash" : "varchar(64)",
+	"previous_value" : "varchar(255)",
+	"new_value" : "varchar(255)",
+	"reason" : "varchar(255)",
+	"payload" : "TEXT",
+	"notified" : "boolean NOT NULL DEFAULT 0",
+	"channel" : "varchar(20)",
+	"status" : "varchar(10)",
+	"attempts" : "int(11) NOT NULL DEFAULT 0",
+	"lasterror" : "varchar(255)",
+	"createddate" : "datetime NOT NULL",
+	"sentdate" : "datetime",
+	_indexes: [
+		// Timeline of one record, and the prefix serves the per-record lookups.
+		"INDEX idx_auditlog_origin_created (origintable, originid, createddate)",
+		// The notification queue: leading notified keeps the audit-only rows,
+		// which are the bulk of the table, out of the sweep entirely.
+		"INDEX idx_auditlog_delivery (notified, status, createddate)",
+		// "everything this pubkey did", the other half of an audit question.
+		"INDEX idx_auditlog_actor_created (actor, createddate)",
 	],
 	constructor: {
 		name: 'RowDataPacket',
@@ -295,6 +440,32 @@ const ipsTableFields: IpsTableStructure = {
 	lastseen: "BIGINT NOT NULL",
 	reqcount: "int(11) NOT NULL DEFAULT 0",
 	infractions: "int(11) NOT NULL DEFAULT 0",
+	comments: "varchar(150)",
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
+// Pubkeys that aren't registered but still need a row, so the ban system can point at them
+// (NIP-86 banpubkey). A ban on one of these sets the same Redis key as a registered ban, so
+// every isEntityBanned(pubkey, "registered") check covers it.
+// relaymember (NIP-43): 1 = relay member, 0 = left or removed, NULL = the default (registered
+// users are members, everyone else is not).
+interface PubkeysTableStructure extends RowDataPacket {
+	id: string;
+	hex: string;
+	createddate: string;
+	relaymember: string;
+	relaymemberdate: string;
+	comments: string;
+}
+
+const pubkeysTableFields: PubkeysTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	hex: "varchar(64) NOT NULL UNIQUE",
+	createddate: "bigint NOT NULL",
+	relaymember: "boolean",
+	relaymemberdate: "bigint",
 	comments: "varchar(150)",
 	constructor: {
 		name: 'RowDataPacket',
@@ -379,13 +550,19 @@ const eventsTableFields: EventsTableStructure = {
 	tenantid: "int(11) NOT NULL",
 	comments: "varchar(150)",
 	_indexes: [
-		"INDEX idx_pubkey (pubkey)",
+		"INDEX idx_pubkey_kind_created (pubkey, kind, created_at)",
 		"INDEX idx_kind_created_at (kind, created_at)",
 		"INDEX idx_active_id (active, id)",
 		"INDEX idx_created_at (created_at)",
-		"INDEX idx_active (active)",
 		"INDEX idx_active_checked (active, checked)",
-		"INDEX idx_received_at (received_at)"
+		"INDEX idx_received_at (received_at)",
+		"INDEX idx_active_created_event (active, created_at, event_id)"
+	],
+	// idx_pubkey is the prefix of idx_pubkey_kind_created and made the optimizer pick it for
+	// authors + kinds; idx_active (two values) is covered by the three that start with active.
+	_dropIndexes: [
+		"idx_pubkey",
+		"idx_active"
 	],
 	constructor: {
 		name: 'RowDataPacket',
@@ -399,6 +576,8 @@ interface EventTagsTableStructure extends RowDataPacket {
 	tag_value: string;
 	position: string;
 	extra_values: string;
+	created_at: string;
+	full_value: string;
 }
 
 const eventTagsTableFields: EventTagsTableStructure = {
@@ -408,12 +587,35 @@ const eventTagsTableFields: EventTagsTableStructure = {
 	tag_value: "varchar(512) NOT NULL",
 	position: "int(11) NOT NULL DEFAULT 0",
 	extra_values: "TEXT",
+	// Copy of events.created_at, so "the newest N events with this tag" is read from
+	// idx_tag_created without sorting every row of the tag. NULL on rows written before the
+	// column existed until the backfill (lib/relay/tagbackfill.ts) reaches them, and for good
+	// on tag rows whose event is gone.
+	created_at: "BIGINT",
+	// The whole value when it doesn't fit in tag_value (zap receipts carry the zap request in
+	// a tag). tag_value keeps the first TAG_VALUE_MAX characters for the indexes. Without it the
+	// event was rebuilt with the tag cut and its signature no longer matched.
+	full_value: "MEDIUMTEXT",
+	// idx_event_id and idx_eventtags_event_id were dropped: idx_event_group starts with event_id
+	// and covers both. idx_tag_name_value (tag_name, tag_value(100)) is the start of
+	// idx_tag_created and goes away once that one is built (see _dropIndexes). A UNIQUE (event_id, position) isn't created here because installs that
+	// ran before 0.7.1.0170 may hold duplicate tag rows and the ALTER would fail at startup.
 	_indexes: [
-		"INDEX idx_event_id (event_id)",
-		"INDEX idx_tag_name_value (tag_name, tag_value(100))",
-		"INDEX idx_eventtags_event_id (event_id)",
-		"INDEX idx_event_group (event_id, tag_name, tag_value(100))"
-
+		"INDEX idx_event_group (event_id, tag_name, tag_value(100))",
+		"INDEX idx_tag_created (tag_name, tag_value, created_at)"
+	],
+	// idx_tag_created holds the whole tag_value: after an equality on a prefix (tag_value(100))
+	// MariaDB can't read the index in created_at order and sorts every row of the tag. In
+	// utf8mb4 the key is 258 + 2050 + 9 bytes, under the 3072 of ROW_FORMAT DYNAMIC.
+	// On a big table idx_tag_created is built once the backfill is done: one sorted build
+	// instead of moving every row inside the index as its created_at is filled.
+	_indexAfterJob: {
+		idx_tag_created: "eventtags_created_at"
+	},
+	// Every query by tag_name (+ tag_value) is served by the start of idx_tag_created, but
+	// only once it exists whole: until then idx_tag_name_value is what they run on.
+	_dropIndexes: [
+		{ name: "idx_tag_name_value", when: "idx_tag_created" }
 	],
 	constructor: {
 		name: 'RowDataPacket',
@@ -488,6 +690,29 @@ const tenantConfigTableFields : TenantConfigStructure= {
 	},
 };
 
+interface JobStateTableStructure extends RowDataPacket {
+	id: string;
+	name: string;
+	paused: string;
+	done: string;
+	state: string;
+	updated_at: string;
+}
+
+// One row per long-running maintenance job (e.g. a backfill): where it is, whether it has
+// finished, and a switch to pause it by hand (UPDATE jobstate SET paused = 1 WHERE name = ...).
+const jobStateTableFields: JobStateTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	name: "varchar(64) NOT NULL UNIQUE",
+	paused: "boolean NOT NULL DEFAULT 0",
+	done: "boolean NOT NULL DEFAULT 0",
+	state: "TEXT",
+	updated_at: "timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 //If you add a new field that is substituting an old one, add it here
 const newFieldcompatibility = [
 	{ newfield: 'newFieldname', oldField: 'oldFiedName' },
@@ -503,8 +728,11 @@ const newFieldcompatibility = [
 	{"ledger": ledgerTableFields},
 	{"accounts": accountsTableFields},
 	{"banned": bannedTableFields},
+	{"auditlog": auditlogTableFields},
 	{"invitations": invitationsTableFields},
 	{"ips": ipsTableFields},
+	{"pubkeys": pubkeysTableFields},
+	{"jobstate": jobStateTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},
 	{"userprefs": userPreferencesTableFields},

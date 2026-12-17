@@ -8,11 +8,10 @@ import { registerFormResult } from "../interfaces/register.js";
 import { dbDelete, dbUpdate } from "../lib/database/core.js";
 import { validateInviteCode } from "../lib/invitations.js";
 import { calculateSatoshi, checkTransaction } from "../lib/payments/core.js";
-import { amountReturnMessage, Transaction } from "../interfaces/payments.js";
+import { Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
-import { ResultMessagev2 } from "../interfaces/server.js";
 import { getDomains } from "../lib/domains.js";
 
 const registerUsername = async (req: Request, res: Response): Promise<Response> => {
@@ -31,10 +30,14 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 	
 	let activateUser = true;
+	let needOTC = false;
 
-    // Check if authorization header is valid, if not we will set the otc flag to true, we don't want to check jwt cookie here.
+    // Check if authorization header is valid, if not we will set the activateUser to false.
 	const eventHeader = await parseAuthHeader(req,"registerUsername", false, false, false);
-	if (eventHeader.status != "success") {activateUser = false}
+	if (eventHeader.status != "success") {
+		activateUser = false;
+		needOTC = true;
+	}
 	setAuthCookie(res, eventHeader.authkey);
 
 	logger.info(`registerUsername - Request from:`, reqInfo.ip);
@@ -51,26 +54,29 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(422).send({status: "error", message: "Invalid public key format"});
 	}
 
-	// Check if the pubkey is the same as the one in the authorization header, if not we will set the otc flag to true
-	if (pubkey != eventHeader.pubkey && await npubToHex(pubkey) != eventHeader.pubkey) {activateUser = false}
+	// If the pubkey from the auth header is different than the one provided in the body, we will set the needOTC to true and activateUser to false
+	if (pubkey != eventHeader.pubkey && await npubToHex(pubkey) != eventHeader.pubkey) {
+		activateUser = false;
+		needOTC = true;
+	}
 	
 	const username = req.body.username || "";
 	if (username == null || username == "" || username == undefined) {
 		logger.info(`registerUsername - 400 Bad request - Username not provided`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "Username not provided"});
 	}
-	
-	let validUsername = validator.default.isLength(username, { min: getConfig(req.hostname, ["register","minUsernameLength"]), max: getConfig(req.hostname, ["register","maxUsernameLength"]) }); 
-	validUsername == true? validUsername = validator.default.matches(username, /^[a-zA-Z0-9-_]+$/) : validUsername = false;
-	if (!validUsername) {
-		logger.warn(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
-		return res.status(401).send({status: "error", message: "Invalid username format"});
-	}
 
 	const domain = req.body.domain || "";
 	if (domain == null || domain == "" || domain == undefined) {
 		logger.info(`registerUsername - 400 Bad request - Domain not provided`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "Domain not provided"});
+	}
+
+	let validUsername = validator.default.isLength(username, { min: getConfig(domain, ["register","minUsernameLength"]), max: getConfig(domain, ["register","maxUsernameLength"]) });
+	validUsername == true? validUsername = validator.default.matches(username, /^[a-zA-Z0-9-_]+$/) : validUsername = false;
+	if (!validUsername) {
+		logger.warn(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
+		return res.status(401).send({status: "error", message: "Invalid username format"});
 	}
 
 	if (!await isUsernameAvailable(username, domain)) {
@@ -84,7 +90,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 	
 	const password = req.body.password || "";
-	if (password != null && password != "" && password != undefined && password.length < getConfig(req.hostname, ["register","minPasswordLength"])) {
+	if (password != null && password != "" && password != undefined && password.length < getConfig(domain, ["register","minPasswordLength"])) {
 		logger.info(`registerUsername - 422 Unprocessable Entity - Password too short`, "|", reqInfo.ip);
 		return res.status(422).send({status: "error", message: "Password too short"});
 	}
@@ -102,7 +108,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		}
 	}
 
-	const comments = eventHeader.status == "success" ? "" : "Pending OTC verification";
+	const requirePayment = getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) > 0 && isModuleEnabled("payments", domain);
+	if (requirePayment) activateUser = false;
+
+	const comments = needOTC ? "Pending OTC verification" : !activateUser ? "Pending payment" : "";
 
 	const addUsername = await addNewUsername(username, req.body.pubkey, password, domain, comments, activateUser, inviteCode);
 	if (addUsername == 0) {
@@ -110,9 +119,12 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(500).send({status: "error", message: "Failed to add new username to the database"});
 	}
 
-	// If the user is not activated, we will generate the credentials and send the OTC verification via nost DM.
-	if (activateUser == false) {
-		const OTC = await generateOTC(req.hostname, pubkey)
+	// If no OTC is needed, clear the pendingotc flag so cleanPendingOTCUsers doesn't delete payment-pending users.
+	if (!needOTC) await dbUpdate("registered", {"pendingotc": 0}, ["id"], [addUsername.toString()]);
+
+	// If needOTC is true, generate OTC and send it to the user
+	if (needOTC) {
+		const OTC = await generateOTC(domain, pubkey)
 		if (OTC == false){
 			logger.error(`registerUsername - Failed to generate OTC`, "|", reqInfo.ip);
 			return res.status(500).send({status: "error", message: "Failed to generate OTC"});
@@ -122,11 +134,11 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	// Check if payments module is active and if true generate paymentRequest
 	let paymentRequest = "";
 	let satoshi = 0;
-	const requirePayment = getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) > 0;
-	if (requirePayment && isModuleEnabled("payments", req.hostname)) {
+
+	if (requirePayment && isModuleEnabled("payments", domain)) {
 		
 		const transaction : Transaction = await checkTransaction(
-			req.hostname,
+			domain,
 			"0",
 			addUsername.toString(),
 			"registered",
@@ -138,10 +150,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		);
 
 		
-		if (transaction.paymentHash != "" && transaction.isPaid == false && isModuleEnabled("payments", "")) {
+		if (transaction.paymentHash != "" && transaction.isPaid == false) {
 			paymentRequest = transaction.paymentRequest;
 			satoshi = transaction.satoshi;
-		}else if (transaction.satoshi == 0 && isModuleEnabled("payments", req.hostname)) {
+		}else if (transaction.satoshi == 0) {
 			logger.debug(`registerUsername - 0 satoshi invoice generated`, "|", reqInfo.ip);
 		}else{
 			// If the payment request is not generated, we will delete the user from the database
@@ -153,7 +165,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 
 	let message : string = "User registered successfully";
-	if (activateUser == false) {
+	if (needOTC) {
 		message = message + ", please verify your account with the OTC sent to your nostr pubkey via DM";
 	}
 	if (paymentRequest != "") {
@@ -162,7 +174,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	const result : registerFormResult = {
 		status: "success",
 		message: message,
-		otc: activateUser == false ? true : false,
+		otc: needOTC,
 		payment_request: paymentRequest,
 		satoshi: satoshi
 	};
@@ -171,7 +183,6 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	return res.status(200).send(result);
 
 };
-
 
 const validateRegisterOTC = async (req: Request, res: Response): Promise<Response> => {
 
@@ -223,75 +234,69 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 }
 
 
-const calculateRegisterCost = async (req: Request, res: Response): Promise<Response> => {
+const checkUsernameAvailable = async (req: Request, res: Response): Promise<Response> => {
 
-    // Check if the request IP is allowed
+	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.info(`calculateRegisterCost - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
-		return res.status(403).send({"status": "error", "message": reqInfo.comments});
+		return res.status(403).send({status: "error", message: reqInfo.comments});
 	}
 
-	const domain = req.body.domain || "";
-		if (domain == null || domain == "" || domain == undefined) {
-		logger.info(`calculateRegisterCost - 400 Bad request - Domain not provided`, "|", reqInfo.ip);
-		return res.status(400).send({status: "error", message: "Domain not provided"});
+	// Resolve target domain. Optional ?domain= lets registerform check availability/price
+	// for a tenant different from the one serving the page; fall back to req.hostname for
+	// the home widget. Unknown domains collapse to req.hostname to avoid config leaks.
+	let domain = (req.query.domain as string || req.hostname).toLowerCase().trim();
+	try {
+		const domains = await getDomains();
+		if (!domains[domain]) domain = req.hostname;
+	} catch {
+		domain = req.hostname;
 	}
 
-    // Check if payments module is enabled
-    if (!isModuleEnabled("payments", domain)) {
-        logger.info(`calculateRegisterCost - Attempt to access a non-active module: payments | IP:`, reqInfo.ip);
-		const result : amountReturnMessage = {
-			status: "success",
-			message: "Payments module is disabled for this domain",
-			amount: 0
-        };
-		return res.status(200).send(result);
-    }
-	// Check if current module is enabled
-	if (!isModuleEnabled("register", req.hostname)) {
-        logger.info(`calculateRegisterCost - Attempt to access a non-active module: register | IP:`, reqInfo.ip);
-        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
-    }
-
-    logger.info(`calculateRegisterCost - Request from:`, req.hostname, "|", reqInfo.ip);
-    res.setHeader('Content-Type', 'application/json');
-
-    // Check if the request has the required parameters
-    if (req.body.size === undefined || req.body.size === null) {
-        const result : ResultMessagev2 = {
-            status: "error",
-            message: "Invalid parameters"
-            };
-        logger.error(`calculateRegisterCost - Invalid parameters | ${reqInfo.ip}`);
-        return res.status(400).send(result);
-    }
-
-    let size = req.body.size;
-
-	if (size == null || size == "" || size == undefined || size < 1) {
-		size = getConfig(domain, ["register","minUsernameLength"]);
+	if (!isModuleEnabled("register", domain)) {
+		return res.status(403).send({status: "error", message: "Module is not enabled"});
 	}
 
-	const satoshi = await calculateSatoshi(
-		domain,
-		"reversed",
-		size,
-		getConfig(domain, ["register","minUsernameLength"]),
-		getConfig(domain, ["register","maxUsernameLength"]),
-		getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]),
-	)
+	const name = (req.query.name as string || "").toLowerCase().trim();
+	if (name === "") {
+		return res.status(400).send({status: "error", available: false, reason: "Username not provided"});
+	}
 
-    const result : amountReturnMessage = {
-        status: "success",
-        message: "Calculated satoshi successfully",
-        amount: satoshi
-        };
+	// Character set must match the registerform server-side rule.
+	if (!/^[a-z0-9_-]+$/.test(name)) {
+		return res.status(200).send({status: "success", available: false, reason: "Invalid characters"});
+	}
 
-    logger.info(`calculateRegisterCost - Calculated satoshi successfully: ${satoshi}, size: ${size}, domain: ${domain} | ${reqInfo.ip}`);
-    return res.status(200).send(result);
-    
-}
+	// Per-domain length limits 
+	const minLen = Number(getConfig(domain, ["register","minUsernameLength"]) || 1);
+	const maxLen = Number(getConfig(domain, ["register","maxUsernameLength"]) || 64);
+	if (name.length < minLen) {
+		return res.status(200).send({status: "success", available: false, reason: `Too short (min ${minLen})`});
+	}
+	if (name.length > maxLen) {
+		return res.status(200).send({status: "success", available: false, reason: `Too long (max ${maxLen})`});
+	}
 
+	const available = await isUsernameAvailable(name, domain);
 
-export { registerUsername, validateRegisterOTC, calculateRegisterCost };
+	let price: number | null = null;
+	const maxSats = Number(getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) || 0);
+	if (isModuleEnabled("payments", domain) && maxSats > 0) {
+		try {
+			price = await calculateSatoshi(
+				domain,
+				"reversed",
+				name.length,
+				getConfig(domain, ["register","minUsernameLength"]),
+				getConfig(domain, ["register","maxUsernameLength"]),
+				maxSats,
+			);
+		} catch (e) {
+			logger.error(`checkUsernameAvailable - calculateSatoshi failed for ${name}@${domain}`, e);
+		}
+	}
+
+	return res.status(200).send({status: "success", available, name, domain, price});
+};
+
+export { registerUsername, validateRegisterOTC, checkUsernameAvailable };

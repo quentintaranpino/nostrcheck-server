@@ -1,6 +1,4 @@
 import { logger } from "./logger.js";
-import path from 'path';
-import url from 'url';
 import QRCode from 'qrcode';
 import sharp from "sharp";
 import fs from "fs";
@@ -19,11 +17,6 @@ const format = (seconds:number):string =>{
 	const secs = Math.floor(seconds % 60);
   
 	return pad(hours) + ':' + pad(minutes) + ':' + pad(secs);
-}
-
-const currDir = (fileUrl:string) : string =>{
-    const __filename = url.fileURLToPath(fileUrl);
-    return path.dirname(__filename);
 }
 
 const markdownToHtml = (text:string) : string => {
@@ -179,22 +172,23 @@ function isBase64(str: string): boolean {
 	return /^[A-Za-z0-9+/=]+$/.test(str);
 }
 
-function getCPUUsage(): Promise<number> {
-  return new Promise((resolve) => {
-    const startUsage = process.cpuUsage();
-    const startTime = process.hrtime();
-    const numCPUs = os.cpus().length;
+// CPU reading for the status endpoint. It used to sleep a second inside every
+// request to take its own sample, so /admin/status could never answer in less
+// than that. Now it is the usage since the previous reading, and readings less
+// than a second apart share the same figure.
+let cpuSample = { usage: process.cpuUsage(), time: process.hrtime.bigint(), percentage: 0 };
 
-    setTimeout(() => {
-      const endUsage = process.cpuUsage(startUsage);
-      const elapsedTime = process.hrtime(startTime);
+const getCPUUsage = async (): Promise<number> => {
 
-      const elapsedMs = (elapsedTime[0] * 1000) + (elapsedTime[1] / 1e6);
-      const totalCPU = (endUsage.user + endUsage.system) / 1000;
-      const cpuPercentage = (totalCPU / elapsedMs) * 100 / numCPUs;
-      resolve(Math.floor(cpuPercentage));
-    }, 1000);
-  });
+	const now = process.hrtime.bigint();
+	const elapsedMs = Number(now - cpuSample.time) / 1e6;
+	if (elapsedMs < 1000) return cpuSample.percentage;
+
+	const usage = process.cpuUsage();
+	const totalCPU = ((usage.user - cpuSample.usage.user) + (usage.system - cpuSample.usage.system)) / 1000;
+	const percentage = Math.floor((totalCPU / elapsedMs) * 100 / os.cpus().length);
+	cpuSample = { usage, time: now, percentage };
+	return percentage;
 }
 
 /**
@@ -295,7 +289,7 @@ const serverBanner = () : string => {
 	);
 	banner.push(`Nostrcheck server started, version ${getConfig(null, ["version"])}.`);
 	banner.push(`Running at http://localhost:${getConfig(null, ["server", "port"])} in ${getConfig(null, ["environment"])} mode.`);
-	banner.push(`Documentation: https://github.com/quentintaranpino/nostrcheck-server/blob/main/DOCS.md`)
+	banner.push(`Documentation: https://github.com/quentintaranpino/nostrcheck-server/wiki`)
 	banner.push("");
 	banner.push("Press CTRL-C to stop the server");
 	banner.push("");
@@ -321,8 +315,46 @@ const execWithTimeout = <T>(promise: Promise<T>, timeoutMs: number): Promise<T> 
     });
 }
 
-export { format, 
-	    currDir, 
+interface Slots {
+	acquire: (waitMs: number) => Promise<boolean>;
+	release: () => void;
+	idle: () => boolean;
+	waiting: () => number;
+}
+
+/**
+ * Counting semaphore. acquire() takes a free slot or waits up to waitMs for one
+ * and resolves false if none frees up in time. Every true must be released.
+ */
+const createSlots = (size: number): Slots => {
+	let free = size;
+	const queue: (() => void)[] = [];
+
+	const acquire = (waitMs: number): Promise<boolean> => {
+		if (free > 0) { free--; return Promise.resolve(true); }
+		if (waitMs <= 0) return Promise.resolve(false);
+		return new Promise(resolve => {
+			const grant = () => { clearTimeout(timer); resolve(true); };
+			const timer = setTimeout(() => {
+				const i = queue.indexOf(grant);
+				if (i != -1) queue.splice(i, 1);
+				resolve(false);
+			}, waitMs);
+			queue.push(grant);
+		});
+	};
+
+	const release = () => {
+		const next = queue.shift();
+		if (next) next();
+		else free = Math.min(free + 1, size);
+	};
+
+	return { acquire, release, idle: () => free == size && queue.length == 0, waiting: () => queue.length };
+};
+
+export { format,
+		createSlots,
 		markdownToHtml, 
 		generateQRCode, 
 		getNewDate, 
@@ -334,3 +366,4 @@ export { format,
 		serverBanner,
 		execWithTimeout,
 		generateVideoFromImage};
+export type { Slots };

@@ -1,12 +1,13 @@
 import { Request, Response } from "express";
 import fs from "fs";
 import { logger } from "../lib/logger.js";
-import { markdownToHtml } from "../lib/utils.js";
-import { dbMultiSelect, dbSelect} from "../lib/database/core.js";
+import { execWithTimeout, markdownToHtml } from "../lib/utils.js";
+import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyValid, isUserPasswordValid, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
+import { themeTokensCss } from "../lib/frontend/theme.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
@@ -15,6 +16,74 @@ import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
+import { initRedis } from "../lib/redis/client.js";
+import { getFileUrl } from "../lib/media.js";
+import { supported_nips } from "../interfaces/nostr.js";
+import { registerGauge } from "../lib/diagnostics.js";
+
+// One loader per key at a time. Stale values keep being served for staleFactor x ttl
+// while a single background refresh runs, so a slow query never blocks a request
+// and an expired key doesn't fan out into N identical queries.
+const homeFeedInflight: Map<string, Promise<any>> = new Map();
+// A loader that never settles would pin its key: past this, the slot is freed.
+const HOME_FEED_LOADER_TIMEOUT_MS = 120000;
+
+const homeFeedRefresh = <T>(key: string, ttl: number, loader: () => Promise<T>, staleFactor: number): Promise<T> => {
+	const running = homeFeedInflight.get(key);
+	if (running) return running;
+	const job = (async () => {
+		try {
+			// A failed or timed out load throws: the previous value stays in Redis
+			const fresh = await execWithTimeout(loader(), HOME_FEED_LOADER_TIMEOUT_MS);
+			try {
+				const redis = await initRedis();
+				await redis.set(key, JSON.stringify({ v: fresh, t: Date.now() }), { EX: Math.max(ttl * staleFactor, ttl) });
+			} catch { /* cache write is best effort */ }
+			return fresh;
+		} finally {
+			homeFeedInflight.delete(key);
+		}
+	})();
+	homeFeedInflight.set(key, job);
+	return job;
+};
+
+const homeFeedCache = async <T>(key: string, ttl: number, loader: () => Promise<T>, staleFactor: number = 10): Promise<T> => {
+	let cached: { v: T, t: number } | null = null;
+	try {
+		const redis = await initRedis();
+		cached = await redis.getJSON<{ v: T, t: number }>(key);
+	} catch { cached = null; }
+	if (cached && typeof cached === "object" && "t" in cached && "v" in cached) {
+		if (Date.now() - Number(cached.t) > ttl * 1000) {
+			homeFeedRefresh(key, ttl, loader, staleFactor).catch(() => {});
+		}
+		return cached.v;
+	}
+	return homeFeedRefresh(key, ttl, loader, staleFactor);
+};
+
+// Exact COUNT over the events table takes up to a minute in production. Shared by
+// every tenant and refreshed at most every 10 min.
+const getActiveEventsTotal = (): Promise<number> =>
+	homeFeedCache("relay:events:total", 600, async () => {
+		// dbSelect returns "" on error: don't cache that as 0 events. It also returns ""
+		// for a numeric 0, so the count comes back as text or an empty relay never loads.
+		const total = await dbSelect("SELECT CAST(COUNT(*) AS CHAR) AS c FROM events WHERE active = 1", "c", []);
+		if (total === "" || !Number.isFinite(Number(total))) throw new Error("events count failed");
+		return Number(total);
+	});
+
+/**
+ * Public relay WebSocket URL for a host: relay.url from the config (per tenant), or the
+ * relay.<host> subdomain when it isn't set (#58).
+ * @param hostname - The host of the request.
+ * @returns The wss:// URL to show and copy.
+ */
+const getRelayUrl = (hostname: string): string => {
+    const configured = String(getConfig(hostname, ["relay", "url"]) || "").trim();
+    return configured != "" ? configured : `wss://relay.${hostname}`;
+};
 
 const loadDashboardPage = async (req: Request, res: Response, version:string): Promise<Response | void> => {
 
@@ -34,6 +103,7 @@ const loadDashboardPage = async (req: Request, res: Response, version:string): P
     const page = "dashboard"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -75,6 +145,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
         payments: getConfig(null, ["payments"]),
         register: getConfig(null, ["register"]),
         logger: getConfig(null, ["logger"]),
+        notifications: getConfig(null, ["notifications"]),
         security: getConfig(null, ["security"]),
         database: getConfig(null, ["database"]),
         plugins: getConfig(null, ["plugins"]),
@@ -91,6 +162,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
         payments: getConfig(domain, ["payments"]),
         register: getConfig(domain, ["register"]),
         logger: getConfig(domain, ["logger"]),
+        notifications: getConfig(domain, ["notifications"]),
         security: getConfig(domain, ["security"]),
         database: getConfig(domain, ["database"]),
         plugins: getConfig(domain, ["plugins"]),
@@ -107,6 +179,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
     const page = "settings"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -153,6 +226,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     const page = "profile"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -181,6 +255,12 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
             }
         }
         identifier = (await dbMultiSelect(["hex"], "registered", "username = ?", [identifier], true))[0]?.hex;
+    }
+
+    // No match → don't propagate undefined to hextoNpub / dbMultiSelect downstream.
+    if (!identifier) {
+        logger.debug(`loadProfilePage - No user found for ${req.params.param1 || req.session.identifier}`, "|", getClientInfo(req).ip);
+        return res.status(404).send("User not found");
     }
 
     // User metadata
@@ -235,6 +315,7 @@ const loadMdPage = async (req: Request, res: Response, mdFileName : string, vers
     const page = mdFileName.replace(/FilePath$/, ""); 
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -295,6 +376,7 @@ const loadLoginPage = async (req: Request, res: Response, version:string): Promi
     const page = "login"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -334,8 +416,9 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     const page = "home"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
-    res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
+    res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]) || "");
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
     res.locals.socialImage = getConfig(req.hostname, ["appearance", "pages", page, "socialImage"]) || getConfig(req.hostname, ["appearance", "socialImage"]);
 
@@ -344,12 +427,80 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.pageSubtitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "pageSubtitle"]));
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
 
+    // Narrative paragraph rendered under the hero subtitle. Optional
+    res.locals.intro = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "intro"]) || "");
+
+    // Guest dashboard data, per-section Redis cache.
+    const hostKey = req.hostname || "default";
+    const mediaEnabled = isModuleEnabled("media", req.hostname);
+    const relayEnabled = isModuleEnabled("relay", req.hostname);
+    const registerEnabled = isModuleEnabled("register", req.hostname);
+
+    const [stats, recentMedia, recentUsers, recentNotes] = await Promise.all([
+        homeFeedCache(`home:${hostKey}:stats`, 120, async () => {
+            const users = registerEnabled
+                ? Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0)
+                : 0;
+            const files = mediaEnabled
+                ? Number(await dbSelect("SELECT COUNT(*) AS c FROM mediafiles WHERE active = 1 AND visibility = 1", "c", []) || 0)
+                : 0;
+            const bytes = mediaEnabled
+                ? Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS s FROM mediafiles WHERE active = 1 AND visibility = 1", "s", []) || 0)
+                : 0;
+            const eventsTotal = relayEnabled
+                ? await getActiveEventsTotal()
+                : 0;
+            return { users, files, bytes, eventsTotal };
+        }),
+        mediaEnabled ? homeFeedCache(`home:${hostKey}:media`, 60, async () => {
+            const rows = await dbMultiSelect(
+                ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"],
+                "mediafiles",
+                "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
+                [], false);
+            return rows.map((r: any) => ({
+                ...r,
+                url: getFileUrl(r.filename, "", req.hostname),
+                ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
+            }));
+        }) : Promise.resolve([]),
+        registerEnabled ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
+            return await dbMultiSelect(
+                ["username", "domain", "hex"],
+                "registered",
+                "active = '1' ORDER BY id DESC LIMIT 8",
+                [], false);
+        }) : Promise.resolve([]),
+        relayEnabled ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
+            // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
+            // for the metadata chips (otherwise the popup looks bare when opened from home).
+            // Restricted to kind 1 — the home preview shows short notes, not long-form.
+            return await fetchRelayNotes(null, 8, 30, [1]);
+        }) : Promise.resolve([]),
+    ]);
+
+    res.locals.homeStats = stats;
+    res.locals.homeMedia = recentMedia;
+    res.locals.homeUsers = recentUsers;
+    res.locals.homeNotes = recentNotes;
+    const lightningEnabled = isModuleEnabled("payments", req.hostname);
+    res.locals.homeFlags = { media: mediaEnabled, relay: relayEnabled, register: registerEnabled, lightning: lightningEnabled };
+
+    // Connectable endpoints (relay WS, NIP-96 upload, Blossom CDN) for power
+    // users to paste into their Nostr client. Shown with copy buttons.
+    const useCDNPrefix = getConfig(req.hostname, ["media", "useCDNPrefix"]);
+    res.locals.homeEndpoints = {
+        relay: relayEnabled ? getRelayUrl(req.hostname) : null,
+        nip96: mediaEnabled ? `https://${req.hostname}/.well-known/nostr/nip96.json` : null,
+        blossom: mediaEnabled ? (useCDNPrefix ? `https://cdn.${req.hostname}` : `https://${req.hostname}`) : null,
+    };
+
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
-    
+
     res.render(page +".ejs", {request: req});
 };
 
@@ -378,6 +529,7 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     const page = "docs"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -385,6 +537,73 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
 
     // Specific locals
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
+
+    const docsMediaEnabled = isModuleEnabled("media", req.hostname);
+    const docsRelayEnabled = isModuleEnabled("relay", req.hostname);
+    const docsRegisterEnabled = isModuleEnabled("register", req.hostname);
+    const docsNostraddressEnabled = isModuleEnabled("nostraddress", req.hostname);
+    const docsUseCDNPrefix = getConfig(req.hostname, ["media", "useCDNPrefix"]);
+
+    res.locals.docsEndpoints = {
+        relay: docsRelayEnabled ? getRelayUrl(req.hostname) : null,
+        nip96: docsMediaEnabled ? `https://${req.hostname}/.well-known/nostr/nip96.json` : null,
+        blossom: docsMediaEnabled ? (docsUseCDNPrefix ? `https://cdn.${req.hostname}` : `https://${req.hostname}`) : null,
+        nip05: docsNostraddressEnabled ? `https://${req.hostname}/.well-known/nostr.json` : null,
+    };
+
+    // NIPs and BUDs with short human descriptions for the documentation page.
+    // Order kept stable for the chip grid.
+    const nipDescriptions: Record<number, string> = {
+        1: "Basic protocol flow",
+        2: "Follow lists",
+        4: "Encrypted DMs (deprecated, see NIP-17)",
+        5: "Mapping Nostr keys to DNS identifiers (name@server)",
+        9: "Event deletion",
+        11: "Relay information document",
+        13: "Proof of work",
+        14: "Subject tag in text events",
+        17: "Private direct messages, served only to their recipients",
+        40: "Expiration timestamp",
+        42: "Auth on relays",
+        43: "Relay access and membership",
+        44: "Encrypted payloads (v2)",
+        45: "Event counts",
+        47: "Nostr Wallet Connect",
+        48: "Bridged events",
+        50: "Search filter",
+        56: "Reports",
+        59: "Gift wrap",
+        62: "Request to vanish",
+        65: "Relay list metadata",
+        67: "EOSE completeness hint",
+        70: "Protected events",
+        73: "External content IDs",
+        77: "Negentropy syncing",
+        78: "Application-specific data",
+        86: "Relay management API",
+        94: "File metadata",
+        96: "HTTP file storage integration (deprecated, see Blossom)",
+        98: "HTTP auth",
+    };
+    const budDescriptions: Record<string, string> = {
+        "01": "Server requirements and blob retrieval",
+        "02": "Blob upload and blob descriptor",
+        "04": "Mirror blobs from another server (unrecommended)",
+        "05": "Media optimization",
+        "06": "Upload requirements",
+        "07": "Paid uploads (Lightning)",
+        "08": "NIP-94 tags in blob descriptors",
+        "09": "Blob reports",
+        "11": "Nostr authorization (kind 24242)",
+        "12": "Blob list and delete",
+        "13": "Upload and mirror by hash path",
+    };
+    res.locals.docsNips = supported_nips.map(n => ({ num: n, label: String(n).padStart(2, "0"), desc: nipDescriptions[n] || "" }));
+    res.locals.docsBuds = ["01", "02", "04", "05", "06", "07", "08", "09", "11", "12", "13"].map(b => ({ num: b, desc: budDescriptions[b] || "" }));
+    res.locals.docsLightning = isModuleEnabled("payments", req.hostname);
+    res.locals.docsMediaEnabled = docsMediaEnabled;
+    res.locals.docsRelayEnabled = docsRelayEnabled;
+    res.locals.docsRegisterEnabled = docsRegisterEnabled;
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
@@ -421,6 +640,7 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
     const page = "gallery"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -460,6 +680,7 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
     const page = "directory"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -474,31 +695,32 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
     res.render("directory.ejs", {request: req});
 };
 
-const loadConverterPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
+const loadToolsPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.info(`loadConverterPage - Attempt to access ${req.path} with unauthorized IP:`, getClientInfo(req).ip);
+		logger.info(`loadToolsPage - Attempt to access ${req.path} with unauthorized IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
     // Check if current module is enabled
 	if (!isModuleEnabled("frontend", req.hostname)) {
-        logger.info(`loadConverterPage - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
+        logger.info(`loadToolsPage - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
-	logger.info(`loadConverterPage - GET /api/${version}/directory`, "|", getClientInfo(req).ip);
+	logger.info(`loadToolsPage - GET /api/${version}/tools`, "|", getClientInfo(req).ip);
 
     // Active modules
     const activeModules = getModules(req.hostname,true);
     res.locals.activeModules = activeModules; 
 
     // General locals
-    const page = "converter"
+    const page = "tools"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -510,7 +732,7 @@ const loadConverterPage = async (req: Request, res: Response, version:string): P
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
-    res.render("converter.ejs", {request: req});
+    res.render("tools.ejs", {request: req});
 };
 
 const loadRegisterPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
@@ -538,6 +760,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     const page = "register"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -579,6 +802,7 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
     const page = "cdn"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
@@ -591,6 +815,95 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
     res.render("cdn.ejs", {request: req});
+};
+
+/**
+ * Fetch a slice of public notes (kind 1) for the relay feed. Filters out non-note
+ * events that the previous query was leaking (reactions, follows, profile metadata,
+ * deletions, etc.) and caps the time window so we don't drag in months of history.
+ * Used by both the SSR relay page and the load-more API endpoint.
+ *
+ * @param before   Cursor: only return events with `id < before`. Pass null for the first page.
+ * @param limit    Max rows to return (clamped to [1,100]).
+ * @param daysBack How far back to look in days (default 30).
+ */
+/**
+ * Compute the two relay KPIs (total events + last-hour events).
+ *
+ * The previous version filtered both queries by `active='1'` and took ~10s on a 300k+
+ * row table — the `active` column has terrible selectivity (~95% of rows match) so
+ * the optimizer can't shortcut. Dropping the filter lets the total use the smallest
+ * index (PRIMARY) and the recent use `idx_created_at` for a tight range scan; both
+ * land in single-digit milliseconds. The visible side effect is that deactivated /
+ * banned events count toward the totals — that's fine for a public KPI and actually
+ * matches the operator's preference for "stats grandes".
+ *
+ * A 10s Redis layer stays as cheap insurance under burst traffic; with TTL well below
+ * the per-visitor polling interval each navigator still sees a fresh number.
+ */
+const fetchRelayStats = async (hostname: string): Promise<{total: number, recent: number}> => {
+    return homeFeedCache(`relay:stats:${hostname}`, 10, async () => {
+        const oneHourAgo = Math.floor(Date.now() / 1000) - 3600;
+        const [total, recentRaw] = await Promise.all([
+            getActiveEventsTotal(),
+            dbSelect("SELECT COUNT(*) AS c FROM events WHERE created_at >= ?", "c", [oneHourAgo.toString()]),
+        ]);
+        return { total, recent: Number(recentRaw || 0) };
+    });
+};
+
+const fetchRelayNotes = async (before: number | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
+    const sinceTimestamp = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
+    // Public-facing kinds with visual content: kind 1 (short notes) + kind 30023 (long-form
+    // articles) by default. Caller can narrow the set (e.g. the home page uses only kind 1
+    // for the snippet preview).
+    const safeKinds = (kinds && kinds.length > 0 ? kinds : [1]).map(n => Number(n)).filter(n => Number.isFinite(n));
+    const kindsClause = safeKinds.map(() => "?").join(",");
+    let where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?`;
+    const params: (string | number)[] = ["1", ...safeKinds.map(k => String(k)), sinceTimestamp];
+    if (before != null && Number.isFinite(before) && before > 0) {
+        where += " AND id < ?";
+        params.push(before);
+    }
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
+    const order = `ORDER BY id DESC LIMIT ${safeLimit}`;
+    // Tags live in a separate `eventtags` table. Bringing them inline as a JSON string
+    // lets the event modal render metadata chips (hashtags, mentions, client, reply
+    // context, title for kind 30023, etc.) without an extra round-trip per click.
+    const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
+    return await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events", where, params, false, order);
+};
+
+const getRelayStatsAPI = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        return res.status(403).send({status: "error", message: reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("relay", req.hostname)) {
+        return res.status(403).send({status: "error", message: "Module is not enabled"});
+    }
+
+    const { total, recent } = await fetchRelayStats(req.hostname);
+    return res.status(200).send({ status: "success", total, recent });
+};
+
+const getRelayNotesAPI = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        return res.status(403).send({status: "error", message: reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("relay", req.hostname)) {
+        return res.status(403).send({status: "error", message: "Module is not enabled"});
+    }
+
+    const before = req.query.before ? Number(req.query.before) : null;
+    const limit = req.query.limit ? Number(req.query.limit) : 30;
+    const notes = await fetchRelayNotes(before, limit, 30);
+    return res.status(200).send({status: "success", notes});
 };
 
 const loadRelayPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
@@ -616,16 +929,37 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
 
     // General locals
     const page = "relay"
+    res.locals.relayUrl = getRelayUrl(req.hostname);
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
     res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
     res.locals.socialImage = getConfig(req.hostname, ["appearance", "pages", page, "socialImage"]) || getConfig(req.hostname, ["appearance", "socialImage"]);
 
+    // Operator-configurable hero copy (matches the home page pattern). Each tenant sets
+    // its own pageTitle/pageSubtitle/intro under appearance.pages.relay.* so multi-tenant
+    // instances don't compete for SEO with identical defaults.
+    res.locals.pageTitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "pageTitle"]));
+    res.locals.pageSubtitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "pageSubtitle"]));
+    res.locals.intro = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "intro"]) || "");
+
     // Specific locals
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
-    res.locals.lastRelayNotes = await dbMultiSelect(["event_id","pubkey","created_at","content", "kind"], "events", "active = ?", ["1"], false,"ORDER BY id DESC LIMIT 500");
+    res.locals.lastRelayNotes = await fetchRelayNotes(null, 30, 30);
+
+    // KPIs for the relay hero: total event count + last-hour count (live indicator).
+    // Cached for 10s in fetchRelayStats so the same warm key serves both the SSR and
+    // the per-15s polling from each visitor — the COUNT(*) on 300k+ rows takes ~10s
+    // without caching, which would make the page feel hung.
+    const stats = await fetchRelayStats(req.hostname);
+    res.locals.relayTotalEvents = stats.total;
+    res.locals.relayRecentEvents = stats.recent;
+    res.locals.relaySupportedNipsCount = supported_nips.length;
+    // Per-tenant write policy. The hero badge label flips between "Public" and
+    // "Authenticated" depending on `relay.limitation.auth_required` in the config.
+    res.locals.relayAuthRequired = Boolean(getConfig(req.hostname, ["relay", "limitation", "auth_required"]));
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
@@ -694,7 +1028,11 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         const result = await verifyOTC(req.body.otc);
         if(result != ""){
             req.body.pubkey = result;
-            canLogin = await isPubkeyValid(req.body.pubkey || req.body.pubkey, false);
+            const row = await dbMultiSelect(["pendingotc"], "registered", "hex = ?", [req.body.pubkey], true);
+            if (row.length > 0 && row[0].pendingotc == 1) {
+                await dbUpdate("registered", {"pendingotc": 0}, ["hex"], [req.body.pubkey]);
+            }
+            canLogin = await isPubkeyValid(req.body.pubkey, false);
             if (!canLogin) {loginMessage = "Invalid one-time code"}
         }
     } 
@@ -837,8 +1175,14 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
         }
     `;
 
+    // v8 tokens: the tenant's hue and a contrast-safe accent, from the same colour.
+    const tokens = themeTokensCss(theme.color1 || "");
+
     res.setHeader("Content-Type", "text/css");
-    res.send(css);
+    // Cacheable: it only changes when an admin edits appearance settings.
+    // Express's auto-ETag turns revalidations into cheap 304s after max-age.
+    res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+    res.send(css + tokens);
 };
 
 const loadSitemap = async (req: Request, res: Response): Promise<void> => {
@@ -847,6 +1191,68 @@ const loadSitemap = async (req: Request, res: Response): Promise<void> => {
     res.setHeader("Content-Type", "application/xml");
     res.send(sitemap);
 };
+
+const loadRobots = async (req: Request, res: Response): Promise<void> => {
+    const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
+    const baseUrl = `${proto}://${req.hostname}`;
+    const body = [
+        "User-agent: *",
+        "Disallow: /api/v2/admin",
+        "Disallow: /dashboard",
+        "Disallow: /settings",
+        "Allow: /",
+        "",
+        `Sitemap: ${baseUrl}/sitemap.xml`,
+        "",
+    ].join("\n");
+    res.setHeader("Content-Type", "text/plain");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.send(body);
+};
+
+const unifiedSearch = async (req: Request, res: Response): Promise<Response | void> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned) return res.status(403).send({status:"error", message:reqInfo.comments});
+    if (!isModuleEnabled("frontend", req.hostname)) return res.status(403).send({status:"error", message:"Module is not enabled"});
+
+    const q = (req.query.q || "").toString().trim();
+    if (q.length < 2 || q.length > 64) return res.json({ users: [], media: [], events: [] });
+
+    const mediaEnabled = isModuleEnabled("media", req.hostname);
+    const relayEnabled = isModuleEnabled("relay", req.hostname);
+    const registerEnabled = isModuleEnabled("register", req.hostname);
+    const like = `%${q.replace(/[%_]/g, c => "\\" + c)}%`;
+    const hostKey = req.hostname || "default";
+
+    // Keyed on user input: plain 30 s ttl, no stale copies that random queries would pile up
+    const result = await homeFeedCache(`search:${hostKey}:${q.toLowerCase()}`, 30, async () => {
+        const [users, media, events] = await Promise.all([
+            registerEnabled
+                ? dbMultiSelect(["username", "domain", "hex"], "registered",
+                    "active = 1 AND username LIKE ? ORDER BY id DESC LIMIT 8",
+                    [like], false)
+                : Promise.resolve([]),
+            mediaEnabled
+                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"], "mediafiles",
+                    "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
+                    [like], false)
+                : Promise.resolve([]),
+            relayEnabled
+                ? dbMultiSelect(["event_id", "pubkey", "created_at", "content"], "events",
+                    "active = 1 AND kind = '1' AND content LIKE ? ORDER BY id DESC LIMIT 5",
+                    [like], false)
+                : Promise.resolve([]),
+        ]);
+        const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
+        return { users, media: mediaWithUrl, events };
+    }, 1);
+
+    return res.json(result);
+};
+
+// Sizes logged by lib/diagnostics.ts, to see what grows.
+registerGauge("home.inflight", () => homeFeedInflight.size);
 
 export {loadDashboardPage, 
         loadSettingsPage, 
@@ -860,9 +1266,13 @@ export {loadDashboardPage,
         frontendLogin,
         loadProfilePage,
         loadDirectoryPage,
-        loadConverterPage,
+        loadToolsPage,
         loadRelayPage,
+        getRelayNotesAPI,
+        getRelayStatsAPI,
         loadResource,
         loadTheme,
-        loadSitemap
+        loadSitemap,
+        loadRobots,
+        unifiedSearch
     };

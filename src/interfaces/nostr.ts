@@ -47,6 +47,7 @@ interface NIP94_data {
             ["no_transform", string],
             ["payment_request", string],
             ["visibility", string],
+            ["nsfw", string],
     ],
     content: string,
     created_at: number,
@@ -134,7 +135,23 @@ const NIP01_event = z.union([
   z.tuple([
     z.literal("COUNT"),
     z.string(),
-  ]).rest(z.object({}).passthrough())
+  ]).rest(z.object({}).passthrough()),
+  // NIP-77 negentropy syncing
+  z.tuple([
+    z.literal("NEG-OPEN"),
+    z.string(),
+    z.object({}).passthrough(),
+    z.string(),
+  ]),
+  z.tuple([
+    z.literal("NEG-MSG"),
+    z.string(),
+    z.string(),
+  ]),
+  z.tuple([
+    z.literal("NEG-CLOSE"),
+    z.string(),
+  ]),
 ]);
 
 const NIP01_Filter = z.object({
@@ -143,7 +160,8 @@ const NIP01_Filter = z.object({
   kinds: z.array(z.number().int().min(0).max(65535)).optional(),
   since: z.number().int().nonnegative().optional(),
   until: z.number().int().nonnegative().optional(),
-  limit: z.number().int().positive().optional(),
+  // NIP-01: limit 0 is valid, it asks for no stored events.
+  limit: z.number().int().nonnegative().optional(),
   ...Object.fromEntries(
     'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
       .split('')
@@ -192,6 +210,7 @@ interface NIP11File {
   banner?: string;
   icon?: string;
   pubkey?: string;
+  self?: string;
   contact?: string;
   supported_nips: number[];
   software?: string;
@@ -218,10 +237,14 @@ interface AuthEvent {
   sig: string;
 }
 
-const supported_nips = [1, 2, 3, 4, 5, 7, 9, 11, 13, 14, 19, 28, 40, 42, 44, 47, 48, 50, 62, 70, 73, 78, 94, 96, 98];
+// Everything the server implements (docs page, NIP-96 document).
+const supported_nips = [1, 2, 4, 5, 9, 11, 13, 14, 17, 40, 42, 43, 44, 45, 47, 48, 50, 56, 59, 62, 65, 67, 70, 73, 77, 78, 86, 94, 96, 98];
+// NIP-11: only what the relay does. 5, 14, 44, 47, 48, 73, 94, 96 and 98 are HTTP or client side.
+const relay_supported_nips = [1, 2, 4, 9, 11, 13, 17, 40, 42, 43, 45, 50, 56, 59, 62, 65, 67, 70, 77, 78, 86];
 
 export {
           supported_nips,
+          relay_supported_nips,
           NIPKinds,
           NIP96file,
           NIP11File,

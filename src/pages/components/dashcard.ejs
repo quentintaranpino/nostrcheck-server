@@ -1,5 +1,5 @@
 <div id="<%- dashcardId %>" class="col-xxl-2 col-lg-3 col-md-4 col-sm-6 dashcard d-none">
-    <div id="<%- dashcardId %>-card" class="card mb-3 shadow-sm default-bg" style="min-height: 220px">
+    <div id="<%- dashcardId %>-card" class="card mb-3 shadow-sm default-bg">
       <div id="<%- dashcardId %>-module-indicator" class="module-indicator"></div>
       <div class="card-body text-center">
         <% if (link) { %>
@@ -17,8 +17,8 @@
                                                         doughnutField: field, 
                                                         doughnutName: "", 
                                                         timeout: typeof timeout !== 'undefined' ? timeout : 60000,
-                                                        width:"40", 
-                                                        height:"40", 
+                                                        width:"30", 
+                                                        height:"30", 
                                                         showTitle:false, 
                                                         showLegend:false, 
                                                         showTooltip:false,
@@ -27,12 +27,12 @@
             <% } %>
           </div>
         </div>
-        <h1 id="<%- dashcardId %>-text-field" class="display-3 mt-3 m-0 font-weight-bold dash-text">0</h1>     
-        <% if(showField){ %><h1 id="<%- dashcardId %>-text-total" class="lead fs-6 font-weight-bold dash-text">0</h1> <% } %>    
+        <h1 id="<%- dashcardId %>-text-field" class="display-3 mt-2 m-0 font-weight-bold dash-text">…</h1>     
+        <% if(showField){ %><h1 id="<%- dashcardId %>-text-total" class="lead fs-6 font-weight-bold dash-text"></h1> <% } %>    
         <% if (link) { %>
           </a>
         <% } %>
-        <div id="<%- dashcardId %>-tooltip-text" class="chart-tooltip-content text-start fs-6 fw-light">0</div>
+        <div id="<%- dashcardId %>-tooltip-text" class="chart-tooltip-content text-start fs-7 fw-light">0</div>
       </div>
       <button id="<%- dashcardId %>-reload-button" class="btn btn-dashcard btn-dash-reload">
         <i class="fas fa-sync-alt"></i>
@@ -48,70 +48,87 @@
     </div>
   </div>
 <style>
+
 .card {
     position: relative;
     transition: transform 0.3s;
     color: var(--bs-secondary-color);
+    min-height: 180px;
+}
+
+.card .card-body {
+  container-type: inline-size;
 }
 
 .card:hover { 
-    transform: scale(1.03);
+  transform: scale(1.03);
+}
+
+.card-title {
+    font-size: clamp(1.2rem, 1.7cqw, 1.50rem);
+    font-weight: 600;
+}
+
+.dash-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(20px, 19cqw, 64px);
 }
 
 .btn-dashcard:hover {
-        background-color: rgba(0, 0, 0, 0.2); 
-    }
+  background-color: rgba(0, 0, 0, 0.2); 
+}
 
 .btn-dashcard {
-    position: absolute;
-    background-color: rgba(0, 0, 0, 0.1);
-    border: none;
-    border-radius: 50%;
-    padding: 10px;
-    cursor: pointer;
-    transition: background-color 0.3s;
+  position: absolute;
+  background-color: rgba(0, 0, 0, 0.1);
+  border: none;
+  border-radius: 50%;
+  padding: 10px;
+  cursor: pointer;
+  transition: background-color 0.3s;
 }
 
 .btn-dash-reload {
-    bottom: 10px;
-    right: 10px;
+  bottom: 10px;
+  right: 10px;
 }
 
 .btn-dash-edit-container {
-    position: absolute;
-    top: 60%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    display: flex;
-    gap: 30px;  /* Espacio entre los botones */
+  position: absolute;
+  top: 60%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 30px; 
 }
 
 .btn-dash-edit-container .btn-dashcard {
-    position: static; 
+  position: static; 
 }
 
 .btn-dash-edit {
-    transform: scale(1.5);
+  transform: scale(1.5);
 }
 
 .chart-tooltip-content {
-    position: absolute;
-    bottom: 11px;
-    opacity: 0;
-    transition: opacity 0.5s !important;
+  position: absolute;
+  bottom: 11px;
+  opacity: 0;
+  transition: opacity 0.5s !important;
 }
 
 .chart-tooltip-content.visible {
-    visibility: visible;
-    opacity: 1;
-    transition: opacity 0.5s !important;
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.5s !important;
 }
 
 .module-indicator {
   position: absolute;
   top: 0;
   left: 0;
-  width: 4px;
+  width: 5px;
   height: 100%;
   border-radius: 8px 0 0 8px;
 }
@@ -129,6 +146,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   const field = "<%- field %>";
   const timeout = Number("<%= typeof timeout !== 'undefined' ? timeout : 60000 %>");
   const showField = "<%- showField %>";
+  // With a fieldLabel the total is the headline and the field goes underneath, labelled.
+  const fieldLabel = "<%= typeof fieldLabel !== 'undefined' ? fieldLabel : '' %>";
 
     $('#' + dashcardId + '-name').text(dashcardName)
     const iconElement = $('#' + dashcardId + '-icon');
@@ -159,6 +178,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       iconElement.addClass('fas fa-solid fa-microchip');
     } else if (icon == "memory") {
       iconElement.addClass('fas fa-solid fa-database');
+    } else if (icon == "rocket") {
+      iconElement.addClass('fas fa-solid fa-rocket');
     } else {
       iconElement.addClass('fas fa-chart-simple');
     }
@@ -174,67 +195,104 @@ document.addEventListener('DOMContentLoaded', async () => {
       moduleIndicator.style.backgroundColor = "#ff7a7a7d";
     } else if (dashcardDataKey == "payments" || dashcardDataKey == "lightning"){
       moduleIndicator.style.backgroundColor = "#ffc7677d";
-    } 
+    } else{
+      moduleIndicator.style.backgroundColor = "#c154fd59";
+    }
 
+    // Throws on a non-JSON answer (a proxy error page) so the caller can report
+    // the real status instead of a JSON parse error, and so the poller counts it
+    // as a failure and backs off.
     const fetchDashcardData = async (dashcardDataKey, action, field) => {
       try {
+          // The status documents feed several cards each: they share one
+          // request per beat, so the answer is read-only here.
           if (dashcardDataKey === 'admin' && action == 'status') {
-              const res = await fetch('/api/v2/admin/status');
-              const serverInfo = await res.json();
+              const serverInfo = await fetchJSONShared('/api/v2/admin/status');
+              let value = serverInfo[field];
               if (field === 'uptime') {
-                  const timeParts = serverInfo.uptime.split(':');
-                  if (timeParts.length === 3) serverInfo.uptime = `${timeParts[0]}:${timeParts[1]}`;
+                  const timeParts = String(value).split(':');
+                  if (timeParts.length === 3) value = `${timeParts[0]}:${timeParts[1]}`;
               }
-              const timeParts = serverInfo.uptime.split(':');
-              if (timeParts.length === 3) serverInfo.uptime = `${timeParts[0]}:${timeParts[1]}`;
-
-              return { field: serverInfo[field], total: serverInfo[field] };
+              return { field: value, total: value };
           }
 
           if (dashcardDataKey === 'relay' && action == 'status') {
-              const res = await fetch('/api/v2/relay/status');
-              const serverInfo = await res.json();
+              const serverInfo = await fetchJSONShared('/api/v2/relay/status');
               return { field: serverInfo[field], total: serverInfo[field] };
           }
-          
 
-          const res = await fetch(`/api/v2/admin/modulecountdata?module=${dashcardDataKey}&action=${action}&field=${field}`, {
+          const data = await fetchJSON(`/api/v2/admin/modulecountdata?module=${dashcardDataKey}&action=${action}&field=${field}`, {
               method: 'GET',
               headers: { 'Content-Type': 'application/json' },
           });
 
-          const data = await res.json();
           return data || { total: 0 };
       } catch (error) {
-          console.error('Error:', error);
-          return { total: 0 };
+          // Surface the real reason (status and what came back) and let it
+          // propagate: refreshDashcard turns it into a visible state and the
+          // poller uses it to back off.
+          console.error(`dashcard ${dashcardId} - ${dashcardDataKey}/${action} failed:`, error.message);
+          throw error;
       }
     };
 
-    const refreshDashcard = async(dashcardId, dashcardDataKey, action, field) => {
-      $('#' + dashcardId + '-tooltip-text').addClass('visible');
-      $('#' + dashcardId + '-tooltip-text').text('Retrieving data...');
+    // "Retrieving data..." only while the card has nothing to show or after a
+    // manual reload. On every beat it sat on the 2s cards almost permanently.
+    let loaded = false;
 
-      const countData = await fetchDashcardData(dashcardDataKey, action, field)
-      if (showField == "true"){
-        $('#' + dashcardId + '-text-field').text(countData.field);
-        $('#' + dashcardId + '-text-total').text(`of ${countData.total}`);
-      }else{
-        $('#' + dashcardId + '-text-field').text(countData.total);
+    const refreshDashcard = async(dashcardId, dashcardDataKey, action, field, announce = false) => {
+      const showProgress = announce || !loaded;
+      if (showProgress) {
+        $('#' + dashcardId + '-tooltip-text').addClass('visible');
+        $('#' + dashcardId + '-tooltip-text').text('Retrieving data...');
       }
-    
-      setTimeout(() => {$('#' + dashcardId + '-tooltip-text').removeClass('visible')}, 1000);
+
+      try {
+        const countData = await fetchDashcardData(dashcardDataKey, action, field)
+        loaded = true;
+        // On tables too big to count exactly the server answers with an
+        // information_schema estimate. Say so with a ~ instead of showing a
+        // figure that looks exact and isn't.
+        const approx = countData.approximate === true ? '~' : '';
+        if (showField == "true" && fieldLabel != ""){
+          $('#' + dashcardId + '-text-field').text(`${approx}${Number(countData.total).toLocaleString()}`);
+          $('#' + dashcardId + '-text-total').text(`${Number(countData.field).toLocaleString()} ${fieldLabel}`);
+        }else if (showField == "true"){
+          $('#' + dashcardId + '-text-field').text(countData.field);
+          $('#' + dashcardId + '-text-total').text(`of ${approx}${countData.total}`);
+        }else{
+          $('#' + dashcardId + '-text-field').text(`${approx}${countData.total}`);
+        }
+        $('#' + dashcardId + '-card').attr('title', approx ? 'Total is an approximate row count (the table is too large to count exactly on every refresh)' : '');
+        $('#' + dashcardId + '-tooltip-text').removeAttr('title');
+      } catch (error) {
+        // A card that can't be read says so instead of showing a confident 0.
+        $('#' + dashcardId + '-text-field').text('—');
+        $('#' + dashcardId + '-tooltip-text').attr('title', error.message);
+        throw error;
+      } finally {
+        if (showProgress) setTimeout(() => {$('#' + dashcardId + '-tooltip-text').removeClass('visible')}, 1000);
+      }
     }
 
     $('#' + dashcardId + '-reload-button').on('click', async function() {
-      await refreshDashcard(dashcardId, dashcardDataKey, action, field);
+      // Manual reload is an explicit request: no visibility gate, and a failure
+      // here is already reported inside refreshDashcard.
+      try { await refreshDashcard(dashcardId, dashcardDataKey, action, field, true); } catch (error) { /* reported */ }
     });
 
-    setInterval(async () => {
-      await refreshDashcard(dashcardId, dashcardDataKey, action, field);
-    }, timeout);
+    // The dashcards sit above the tab bar, so they used to keep polling whatever
+    // the operator was doing. countSynced is a COUNT over the whole events table:
+    // once it starts timing out, a naked interval stacks a new one every tick and
+    // takes the rest of the dashboard down with it. Now it only runs while the
+    // card is actually on screen, never overlaps, and backs off on failure.
+    const dashcardElement = document.getElementById(dashcardId) || document.getElementById(dashcardId + '-text-field');
 
-    await refreshDashcard(dashcardId, dashcardDataKey, action, field);
+    // Every card starts as d-none and is revealed once the user prefs arrive, so
+    // none of them is visible at this point. 'immediate' fills each one the
+    // moment it shows up (on reveal, or when scrolled into view) instead of a
+    // whole period later, which for the 60s cards meant a minute showing 0.
+    const dashcardPoll = pollWhenVisible(dashcardElement, timeout, () => refreshDashcard(dashcardId, dashcardDataKey, action, field), { immediate: true });
 
 });
 

@@ -16,4 +16,12 @@ interface ServerStatusMessage extends ResultMessagev2 {
 	moderationQueue? : number;
 }
 
-export { ResultMessage, ResultMessagev2, ServerStatusMessage };
+interface ServerUpdateMessage extends ResultMessagev2 {
+	currentVersion: string;
+	latestVersion: string | null;
+	updateAvailable: boolean;
+	releaseUrl: string;
+	checkFailed: boolean;
+}
+
+export { ResultMessage, ResultMessagev2, ServerStatusMessage, ServerUpdateMessage };

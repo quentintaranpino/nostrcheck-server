@@ -1,7 +1,3 @@
-interface registeredTableResponse {
-	usernames: [JSON];
-}
-
 interface localUserMetadata {
 	hostedFiles : number;
 	usernames : JSON[];
@@ -61,7 +57,7 @@ const sitemapPages: Page[] = [
 		priority: 0.0
 	},
 	{
-		path: "/comverter",
+		path: "/tools",
 		lastmod: new Date().toISOString(),
 		changefreq: "monthly",
 		priority: 0.0
@@ -92,4 +88,4 @@ const sitemapPages: Page[] = [
 	}
 ]
 
-export { registeredTableResponse, localUserMetadata, Page, sitemapPages };
+export { localUserMetadata, Page, sitemapPages };

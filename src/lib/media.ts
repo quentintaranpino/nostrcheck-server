@@ -2,7 +2,7 @@ import fastq, { queueAsPromised } from "fastq";
 import ffmpeg from "fluent-ffmpeg";
 import fs from "fs";
 
-import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes, VideoHeaderRange } from "../interfaces/media.js";
+import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes } from "../interfaces/media.js";
 import { logger } from "./logger.js";
 import { connect, dbMultiSelect, dbUpdate } from "./database/core.js";
 import {fileTypeFromBuffer} from 'file-type';
@@ -15,25 +15,27 @@ import sharp from "sharp";
 import { saveFile } from "./storage/core.js";
 import { deleteLocalFile } from "./storage/local.js";
 import { moderateFile } from "./moderation/core.js";
-import { generateVideoFromImage, getHostInfo } from "./utils.js";
+import { getHostInfo } from "./utils.js";
 import { getConfig } from "./config/core.js";
-import { getResource } from "./frontend.js";
 
 const prepareFile = async (t: MediaJob): Promise<void> =>{
 
 	logger.info(`prepareFile - Processing file, queue size = ${requestQueue.length() +1}`);
 
+	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an error.
 	if (!Array.isArray(t.req.files) || t.req.files.length == 0) {
 		logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);
-		return;
+		throw new Error("File is empty");
 	}
-	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);return;}
-	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);return;}
+	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);throw new Error("File is empty");}
+	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);throw new Error("File mimetype is empty");}
+	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);throw new Error("File type is empty");}
+	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);throw new Error("File pubkey is empty");}
 
 	logger.info(`prepareFile - Processing file ${t.req.files[0].originalname} | ${getClientInfo(t.req).ip}`);
-	await processFile(t.req.files[0], t.filedata, 0);
+	if (await processFile(t.req.files[0], t.filedata, 0) == false) {
+		throw new Error("Media could not be processed");
+	}
 
 }
 // Create the fastq queue for media tasks
@@ -42,8 +44,14 @@ const requestQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 1);
 const processFile = async ( inputFile: Express.Multer.File,	options: FileData, retry:number = 0): Promise<boolean> =>{
 
 	if (retry > 5) {return false}
-	
-	options.conversionOutputPath = getConfig(options.tenant, ["storage", "local", "tempPath"]) + "out" + crypto.randomBytes(20).toString('hex') + options.filename;
+
+	// path.basename strips any directory components in case a hostile filename
+	// ever bypasses upstream sanitisation.
+	const safeFilename = path.basename(options.filename);
+	options.conversionOutputPath = path.join(
+		getConfig(options.tenant, ["storage", "local", "tempPath"]),
+		"out" + crypto.randomBytes(20).toString('hex') + safeFilename
+	);
 
 	logger.debug(`processFile - Processing file: ${inputFile.originalname}, using temporary paths: ${options.conversionInputPath}, ${options.conversionOutputPath}`);
 
@@ -72,7 +80,12 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 
 		if (options.originalmime.startsWith("image")) {
 
-			await initImageConversionEngine(options);
+			if (await initImageConversionEngine(options) == false) {
+				await deleteLocalFile(options.conversionInputPath);
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
+				reject("Error converting image");
+				return;
+			}
 			if (await finalizeFileProcessing(options)) {
 				logger.info(`processFile - File processed successfully: ${options.filename} ${options.filesize} bytes`);
 				resolve(true);
@@ -102,8 +115,7 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 			.on("error", async (err) => {
 				logger.warn(`processFile - Error converting file: ${options.filename}, retry: ${retry}/5, with error ${err}`);
 				retry++
-				await new Promise((resolve) => setTimeout(resolve, 3000));
-				if (!await deleteLocalFile(options.conversionInputPath)){reject(err);}
+				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
 
 				if (retry > 5){
 					logger.error(`processFile - Error converting file after 5 retries: ${inputFile.originalname}`);
@@ -111,10 +123,18 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 					if (!errorstate) {
 						logger.error(`processFile - Could not update table mediafiles, id: ${options.fileid}, status: error`);
 					}
-					resolve(err);
+					await deleteLocalFile(options.conversionInputPath);
+					reject(err);
+					return;
 				}
-				processFile(inputFile, options, retry);
-				resolve(err);
+
+				// The input stays on disk for the retry, which decides the outcome of this attempt.
+				await new Promise((resolve) => setTimeout(resolve, 3000));
+				if (await processFile(inputFile, options, retry)) {
+					resolve(true);
+				} else {
+					reject(err);
+				}
 
 			})
 			.on("codecData", (data) => {
@@ -144,13 +164,39 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 	
 }
 
+// Fits a video inside width x height without ever stretching or upscaling it.
+// ffmpeg applies the rotation before the filters, so iw/ih are already the
+// displayed size and no previous ffprobe is needed.
+const getVideoFitFilters = (width: number, height: number) => {
+
+	const ratio = `min(1,min(${width}/(iw*sar),${height}/ih))`;
+
+	return [
+		{ filter: "scale", options: { w: `max(2,trunc(iw*sar*${ratio}/2)*2)`, h: `max(2,trunc(ih*${ratio}/2)*2)` } },
+		{ filter: "setsar", options: "1" },
+	];
+
+}
+
 const initVideoConversionEngine = (file: FileData) => {
 
-    const ffmpegEngine = ffmpeg(file.conversionInputPath)
-        .outputOption(["-loop 0"]) //Always loop. If is an image it will not apply.
-        .setSize(file.newFileDimensions)
-        .output(file.conversionOutputPath)
-        .toFormat(file.filename.split(".").pop() || "");
+	const ffmpegEngine = ffmpeg(file.conversionInputPath)
+		.outputOption(["-loop 0"]); //Always loop. If is an image it will not apply.
+
+	// Avatars and banners keep their fixed size, the rest of the videos keep their aspect ratio.
+	const boxWidth = Number(getConfig(file.tenant, ["media", "transform", "media", "video", "width"]));
+	const boxHeight = Number(getConfig(file.tenant, ["media", "transform", "media", "video", "height"]));
+	const fitVideo = file.originalmime.startsWith("video") && file.media_type != "avatar" && file.media_type != "banner" && boxWidth > 0 && boxHeight > 0;
+
+	if (fitVideo) {
+		ffmpegEngine.videoFilters(getVideoFitFilters(boxWidth, boxHeight));
+	} else {
+		ffmpegEngine.setSize(file.newFileDimensions);
+	}
+
+	ffmpegEngine
+		.output(file.conversionOutputPath)
+		.toFormat(file.filename.split(".").pop() || "");
 
     if (file.filename.split(".").pop() == "webp" && file.originalmime != "image/gif") {
         ffmpegEngine.frames(1); //Fix IOS issue when uploading some portrait images.
@@ -168,10 +214,10 @@ const initVideoConversionEngine = (file: FileData) => {
     return ffmpegEngine;
 }
 
-async function initImageConversionEngine(file: FileData) {
+async function initImageConversionEngine(file: FileData): Promise<boolean> {
 	
 	try {
-		await sharp(file.conversionInputPath, {"animated": true} )
+		await sharp(file.conversionInputPath, {"animated": true, limitInputPixels: getConfig(null, ["media", "maxInputPixels"])} )
 		.rotate()
 		.resize({
 			width: parseInt(file.newFileDimensions.split("x")[0]), 
@@ -182,9 +228,11 @@ async function initImageConversionEngine(file: FileData) {
 		.webp({ quality: 80, loop: 0 }) 
 		.toFile(file.conversionOutputPath);
 
+		return true;
   
 	} catch (error) {
 		logger.error(`initImageConversionEngine - Error converting image: ${file.filename}`, error);
+		return false;
 	}
 
 }
@@ -206,12 +254,35 @@ const getUploadType = (req : Request): string  => {
 
 }
 
-const getFileMimeType = async (req: Request, file :Express.Multer.File): Promise<string> => {
+const isBinarySTL = (buf: Buffer): boolean => {
+	if (!buf || buf.length < 84) return false;
+	// strict frame: header(80) + uint32 triCount(4) + triangles * 50 bytes.
+	// The looser `(buf.length - 84) % 50 == 0` fallback false-matched any
+	// random binary of the right size (JPEGs, etc).
+	const triCount = buf.readUInt32LE(80);
+	return 84 + (triCount * 50) === buf.length;
+}
+
+const isAsciiSTL = (buf: Buffer): boolean => {
+  if (!buf || buf.length < 15) return false;
+  const head = buf.subarray(0, Math.min(buf.length, 2048)).toString('utf8');
+  return head.startsWith('solid') && head.includes('facet normal');
+}
+
+const getFileMimeType = async (file : Express.Multer.File): Promise<string> => {
 
 	const fileType: {mime: string, ext: string} = await fileTypeFromBuffer(file.buffer) || {mime: "", ext: ""};
+	// Remember whether file-type actually identified the bytes, so the STL
+	// fallback below doesn't override a real detection (a JPEG saying it's an STL).
+	const sniffed = fileType.mime;
+
+	// Image, video and audio always carry a signature file-type knows (SVG is text, so
+	// it's left out). If the bytes don't match one, the client is lying about the type
+	// (encrypted blobs sent as video/mp4).
+	if (sniffed == "" && /^(image\/(?!svg)|video\/|audio\/)/.test(file.mimetype || "")) return "";
 
 	// Try to get mime type from file object.
-	if (fileType.mime == "") fileType.mime = file.mimetype 
+	if (fileType.mime == "") fileType.mime = file.mimetype
 
 	// Normalize the mime type for application/x- types
 	if (fileType.mime.startsWith("application/x-")) {
@@ -229,8 +300,14 @@ const getFileMimeType = async (req: Request, file :Express.Multer.File): Promise
 		fileType.ext = 'hbs';
 	}
 
+	// STL is not in file-type's table; apply heuristic only when file-type
+	// returned nothing, so a real JPEG/PNG/etc never gets relabelled as STL.
+	if (sniffed == "" && (isBinarySTL(file.buffer) || isAsciiSTL(file.buffer))) {
+		fileType.mime = 'model/stl';
+		fileType.ext = 'stl';
+	}
+
 	if(!(await getAllowedMimeTypes()).includes(fileType.mime)){
-		logger.info(`getFileMimeType - Filetype not allowed: ${file.mimetype} | ${getClientInfo(req).ip}`);
 		return "";
 	}
 	
@@ -291,55 +368,66 @@ const standardMediaConversion = (filedata : FileData , file:Express.Multer.File)
 }
 
 const getMediaDimensions = async (file: string, fileData: { originalmime: string }): Promise<{ width: number; height: number }> => {
-	
-    if (file === "" || fileData === undefined) {
+
+	if (file === "" || fileData === undefined) {
 		logger.error(`getMediaDimensions - Error processing file: file or fileData is empty`);
-        return { width: 640, height: 480 };
-    }
-
-    if (!fileData.originalmime.startsWith("image") && !fileData.originalmime.startsWith("video")) return { width: 0, height: 0 };
-
-	try {
-		if (fileData.originalmime.startsWith("image")) {
-
-			const { info } = await sharp(file)
-				.rotate()
-				.toBuffer({ resolveWithObject: true });
-			
-			logger.debug(`getMediaDimensions - Image info: ${info.width}x${info.height}`);
-		
-			return { width: info.width, height: info.height };
-
-		} else {
-			ffmpeg.ffprobe(file, (err, metadata) => {
-				if (err) {
-					logger.debug(`getMediaDimensions - Error getting media dimensions of file: ${file}, using defaults (640 x 480)`);
-					return { width: 640, height: 480 };
-				} else {
-					const videoStream = metadata.streams.find(stream => stream.codec_type === 'video');
-					if (videoStream) {
-
-						let width = videoStream?.width || 640;
-						let height = videoStream?.height || 480;
-						const rotation = videoStream?.rotation || "0";
-				
-						if (rotation === "-90" || rotation === "90") [width, height] = [height, width];
-					
-						return { width, height };
-
-					} else {
-						logger.debug(`getMediaDimensions - Could not get media dimensions of file: ${file}, using defaults (640 x 480)`);
-						return { width: 640, height: 480 };
-					}
-				}
-			});
-		}
-	} catch (error) {
-		logger.error(`getMediaDimensions - Error processing file: ${error}`);
 		return { width: 640, height: 480 };
 	}
 
-	return { width: 640, height: 480 };
+	if (!fileData.originalmime.startsWith("image") && !fileData.originalmime.startsWith("video")) return { width: 0, height: 0 };
+
+	return new Promise<{ width: number; height: number }>((resolve) => {
+		(async () => {
+			try {
+				if (fileData.originalmime.startsWith("image")) {
+
+					const { info } = await sharp(file, { limitInputPixels: getConfig(null, ["media", "maxInputPixels"]) })
+						.rotate()
+						.toBuffer({ resolveWithObject: true });
+
+					logger.debug(`getMediaDimensions - Image info: ${info.width}x${info.height}`);
+					resolve({ width: info.width, height: info.height });
+					return;
+				}
+
+				ffmpeg.ffprobe(file, (err, metadata) => {
+					if (err) {
+						logger.warn(`getMediaDimensions - Error getting media dimensions of file: ${file}: ${err}`);
+						resolve({ width: 0, height: 0 });
+						return;
+					}
+
+					const videoStream = metadata.streams.find(stream => stream.codec_type === 'video');
+					if (!videoStream) {
+						logger.warn(`getMediaDimensions - Could not get media dimensions of file: ${file}, no video stream`);
+						resolve({ width: 0, height: 0 });
+						return;
+					}
+
+					let width = videoStream.width || 0;
+					let height = videoStream.height || 0;
+
+					// Rotation metadata may live on the stream itself, on `tags.rotate`,
+					// or on the displaymatrix side_data depending on muxer/encoder.
+					const rot = String(
+						(videoStream as any).rotation ??
+						videoStream.tags?.rotate ??
+						(videoStream.side_data_list?.[0] as any)?.rotation ??
+						0
+					);
+					if (rot === "90" || rot === "-90" || rot === "270" || rot === "-270") {
+						[width, height] = [height, width];
+					}
+
+					logger.debug(`getMediaDimensions - Video info: ${width}x${height} rotation=${rot}`);
+					resolve({ width, height });
+				});
+			} catch (error) {
+				logger.error(`getMediaDimensions - Error processing file: ${error}`);
+				resolve({ width: 640, height: 480 });
+			}
+		})();
+	});
 };
 
 const setMediaDimensions = async (file:string, options:FileData):Promise<string> => {
@@ -423,67 +511,52 @@ const getFileSize = (path:string, options:FileData) :number => {
 
 }
 
-const getNotFoundFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
-
-	const notFoundPath = await getResource(domain, "media-file-not-found.webp");
-
-	if (notFoundPath == null) {
-		logger.error(`getNotFoundFileBanner - Error getting not found file banner, path is null`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-
-	try {
-		const buffer = await fs.promises.readFile(notFoundPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: 'video/mp4' };
-		} else {
-			return { buffer, type: 'image/webp' };
-		}
-	} catch (err) {
-		logger.error(`getNotFoundFileBanner - Error reading file: ${notFoundPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: 'image/webp' };
-	}
-};
-
-const readRangeHeader = (range : string | undefined, totalLength : number ): VideoHeaderRange => {
-
-	if (range == null || range.length == 0 || range == undefined)
-		return { Start: 0, End: totalLength - 1};
-
-	const array = range.split(/bytes=([0-9]*)-([0-9]*)/);
-	const start = parseInt(array[1]);
-	const end = parseInt(array[2]);
-	const result = {
-		Start: isNaN(start) ? 0 : start,
-		End: isNaN(end) ? (totalLength - 1) : end
-	};
-
-	if (!isNaN(start) && isNaN(end)) {
-		result.Start = start;
-		result.End = totalLength - 1;
-	}
-
-	if (isNaN(start) && !isNaN(end)) {
-		result.Start = totalLength - end;
-		result.End = totalLength - 1;
-	}
-
-	return result;
-}
 
 const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 	try{
+		// Without the bytes there is nothing to publish: a row marked success with no
+		// file behind it shows up in moderation and answers "not found".
+		const servedPath = filedata.no_transform == true ? filedata.conversionInputPath : filedata.conversionOutputPath;
+		if (!fs.existsSync(servedPath)) {
+			logger.error(`finalizeFileProcessing - Processed file is missing, upload failed: ${servedPath}`);
+			await dbUpdate('mediafiles', {'status': 'error'}, ['id'], [filedata.fileid]);
+			return false;
+		}
 		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'visibility':'1'},['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'active':'1'},['id'], [filedata.fileid]);
-		await dbUpdate('mediafiles', {'hash': filedata.no_transform == true ? filedata.originalhash : await generatefileHashfromfile(filedata.conversionOutputPath)}, ['id'], [filedata.fileid]);
+		// Mirror final values on filedata so awaiting callers (BUD-05 sync) read them.
+		const finalHash = filedata.no_transform == true ? filedata.originalhash : await generatefileHashfromfile(filedata.conversionOutputPath);
+		filedata.hash = finalHash;
+		await dbUpdate('mediafiles', {'hash': finalHash}, ['id'], [filedata.fileid]);
 		await dbUpdate('mediafiles',{'status':'success'},['id'], [filedata.fileid]);
-		const filesize = getFileSize(filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath ,filedata)
-		await dbUpdate('mediafiles', {'filesize':filesize},['id'], [filedata.fileid]);
+		const finalSize = getFileSize(filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath, filedata);
+		filedata.filesize = finalSize;
+		await dbUpdate('mediafiles', {'filesize': finalSize}, ['id'], [filedata.fileid]);
+		// The size that counts is the one of the file we serve, not the one we asked for.
+		if (filedata.no_transform == false && filedata.originalmime.startsWith("video")) {
+			const realDimensions = await getMediaDimensions(filedata.conversionOutputPath, filedata);
+			if (realDimensions.width != 0 && realDimensions.height != 0) {
+				filedata.width = realDimensions.width;
+				filedata.height = realDimensions.height;
+				filedata.newFileDimensions = realDimensions.width + "x" + realDimensions.height;
+			} else {
+				logger.warn(`finalizeFileProcessing - Could not read the dimensions of the converted file: ${filedata.filename}`);
+			}
+		}
 		await dbUpdate('mediafiles',{'dimensions':filedata.newFileDimensions},['id'], [filedata.fileid]);
-		if (filedata.no_transform == false) await dbUpdate('mediafiles',{'mimetype': await getMimeType(filedata.originalmime,true)},['id'], [filedata.fileid]);
-		await saveFile(filedata, filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath );
+		// Mime of the served bytes (converted_mime when transformed). Read by descriptors.
+		filedata.mimetype = filedata.no_transform == true
+			? filedata.originalmime
+			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
+		if (filedata.no_transform == false) await dbUpdate('mediafiles',{'mimetype': filedata.mimetype},['id'], [filedata.fileid]);
+		if (!await saveFile(filedata, servedPath)) {
+			logger.error(`finalizeFileProcessing - Could not store the file, upload failed: ${filedata.filename}`);
+			await dbUpdate('mediafiles', {'active': '0', 'status': 'error'}, ['id'], [filedata.fileid]);
+			if (filedata.no_transform == false) await deleteLocalFile(filedata.conversionOutputPath);
+			await deleteLocalFile(filedata.conversionInputPath);
+			return false;
+		}
 
 		if (filedata.no_transform == false) { await deleteLocalFile(filedata.conversionOutputPath);}
 		await deleteLocalFile(filedata.conversionInputPath);
@@ -678,12 +751,10 @@ export {processFile,
 		GetFileTags,
 		getMediaDimensions, 
 		standardMediaConversion, 
-		getNotFoundFileBanner, 
-		readRangeHeader, 
 		prepareLegacMediaEvent,
 		getExtension,
 		getMimeType,
 		getAllowedMimeTypes,
 		extractVideoFrames, 
 		getFileUrl,
-		getMediaUrl};
+		getMediaUrl};

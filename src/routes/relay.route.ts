@@ -1,16 +1,18 @@
-import { Application} from "express";
-import { getRelayStatus, handleWebSocketMessage } from "../controllers/relay.js";
-import { WebSocketServer, RawData } from "ws";
+import express, { Application} from "express";
+import { getRelayStatus, handleWebSocketMessage, sendAuthChallenge } from "../controllers/relay.js";
+import { closeNegSessions } from "../controllers/nip77.js";
+import WebSocket, { WebSocketServer, RawData } from "ws";
 import { IncomingMessage } from "http";
 import { logger } from "../lib/logger.js";
-import { removeAllSubscriptions } from "../lib/relay/core.js";
+import { removeAllSubscriptions, subscriptions } from "../lib/relay/core.js";
 import { Server } from "http";
 import { limiter } from "../lib/security/core.js";
 import { NIP11Data } from "../controllers/nostr.js";
 import { ExtendedWebSocket } from "../interfaces/relay.js";
-import { loadRelayPage } from "../controllers/frontend.js";
+import { loadRelayPage, getRelayNotesAPI, getRelayStatsAPI } from "../controllers/frontend.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig } from "../lib/config/core.js";
+import { handleNIP86 } from "../controllers/nip86.js";
 
 export let wss: WebSocketServer;
 
@@ -43,7 +45,16 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
 
   httpServer.on("upgrade", async (req, socket, head) => {
 
-    const ipInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security", "relay", "maxMessageMinute"]));
+    // A rejection here used to leave the socket open with nobody answering it.
+    let ipInfo;
+    try {
+      ipInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security", "relay", "maxMessageMinute"]));
+    } catch (error) {
+      logger.error(`relay upgrade - Error checking IP: ${error}`);
+      socket.write("HTTP/1.1 503 Service Unavailable\r\n\r\n");
+      socket.destroy();
+      return;
+    }
     (req as any)._ipInfo = ipInfo;
     if (ipInfo.banned) {
       socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
@@ -76,6 +87,11 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
       return;
     }
 
+    // NIP-42: a relay that announces auth_required sends the challenge right away.
+    if (getConfig(socket.reqInfo.domain, ["relay", "limitation", "auth_required"]) === true) {
+      sendAuthChallenge(socket).catch(error => logger.debug(`relay connection - Could not send the AUTH challenge: ${error}`));
+    }
+
     socket.on("message", async (data: RawData) => {
       try {
         await handleWebSocketMessage(socket, data, req);
@@ -87,10 +103,12 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
     socket.on("close", (code, reason) => {
       logger.debug(`Socket closed | Code: ${code} | Reason: ${reason.toString()}`);
       removeAllSubscriptions(socket, 1000);
+      closeNegSessions(socket);
     });
   
-    socket.on("error", (code: number, reason: Error) => {
-      logger.warn("Socket error | Code:", code, "| Reason:", reason);
+    socket.on("error", (err: Error) => {
+      const code = (err as { code?: string }).code || "unknown";
+      logger.warn(`Socket error | Code: ${code} | Reason: ${err.message}`);
       removeAllSubscriptions(socket, 1011);
     });
 
@@ -115,8 +133,23 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
   });
 
 
+  // NIP-86 relay management API, on the relay URL (relay.<host>/ is proxied to /api/v2/relay/).
+  // The content type is checked by hand: type-is doesn't match application/nostr+json+rpc.
+  app.post([`/api/v2/relay`, `/relay`], limiter(), (req, res, next) => {
+    if (!(req.headers["content-type"] || "").startsWith("application/nostr+json+rpc")) {
+      return res.status(415).send({ error: "use Content-Type: application/nostr+json+rpc" });
+    }
+    next();
+  }, express.text({ type: () => true, limit: "64kb" }), handleNIP86);
+
   // Get Relay status
   app.get("/api/v2/relay/status", limiter(), (req, res) => getRelayStatus(req, res, wss));
+
+  // Public notes feed
+  app.get("/api/v2/relay/notes", limiter(60), getRelayNotesAPI);
+
+  // Live KPIs for the relay hero (polled every ~15s by the frontend)
+  app.get("/api/v2/relay/stats", limiter(60), getRelayStatsAPI);
 
   // Close dead connections
   setInterval(() => {
@@ -129,6 +162,10 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
         extendedWs.ping();
       }
     });
+    // Safety net: subscriptions of sockets that are already gone
+    for (const socket of subscriptions.keys()) {
+      if (socket.readyState === WebSocket.CLOSED) subscriptions.delete(socket);
+    }
   }, 60 * 1000); // 1 minute
 
 };

@@ -1,20 +1,34 @@
-import fs from "fs";
-
 import { ResultMessagev2 } from "../../interfaces/server.js";
 import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
-import { getResource } from "../frontend.js";
-import { generateVideoFromImage } from "../utils.js";
 import { initRedis } from "../redis/client.js";
+import { logAuditEvent } from "../audit/core.js";
+import { deleteFile } from "../storage/core.js";
+import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
+import { getPurgeDomains } from "./cfpurge.js";
+import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
 
-const manageEntity = async (originId: number, originTable: string, action: "ban" | "unban", reason?: string): Promise<ResultMessagev2> => {
+// Ban keys are a cache of the `banned` table, not the source of truth.
+// Without TTL they grow forever in Redis — give them a finite lifetime so
+// expired or rotated entries can't pile up. The periodic reload from DB
+// re-populates them when needed.
+const BAN_KEY_TTL = 7 * 24 * 60 * 60; // 7 days
+
+// purgeLater: filenames of banned files the caller purges itself (purgeServedFiles), in
+// one pass for a whole batch (one SCAN per file made a 200 file ban stall every request).
+const manageEntity = async (originId: number, originTable: string, action: "ban" | "unban", reason?: string, actor?: string, source?: string, category?: string, purgeLater?: string[]): Promise<ResultMessagev2> => {
 
     if (!isModuleEnabled("security", ""))  return { status: "error", message: "Security module is not enabled" };
 
-    if (originId == 0 || originId == null || originTable == "" || originTable == null || (action === "ban" && (!reason || reason === ""))) {
+    // A ban needs a category, which is the closed set the admin dialog offers.
+    // Before the category column that requirement fell on `reason`, and free text
+    // produced 32 spellings for five real categories. `reason` is now an optional
+    // comment, so callers that only send one still work.
+    if (originId == 0 || originId == null || originTable == "" || originTable == null ||
+        (action === "ban" && (!category || category === "") && (!reason || reason === ""))) {
         return { status: "error", message: "Invalid parameters" };
     }
 
@@ -23,12 +37,13 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
 
     switch (originTable) {
         case "registered":
+        case "pubkeys":
             whereFields.push("hex");
             keyField = "hex";
             break;
     
         case "mediafiles":
-            whereFields.push("original_hash");
+            whereFields.push("original_hash", "id", "filename");
             keyField = "original_hash";
             break;
     
@@ -47,7 +62,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             if (!result || result.length === 0) {
                 return { status: "error", message: "Record not found" };
             }
-            return manageEntity(result[0].originid, result[0].origintable, action, reason);
+            return manageEntity(result[0].originid, result[0].origintable, action, reason, actor, source, category);
         }
         default: {
             return { status: "error", message: "Invalid table name" };
@@ -55,13 +70,18 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
     }
 
     const result = await dbMultiSelect(whereFields, originTable, "id = ?", [originId], true) as any;
-    if (originTable == "registered" && result.hex == getConfig(null, ["server", "pubkey"])) {
+    // result is a row list: the old `result.hex` never matched, so this guard never fired.
+    if ((originTable == "registered" || originTable == "pubkeys") && result.length > 0 && result[0].hex == getConfig(null, ["server", "pubkey"])) {
         return { status: "error", message: `You can't ${action} the server pubkey` };
     }
 
     if (result.length == 0) {
         return { status: "error", message: "Record not found" };
     }
+
+    // Files from before hashing (2023) have no original_hash: `original_hash = NULL`
+    // matches nothing, so they are banned by their own row.
+    if (originTable == "mediafiles" && !result[0].original_hash) keyField = "id";
 
     // Find all records with the same keyField value
     const resultRecords = await dbMultiSelect(["id"], originTable, `${keyField} = ?`, [result[0][keyField]], false);
@@ -73,14 +93,16 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             if (action === "ban") {
                 if (resultBanTable.length > 0 && resultBanTable[0].active == 1) { continue; }
                 if (resultBanTable.length > 0 && resultBanTable[0].active == 0) {
-                    const updateResult = await dbUpdate("banned", {"active": "1"}, ["originid", "origintable"], [record.id, originTable]);
+                    // Re-banning an old row: the category and comment of this
+                    // decision replace the ones from the previous ban.
+                    const updateResult = await dbUpdate("banned", {"active": "1", "category": category || "", "reason": reason || ""}, ["originid", "origintable"], [record.id, originTable]);
                     if (!updateResult) {
                         return { status: "error", message: "Error setting active ban to record" };
                     }
                     continue;
                 }
 
-                const insertResult = await dbInsert("banned", ["originid", "origintable", "createddate", "reason"], [record.id, originTable, Math.floor(Date.now() / 1000), reason]);
+                const insertResult = await dbInsert("banned", ["originid", "origintable", "createddate", "category", "reason"], [record.id, originTable, Math.floor(Date.now() / 1000), category || "", reason || ""]);
                 if (insertResult == 0) {
                     return { status: "error", message: "Error inserting record ban" };
                 }
@@ -96,27 +118,50 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
 
         const redisKeyPrimary = `banned:${originTable}:${originId}`;
         if (action === "ban") {
-            await redisCore.set(redisKeyPrimary, JSON.stringify("1"));
+            await redisCore.set(redisKeyPrimary, JSON.stringify("1"), { EX: BAN_KEY_TTL });
 
             switch (originTable) {
-                case "registered": {
-                    const redisKeyHex = `banned:${originTable}:${result[0].hex}`;
-                    await redisCore.set(redisKeyHex, JSON.stringify("1"));
+                case "registered":
+                case "pubkeys": {
+                    // Unregistered pubkeys share the registered key: every pubkey check reads it.
+                    const redisKeyHex = `banned:registered:${result[0].hex}`;
+                    await redisCore.set(redisKeyHex, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    // Their files stop being served too (areRowsBanned looks at the uploader),
+                    // so they leave the CDN. Not the Redis scan: one per file of a big uploader
+                    // would stall, and the second purge pass comes after the serve flag expires.
+                    if (getPurgeDomains().length > 0) {
+                        const ownFiles = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "pubkey = ? AND active = '1'", [result[0].hex], false);
+                        await purgeServedFiles(ownFiles, { localCache: false, priority: 1 });
+                    }
                     break;
                 }
                 case "mediafiles": {
-                    const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
-                    await redisCore.set(redisKeyHash, JSON.stringify("1"));
+                    if (result[0].original_hash) {
+                        const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
+                        await redisCore.set(redisKeyHash, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    }
+
+                    // getMediabyURL caches a per-file "servable" flag under `<filename>-<pubkey>`
+                    // (plus host-prefixed variants), and a cache hit short-circuits this very ban
+                    // check. Drop those keys or the file keeps being served until they expire.
+                    const bannedFiles = result[0].original_hash
+                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        : [{ filename: result[0].filename }];
+                    const bannedNames = bannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
+                    if (purgeLater) purgeLater.push(...bannedNames);
+                    else await purgeServedFiles(bannedNames, { priority: 1, csam: category == "CSAM" });
                     break;
                 }
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
-                    await redisCore.set(redisKeyIp, JSON.stringify("1"));
+                    await redisCore.set(redisKeyIp, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    // Blocked at the edge too when enabled; queued, so a Cloudflare failure can't stop the ban.
+                    cloudflareBanIp(result[0].ip);
                     break;
                 }
                 case "events": {
                     const redisKeyEvent = `banned:${originTable}:${result[0].event_id}`;
-                    await redisCore.set(redisKeyEvent, JSON.stringify("1"));
+                    await redisCore.set(redisKeyEvent, JSON.stringify("1"), { EX: BAN_KEY_TTL });
                     break;
                 }
             }
@@ -124,19 +169,28 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             await redisCore.del(redisKeyPrimary);
 
             switch (originTable) {
-                case "registered": {
-                    const redisKeyHex = `banned:${originTable}:${result[0].hex}`;
+                case "registered":
+                case "pubkeys": {
+                    const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.del(redisKeyHex);
                     break;
                 }
                 case "mediafiles": {
-                    const redisKeyHash = `banned:${originTable}:${result[0].original_hash}`;
-                    await redisCore.del(redisKeyHash);
+                    if (result[0].original_hash) await redisCore.del(`banned:${originTable}:${result[0].original_hash}`);
+
+                    // Same cache as in the ban branch: clear it so the file is servable again at once.
+                    const unbannedFiles = result[0].original_hash
+                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        : [{ filename: result[0].filename }];
+                    const unbannedNames = unbannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
+                    if (purgeLater) purgeLater.push(...unbannedNames);
+                    else await redisCore.delByFilenames(unbannedNames);
                     break;
                 }
                 case "ips": {
                     const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
                     await redisCore.del(redisKeyIp);
+                    cloudflareUnbanIp(result[0].ip);
                     break;
                 }
                 case "events": {
@@ -146,6 +200,25 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 }
             }
         }
+
+        // Every ban and unban is audited, ips included. Only content bans are
+        // notified: the infraction autoban in ips.ts would flood the channel.
+        const notifiableBan = originTable == "mediafiles" || originTable == "registered" || originTable == "pubkeys" || originTable == "events";
+        await logAuditEvent({
+            eventtype: action === "ban" ? "banned" : "unbanned",
+            origintable: originTable,
+            originid: originId,
+            actor: actor,
+            source: source,
+            pubkey: originTable == "registered" || originTable == "pubkeys" ? result[0].hex || "" : "",
+            filehash: originTable == "mediafiles" ? result[0].original_hash || "" : "",
+            previous_value: action === "ban" ? "not banned" : "banned",
+            new_value: action === "ban" ? "banned" : "not banned",
+            action: `${resultRecords.length} row(s) ${action}ned in ${originTable}`,
+            reason: reason || "",
+            details: {keyfield: keyField, keyvalue: result[0][keyField], rows: resultRecords.length, category: category || ""},
+            notify: action === "ban" && notifiableBan,
+        });
 
         return { status: "success", message: `Records with ${keyField} : ${result[0][keyField]} from table ${originTable} ${action}ned successfully` };
     }
@@ -158,30 +231,149 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
  * @param originId - The ID of the entity to ban.
  * @param originTable - The table where the entity is stored.
  * @param reason - The reason for banning the entity.
+ * @param actor - Who ordered the ban: pubkey in hex, or "system". Ends up in the audit log.
+ * @param source - Where it came from: admin | user | system | report. Defaults to "system".
  * @returns Promise resolving to a `ResultMessagev2` object.
  * @async
  * @example
  * ```typescript
- * const banResult = await banEntity(1, "registered", "Spamming the network");
+ * const banResult = await banEntity(1, "registered", "Spamming the network", adminPubkey, "admin");
  * ```
  **/
-const banEntity = async (originId: number, originTable: string, reason: string): Promise<ResultMessagev2> => {
-    return manageEntity(originId, originTable, "ban", reason);
+const banEntity = async (originId: number, originTable: string, reason: string, actor?: string, source?: string, category?: string, purgeLater?: string[]): Promise<ResultMessagev2> => {
+    return manageEntity(originId, originTable, "ban", reason, actor, source, category, purgeLater);
 };
 
 /**
  * Unbans an entity.
  * @param originId - The ID of the entity to unban.
  * @param originTable - The table where the entity is stored.
+ * @param actor - Who ordered the unban: pubkey in hex, or "system". Ends up in the audit log.
+ * @param source - Where it came from: admin | user | system. Defaults to "system".
  * @returns Promise resolving to a `ResultMessagev2` object.
  * @async
  * @example
  * ```typescript
- * const unbanResult = await unbanEntity(1, "registered");
+ * const unbanResult = await unbanEntity(1, "registered", adminPubkey, "admin");
  * ```
  **/
-const unbanEntity = async (originId: number, originTable: string): Promise<ResultMessagev2> => {
-    return manageEntity(originId, originTable, "unban");
+const unbanEntity = async (originId: number, originTable: string, actor?: string, source?: string, purgeLater?: string[]): Promise<ResultMessagev2> => {
+    return manageEntity(originId, originTable, "unban", undefined, actor, source, undefined, purgeLater);
+};
+
+/**
+ * Deletes the stored objects of a banned media file, keeping every database row.
+ *
+ * Bans are resolved by `original_hash` and cover every row that shares it, so
+ * deletion follows the same boundary: one hash, every filename it produced,
+ * processed variants included. Leaving those behind would keep bytes on disk
+ * under an active ban.
+ *
+ * The rows stay: `mediafiles`, `banned` and the audit trail are the record that
+ * the file existed and what was done with it. Only the bytes go.
+ *
+ * @param originId - Id of any `mediafiles` row of the hash.
+ * @param actor - Who ordered it: pubkey in hex, or "system".
+ * @param source - admin | user | system | report. Defaults to "admin".
+ * @param reason - Free text stored in the audit row.
+ * @returns `{status, message, deleted, failed}` with the object counts.
+ */
+const deleteBannedObjects = async (originId: number, actor?: string, source?: string, reason?: string): Promise<{status: "success" | "error", message: string, deleted: number, failed: number}> => {
+
+	if (!isModuleEnabled("security", "")) return { status: "error", message: "Security module is not enabled", deleted: 0, failed: 0 };
+
+	if (originId == 0 || originId == null) {
+		return { status: "error", message: "Invalid parameters", deleted: 0, failed: 0 };
+	}
+
+	const originRecord = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [originId], true);
+	if (originRecord.length == 0 || !originRecord[0].original_hash) {
+		return { status: "error", message: "Record not found", deleted: 0, failed: 0 };
+	}
+	const originalHash = originRecord[0].original_hash;
+
+	// Same query the ban path uses to purge the cache: one hash, every row, every
+	// filename. Deleting only the selected row's file leaves processed variants.
+	const hashRecords = await dbMultiSelect(["id", "filename"], "mediafiles", "original_hash = ?", [originalHash], false);
+	if (hashRecords.length == 0) {
+		return { status: "error", message: "No records found for that hash", deleted: 0, failed: 0 };
+	}
+
+	const seenFilenames: string[] = [];
+	let deleted = 0;
+	let failed = 0;
+
+	for (const record of hashRecords) {
+		if (!record.filename || seenFilenames.includes(record.filename)) continue;
+		seenFilenames.push(record.filename);
+
+		let removed = false;
+		try {
+			removed = await deleteFile(record.filename);
+		} catch (error) {
+			logger.error(`deleteBannedObjects - Cannot delete object: ${record.filename} with error: ${error}`);
+			removed = false;
+		}
+
+		if (removed == false) {
+			// The ban is the protection, deletion is hygiene: a storage failure is
+			// logged and the rest of the hash still gets cleaned.
+			failed++;
+			logger.warn(`deleteBannedObjects - Object not deleted: ${record.filename} | hash: ${originalHash}`);
+			continue;
+		}
+
+		deleted++;
+		await logAuditEvent({
+			eventtype: "deleted",
+			origintable: "mediafiles",
+			originid: record.id,
+			actor: actor,
+			source: source || "admin",
+			filehash: originalHash,
+			previous_value: record.filename,
+			new_value: "deleted from storage",
+			action: "object deleted, database record kept",
+			reason: reason || "",
+			details: {hash: originalHash, filename: record.filename, rows: hashRecords.length},
+		});
+	}
+
+	logger.info(`deleteBannedObjects - hash: ${originalHash} | deleted: ${deleted} | failed: ${failed}`);
+
+	return {
+		status: failed > 0 && deleted == 0 ? "error" : "success",
+		message: `${deleted} object(s) deleted, ${failed} failed`,
+		deleted: deleted,
+		failed: failed,
+	};
+};
+
+// The reload in flight, shared by every caller that finds the cache empty.
+let bannedLoad: Promise<void> | null = null;
+// Whether this process has seen the cache filled once. After that an expired
+// flag is refreshed in the background instead of holding the request.
+let bannedLoadedOnce = false;
+// Last time this process saw banned:cache set: checked at most once a second.
+let bannedCacheSeenAt = 0;
+let bannedRefreshTimer: NodeJS.Timeout | null = null;
+
+/**
+ * Reloads the banned keys unless a reload is running here or in another worker.
+ * @returns Promise resolving when this process's reload (if any) finished.
+ */
+const refreshBanned = async (): Promise<void> => {
+    if (bannedLoad) return bannedLoad;
+    // One worker reloads; the rest keep reading the keys, which live 7 days.
+    if (!await redisCore.setNX("banned:reloadlock", "1", 60)) return;
+    bannedLoad = loadBannedEntities()
+        .then(() => { bannedLoadedOnce = true; })
+        .finally(() => { bannedLoad = null; redisCore.del("banned:reloadlock"); });
+    try {
+        await bannedLoad;
+    } catch (error) {
+        logger.error(`refreshBanned - Cannot load banned entities: ${error}`);
+    }
 };
 
 /**
@@ -201,11 +393,7 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
 
     if (id === "" || table === "") return true;
 
-    // If the cache is empty, we need to fill it with the database status
-    if (await redisCore.get("banned:cache") === null) {
-        await loadBannedEntities();
-        return await isEntityBanned(id, table);
-    }
+    await bannedCacheReady();
 
     const redisKey = `banned:${table}:${id}`;
     const cachedStatus = await redisCore.get(redisKey);
@@ -213,96 +401,110 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
         logger.debug(`isEntityBanned - Content is banned: ${id} | ${table}`);
         return true;
     }
-    
+
     return false;
 };
 
 /**
- * Gets the banned file banner.
- * @param domain - The domain of the resource.
- * @param mimeType - The MIME type of the resource.
- * @returns Promise resolving to a `Buffer` with the banned file banner.
- * @async
-**/
-const getBannedFileBanner = async (domain: string, mimeType: string): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
+ * Checks several entities at once: true when at least one is banned. One Redis
+ * round trip for all of them, where a blob GET made one per key (the hash, each
+ * row's id and hashes, its uploader).
+ * @param entities - Ids and their tables. Entries without an id are skipped.
+ * @returns Promise resolving to `true` if any entity is banned, otherwise `false`.
+ */
+const isAnyEntityBanned = async (entities: { id: string | number | null | undefined, table: string }[]): Promise<boolean> => {
 
-	const bannedPath = await getResource(domain, "media-file-banned.default.webp");
+    if (!isModuleEnabled("security", ""))  return false;
 
-	if (bannedPath == null) {
-		logger.error(`getBannedFileBanner - Error getting banned file banner, path is null`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
+    const keys = [...new Set(entities
+        .filter(entity => entity.id !== null && entity.id !== undefined && String(entity.id) !== "" && entity.table !== "")
+        .map(entity => `banned:${entity.table}:${entity.id}`))];
+    if (keys.length == 0) return false;
 
-	try {
-        const buffer = await fs.promises.readFile(bannedPath);
-		if (mimeType.startsWith('video')) {
-			const videoBuffer = await generateVideoFromImage(buffer);
-			return { buffer: videoBuffer, type: "video/mp4" };
-		} else {
-			return { buffer, type: "image/webp" };
-		}
-	} catch (err) {
-		logger.error(`getBannedFileBanner - Error reading file: ${bannedPath} with error: ${err}`);
-		return { buffer: Buffer.from(""), type: "image/webp" };
-	}
+    await bannedCacheReady();
+
+    return await redisCore.countExisting(keys) > 0;
 };
+
+// Makes sure the banned keys are in Redis before they are read.
+const bannedCacheReady = async (): Promise<void> => {
+
+    // Refreshed ahead of expiry, so requests don't find the flag gone: when they
+    // did, the first one waited for the whole reload (about a second every 200 s,
+    // on every blob GET, upload and relay connect).
+    if (!bannedRefreshTimer) {
+        const period = Math.max(30, (Number(getConfig(null, ["redis", "expireTime"])) || 300) / 2) * 1000;
+        bannedRefreshTimer = setInterval(() => { refreshBanned(); }, period);
+        bannedRefreshTimer.unref();
+    }
+
+    if (Date.now() - bannedCacheSeenAt > 1000) {
+        if (await redisCore.get("banned:cache") === null) {
+            // Cold start: nothing to answer with yet, wait for the load (shared,
+            // one at a time). Later an expired flag is only refreshed behind.
+            if (!bannedLoadedOnce) {
+                if (!bannedLoad) bannedLoad = loadBannedEntities()
+                    .then(() => { bannedLoadedOnce = true; })
+                    .finally(() => { bannedLoad = null; });
+                try {
+                    await bannedLoad;
+                } catch (error) {
+                    logger.error(`isEntityBanned - Cannot load banned entities: ${error}`);
+                }
+            } else {
+                refreshBanned();
+            }
+        } else {
+            bannedLoadedOnce = true;
+            bannedCacheSeenAt = Date.now();
+        }
+    }
+};
+
+
+// Lookup key of each banned table: the field it is checked by and the key namespace.
+const bannedLookups: { table: string, field: string, keyTable: string }[] = [
+    { table: "registered", field: "hex", keyTable: "registered" },
+    // Unregistered pubkeys share the registered key: every pubkey check reads it.
+    { table: "pubkeys", field: "hex", keyTable: "registered" },
+    { table: "mediafiles", field: "original_hash", keyTable: "mediafiles" },
+    { table: "ips", field: "ip", keyTable: "ips" },
+    { table: "events", field: "event_id", keyTable: "events" },
+];
 
 /**
 * Loads the banned entities from the database into Redis.
+* One query per table and pipelined writes: row by row it was ~15k sequential
+* round trips for 5k bans.
 **/
 const loadBannedEntities = async (): Promise<void> => {
 
     if (!isModuleEnabled("security", "")) return;
 
     const bannedEntities = await dbMultiSelect(["originid", "origintable"], "banned", "active = 1", [], false);
+    const keys: string[] = bannedEntities.map(entity => `banned:${entity.origintable}:${entity.originid}`);
 
-    for (const entity of bannedEntities) {
-        const redisKeyPrimary = `banned:${entity.origintable}:${entity.originid}`;
-        await redisCore.set(redisKeyPrimary, JSON.stringify("1"));
+    const unsupported = bannedEntities.filter(entity => !bannedLookups.some(lookup => lookup.table == entity.origintable));
+    if (unsupported.length > 0) logger.warn(`loadBannedEntities - Unsupported table for ${unsupported.length} banned entities: ${[...new Set(unsupported.map(entity => entity.origintable))].join(", ")}`);
 
-        switch (entity.origintable) {
-            case "registered": {
-                const regResult = await dbMultiSelect(["hex"], "registered", "id = ?", [entity.originid], true);
-                if (regResult.length > 0) {
-                    const redisKeyHex = `banned:registered:${regResult[0].hex}`;
-                    await redisCore.set(redisKeyHex, JSON.stringify("1"));
-                }
-                break;
-            }
-            case "mediafiles": {
-                const mediaResult = await dbMultiSelect(["original_hash"], "mediafiles", "id = ?", [entity.originid], true);
-                if (mediaResult.length > 0) {
-                    const redisKeyHash = `banned:mediafiles:${mediaResult[0].original_hash}`;
-                    await redisCore.set(redisKeyHash, JSON.stringify("1"));
-                }
-                break;
-            }
-            case "ips": {
-                const ipResult = await dbMultiSelect(["ip"], "ips", "id = ?", [entity.originid], true);
-                if (ipResult.length > 0) {
-                    const redisKeyIp = `banned:ips:${ipResult[0].ip}`;
-                    await redisCore.set(redisKeyIp, JSON.stringify("1"));
-                }
-                break;
-            }
-            case "events": {
-                const eventResult = await dbMultiSelect(["event_id"], "events", "id = ?", [entity.originid], true);
-                if (eventResult.length > 0) {
-                    const redisKeyEvent = `banned:events:${eventResult[0].event_id}`;
-                    await redisCore.set(redisKeyEvent, JSON.stringify("1"));
-                }
-                break;
-            }
-            default: {
-                logger.warn(`loadBanEntities - Unsupported table for banned entity: ${entity.origintable}`);
-                break;
-            }
-        }
+    for (const lookup of bannedLookups) {
+        // Rows without the field (pre-hash files) are banned by id only: an empty
+        // value would write banned:<table>:null and match any lookup with a null.
+        const rows = await dbMultiSelect([`t.${lookup.field} AS value`], `banned b JOIN ${lookup.table} t ON t.id = b.originid`,
+            `b.active = 1 AND b.origintable = ? AND t.${lookup.field} IS NOT NULL AND t.${lookup.field} <> ''`, [lookup.table], false);
+        for (const row of rows) keys.push(`banned:${lookup.keyTable}:${row.value}`);
+    }
+
+    const written = await redisCore.setMany(keys, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+    if (!written) {
+        logger.error(`loadBannedEntities - Failed to write ${keys.length} banned keys to Redis`);
+        return;
     }
 
     await redisCore.set('banned:cache', '1', { EX: Number(getConfig(null, ['redis','expireTime'])) || 300 } );
+    logger.debug(`loadBannedEntities - Loaded ${keys.length} banned keys from ${bannedEntities.length} bans`);
 
 };
 
 
-export { banEntity, unbanEntity, isEntityBanned, getBannedFileBanner };
+export { banEntity, unbanEntity, isEntityBanned, isAnyEntityBanned, deleteBannedObjects };

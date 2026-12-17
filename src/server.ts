@@ -24,15 +24,69 @@ const startServer = async () => {
 
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");
-    migrateDBLocalpath();
+    migrateDBLocalpath().catch(error => console.error("migrateDBLocalpath - Error:", error));
 
     // Start server
     const { getConfig } = await import("./lib/config/core.js");
-    const server = app.listen(getConfig(null, ["server", "port"]));
+    // Compiled EJS templates are kept in production; elsewhere every render
+    // reads them again, so template edits show without a restart.
+    const cacheViews = getConfig(null, ["environment"]) == "production";
+    app.set("view cache", cacheViews);
+    app.locals.cache = cacheViews;
+    // server.listenHost empty keeps Node's default (every interface). The
+    // installer sets 127.0.0.1 so only the reverse proxy reaches the app.
+    const listenPort = getConfig(null, ["server", "port"]);
+    const listenHost = process.env.SERVER_LISTENHOST || getConfig(null, ["server", "listenHost"]);
+    const server = listenHost ? app.listen(listenPort, listenHost) : app.listen(listenPort);
 
     // Initialise API modules
     const { loadAPIs } = await import("./routes/routes.js");
     await loadAPIs(app, server);
+
+    // Memory and event loop stats in the log (logger.memoryLogSeconds).
+    const { startDiagnostics, registerGauge, startStallWatch, startProbe, startHangWatch } = await import("./lib/diagnostics.js");
+    const { openRequests } = await import("./app.js");
+    registerGauge("http.open", () => openRequests.size);
+    registerGauge("http.oldestMs", () => { let min = Infinity; for (const t of openRequests.values()) if (t < min) min = t; return min === Infinity ? 0 : Date.now() - min; });
+    // The requests already running when the loop stopped: oldest first, path only.
+    startStallWatch((since) => [...openRequests.entries()]
+        .filter(([, start]) => start <= since)
+        .sort((a, b) => a[1] - b[1])
+        .slice(0, 5)
+        .map(([req, start]) => `${(req as any).method} ${String((req as any).originalUrl || "").split("?")[0].slice(0, 80)} (${since - start}ms)`)
+        .join(", "));
+    startHangWatch((olderThan) => {
+        const stuck = [...openRequests.entries()].filter(([, start]) => start <= olderThan).sort((a, b) => a[1] - b[1]);
+        if (stuck.length == 0) return "";
+        const paths = stuck.slice(0, 8).map(([req, start]) => `${(req as any).method} ${String((req as any).originalUrl || "").split("?")[0].slice(0, 80)} (${Math.round((Date.now() - start) / 1000)}s)`);
+        return `${stuck.length} | ${paths.join(", ")}`;
+    });
+    // fs.stat goes through the libuv pool like every file read and sharp job.
+    const { promises: fsProbe } = await import("fs");
+    startProbe("fs", () => fsProbe.stat("."));
+    const { initRedis } = await import("./lib/redis/client.js");
+    const redisProbe = await initRedis(0, false);
+    startProbe("redis", () => redisProbe.get("diagnostics:probe"));
+    const { dbSimpleSelect } = await import("./lib/database/core.js");
+    startProbe("db", () => dbSimpleSelect("mediafiles", "SELECT 1"));
+    startDiagnostics();
+
+    // Banned IPs to the Cloudflare list (security.cloudflare). In the background:
+    // it waits on the Cloudflare API and must not hold the startup.
+    const { syncCloudflareList } = await import("./lib/security/cloudflare.js");
+    syncCloudflareList();
+    // Cache purge: shared readiness, lease and the queue left by the previous run.
+    const { startCloudflarePurge } = await import("./lib/security/cfpurge.js");
+    startCloudflarePurge();
+
+    // Audit notification sweeper. After the database is up, so the first pass
+    // can requeue whatever the previous run left pending.
+    const { initAudit } = await import("./lib/audit/core.js");
+    await initAudit();
+
+    // Release records the previous run left mid-moderation
+    const { cleanStuckModeration } = await import("./lib/moderation/core.js");
+    await cleanStuckModeration();
 
     // Initialise plugins
     const { initPlugins } = await import("./lib/plugins/core.js");
@@ -46,6 +100,15 @@ const startServer = async () => {
     // Show server startup message
     const { serverBanner } = await import("./lib/utils.js");
     console.log(serverBanner());
+
+    // Loud warning when running outside production: NIP-98 / BUD-11 relax
+    // their host/created_at/t-tag checks in development mode, so leaving the
+    // environment misset on a public server effectively neutralises auth.
+    const env = getConfig(null, ["environment"]);
+    if (env !== "production") {
+        const { logger } = await import("./lib/logger.js");
+        logger.warn(`*** ENVIRONMENT="${env}" — AUTH IS RELAXED. Set "environment":"production" in config before exposing this server. ***`);
+    }
 
 }
 

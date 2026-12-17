@@ -1,5 +1,110 @@
 # Changelog
 
+## 0.7.1
+
+### Before you upgrade
+
+- If you ran 0.7.0 on a public server, change the secrets in `config/local.json` after upgrading (database password, session secret, API tokens): a path traversal could expose that file. It also holds the server's nsec; changing it gives the server a new Nostr identity.
+- The frontend has a build step: `npm run build` does everything. After a plain `git pull` run it again, the server will not start without `dist/client`.
+- `/calculateamount` is gone. `GET /api/v2/register/available` returns availability and price in one call.
+- Uploads take one file per request; extra files get a 400.
+- Banned or missing files no longer return a stand-in image: they answer 403 or 451 when banned, 404 when missing.
+
+### Frontend
+
+- Home page redesigned. It was a title and a button; now it has live totals, a search box, a three-step quickstart with a username claim, the addresses to connect to, and the latest files, users and notes. Each block only shows if its module is on, and the intro text can be set per domain.
+- Global search across users, media and notes, from the navbar or with Ctrl+K / Ctrl+F / `/`.
+- Relay page redesigned: note feed, live stats and texts the operator can edit per domain.
+- Gallery rewritten for 100k+ items: uniform grid, virtual scroll, blurhash placeholders and cursor pagination.
+- Thumbnails (`?w=200|400|800`) for the home page and the gallery, instead of loading the originals.
+- New Tools page (`/tools`): key converter, keypair generator, event verifier and blob hash, all in the browser. `/converter` redirects to it.
+- Popups to view images, videos, audio, PDF, STL files and Nostr notes, and a file-details panel shared by gallery, profile and admin.
+- Documentation rewritten: every endpoint, supported NIPs / BUDs and links to the wiki.
+- Tools, Terms, Privacy and Legal run on a new layout with no third-party requests.
+- Register form: availability and price show as you type, and the invite code field also appears on servers with a single domain.
+- Login returns to the page you came from, and refuses an nsec typed by mistake before it leaves the browser.
+- SEO: `robots.txt`, structured data, alt texts and the site's own name in link previews.
+- Smaller header, cacheable theme and no flash when loading in dark mode. Alerts can be closed by hand.
+
+### Admin and moderation
+
+- New moderation gallery: filters by status, type, uploader and date, sort by oldest or largest, bulk actions, undo, and video autoplay with selectable speed.
+- Triage modal: keyboard navigation through every file (↑/↓) and instant checked / visibility toggles (Space / V).
+- Ban categories. Banning a file as CSAM or service abuse also bans its uploader's pubkeys and IPs and holds their other files for review.
+- A file flagged by the classifier holds the uploader's other uploads of that day for review. Approving it releases them; marking it NSFW or banning it keeps them held.
+- Blob reports (BUD-09) with their own review queue; a report signed by an admin takes the blob out until it is reviewed.
+- NSFW is now its own flag and keeps a file out of every public listing.
+- Audit log with the history of every file, and signed webhook notifications for the serious events.
+- Banned files: see which are still on storage, delete them one by one or in bulk, record when they were reported to the authorities, and filter by type, category or origin.
+- Guest uploads through Tor wait for a manual review, and the strictness of the local classifier can be set.
+- Dashboard: hidden cards and tables stop asking the server for data, faster counters, a relay events card and charts by week, month or year.
+- Settings: Save only writes the open tab and warns about unsaved changes; a domain's first override no longer lands in the global config.
+- Settings that nothing used are gone.
+- New experimental updates engine that tells you about new versions.
+
+### Media and Blossom
+
+- Faster media: blobs are served without going back to the database, and the IP checks take two Redis round trips instead of eight.
+- Blossom reviewed against the current specs: BUD-11 auth with anti-replay, status codes and `X-Reason` on every error, CORS, OPTIONS per endpoint, HEAD equal to GET.
+- New in Blossom: PUT /media, uploads and mirrors by hash in the path (BUD-13), NIP-94 tags in descriptors (BUD-08), and cursor and limit on /list (BUD-12).
+- PUT /upload stores the file untouched. PUT /media descriptors use the hash of the converted file; links with the old upload hash still work.
+- A blob that already exists is not stored twice and still lands in the uploader's list. Guests can delete what they uploaded.
+- Mirroring validates every source, caps the download size and checks each redirect against private addresses. A domain that leads to a home network is refused, no longer banned.
+- Range requests for every file type, and STL uploads work again.
+- Uploads whose bytes aren't the image, video or audio they claim are rejected.
+- Converted videos keep their aspect ratio, and failed processing reaches the client as a 422.
+- A rejected Lightning preimage answers 400, and a valid one now unlocks paid files on GET (BUD-07).
+- NIP-96 uploads accept the payload hash in hex or base64, or no payload tag, to work with more clients.
+- A refused or unpaid upload no longer uses up its signed event, and rejections say what to fix: id, signature, clock, kind or tag.
+- Fixed the authentication event tags in the built-in uploader.
+- The cdn host answers Blossom requests like the main domain.
+
+### Relay
+
+- New: management API (NIP-86), members and invite codes (NIP-43), negentropy sync (NIP-77), exact COUNT with HyperLogLog (NIP-45), reports (NIP-56), and an end-of-results hint (NIP-67).
+- The relay also advertises NIP-65 (relay lists).
+- DMs and gift wraps are only served to the people in the conversation, after AUTH.
+- Only recent events stay in memory (`relay.memoryDays`, default 90); older ones are read from the database.
+- Much less memory, a faster start, and chunk rebuilds that no longer stall the server.
+- Deletions (NIP-09) and vanish requests (NIP-62) apply everywhere and block re-publication; older replaceable events no longer overwrite newer ones.
+- `restricted_writes` lets only members publish, and `min_pow_difficulty` is really checked.
+- NIP-04 DMs are capped per author and day (`relay.dmMaxPerDay`, default 1000).
+- Tag values over 512 characters (zap receipts) are kept whole.
+- Message limit per IP reworked: bursts of 100, every refused message gets its answer, CLOSE always works and floods are disconnected. New installs allow 600 messages per minute; existing ones keep the value in Settings (it was 150).
+- Closing or replacing a subscription while it is being answered no longer leaves the old one open.
+- Events the relay already has are answered before checking the signature, and with OK true as NIP-01 says.
+- Configurable public URL (`relay.url`), and `wss://cdn.<host>` works too.
+
+### Security
+
+- Fixed a path traversal in /static/resources and another in the settings upload, and a script injection through profile fields.
+- Settings no longer send saved secrets to the browser; private keys and tokens are no longer logged or handed to plugins.
+- NIP-98 and Blossom authentication hardened, with anti-replay.
+- Client IP headers are only trusted from loopback, private networks or Cloudflare. Banned IPs are refused before the upload body is read.
+- Softer automatic bans, so people sharing an address (VPN, mobile) are no longer banned for normal use.
+- Fixed the periodic IP cleanup job, which now deletes in chunks on busy servers.
+- Cloudflare: one button creates the WAF rules for every domain, banned IPs can be blocked at the edge (`security.cloudflare`), and blobs are purged when they are banned, deleted or disabled. The API token needs Zone > Cache Purge > Purge and Zone > Zone > Read.
+- With the purge working, Cloudflare keeps blobs for 30 days instead of one hour.
+- Static files are only served under /static, and the size of decoded images is capped (`media.maxInputPixels`).
+
+### Registration, messages and payments
+
+- Improved register flow: the key is checked before sending a code, which prevents DM spam.
+- Login codes, passwords and invoices go over NIP-17 when the recipient can read them, NIP-04 otherwise.
+- Wallet Connect invoices wait longer and retry once.
+
+### Installer, Docker and operation
+
+- Installer rewritten: few questions, a non-interactive mode, its own system user, and the app listening only on `127.0.0.1` (`server.listenHost`). Existing installs are kept as they are; the readme says how to bring them over.
+- Updater rewritten: it checks that the update can be applied before stopping the server, keeps the previous commit and can back up the database (`--backup-db`).
+- Docker: smaller image for amd64 and arm64 that runs as `node`, with a healthcheck.
+- Redis keeps every change on disk (appendonly) in the installer and Docker. Other installs can turn it on with `redis-cli CONFIG SET appendonly yes` and `CONFIG REWRITE`.
+- The relay no longer wipes every Redis database when it recycles its workers.
+- Big tables get their indexes in the background instead of blocking the start.
+- Configurable log rotation, memory statistics, and event loop stalls logged with the requests that were running.
+- Less log noise from requests to unknown hosts.
+- Updated dependencies, and removed unused code and packages.
+
 ## 0.7.0
 
 - The Nostr relay.

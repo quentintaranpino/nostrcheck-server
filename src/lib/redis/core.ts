@@ -45,7 +45,7 @@ class RedisService {
     try {
       await this.client.connect();
     } catch (err) {
-      console.log(err)
+      console.error("Redis - Could not connect:", err);
       return false;
     }
     await this.flushInstanceKeys();
@@ -53,13 +53,60 @@ class RedisService {
     return true;
   }
 
-  public async flushAll(): Promise<boolean> {
+  public async delByPattern(pattern: string): Promise<number> {
     try {
-      await this.client.sendCommand(["flushall"]);
-      return true;
+      let cursor = 0;
+      let deleted = 0;
+      const matchPattern = `${this.instancePrefix}:${pattern}`;
+
+      do {
+        const result = await this.client.scan(cursor, { MATCH: matchPattern, COUNT: 100 });
+        cursor = result.cursor;
+
+        if (result.keys.length > 0) {
+          await this.client.del(result.keys);
+          deleted += result.keys.length;
+        }
+      } while (cursor !== 0);
+
+      return deleted;
+
     } catch (error) {
-      return false;
+      return 0;
     }
+  }
+
+  /**
+   * Drops every key that names one of these files, in a single SCAN pass.
+   * delByPattern costs one full scan per file; this is for many files at once
+   * (a whole uploader's media). Keys are matched on the substring, so the
+   * host-prefixed and `-undefined` variants of the serve cache go too.
+   */
+  public async delByFilenames(filenames: string[]): Promise<number> {
+    const names = filenames.filter(name => !!name);
+    if (names.length == 0) return 0;
+    try {
+      let cursor = 0;
+      let deleted = 0;
+      do {
+        const result = await this.client.scan(cursor, { MATCH: `${this.instancePrefix}:*`, COUNT: 1000 });
+        cursor = result.cursor;
+        const doomed = result.keys.filter(key => names.some(name => key.includes(name)));
+        if (doomed.length > 0) {
+          await this.client.del(doomed);
+          deleted += doomed.length;
+        }
+      } while (cursor !== 0);
+      return deleted;
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  // Only this instance's keys in this database. FLUSHALL took every database
+  // with it: rate windows, anti-replay markers, login codes, the DM counter.
+  public async flushAll(): Promise<boolean> {
+    return await this.flushInstanceKeys();
   }
 
   public async get(key: string): Promise<string | null> {
@@ -84,6 +131,30 @@ class RedisService {
     try {
       await this.client.set(this.withPrefix(key), value, options);
       return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Many keys, same value and TTL, in one round trip per chunk (a reload of
+  // thousands of keys one SET at a time is thousands of round trips).
+  public async setMany(keys: string[], value: string, options: { EX?: number } = {}): Promise<boolean> {
+    try {
+      for (let i = 0; i < keys.length; i += 1000) {
+        const multi = this.client.multi();
+        for (const key of keys.slice(i, i + 1000)) multi.set(this.withPrefix(key), value, options);
+        await multi.exec();
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async setNX(key: string, value: string, expireSeconds: number): Promise<boolean> {
+    try {
+      const result = await this.client.set(this.withPrefix(key), value, { EX: expireSeconds, NX: true });
+      return result === "OK";
     } catch (error) {
       return false;
     }
@@ -117,13 +188,30 @@ class RedisService {
 
   public async hashSet(key: string, fields: Record<string, string | number>, timeWindow: number = 0): Promise<boolean> {
     try {
-      await this.client.hSet(this.withPrefix(key), fields);
       if (timeWindow > 0) {
-        await this.client.expire(this.withPrefix(key), timeWindow);
+        // Sent in the same tick, both travel in one round trip.
+        await Promise.all([
+          this.client.hSet(this.withPrefix(key), fields),
+          this.client.expire(this.withPrefix(key), timeWindow),
+        ]);
+      } else {
+        await this.client.hSet(this.withPrefix(key), fields);
       }
       return true;
     } catch (error) {
       return false;
+    }
+  }
+
+  // Counter that lives expireSeconds from its first increment.
+  public async incrementWithExpire(key: string, expireSeconds: number): Promise<number | null> {
+    try {
+      const prefixedKey = this.withPrefix(key);
+      const count = await this.client.incr(prefixedKey);
+      if (count == 1) await this.client.expire(prefixedKey, expireSeconds);
+      return count;
+    } catch (error) {
+      return null;
     }
   }
 
@@ -173,6 +261,41 @@ class RedisService {
     }
   }
 
+  // slidingWindowIncrement plus the read of a hash and of the window's oldest
+  // entry, in one round trip: what the IP gate needs on every request.
+  // A failed command counts as 0, as in slidingWindowIncrement.
+  public async slidingWindowIncrementWithHash(key: string, now: number, windowMs: number, expireSeconds: number, hashKey: string): Promise<{ count: number, oldest: number, hash: Record<string, string> }> {
+    try {
+      const prefixedKey = this.withPrefix(key);
+
+      // Commands sent in the same tick go out together and keep their order. No
+      // MULTI: nothing here needs to be atomic, and it costs two commands more
+      // and a transaction object per request.
+      const [, , count, , first, hash] = await Promise.all([
+        this.client.zRemRangeByScore(prefixedKey, 0, now - windowMs),
+        this.client.zAdd(prefixedKey, { score: now, value: now.toString() }),
+        this.client.zCard(prefixedKey),
+        this.client.expire(prefixedKey, expireSeconds),
+        this.client.zRange(prefixedKey, 0, 0),
+        this.client.hGetAll(this.withPrefix(hashKey)),
+      ]);
+
+      return { count: typeof count === "number" ? count : 0, oldest: first.length > 0 ? Number(first[0]) : 0, hash: hash || {} };
+    } catch (error) {
+      return { count: 0, oldest: 0, hash: {} };
+    }
+  }
+
+  // How many of these keys exist, in one round trip.
+  public async countExisting(keys: string[]): Promise<number> {
+    if (keys.length == 0) return 0;
+    try {
+      return await this.client.exists(keys.map(key => this.withPrefix(key)));
+    } catch (error) {
+      return 0;
+    }
+  }
+
   public async slidingWindowOldest(key: string): Promise<number> {
     try {
       const prefixedKey = this.withPrefix(key);
@@ -180,6 +303,103 @@ class RedisService {
       return res.length > 0 ? Number(res[0]) : 0;
     } catch (error) {
       return 0;
+    }
+  }
+
+  // Keys outside the instance namespace, which init() flushes on every start: for
+  // what must outlive a restart (the Cloudflare purge queue).
+  private durableKey(key: string): string {
+    return `durable:${this.instancePrefix}:${key}`;
+  }
+
+  // onlyNew keeps the score of a member already there (ZADD NX).
+  public async durableZAdd(key: string, members: { score: number, value: string }[], onlyNew: boolean = false): Promise<boolean> {
+    if (members.length == 0) return true;
+    try {
+      for (let i = 0; i < members.length; i += 1000) {
+        const chunk = members.slice(i, i + 1000);
+        if (onlyNew) await this.client.zAdd(this.durableKey(key), chunk, { NX: true });
+        else await this.client.zAdd(this.durableKey(key), chunk);
+      }
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // Members with a score up to maxScore, lowest first.
+  public async durableZDue(key: string, maxScore: number, count: number): Promise<string[]> {
+    try {
+      return await this.client.zRangeByScore(this.durableKey(key), "-inf", maxScore, { LIMIT: { offset: 0, count } });
+    } catch (error) {
+      return [];
+    }
+  }
+
+  public async durableZRem(key: string, members: string[]): Promise<boolean> {
+    if (members.length == 0) return true;
+    try {
+      for (let i = 0; i < members.length; i += 1000) await this.client.zRem(this.durableKey(key), members.slice(i, i + 1000));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async durableZCard(key: string): Promise<number> {
+    try {
+      return await this.client.zCard(this.durableKey(key));
+    } catch (error) {
+      return 0;
+    }
+  }
+
+  public async durableHashGetAll(key: string): Promise<Record<string, string>> {
+    try {
+      return await this.client.hGetAll(this.durableKey(key));
+    } catch (error) {
+      return {};
+    }
+  }
+
+  public async durableHashGet(key: string, fields: string[]): Promise<(string | null)[]> {
+    if (fields.length == 0) return [];
+    try {
+      return (await this.client.hmGet(this.durableKey(key), fields)).map(value => value ?? null);
+    } catch (error) {
+      return fields.map(() => null);
+    }
+  }
+
+  public async durableHashSet(key: string, fields: Record<string, string>): Promise<boolean> {
+    if (Object.keys(fields).length == 0) return true;
+    try {
+      await this.client.hSet(this.durableKey(key), fields);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async durableHashDel(key: string, fields: string[]): Promise<boolean> {
+    if (fields.length == 0) return true;
+    try {
+      for (let i = 0; i < fields.length; i += 1000) await this.client.hDel(this.durableKey(key), fields.slice(i, i + 1000));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  // A lease only one process holds: taken when free, renewed by its owner, lost when it lapses.
+  public async durableLease(key: string, owner: string, ttlSeconds: number): Promise<boolean> {
+    try {
+      const script = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('PEXPIRE', KEYS[1], ARGV[2]) end " +
+        "if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then return 1 end return 0";
+      const result = await this.client.eval(script, { keys: [this.durableKey(key)], arguments: [owner, String(ttlSeconds * 1000)] });
+      return Number(result) == 1;
+    } catch (error) {
+      return false;
     }
   }
 

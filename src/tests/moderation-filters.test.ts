@@ -1,0 +1,62 @@
+import { describe, test, expect, vi } from "vitest";
+
+// Unit tests: no running server, Redis or database needed.
+vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ get: vi.fn(async () => null), set: vi.fn(async () => true) })) }));
+vi.mock("../lib/database/core.js", () => ({ dbMultiSelect: vi.fn(async () => []), dbSelect: vi.fn(async () => []), dbSimpleSelect: vi.fn(async () => []) }));
+
+import { mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
+import { mediaModerationFilters } from "../interfaces/admin.js";
+
+const banned = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1')";
+const base = { mimetype: "", pubkey: "", since: "", until: "" };
+
+const where = (query: Record<string, unknown>, extra: Partial<mediaModerationFilters> = {}) => {
+	const facets = parseMediaModerationFacets(query);
+	if (facets === null) throw new Error("invalid facets");
+	return mediaModerationWhere({ ...facets, ...base, ...extra });
+};
+
+describe("Moderation gallery filters", () => {
+
+	test("legacy buckets keep their exact SQL", () => {
+		expect(where({}).clause).toBe(`mediafiles.active = 1 AND mediafiles.checked <> 1 AND NOT ${banned}`);
+		expect(where({ status: "pending" }).clause).toBe(`mediafiles.active = 1 AND mediafiles.checked <> 1 AND NOT ${banned}`);
+		expect(where({ status: "checked" }).clause).toBe("mediafiles.checked = 1");
+		expect(where({ status: "safe" }).clause).toBe("mediafiles.checked = 1 AND mediafiles.nsfw <> 1");
+		expect(where({ status: "nsfw" }).clause).toBe("mediafiles.nsfw = 1");
+		expect(where({ status: "active" }).clause).toBe("mediafiles.active = 1");
+		expect(where({ status: "inactive" }).clause).toBe("mediafiles.active <> 1");
+		expect(where({ status: "banned" }).clause).toBe(banned);
+		expect(where({ status: "all" }).clause).toBe("1=1");
+		// Unknown buckets are the pending queue, as before.
+		expect(where({ status: "constructor" }).clause).toBe(where({}).clause);
+	});
+
+	test("facets combine with AND and win over status", () => {
+		const { clause, params } = where({ status: "banned", active: "0", nsfw: "0", banned: "0" });
+		expect(clause).toBe(`mediafiles.active <> 1 AND mediafiles.nsfw <> 1 AND NOT ${banned}`);
+		expect(params).toEqual([]);
+		expect(where({ active: "", checked: "any", nsfw: "", banned: "" }).clause).toBe("1=1");
+	});
+
+	test("malformed facet values are rejected, never passed through", () => {
+		expect(parseMediaModerationFacets({ active: "2" })).toBeNull();
+		expect(parseMediaModerationFacets({ checked: "1 OR 1=1" })).toBeNull();
+		expect(parseMediaModerationFacets({ nsfw: ["1", "0"] })).toBeNull();
+	});
+
+	test("ban category only narrows banned files", () => {
+		const onBanned = where({ banned: "1" }, { category: "CSAM" });
+		expect(onBanned.clause).toContain("banned.category = ?");
+		expect(onBanned.params).toEqual(["CSAM"]);
+		const notBanned = where({ banned: "0" }, { category: "CSAM" });
+		expect(notBanned.clause).not.toContain("banned.category");
+		expect(notBanned.params).toEqual([]);
+	});
+
+	test("tag tells facet sets apart", () => {
+		expect(mediaModerationFacetTag({ active: "1", checked: "0", nsfw: "", banned: "0" })).toBe("a1c0n*b0");
+		expect(mediaModerationFacetTag({ active: "", checked: "", nsfw: "", banned: "" })).toBe("a*c*n*b*");
+	});
+});

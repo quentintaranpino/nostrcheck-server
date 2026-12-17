@@ -7,6 +7,8 @@ import { logger } from "../logger.js";
 import { dbMultiSelect, dbUpdate } from "../database/core.js";
 import { getFileUrl } from "../media.js";
 import { getConfig } from "../config/core.js";
+import { logAuditEvent } from "../audit/core.js";
+import { getSuspectHold, isFlaggingVerdict, spreadContagion, HELD_REASON } from "./contagion.js";
 
 // Create the fastq queue for moderation tasks
 const moderationQueue: queueAsPromised<ModerationJob> = fastq.promise(moderationWorker, 1);
@@ -19,7 +21,14 @@ const moderationQueue: queueAsPromised<ModerationJob> = fastq.promise(moderation
 async function moderationWorker(task: ModerationJob): Promise<ModerationCategory> {
   let result: ModerationCategory = emptyModerationCategory;
 
-    const taskData = await dbMultiSelect(["id", task.originTable == "mediafiles" ? "filename" : "content"], task.originTable, "id = ?", [task.originId], true);
+  try {
+    const isMedia = task.originTable == "mediafiles";
+    const taskData = await dbMultiSelect(isMedia ? ["id", "filename", "pubkey", "ip_address", "date", "held"] : ["id", "content"], task.originTable, "id = ?", [task.originId], true);
+
+    if (!taskData || taskData.length === 0) {
+        logger.warn(`moderateFile - Record not found | ${task.originTable}#${task.originId}`);
+        return result;
+    }
 
     if (getConfig(task.tenant, ["media", "mediainspector", "type"]) === "local") {
         const filePath: string = await getFilePath(taskData[0].filename);
@@ -33,14 +42,59 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
         );
     }
 
-  logger.info(`moderateFile - File moderation result: ${result.description} for file ${taskData[0].filename}`);
+    logger.info(`moderateFile - File moderation result: ${result.description} for file ${taskData[0].filename}`);
 
-  // Update the final status in the database:
-  // If result.code === '0', set status to '1' (approved); otherwise, set to '0' (rejected).
-  const updateChecked: boolean = await dbUpdate(task.originTable, { checked: result.code === "0" ? "1" : "0" }, ["id"], [task.originId]);
-  if (!updateChecked) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
+    // Update the final status in the database:
+    // If result.code === '0', set status to '1' (approved); otherwise, set to '0' (rejected).
+    let checkedValue = result.code === "0" ? "1" : "0";
 
-  return result;
+    // A SAFE verdict doesn't publish two kinds of upload, they wait for a person:
+    // guest uploads through Tor (held at upload) and uploaders with files flagged
+    // in the last 24 h.
+    const hold = !isMedia || checkedValue != "1" ? { by: "", from: 0 }
+                 : taskData[0].held == "1" ? { by: "tor guest", from: 0 }
+                 : await getSuspectHold(taskData[0].pubkey, taskData[0].ip_address);
+    const heldBy = hold.by;
+    if (heldBy != "") {
+        checkedValue = "0";
+        logger.info(`moderateFile - SAFE verdict held for review (${heldBy}) | ${task.originTable}#${task.originId}`);
+    }
+
+    const updateChecked: boolean = await dbUpdate(task.originTable, { checked: checkedValue }, ["id"], [task.originId]);
+    if (!updateChecked) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
+
+    // The verdict of a machine on somebody's file. Auditing it is what makes an
+    // automatic rejection arguable later: which engine, what it answered, and
+    // what it did to the record. "2" is the in-progress value moderateFile wrote
+    // before enqueueing this task.
+    if (updateChecked) {
+        await logAuditEvent({
+            eventtype: "classified",
+            origintable: task.originTable,
+            originid: task.originId,
+            actor: "classifier",
+            source: "classifier",
+            tenant: task.tenant,
+            previous_value: "2",
+            new_value: checkedValue,
+            action: checkedValue === "1" ? "record approved" : heldBy != "" ? `record left unchecked, ${heldBy == "tor guest" ? "Tor guest upload" : HELD_REASON}` : "record left unchecked",
+            reason: result.description || "",
+            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
+        });
+    }
+
+    // A flagged file sends the uploader's other recent SAFE files back to pending.
+    if (updateChecked && isMedia && isFlaggingVerdict(result.code)) {
+        await spreadContagion(taskData[0], result.description || "Unknown", task.tenant);
+    }
+
+    return result;
+  } catch (error) {
+    // Never let the worker reject — fastq with concurrency=1 would stall the
+    // entire moderation queue on the first thrown error in production.
+    logger.error(`moderateFile - Worker exception on ${task.originTable}#${task.originId}: ${error}`);
+    return result;
+  }
 }
 
 /**
@@ -56,6 +110,16 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
 const moderateFile = async (originTable: string, originId: string, tenant: string): Promise<boolean> => {
 
     if (getConfig(tenant, ["media", "mediainspector", "enabled"]) === false) return false;
+
+    // A hidden file has nothing to approve, and the remote engine would grade the
+    // not-found banner as SAFE and write checked = 1 over a reported blob.
+    if (originTable == "mediafiles") {
+        const fileData = await dbMultiSelect(["active"], originTable, "id = ?", [originId], true);
+        if (fileData.length > 0 && fileData[0].active != 1) {
+            logger.info(`moderateFile - Skipped, record is not active | ${originTable}#${originId}`);
+            return false;
+        }
+    }
 
     // Update the record status to "2" to indicate moderation is in progress
     const updateModerating: boolean = await dbUpdate(originTable, { checked: "2" }, ["id"], [originId]);
@@ -82,4 +146,29 @@ const getModerationQueueLength = (): number => {
     return moderationQueue.length();
 }
 
-export { moderateFile, getModerationQueueLength };
+/**
+ * Returns records left at checked = 2 to pending.
+ * The queue lives in memory, so a restart strands whatever was in it.
+ *
+ * @returns A Promise resolving to the number of records released.
+ */
+const cleanStuckModeration = async (): Promise<number> => {
+
+    const stuck = await dbMultiSelect(["id"], "mediafiles", "checked = 2", [], false);
+    if (stuck.length == 0) return 0;
+
+    let released = 0;
+    for (const record of stuck) {
+        const update = await dbUpdate("mediafiles", { checked: "0" }, ["id"], [record.id]);
+        if (!update) {
+            logger.error(`cleanStuckModeration - Failed to release record | ${record.id}`);
+            continue;
+        }
+        released++;
+    }
+
+    logger.info(`cleanStuckModeration - Released ${released} record(s) stuck in moderation`);
+    return released;
+}
+
+export { moderateFile, getModerationQueueLength, cleanStuckModeration };

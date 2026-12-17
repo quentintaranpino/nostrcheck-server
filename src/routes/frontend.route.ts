@@ -1,20 +1,22 @@
 import { Application } from "express";
 import express from "express";
 
-import { 	loadDashboardPage, 
-			loadSettingsPage, 
-			loadMdPage, 
-			loadDocsPage, 
-			loadLoginPage, 
-			loadHomePage, 
+import { 	loadDashboardPage,
+			loadSettingsPage,
+			loadMdPage,
+			loadDocsPage,
+			loadLoginPage,
+			loadHomePage,
 			loadProfilePage,
 			loadGalleryPage,
 			loadRegisterPage,
 			loadDirectoryPage,
-			loadConverterPage,
+			loadToolsPage,
 			loadResource,
 			loadTheme,
 			loadSitemap,
+			loadRobots,
+			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
 import { logger } from "../lib/logger.js";
@@ -23,6 +25,8 @@ import { limiter } from "../lib/security/core.js";
 import { getSiteManifest, isAutoLoginEnabled } from "../lib/frontend.js";
 import { getClientInfo } from "../lib/security/ips.js";
 import { faviconPaths } from "../interfaces/media.js";
+import { NIP11Data } from "../controllers/nostr.js";
+import { isModuleEnabled } from "../lib/config/core.js";
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
 
@@ -36,12 +40,21 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Current v2 routes (index)
 	app.get([`/api/${version}`, `/`], async (req, res) => {
+		// The relay also answers WebSockets on the root of the main host, so clients and relay
+		// testers ask for its NIP-11 here too. Vary keeps caches from mixing the two answers.
+		res.setHeader("Vary", "Accept");
+		if (req.path == "/" && (req.headers.accept || "").includes("application/nostr+json") && isModuleEnabled("relay", req.hostname)) {
+			return NIP11Data(req, res);
+		}
 		if(req.originalUrl.slice(-1) !== '/') {
 			return res.redirect(301, req.originalUrl + '/');
 		}
 		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
 		loadHomePage(req, res, version);
 	});
+
+	// Sends a signed-out visitor to the login page, which brings them back here after.
+	const loginThenBack = (req: express.Request): string => `/login?next=${encodeURIComponent(req.originalUrl)}`;
 
 	// Login page
 	app.get([`/api/${version}/login`, `/login`], limiter(10), async (req, res) => {
@@ -107,16 +120,21 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		loadDirectoryPage(req,res,version);
 	});
 
-	// Converter
-	app.get([`/api/${version}/converter`, `/converter`], limiter(), async (req, res) => {
+	// Tools
+	app.get([`/api/${version}/tools`, `/tools`], limiter(), async (req, res) => {
 		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-		loadConverterPage(req,res,version);
+		loadToolsPage(req,res,version);
+	});
+
+	// The converter grew into a set of tools; keep the old address working.
+	app.get([`/api/${version}/converter`, `/converter`], limiter(), (_req, res) => {
+		res.redirect(301, "/tools");
 	});
 
 	// Dashboard
 	app.get([`/api/${version}/dashboard`, `/dashboard`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
@@ -128,7 +146,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	// Settings
 	app.get([`/api/${version}/settings`, `/settings`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
-			res.redirect("/api/" +  version + "/login");
+			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
@@ -150,6 +168,9 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Dynamic themes
 	app.get("/static/css/theme.css", limiter(), loadTheme);
+
+	// Unified search (users + media + events)
+	app.get(`/api/${version}/search`, limiter(), unifiedSearch);
 
 
 	// Logout
@@ -179,5 +200,8 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Sitemap
 	app.get("/sitemap.xml", loadSitemap);
+
+	// robots.txt
+	app.get("/robots.txt", loadRobots);
 
 };

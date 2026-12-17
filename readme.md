@@ -3,7 +3,7 @@
 ![License](https://img.shields.io/github/license/quentintaranpino/nostrcheck-server)
 
 <p align="center">
-<img src= "https://github.com/quentintaranpino/nostrcheck-api-ts/assets/125748180/b4a7a4c3-938f-4f60-af81-3af4e5178ec4">
+<img src= "https://github.com/quentintaranpino/nostrcheck-server/assets/125748180/b4a7a4c3-938f-4f60-af81-3af4e5178ec4">
 </p>
 
 ## Powered by
@@ -50,30 +50,74 @@ The server is highly customizable and can be deployed in any environment, allowi
 
 ## Installation
 
-The installation can be done in two ways, standalone where the system resources will be used natively and via docker where the software will be encapsulated in an isolated image. 
+There are two ways to run the server: standalone, directly on a Debian or Ubuntu machine, or with Docker. Use Docker if you are not sure which one to choose.
 
-The standalone installation allows you to configure more parameters, such as the database name, the public key of the server or other aspects. On the other hand, the docker installation is simpler and more secure, so use docker if you are not sure which one to choose.
-
-In either case, all parameters can be modified using the settings page in the server administration panel.
+In either case, all parameters can be changed later from the settings page of the administration panel.
 
 ### Installation (standalone)
 
-To make a standalone installation you can use the following script. You can find the code [here](https://github.com/quentintaranpino/nostrcheck-api-ts/blob/main/scripts/install.sh)
+For Debian 12/13 and Ubuntu 22.04/24.04. Run it as root or as a user with sudo. You can read the script [here](https://github.com/quentintaranpino/nostrcheck-server/blob/main/scripts/install.sh).
 
+```bash
+curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh && bash install.sh
 ```
-curl https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/refs/heads/main/scripts/install.sh --output install.sh && chmod +x install.sh && ./install.sh
+
+It asks for the hostname and sets up Node.js, MariaDB, Redis, nginx (for `example.com`, `cdn.example.com` and `relay.example.com`), the local moderation engine, a systemd service called `nostrcheck` and, if you want, Let's Encrypt certificates. Point the three DNS names to the machine first if you want the certificates.
+
+For an unattended install pass everything as flags (`bash install.sh --help` lists them all):
+
+```bash
+bash install.sh -y --host example.com --email you@example.com
 ```
+
+The server never runs as root. Run as a normal user, the installer puts it in `./nostrcheck-server` and the service runs as that user. Run as root, it creates a system user `nostrcheck` and installs into `/opt/nostrcheck-server`. The app listens on `127.0.0.1` only (`server.listenHost` in `config/local.json`) and nginx is the only way in.
+
+If the server sits behind Cloudflare, add `--cloudflare`: nginx then takes the visitor's address from `CF-Connecting-IP`, for connections that come from Cloudflare's ranges only. Without it nginx drops that header, since anyone can send it, and every visitor would show up with a Cloudflare address.
+
+Running the installer again is safe: it finds the existing install wherever it is and keeps its `config/local.json`, its database, the systemd unit and an nginx site that already has TLS. `--rewrite-nginx` and `--rewrite-unit` replace those two with the current templates and keep a copy of the old ones. An install made as root by an older installer keeps running as root from where it is. To hand it to an unprivileged user:
+
+```bash
+sudo systemctl stop nostrcheck
+sudo useradd --system --user-group --home-dir /var/lib/nostrcheck --create-home --shell /usr/sbin/nologin nostrcheck
+sudo mv /root/nostrcheck-server /opt/nostrcheck-server
+sudo rm -rf /opt/nostrcheck-server/.venv    # tied to the old path and user, the installer rebuilds it
+sudo chown -R nostrcheck: /opt/nostrcheck-server
+sudo /opt/nostrcheck-server/scripts/install.sh --rewrite-unit
+```
+
+Media kept outside the install directory has to be given to `nostrcheck` too. In an older `config/local.json`, set `server.listenHost` to `"127.0.0.1"` and restart, unless something other than the local nginx talks to port 3000.
+
+The install log is `/var/log/nostrcheck-install.log`.
+
+To update a standalone install:
+
+```bash
+sudo /opt/nostrcheck-server/scripts/update.sh    # or ./scripts/update.sh in your own checkout
+```
+
+It pulls the latest code, rebuilds and restarts the service. Configuration, database and media are not touched, and nothing is stopped until it knows the update can be applied. The previous commit is kept as `refs/nostrcheck/pre-update-<date>` and the command to go back to it is printed if anything fails. `--backup-db` dumps the database to `backups/` first. The log is `/var/log/nostrcheck-update.log`.
+
+> Installs from before 0.7.1 have an updater that no longer works. Bring the new one in by hand once, as the owner of the checkout:
+>
+> ```bash
+> cd nostrcheck-server && git checkout -- package.json package-lock.json && git pull --ff-only && ./scripts/update.sh -y --force
+> ```
 
 ### Installation (docker)
 
-To install and run the server using docker you can use the following script.
-
 ```bash
-git clone https://github.com/quentintaranpino/nostrcheck-server.git && cd nostrcheck-server && sudo docker-compose up -d
-
+git clone https://github.com/quentintaranpino/nostrcheck-server.git && cd nostrcheck-server && sudo docker compose up -d
 ```
 
-[Video demonstration](https://github.com/quentintaranpino/nostrcheck-api-ts/assets/125748180/dff0933a-0325-4c0b-bad5-5e2702337ea0)
+The app is published on `127.0.0.1:3000` only: put a reverse proxy with TLS in front of it (`compose.yml` says how to open the port instead). The container runs as the unprivileged user `node` (uid 1000); `compose.yml` hands `files/`, `config/` and `logs/` over to it on start, also when they were created by an older, root-running image. With plain `docker run`, do that yourself: `sudo chown -R 1000:1000 files config logs`.
+
+To update a docker install:
+
+```bash
+git pull && sudo docker compose pull && sudo docker compose up -d
+```
+
+[Video demonstration](https://github.com/quentintaranpino/nostrcheck-server/assets/125748180/dff0933a-0325-4c0b-bad5-5e2702337ea0)
 
 ## Documentation
 
@@ -99,36 +143,64 @@ See multi-tenancy [here](https://github.com/quentintaranpino/nostrcheck-server/w
 
 - [x] NIP01 - Basic protocol flow description
 - [x] NIP02 - Follow List
-- [x] NIP03 - OpenTimestamps Attestations for Events
-- [x] NIP04 - Encrypted Direct Message
+- [x] NIP04 - Encrypted Direct Message (deprecated, NIP17 preferred)
 - [x] NIP05 - Mapping Nostr keys to DNS-based internet identifiers
 - [x] NIP07 - window.nostr capability for web browsers
 - [x] NIP09 - Event Deletion Request
 - [x] NIP11 - Relay Information Document
 - [x] NIP13 - Proof of Work
 - [x] NIP14 - Subject tag in Text events
+- [x] NIP17 - Private Direct Messages (relay side: served only to their recipients)
 - [x] NIP19 - bech32-encoded entities
 - [x] NIP40 - Expiration Timestamp
 - [x] NIP42 - Authentication of clients to relays
+- [x] NIP43 - Relay Access Metadata and Requests
+- [x] NIP44 - Versioned Encryption
 - [x] NIP45 - Event Counts
 - [x] NIP47 - Nostr Wallet Connect (NWC)
-- [x] NIP48 - Proxy Tags
+- [x] NIP48 - Bridged Events
 - [x] NIP50 - Search Capability
+- [x] NIP56 - Reporting
+- [x] NIP59 - Gift Wrap
 - [x] NIP62 - Request to Vanish
+- [x] NIP65 - Relay List Metadata
+- [x] NIP67 - EOSE Completeness Hint
 - [x] NIP70 - Protected Events
+- [x] NIP73 - External Content IDs
+- [x] NIP77 - Negentropy Syncing
 - [x] NIP78 - Arbitrary custom app data
+- [x] NIP86 - Relay Management API
 - [x] NIP94 - File Metadata
-- [x] NIP96 - HTTP File Storage Integration
+- [x] NIP96 - HTTP File Storage Integration (deprecated, Blossom preferred)
 - [x] NIP98 - HTTP Auth
+- [x] NIPB7 - Blossom
 
 ## Supported Blossom BUD's
 
 - [x] BUD01 - Server requirements and blob retrieval
-- [x] BUD02 - Blob upload and management
-- [x] BUD03 - User Server List
-- [x] BUD04 - Mirroring blobs
+- [x] BUD02 - Blob upload and blob descriptor
+- [x] BUD04 - Mirroring blobs (unrecommended upstream, use BUD13 POST /<sha256>)
+- [x] BUD05 - Media Optimization
 - [x] BUD06 - Upload requirements
-- [x] BUD07 - Paid upload and download
+- [x] BUD07 - Payment required
+- [x] BUD08 - NIP-94 tags in blob descriptors
+- [x] BUD09 - Blob Report
+- [x] BUD11 - Nostr Authorization
+- [x] BUD12 - Blob list and delete
+- [x] BUD13 - Upload and mirror by hash path. `blossom:` sources resolve `xs` hints, and `as` only through kind 10063 server lists already stored on this server's relay
+
+### BUD07 payments
+
+When the payments module is enabled, an unpaid file answers `402 Payment Required` with:
+
+- `X-Lightning`: a BOLT11 invoice for the file.
+- `X-Lightning-Amount`: the invoice amount in satoshis. It is not part of BUD07 and only repeats the amount
+  inside the invoice, for clients that don't decode BOLT11.
+- `X-Reason`: a human-readable description.
+
+Clients retry the `PUT` or `GET` request with the payment preimage (64 hex characters) in the `X-Lightning`
+request header. A preimage that is malformed, unknown, expired or for another file gets `400 Bad Request`
+with an `X-Reason` header, as BUD07 requires. One payment unlocks the file for everyone.
 
 ## Supported Lightning LUD's
 
@@ -141,7 +213,7 @@ See multi-tenancy [here](https://github.com/quentintaranpino/nostrcheck-server/w
 - [x] Lightning redirects
 - [x] Standalone Installation script
 - [x] Docker installation
-- [x] Nostr DM integration (NIP04)
+- [x] Nostr DM integration (NIP04, NIP17)
 - [x] Frontend UI (dashboard)
 - [x] Frontend UI (settings)
 - [x] Frontend UI (homepage)
@@ -156,7 +228,7 @@ See multi-tenancy [here](https://github.com/quentintaranpino/nostrcheck-server/w
 - [x] Ban system
 - [x] AI media moderation
 - [x] Plugins engine
-- [ ] Private Direct Messages (NIP17)
+- [x] Private Direct Messages (NIP17)
 - [ ] Import / Export data
 - [ ] Custom frontend templates
 - [x] Frontend UI (directory)

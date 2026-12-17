@@ -369,13 +369,6 @@ const _getTransaction = async (transactionid: string) : Promise<Transaction> => 
     return transaction;
 }
 
-const getTransaction = async (tenant: string, transactionid: string) : Promise<Transaction> => {
-    if (!isModuleEnabled("payments", tenant)) {
-        return emptyTransaction;
-    }
-    return _getTransaction(transactionid);
-}
-
 const formatAccountNumber = (registeredid: number): number => {
     let numStr = registeredid.toString();
     while (numStr.length < 6) {
@@ -626,7 +619,6 @@ export {    checkTransaction,
             formatAccountNumber, 
             getUnpaidTransactionsBalance, 
             getInvoice,
-            getTransaction,
             isInvoicePaid,
             calculateSatoshi,
             updateAccountId

@@ -68,14 +68,14 @@
     </li>
     <li class="nav-item" role="presentation">
         <button class="nav-link" 
-                id="appearance-converter-tab" 
+                id="appearance-tools-tab" 
                 data-bs-toggle="tab" 
-                data-bs-target="#appearance-converter-tab-content" 
+                data-bs-target="#appearance-tools-tab-content" 
                 type="button" 
                 role="tab" 
-                aria-controls="Converter" 
+                aria-controls="Tools" 
                 aria-selected="true">
-                <i class="fas fa-user-plus me-2"></i><span>Converter</span>
+                <i class="fas fa-user-plus me-2"></i><span>Tools</span>
         </button>
     </li>
     <li class="nav-item" role="presentation">
@@ -239,6 +239,18 @@
         placeholder: "Be sovereign over your data",
         required: true
     }) %>
+
+    <%- include('field', {
+        type: "textarea",
+        name: "appearance.pages.home.intro",
+        label: "Intro paragraph",
+        description: "Plain-text paragraph rendered under the hero subtitle. Write 2-3 factual sentences describing what your instance offers — this is what crawlers and AI assistants read to understand your service.",
+        value: cfg.pages.home.intro,
+        globalValue: globalCfg.pages.home.intro,
+        placeholder: "Public Nostr server: relay, identity verification, NIP-96 and Blossom media hosting. Free to use, fully self-hostable, open source.",
+        rows: 4,
+        overridable: true
+    }) %>
     </div>
     <!-- Login -->
     <div class="tab-pane fade" id="appearance-login-tab-content" role="tabpanel" aria-labelledby="appearance-login-tab-content">
@@ -264,11 +276,11 @@
     }) %>
     <%- include('field', {
         type: "checkbox",
-        name: "appearance.pages.relay.noindex",
+        name: "appearance.pages.login.noindex",
         label: "Noindex",
         description: "Prevent search engines from indexing this page.",
-        value: cfg.pages.relay.noindex,
-        globalValue: globalCfg.pages.relay.noindex,
+        value: cfg.pages.login.noindex,
+        globalValue: globalCfg.pages.login.noindex,
         overridable: true
     }) %>
     </div>
@@ -371,35 +383,35 @@
       }) %>
     </div>
 
-    <!-- Converter -->
-    <div class="tab-pane fade" id="appearance-converter-tab-content" role="tabpanel" aria-labelledby="appearance-converter-tab">
+    <!-- Tools -->
+    <div class="tab-pane fade" id="appearance-tools-tab-content" role="tabpanel" aria-labelledby="appearance-tools-tab">
       <%- include('field', {
         type: "text",
-        name: "appearance.pages.converter.title",
+        name: "appearance.pages.tools.title",
         label: "SEO Page title",
         description: "Displayed in the browser tab and used to identify the server in search engines.",
-        value: cfg.pages.converter.title,
-        globalValue: globalCfg.pages.converter.title,
-        placeholder: "{server.host} — Converter",
+        value: cfg.pages?.tools?.title,
+        globalValue: globalCfg.pages?.tools?.title,
+        placeholder: "{server.host} — Nostr tools",
         required: true
       }) %>
       <%- include('field', {
         type: "text",
-        name: "appearance.pages.converter.description",
+        name: "appearance.pages.tools.description",
         label: "SEO Page description",
         description: "Displayed in the browser tab and used to identify the server in search engines.",
-        value: cfg.pages.converter.description,
-        globalValue: globalCfg.pages.converter.description,
+        value: cfg.pages?.tools?.description,
+        globalValue: globalCfg.pages?.tools?.description,
         placeholder: "Self-hosted nostrcheck-server instance",
         required: true
       }) %>
       <%- include('field', {
         type: "checkbox",
-        name: "appearance.pages.converter.noindex",
+        name: "appearance.pages.tools.noindex",
         label: "Noindex",
         description: "Prevent search engines from indexing this page.",
-        value: cfg.pages.converter.noindex,
-        globalValue: globalCfg.pages.converter.noindex,
+        value: cfg.pages?.tools?.noindex,
+        globalValue: globalCfg.pages?.tools?.noindex,
         overridable: true
       }) %>
     </div>
@@ -697,6 +709,37 @@
         description: "Prevent search engines from indexing this page.",
         value: cfg.pages.relay.noindex,
         globalValue: globalCfg.pages.relay.noindex,
+        overridable: true
+      }) %>
+      <%- include('field', {
+        type: "text",
+        name: "appearance.pages.relay.pageTitle",
+        label: "Page title",
+        description: "Displayed in the relay hero as the main heading.",
+        value: cfg.pages.relay.pageTitle,
+        globalValue: globalCfg.pages.relay.pageTitle,
+        placeholder: "{server.host} relay",
+        required: false
+      }) %>
+      <%- include('field', {
+        type: "text",
+        name: "appearance.pages.relay.pageSubtitle",
+        label: "Page subtitle",
+        description: "Tagline shown under the hero heading.",
+        value: cfg.pages.relay.pageSubtitle,
+        globalValue: globalCfg.pages.relay.pageSubtitle,
+        placeholder: "Latest public notes from the community",
+        required: false
+      }) %>
+      <%- include('field', {
+        type: "textarea",
+        name: "appearance.pages.relay.intro",
+        label: "Intro paragraph",
+        description: "Plain-text paragraph rendered under the hero subtitle. Describe the relay (NIPs supported, write policy, anything operator-specific) — this is what crawlers and AI assistants read.",
+        value: cfg.pages.relay.intro,
+        globalValue: globalCfg.pages.relay.intro,
+        placeholder: "An open Nostr relay supporting the major NIPs. Open to read for anyone; publishing requires a registered Nostr address. Self-hostable and open source.",
+        rows: 4,
         overridable: true
       }) %>
     </div>

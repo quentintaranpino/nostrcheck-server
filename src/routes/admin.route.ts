@@ -5,7 +5,7 @@ import cors from "cors";
 import { limiter } from "../lib/security/core.js";
 import { getHostInfo } from "../lib/utils.js";
 import { getModuleInfo } from "../lib/config/core.js";
-import { multipartUploadMiddleware } from "../lib/middleware/upload.js";
+import { ipGateMiddleware, multipartUploadMiddleware } from "../lib/middleware/upload.js";
 
 import {
     deleteDBRecord,
@@ -20,6 +20,15 @@ import {
     moderateDBRecord,
     banDBRecord,
     updateSettingsFile,
+    serverUpdates,
+    getMediaModerationData,
+    getModerationVideoPreview,
+    bulkModerateRecords,
+    getBannedObjectStatus,
+    deleteBannedObject,
+    deleteBannedObjectsBulk,
+    recategorizeBans,
+    applyCloudflareRules,
 } from "../controllers/admin.js";
 
 const adminCORS = {
@@ -39,6 +48,9 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     // Get server status
     app.get(`${base}/status`, limiter(), cors(adminCORS), serverStatus);
 
+    // Get server updates
+    app.get(`${base}/updates`, limiter(), cors(adminCORS), serverUpdates);
+
     // Reset user password
     app.post(`${base}/resetpassword`, limiter(), cors(adminCORS), express.json(), resetUserPassword);
 
@@ -48,16 +60,26 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/deleterecord`, limiter(), cors(adminCORS), express.json(), deleteDBRecord);
     app.post(`${base}/moderaterecord`, limiter(), cors(adminCORS), express.json(), moderateDBRecord);
     app.post(`${base}/ban`, limiter(), cors(adminCORS), express.json(), banDBRecord);
+    app.post(`${base}/objectstatus`, limiter(), cors(adminCORS), express.json(), getBannedObjectStatus);
+    app.post(`${base}/deleteobject`, limiter(), cors(adminCORS), express.json(), deleteBannedObject);
+    app.post(`${base}/deleteobjects`, limiter(), cors(adminCORS), express.json(), deleteBannedObjectsBulk);
+    app.post(`${base}/recategorizeban`, limiter(), cors(adminCORS), express.json(), recategorizeBans);
+    app.post(`${base}/cloudflarewaf`, limiter(), cors(adminCORS), applyCloudflareRules);
 
     // Update settings
     app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), updateSettings);
 
     // Upload frontend settings file (handles files)
-    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), multipartUploadMiddleware(), updateSettingsFile);
+    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), ipGateMiddleware(), multipartUploadMiddleware(), updateSettingsFile);
 
     // Module data endpoints
     app.get(`${base}/moduledata`, limiter(), cors(adminCORS), getModuleData);
     app.get(`${base}/modulecountdata`, limiter(), cors(adminCORS), getModuleCountData);
+
+    // Moderation gallery: paged thumbnails and batch actions
+    app.get(`${base}/mediamoderation`, limiter(), cors(adminCORS), getMediaModerationData);
+    app.get(`${base}/mediapreview/:pubkey/:filename`, cors(adminCORS), getModerationVideoPreview);
+    app.post(`${base}/bulkmoderate`, limiter(), cors(adminCORS), express.json(), bulkModerateRecords);
 
     // Ban a remote source
     app.post(`${base}/ban`, limiter(), cors(adminCORS), express.json(), banDBRecord);

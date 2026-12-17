@@ -1,5 +1,5 @@
 
-import { configStore, Module } from "../../interfaces/config.js";
+import { configStore, defaultConfig, Module } from "../../interfaces/config.js";
 import { loadConfigOptions, updateLocalConfigKey } from "./local.js";
 
 const initGlobalConfig = async (): Promise<void> => {
@@ -21,6 +21,7 @@ const initGlobalConfig = async (): Promise<void> => {
     const pluginsConfig   = await loadConfigOptions("plugins");
     const relayConfig     = await loadConfigOptions("relay");
     const appearanceConfig = await loadConfigOptions("appearance");
+    const notificationsConfig = await loadConfigOptions("notifications");
 
     const globalConfig = {
         version: versionConfig,
@@ -40,16 +41,33 @@ const initGlobalConfig = async (): Promise<void> => {
         plugins: pluginsConfig,
         relay: relayConfig,
         appearance: appearanceConfig,
+        notifications: notificationsConfig,
     };
 
+    // This list is the whole runtime config: a section present in local.json but
+    // missing here reads back as undefined everywhere, and the feature behind it
+    // is silently off with the file saying otherwise. Add new sections here as
+    // well as to defaultConfig.
     configStore.global = globalConfig;
 };
 
 const deepMerge = (base: any, override: any): any => {
-  if (typeof base !== 'object' || base === null) return override;
+  // For primitives, empty string in override means "inherit from base".
+  // Without this a stale empty tenant value wipes out a populated global value.
+  if (typeof base !== 'object' || base === null) {
+    if (override === undefined || override === null || override === "") return base;
+    return override;
+  }
+  // Lists are replaced whole. Merged by index, a tenant list shorter than the
+  // global one came back padded with the global tail. Empty means "inherit".
+  if (Array.isArray(base)) {
+    const list = typeof override === "string" ? toConfigList(override) : override;
+    return Array.isArray(list) && list.length > 0 ? list : base;
+  }
+
   if (typeof override !== 'object' || override === null) return base;
 
-  const result: any = Array.isArray(base) ? [...base] : { ...base };
+  const result: any = { ...base };
 
   for (const key in override) {
     if (override.hasOwnProperty(key)) {
@@ -116,6 +134,31 @@ const getConfig = (tenant: string | null, keyPath: string[]): any => {
 };
 
 /**
+ * * Turn a configuration value into a list of strings.
+ * * The settings page used to store lists as the text typed in the field ("a, b"), so both shapes are read.
+ * * @param {unknown} value - An array or a comma-separated string.
+ * * @returns {string[]} - The trimmed, non-empty items.
+ * */
+const toConfigList = (value: unknown): string[] => {
+  const items = Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : [];
+  return items.map((item) => String(item).trim()).filter((item) => item != "");
+};
+
+/**
+ * * Check if a configuration key holds a list, going by its default value.
+ * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
+ * * @returns {boolean} - True if the default value for the key is an array.
+ * */
+const isConfigList = (keyPath: string[]): boolean => {
+  let current: any = defaultConfig;
+  for (const key of keyPath) {
+    if (current === null || typeof current !== "object" || !(key in current)) return false;
+    current = current[key];
+  }
+  return Array.isArray(current);
+};
+
+/**
  * * Set a configuration value for a specific tenant or globally.
  * * @param {string} domain - The domain for which to set the configuration. If null, sets the global configuration.
  * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
@@ -130,12 +173,11 @@ const setConfig = async (tenant: string, keyPath: string[], newValue: string | b
     return false;
   }
 
-  let target;
-  if (domainId && configStore.tenants[domainId]) {
-    target = configStore.tenants[domainId];
-  } else {
-    target = configStore.global;
-  }
+  // A known domain with no overrides yet gets its own object. Falling through to global
+  // changed the value for every domain in memory and saved an empty tenant row.
+  if (domainId && !configStore.tenants[domainId]) configStore.tenants[domainId] = {};
+
+  const target = domainId ? configStore.tenants[domainId] : configStore.global;
   
   let current = target;
   for (let i = 0; i < keyPath.length - 1; i++) {
@@ -231,4 +273,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, toConfigList, isConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };

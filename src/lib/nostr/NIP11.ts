@@ -1,7 +1,7 @@
 // https://github.com/nostr-protocol/nips/blob/master/11.md
 
-import { NIP11File, supported_nips } from "../../interfaces/nostr.js";
-import { getConfig } from "../config/core.js";
+import { NIP11File, relay_supported_nips } from "../../interfaces/nostr.js";
+import { getConfig, toConfigList } from "../config/core.js";
 import { getHostInfo } from "../utils.js";
 
 const getNIP11file = (hostname: string): NIP11File => {
@@ -10,8 +10,9 @@ const getNIP11file = (hostname: string): NIP11File => {
     description: getConfig(hostname, ["relay", "description"]) || `${getConfig(hostname, ["server", "host"])} nostr relay`,
     icon: `${getHostInfo(hostname).url}/static/resources/relay-icon.png`,
     pubkey: getConfig(hostname, ["server", "pubkey"]),
+    self: getConfig(hostname, ["server", "pubkey"]),
     contact: getConfig(hostname, ["relay", "contact"]),
-    supported_nips: supported_nips,
+    supported_nips: relay_supported_nips,
     software: "https://github.com/quentintaranpino/nostrcheck-server",
     version: getConfig(null, ["version"]),
     limitation: {
@@ -24,13 +25,16 @@ const getNIP11file = (hostname: string): NIP11File => {
       max_content_length: Number(getConfig(hostname, ["relay", "limitation", "max_content_length"])),
       min_pow_difficulty: Number(getConfig(hostname, ["relay", "limitation", "min_pow_difficulty"])),
       auth_required: getConfig(hostname, ["relay", "limitation", "auth_required"]),
-      restricted_writes: getConfig(hostname, ["relay", "limitation", "restricted_writes"]),
+      // NIP-11: any condition to write counts, min_pow_difficulty included.
+      restricted_writes: getConfig(hostname, ["relay", "limitation", "restricted_writes"]) == true || getConfig(hostname, ["relay", "limitation", "auth_required"]) == true ||
+        Number(getConfig(hostname, ["relay", "limitation", "min_pow_difficulty"])) > 0,
+
       created_at_lower_limit: Number(getConfig(hostname, ["relay", "limitation", "created_at_lower_limit"])),
       created_at_upper_limit: Number(getConfig(hostname, ["relay", "limitation", "created_at_upper_limit"]))
 
     },
-    language_tags: getConfig(hostname, ["relay", "language_tags"]),
-    tags: getConfig(hostname, ["relay", "tags"]),
+    language_tags: toConfigList(getConfig(hostname, ["relay", "language_tags"])),
+    tags: toConfigList(getConfig(hostname, ["relay", "tags"])),
     terms_of_service: `${getHostInfo(hostname).url}/tos/`,
     privacy_policy: `${getHostInfo(hostname).url}/privacy/`,
   };

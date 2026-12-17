@@ -1,0 +1,24 @@
+# Build context for Dockerfile.build. Local state, data and tooling stay out.
+.git
+.github
+.claude
+.vscode
+.env*
+node_modules
+dist
+.venv
+models
+config/local.json*
+config/test.json
+files
+logs
+tmp
+data
+backups
+coverage
+tests
+frontend
+*.log
+compose*.yml
+Dockerfile*
+.dockerignore
