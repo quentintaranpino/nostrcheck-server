@@ -568,6 +568,8 @@ main() {
     fi
     note "npm run build"
     run as_user npm run build
+    # The build tools are not needed to run the server.
+    run as_user npm prune --omit=dev --no-audit --no-fund
 
     # --- 5. Moderation engine --------------------------------------------------
     step "Moderation engine"
