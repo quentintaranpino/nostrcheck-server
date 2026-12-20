@@ -3,6 +3,10 @@
 // decides them, and a sample of the REQs (searches aside) is run against it to log
 // differences and latencies. Nothing read from LMDB reaches a client.
 //
+// relay.storage = "lmdb": REQ, COUNT and negentropy are answered from the store once the
+// import is done, and an event gets its OK when the store has it. MySQL keeps receiving
+// everything, and answers when the store can't.
+//
 // With relay.storage = "mysql" (the default) every function here returns at once.
 
 import fs from "fs";
@@ -81,11 +85,10 @@ const initRelayStore = (): boolean => {
 	}
 	store = opened.store;
 
-	// Serving from LMDB is not written yet: until then every mode but "mysql" is the shadow.
-	if (getRelayStorage() != "shadow") logger.warn(`initRelayStore - relay.storage "${getRelayStorage()}" is not available yet, running as "shadow"`);
+	if (getRelayStorage() == "lmdb-only") logger.warn(`initRelayStore - relay.storage "lmdb-only" is not available yet, running as "lmdb"`);
 
 	try {
-		queryPool = workerpool.pool(path.join(workersDir, "storeQuery.js"), { maxWorkers: 1 });
+		queryPool = workerpool.pool(path.join(workersDir, "storeQuery.js"), { maxWorkers: getRelayStorage() == "shadow" ? 1 : Math.max(2, Number(getConfig(null, ["relay", "workers"])) || 2) });
 	} catch (error) {
 		logger.error(`initRelayStore - Can't start the store reader, nothing will be compared: ${error}`);
 	}
@@ -176,15 +179,23 @@ const getTenantScope = (tenantid: number): number => {
 };
 
 /**
- * Follows the current engine: writes to the LMDB store the events it has accepted. Returns
- * at once, the write goes on in the background and never fails the caller.
+ * Whether clients are answered from the LMDB store: relay.storage = "lmdb", the store open
+ * and everything MySQL had already in it.
+ */
+const isServingFromStore = (): boolean =>
+	store != null && queryPool != null && ["lmdb", "lmdb-only"].includes(getRelayStorage()) && isImportDone();
+
+/**
+ * Writes to the LMDB store the events the relay has accepted. Never throws: in shadow mode
+ * nobody waits for it.
  * @param events - Accepted events, content not compressed.
  * @param scope - Scope they were received in. Left out, each event takes its tenant's.
+ * @returns False when the store is open and could not take some event.
  */
-const shadowPutEvents = (events: MetadataEvent[], scope?: number): void => {
+const shadowPutEvents = async (events: MetadataEvent[], scope?: number): Promise<boolean> => {
 
-	if (store == null || events.length == 0) return;
-	if (!hasFreeSpace()) return;
+	if (store == null || events.length == 0) return true;
+	if (!hasFreeSpace()) return false;
 
 	const target = store;
 
@@ -196,10 +207,12 @@ const shadowPutEvents = (events: MetadataEvent[], scope?: number): void => {
 		if (group) group.push(event); else byScope.set(eventScope, [event]);
 	}
 
-	for (const [eventScope, group] of byScope) {
+	const written = await Promise.all([...byScope].map(([eventScope, group]) =>
 		putEvents(target, group, { scope: eventScope, enforce: false }).then(results => {
+			let ok = true;
 			results.forEach((result, index) => {
 				if (result.status != "success") {
+					ok = false;
 					counters.putErrors++;
 					logger.error(`shadowPutEvents - Error storing event ${group[index].id}: ${result.message}`);
 					return;
@@ -214,11 +227,13 @@ const shadowPutEvents = (events: MetadataEvent[], scope?: number): void => {
 					logger.debug(`shadowPutEvents - Event ${group[index].id} not stored: ${result.message}`);
 				}
 			});
+			return ok;
 		}).catch(error => {
 			counters.putErrors++;
 			logger.error(`shadowPutEvents - Error storing ${group.length} events: ${error}`);
-		});
-	}
+			return false;
+		})));
+	return written.every(ok => ok);
 };
 
 /**
@@ -453,4 +468,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

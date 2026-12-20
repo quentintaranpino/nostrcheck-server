@@ -12,11 +12,12 @@ const subscriptions: Map<ExtendedWebSocket, Map<string, (event: MetadataEvent) =
  * @param subId Subscription ID
  * @param socket Client socket
  * @param listener Event listener
+ * @returns Whether the subscription is open
  */
-const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (event: MetadataEvent) => void) => {
+const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (event: MetadataEvent) => void): boolean => {
   // A REQ can finish after its socket closed: the close handler already ran, so an
   // entry added now would never be removed.
-  if (socket.readyState !== WebSocket.OPEN) return;
+  if (socket.readyState !== WebSocket.OPEN) return false;
 
   if (!subscriptions.has(socket)) {
     subscriptions.set(socket, new Map());
@@ -24,7 +25,7 @@ const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (ev
 
   const clientSubscriptions = subscriptions.get(socket);
   if (!clientSubscriptions) {
-    return;
+    return false;
   }
 
   if (clientSubscriptions.has(subId)) {
@@ -35,10 +36,11 @@ const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (ev
   if (clientSubscriptions.size >= max_subscriptions) {
     logger.debug(`addSubscription - Subscription limit reached: ${max_subscriptions} | IP:`, socket.url);
     socket.send(JSON.stringify(["CLOSED", subId, "blocked: subscription limit reached"]));
-    return;
+    return false;
   }
 
   clientSubscriptions.set(subId, listener);
+  return true;
 
 };
 

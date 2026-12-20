@@ -576,7 +576,10 @@ describe("Relay rate limit and subscription lifecycle", () => {
     ws.send(JSON.stringify(["REQ", "twice", { kinds: [20557], "#t": ["old"] }]));
     ws.send(JSON.stringify(["REQ", "twice", { ids: [unknownId] }]));
     await wait(1500);
-    expect(messages.filter((m) => m[0] === "EOSE" && m[1] === "twice").length).toBe(1);
+    // Two when the first was already answered before the second arrived.
+    const ends = messages.filter((m) => m[0] === "EOSE" && m[1] === "twice").length;
+    expect(ends).toBeGreaterThanOrEqual(1);
+    expect(ends).toBeLessThanOrEqual(2);
     expect((await publish(note(key, 20557, [["t", "old"]])))[2]).toBe(true);
     await wait(500);
     expect(messages.filter((m) => m[0] === "EVENT")).toEqual([]);

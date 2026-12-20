@@ -13,7 +13,7 @@ import { socketSafeSend } from "../lib/relay/core.js";
 import { validateFilter } from "../lib/relay/utils.js";
 import { getArchivedIdsDB, isArchiveFilterSelective } from "../lib/relay/database.js";
 import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
-import { shadowCompareRecords } from "../lib/relay/store/shadow.js";
+import { collectRelayStore, isServingFromStore, shadowCompareRecords } from "../lib/relay/store/shadow.js";
 import { NegentropyResponder } from "../lib/relay/negentropy.js";
 import { getConfig } from "../lib/config/core.js";
 import { createSlots } from "../lib/utils.js";
@@ -41,6 +41,8 @@ const negSessions = new WeakMap<ExtendedWebSocket, Map<string, NegSession>>();
 type Records = { id: string, created_at: number, pubkey: string }[];
 type Collected = { records: Records } | { error: string, tooBig?: boolean };
 
+const tooBigReason = (maxRecords: number): string => `blocked: this query is too big, more than ${maxRecords} events. Narrow it with since and until`;
+
 const isTagKey = (filter: Filter, key: string): boolean =>
 	key.startsWith("#") && key.length == 2 && Array.isArray((filter as Record<string, unknown>)[key]);
 
@@ -55,23 +57,33 @@ const isTagKey = (filter: Filter, key: string): boolean =>
 const collectRecords = async (socket: ExtendedWebSocket, filter: Filter, maxRecords: number = NEG_MAX_RECORDS): Promise<Collected> => {
 
 	const started = Date.now();
+	const isolatedId = getConfig(socket.reqInfo.domain, ["relay", "isolated"]) == true ? socket.reqInfo.domainId : undefined;
+	const getHidden = () => {
+		const bans = getRelayBans();
+		return { hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...(eventStore.pendingDelete?.keys() ?? [])] };
+	};
+
+	// relay.storage = "lmdb". A walk cut by its time budget is no record set: the engine
+	// below decides then.
+	if (isServingFromStore() && !filter.search) {
+		const answer = await collectRelayStore(filter, maxRecords, { ...getHidden(), tenantid: isolatedId, budgetMs: NEG_BUILD_WAIT_MS });
+		if (answer?.status == "success" && answer.tooBig) return { error: tooBigReason(maxRecords), tooBig: true };
+		if (answer?.status == "success" && answer.complete) return { records: answer.records };
+	}
+
 	const collected = await collectServedRecords(socket, filter, maxRecords);
 
 	// LMDB shadow: the same record set from the store. A "blocked:" refusal other than the
 	// cap has nothing to compare.
 	if ("records" in collected || collected.tooBig) {
-		const tenantid = getConfig(socket.reqInfo.domain, ["relay", "isolated"]) == true ? socket.reqInfo.domainId : undefined;
-		shadowCompareRecords(filter, maxRecords, tenantid, "records" in collected ? collected.records.map(record => record.id) : null, Date.now() - started, () => {
-			const bans = getRelayBans();
-			return { hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...(eventStore.pendingDelete?.keys() ?? [])] };
-		});
+		shadowCompareRecords(filter, maxRecords, isolatedId, "records" in collected ? collected.records.map(record => record.id) : null, Date.now() - started, getHidden);
 	}
 	return collected;
 };
 
 const collectServedRecords = async (socket: ExtendedWebSocket, filter: Filter, maxRecords: number): Promise<Collected> => {
 
-	const tooBig = (): Collected => ({ error: `blocked: this query is too big, more than ${maxRecords} events. Narrow it with since and until`, tooBig: true });
+	const tooBig = (): Collected => ({ error: tooBigReason(maxRecords), tooBig: true });
 
 	if (filter.search) return { error: "blocked: search filters can't be synced" };
 

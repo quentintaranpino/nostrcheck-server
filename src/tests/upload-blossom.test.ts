@@ -40,7 +40,7 @@ const signBud11 = (sk: Uint8Array, verb: string, extraTags: string[][] = [], exp
 
 describe("Blossom upload auth (BUD-11 binding)", () => {
 
-	test("Happy path with correct x tag; replay is rejected", async () => {
+	test("Happy path with correct x tag; a repeat gets the file back until it is deleted", async () => {
 		const sk = generateSecretKey();
 		const url = `${BASE}/upload`;
 		const event = signBud11(sk, "upload", [["x", fileHash]]);
@@ -50,7 +50,13 @@ describe("Blossom upload auth (BUD-11 binding)", () => {
 		expect([200, 201, 202]).toContain(first.status);
 
 		const replay = await fetch(url, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png" }, body: png });
-		expect(replay.status).toEqual(401);
+		expect(replay.status).toEqual(200);
+		expect((await replay.json()).sha256).toEqual(fileHash);
+
+		const remove = await fetch(`${BASE}/${fileHash}`, { method: "DELETE", headers: { Authorization: authHeader(signBud11(sk, "delete", [["x", fileHash]])) } });
+		expect(remove.status).toEqual(200);
+		const late = await fetch(url, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png" }, body: png });
+		expect(late.status).toEqual(401);
 	});
 
 	test("A refused upload doesn't use up the token", async () => {
@@ -63,7 +69,7 @@ describe("Blossom upload auth (BUD-11 binding)", () => {
 		expect((await put()).status).toEqual(415);
 	});
 
-	test("A token with two x tags uploads each blob once", async () => {
+	test("A token with two x tags uploads both blobs, repeats included", async () => {
 		const make = async (r: number) => new Uint8Array(await sharp({ create: { width: 32, height: 32, channels: 3, background: { r, g: crypto.randomInt(256), b: crypto.randomInt(256) } } }).png().toBuffer());
 		const blobs = [await make(10), await make(200)];
 		const tags = blobs.map(b => ["x", crypto.createHash("sha256").update(b).digest("hex")]);
@@ -71,8 +77,8 @@ describe("Blossom upload auth (BUD-11 binding)", () => {
 		const put = (body: Uint8Array<ArrayBuffer>) => fetch(`${BASE}/upload`, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png", ...OWN_IP }, body });
 		expect([200, 201]).toContain((await put(blobs[0])).status);
 		expect([200, 201]).toContain((await put(blobs[1])).status);
-		expect((await put(blobs[0])).status).toEqual(401);
-		expect((await put(blobs[1])).status).toEqual(401);
+		expect((await put(blobs[0])).status).toEqual(200);
+		expect((await put(blobs[1])).status).toEqual(200);
 	});
 
 	test("created_at a few seconds ahead is accepted, a minute is not", async () => {

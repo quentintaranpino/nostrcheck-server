@@ -10,6 +10,7 @@ import { socketSafeSend } from "../lib/relay/core.js";
 import { createSlots } from "../lib/utils.js";
 import { logger } from "../lib/logger.js";
 import { collectRecords } from "./nip77.js";
+import { isServingFromStore } from "../lib/relay/store/shadow.js";
 import { buildHll, getHllOffset } from "../lib/relay/hll.js";
 
 const COUNT_MAX_RECORDS = 100000;
@@ -30,7 +31,7 @@ const handleCount = async (socket: ExtendedWebSocket, subId: string, filters: Fi
 	// Filters without tags are answered from the memory index; without authors or ids that is
 	// a full walk of the index, which the in-memory count already does more cheaply.
 	const selective = filters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0) || Object.keys(f).some(key => key.startsWith("#")));
-	if (!selective) return false;
+	if (!selective && !isServingFromStore()) return false;
 
 	if (!await countSlots.acquire(COUNT_WAIT_MS)) return false;
 	const pubkeys = new Map<string, string>();

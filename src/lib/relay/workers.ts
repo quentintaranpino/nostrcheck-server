@@ -439,6 +439,27 @@ const manageEvents = async () => {
 
 manageEvents();
 
+/**
+ * Writes what is still in RAM before the process ends: accepted events already got their OK.
+ * @returns The number of events left without storing.
+ */
+const drainRelay = async (): Promise<number> => {
+  if (!isModuleEnabled("relay", "") || !eventStore) return 0;
+  while (manageEventsRunning) await new Promise(resolve => setTimeout(resolve, 50));
+  manageEventsRunning = true;
+  if (eventStore.relayEventsLoaded) {
+    await persistEvents();
+  } else if (eventStore.pending.size > 0) {
+    const events = Array.from(eventStore.pending.values()) as MetadataEvent[];
+    events.forEach(event => eventStore.pending.delete(event.id));
+    await keepUnsaved(events, await storeEvents(events), true);
+  }
+  await persistArchivedEvents();
+  await unpersistEvents();
+  await retryUnsaved();
+  return unsaved.size + eventStore.pending.size;
+};
+
 // Workers
 let lightGetEventsPool = workerpool.pool(
   path.join(workersDir, 'getEvents.js'),
@@ -554,4 +575,4 @@ setInterval(async () => {
 registerGauge("relay.tasksLight", () => pendingLightTasks.size);
 registerGauge("relay.tasksHeavy", () => pendingHeavyTasks.size);
 
-export { getRelayQueueLength, enqueueRelayTask, relayWorkers, getEvents, getRelayLightWorkerLength, getRelayHeavyWorkerLength, getPendingLightTasks, getPendingHeavyTasks };  
+export { drainRelay, getRelayQueueLength, enqueueRelayTask, relayWorkers, getEvents, getRelayLightWorkerLength, getRelayHeavyWorkerLength, getPendingLightTasks, getPendingHeavyTasks };  
