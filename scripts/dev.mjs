@@ -22,7 +22,8 @@ const run = (command, args) => {
 	return child;
 };
 
-run(process.execPath, ['scripts/build-client.mjs', '--watch']);
+// Quoted: on Windows the shell would split "C:\Program Files\nodejs\node.exe".
+run(`"${process.execPath}"`, ['scripts/build-client.mjs', '--watch']);
 
 const started = Date.now();
 const timer = setInterval(() => {

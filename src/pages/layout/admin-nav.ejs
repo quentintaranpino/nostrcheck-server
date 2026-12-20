@@ -1,0 +1,92 @@
+<%#
+	Admin shell, top bar and side bar. Opens the shell and its <main>; admin-foot closes both.
+	Used with layout/head (styles: ['admin.css']) by every page of the admin area.
+	Params: area      - 'settings' | 'dashboard', the area the page belongs to
+	        areaLabel - what the side bar lists, e.g. "Settings"
+	        groups    - side bar groups: [{ label, items: [{ label, href, current, off }] }]
+	        scope     - optional tenant picker: { action, domains, selected }
+-%>
+<%
+	const icons = asset('icons.svg');
+	const area = locals.area || "";
+	const groups = locals.groups || [];
+	const scope = locals.scope || null;
+	const areas = [
+		{ label: "Dashboard", href: "/dashboard", key: "dashboard" },
+		{ label: "Settings", href: "/settings", key: "settings" },
+	];
+	const currentItem = groups.flatMap(group => group.items).find(item => item.current);
+-%>
+<a href="#main" class="nc-skip">Skip to content</a>
+<header class="nc-nav nc-adm-bar" data-nav data-width="bleed">
+	<div class="nc-nav-inner">
+		<a href="/" class="nc-nav-brand" title="Back to the site">
+			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
+			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
+		</a>
+
+		<nav class="nc-nav-links" aria-label="Admin">
+			<% for (const item of areas) { -%>
+			<a href="<%= item.href %>" class="nc-nav-link"<% if (area == item.key) { %> aria-current="page"<% } %>><%= item.label %></a>
+			<% } -%>
+		</nav>
+
+		<div class="nc-nav-actions">
+			<a href="/" class="nc-adm-site">View site</a>
+			<button type="button" class="nc-nav-icon" data-theme-toggle aria-pressed="false" aria-label="Switch theme">
+				<svg class="nc-icon nc-icon-sun" aria-hidden="true"><use href="<%= icons %>#sun"/></svg>
+				<svg class="nc-icon nc-icon-moon" aria-hidden="true"><use href="<%= icons %>#moon"/></svg>
+			</button>
+			<details class="nc-nav-acct" data-menu>
+				<summary aria-label="Account">
+					<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#user"/></svg>
+				</summary>
+				<div class="nc-nav-menu">
+					<% for (const item of areas) { -%>
+					<a href="<%= item.href %>" class="nc-adm-menu-area"<% if (area == item.key) { %> aria-current="page"<% } %>><%= item.label %></a>
+					<% } -%>
+					<a href="/" class="nc-adm-menu-area">View site</a>
+					<div class="nc-nav-menu-sep nc-adm-menu-area"></div>
+					<a href="/account">Account</a>
+					<div class="nc-nav-menu-sep"></div>
+					<a href="/api/v2/logout" data-logout>Log out</a>
+				</div>
+			</details>
+		</div>
+	</div>
+</header>
+
+<div class="nc-adm">
+	<aside class="nc-adm-side" data-adm-side>
+		<%# Phone: the side bar folds under this button, which names where you are. -%>
+		<button type="button" class="nc-adm-toggle" data-adm-toggle aria-expanded="false" aria-controls="adm-nav">
+			<span><%= locals.areaLabel || "" %><% if (currentItem) { %> <span class="nc-adm-toggle-sep" aria-hidden="true">/</span> <strong><%= currentItem.label %></strong><% } %></span>
+			<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-right"/></svg>
+		</button>
+		<div class="nc-adm-nav" id="adm-nav">
+			<% if (scope) { -%>
+			<form class="nc-adm-scope" method="GET" action="<%= scope.action %>" data-adm-scope>
+				<label for="adm-scope">Editing</label>
+				<select class="nc-input nc-select" id="adm-scope" name="domain">
+					<option value="">All domains (global)</option>
+					<% for (const dom of scope.domains) { -%>
+					<option value="<%= dom %>"<% if (scope.selected == dom) { %> selected<% } %>><%= dom %></option>
+					<% } -%>
+				</select>
+				<%# Without JavaScript the select doesn't submit by itself. -%>
+				<button type="submit" class="nc-button nc-button-small" data-adm-scope-go>Switch</button>
+			</form>
+			<% } -%>
+			<nav aria-label="<%= locals.areaLabel || 'Sections' %>">
+				<% for (const group of groups) { -%>
+				<h2 class="nc-adm-group"><%= group.label %></h2>
+				<ul>
+					<% for (const item of group.items) { -%>
+					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
+					<% } -%>
+				</ul>
+				<% } -%>
+			</nav>
+		</div>
+	</aside>
+	<main id="main" class="nc-adm-main">

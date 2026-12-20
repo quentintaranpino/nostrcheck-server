@@ -1,0 +1,171 @@
+/* Upload page (/media): a drop target, the queue of files with what each one
+   costs, and the Lightning invoice when one is due. Loaded only by /media.
+   Everything sits on the media line. */
+.nc-up { padding-top: var(--space-7); }
+
+/* ── Hero: what happens to your files, and where they go ─── */
+.nc-up-hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+	gap: var(--space-8);
+	align-items: center;
+	margin-bottom: var(--space-7);
+}
+.nc-up-copy h1 {
+	margin: 0 0 var(--space-3);
+	font-size: clamp(2.4rem, 4.6vw, 3.6rem);
+	line-height: 1.02;
+}
+.nc-up-accent { color: var(--line-media); }
+.nc-up-lede { margin: 0 0 var(--space-5); color: var(--ink-muted); font-size: var(--text-lg); line-height: var(--leading-normal); max-width: 46ch; }
+.nc-up-lede strong { color: var(--ink); font-weight: 600; }
+.nc-up-facts { margin: 0; }
+.nc-up-facts > div {
+	display: grid;
+	grid-template-columns: 7.5rem minmax(0, 1fr);
+	gap: var(--space-3);
+	padding: var(--space-2) 0;
+	border-top: 1px solid var(--border-subtle);
+	font-size: var(--text-sm);
+}
+.nc-up-facts > div:last-child { border-bottom: 1px solid var(--border-subtle); }
+.nc-up-facts dt { color: var(--ink-muted); }
+.nc-up-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* ── Drop target ───────────────────────────────────────────── */
+.nc-up-drop { position: relative; }
+/* The input stays in the page for the keyboard and screen readers; the label
+   is what people see and click. */
+.nc-up-input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	pointer-events: none;
+}
+/* A panel with a fine dot field, edged on the media line. */
+.nc-up-zone {
+	display: grid;
+	justify-items: center;
+	align-content: center;
+	gap: var(--space-2);
+	min-height: 22rem;
+	padding: var(--space-7) var(--space-5);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	background:
+		radial-gradient(circle at 1px 1px, color-mix(in oklch, var(--ink) 14%, transparent) 1px, transparent 0) 0 0 / 18px 18px,
+		var(--surface);
+	box-shadow: inset 0 -3px 0 var(--line-media);
+	text-align: center;
+	cursor: pointer;
+	transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.nc-up-zone:hover { border-color: var(--border); }
+.nc-up-drop[data-over] .nc-up-zone { border-color: var(--line-media); background-color: color-mix(in oklch, var(--line-media) 10%, var(--surface)); }
+.nc-up-input:focus-visible + .nc-up-zone { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-up-zone-mark {
+	display: grid;
+	place-items: center;
+	width: 64px;
+	height: 64px;
+	margin-bottom: var(--space-2);
+	border-radius: 50%;
+	background: var(--bg);
+	box-shadow: inset 0 0 0 2px var(--line-media);
+	color: var(--line-media);
+	font-size: 28px;
+	transition: transform var(--dur-base) var(--ease-out);
+}
+.nc-up-zone:hover .nc-up-zone-mark, .nc-up-drop[data-over] .nc-up-zone-mark { transform: translateY(-3px); }
+.nc-up-zone-title { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 650; }
+.nc-up-zone-sub { color: var(--ink-muted); }
+.nc-up-zone-pick { margin-top: var(--space-3); pointer-events: none; }
+
+/* ── Recent uploads ────────────────────────────────────────── */
+.nc-up-recent { padding-top: var(--space-7); }
+
+
+/* ── Queue ─────────────────────────────────────────────────── */
+.nc-up-queue { margin-bottom: var(--space-5); }
+.nc-up-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.nc-up-table th {
+	padding: var(--space-2);
+	text-align: left;
+	font-weight: 500;
+	color: var(--ink-muted);
+	border-bottom: 1px solid var(--border);
+}
+.nc-up-table td { padding: var(--space-3) var(--space-2); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.nc-up-name { max-width: 0; width: 100%; }
+.nc-up-name span, .nc-up-name a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-up-name a { color: var(--ink); }
+.nc-up-size { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.nc-up-resize label { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; cursor: pointer; }
+.nc-up-resize input { width: 16px; height: 16px; margin: 0; }
+.nc-up-resize input:disabled + span { color: var(--ink-muted); }
+.nc-up-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nc-up-price[data-state="free"] { color: var(--success); }
+.nc-up-price[data-state="due"] { color: var(--warning); }
+.nc-up-price[data-state="paid"] { color: var(--success); }
+.nc-up-price[data-state="failed"] { color: var(--danger); }
+.nc-up-price .nc-button { margin-left: var(--space-2); }
+.nc-up-state { white-space: nowrap; text-align: right; }
+.nc-up-state[data-state="failed"] { color: var(--danger); }
+.nc-up-state[data-state="done"] { color: var(--success); }
+.nc-up-row[data-rejected] .nc-up-name span { color: var(--danger); }
+.nc-up-remove {
+	width: 32px;
+	height: 32px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font-size: var(--text-lg);
+	line-height: 1;
+	cursor: pointer;
+}
+.nc-up-remove:hover { color: var(--ink); background: var(--surface); }
+.nc-up-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.nc-up-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
+.nc-up-status { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-up-status[data-state="error"] { color: var(--danger); }
+
+.nc-up-note { margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-normal); }
+.nc-up-note a { color: var(--ink); }
+.nc-up-tos { margin-top: var(--space-5); }
+
+/* ── Lightning invoice ─────────────────────────────────────── */
+.nc-up-pay { width: min(26rem, calc(100vw - var(--space-6))); }
+.nc-up-pay-close {
+	width: 36px;
+	height: 36px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font-size: var(--text-xl);
+	cursor: pointer;
+}
+.nc-up-pay-close:hover { color: var(--ink); background: var(--surface); }
+.nc-up-pay-body { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5); text-align: center; }
+/* The code stays black on white whatever the theme: wallets read it best. */
+.nc-up-pay-qr { padding: var(--space-3); background: #fff; border-radius: var(--radius-sm); line-height: 0; }
+.nc-up-pay-qr svg { width: 15rem; height: 15rem; display: block; }
+.nc-up-pay-amount { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
+.nc-up-pay-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.nc-up-pay-state { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-up-pay-state[data-state="paid"] { color: var(--success); }
+
+@media (max-width: 760px) {
+	.nc-up-col-size, .nc-up-size { display: none; }
+	.nc-up-zone { min-height: 10rem; }
+}
+
+@media (max-width: 860px) {
+	.nc-up { padding-top: var(--space-5); }
+	.nc-up-hero { grid-template-columns: 1fr; gap: var(--space-5); }
+	.nc-up-zone { min-height: 14rem; }
+}

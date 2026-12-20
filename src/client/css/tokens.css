@@ -11,24 +11,34 @@
 	--accent: oklch(0.6736 0.1977 296.8);
 
 	/* color */
-	--bg: oklch(0.15 0.02 var(--hue));
-	--surface: oklch(0.225 0.025 var(--hue));
-	--surface-raised: oklch(0.235 0.03 var(--hue));
-	--ink: oklch(0.95 0.01 var(--hue));
-	--ink-muted: oklch(0.76 0.02 var(--hue));
+	/* Dark ground: near-neutral, only a trace of the tenant hue. The accent
+	   carries the brand, not the background. */
+	--bg: oklch(0.165 0.008 var(--hue));
+	--surface: oklch(0.225 0.01 var(--hue));
+	--surface-raised: oklch(0.245 0.012 var(--hue));
+	--ink: oklch(0.95 0.012 var(--hue));
+	--ink-muted: oklch(0.77 0.012 var(--hue));
 	/* Hover goes darker, never lighter. */
-	--accent-hover: color-mix(in oklch, var(--accent) 90%, black);
-	--danger: oklch(0.72 0.17 25);
+	--accent-hover: color-mix(in oklch, var(--accent) 92%, black);
+	--danger: oklch(0.74 0.17 25);
 	/* state colours: check marks and badges today, admin states later */
-	--success: oklch(0.62 0.14 150);
-	--warning: oklch(0.64 0.15 75);
-	--info: oklch(0.64 0.15 250);
+	--success: oklch(0.66 0.14 150);
+	--warning: oklch(0.68 0.15 75);
+	--info: oklch(0.68 0.15 250);
 	/* --border outlines interactive components, so WCAG 1.4.11 wants 3:1
 	   against every surface it sits on. --border-subtle is for decorative
 	   rules (nav hairline, menu separators), which that rule doesn't cover. */
-	--border: oklch(0.52 0.012 var(--hue));
-	--border-subtle: oklch(0.32 0.03 var(--hue));
+	--border: oklch(0.56 0.012 var(--hue));
+	--border-subtle: oklch(0.35 0.05 var(--hue));
 	--shadow-menu: 0 12px 32px oklch(0 0 0 / 0.4);
+
+	/* Service lines. Fixed, not tenant-tinted: each module keeps its colour on
+	   every domain, so the map, the menu and the admin read the same. Used on
+	   strokes and markers only, never as text or as a fill behind text. */
+	--line-identity: oklch(0.68 0.17 296);
+	--line-media: oklch(0.76 0.12 262);
+	--line-relay: oklch(0.72 0.12 195);
+	--line-pay: oklch(0.78 0.15 75);
 
 	/* stacking: named steps, so nothing has to guess a number later */
 	--z-sticky: 100;
@@ -38,23 +48,29 @@
 
 	/* type */
 	--font-ui: 'Geist Variable', system-ui, sans-serif;
+	/* Display: h1 and h2 only. Archivo pushed wide on its width axis. */
+	--font-display: 'Archivo Variable', var(--font-ui);
+	--display-stretch: 112%;
 	--font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
 
-	/* Type scale, 7 steps at roughly 1.2. Pages use these, never their own
-	   numbers. --text-hero is reserved for the home claim box. */
+	/* Type scale. Small steps at roughly 1.2 for the UI, wide jumps at
+	   display sizes so headings read as headings. Pages use these, never
+	   their own numbers. --text-hero is reserved for the home h1. */
 	--text-xs: 0.75rem;
 	--text-sm: 0.875rem;
 	--text-base: 1rem;
 	--text-lg: 1.25rem;
 	--text-xl: 1.5rem;
 	--text-2xl: 2rem;
-	--text-hero: 2.75rem;
+	--text-3xl: 2.75rem;
+	--text-hero: clamp(2.5rem, 5vw, 4rem);
 
 	--leading-tight: 1.2;
 	--leading-snug: 1.4;
 	--leading-normal: 1.6;
 	--leading-relaxed: 1.7;
 
+	--tracking-display: -0.03em;
 	--tracking-tight: -0.02em;
 	--tracking-snug: -0.01em;
 
@@ -68,9 +84,10 @@
 	--space-7: 3rem;
 	--space-8: 4rem;
 
-	/* shape */
-	--radius-sm: 4px;
-	--radius-md: 6px;
+	/* shape: circles are keys, people and nodes; squares are data. */
+	--radius-sm: 2px;
+	--radius-md: 2px;
+	--radius-lg: 4px;
 
 	/* motion */
 	--dur-fast: 120ms;
@@ -94,5 +111,9 @@ html[data-bs-theme="light"] {
 	--info: oklch(0.52 0.15 250);
 	--border: oklch(0.62 0.012 var(--hue));
 	--border-subtle: oklch(0.88 0.008 var(--hue));
+	--line-identity: oklch(0.55 0.2 296);
+	--line-media: oklch(0.55 0.17 262);
+	--line-relay: oklch(0.6 0.12 195);
+	--line-pay: oklch(0.7 0.16 70);
 	--shadow-menu: 0 12px 32px oklch(0.3 0.03 var(--hue) / 0.14);
 }

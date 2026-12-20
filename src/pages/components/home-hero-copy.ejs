@@ -1,0 +1,42 @@
+<%#
+	Home hero, the text over the network: the thesis as h1 (a tenant's own
+	pageTitle replaces it), what the server runs, and one action. Guests claim
+	an address right here; signed-in users get their dashboard or profile.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const loggedIn = !!(request.session && request.session.identifier);
+	const isAdmin = loggedIn && request.session.allowed == true;
+	const hub = locals.siteName || locals.serverHost;
+	const runs = [flags.relay && 'a relay', flags.media && 'media hosting', flags.register && 'Nostr addresses'].filter(Boolean);
+	const runsText = runs.length > 1 ? runs.slice(0, -1).join(', ') + ' and ' + runs[runs.length - 1] : (runs[0] || 'Nostr services');
+-%>
+<div class="nc-hero-copy">
+	<h1 id="hero-title">
+		<% if (locals.pageTitle) { %><%= locals.pageTitle %><% } else { %>Your key is the centre. <span class="nc-hero-host"><%= hub %></span> is one of your servers.<% } %>
+	</h1>
+	<p class="nc-hero-sub"><%= locals.pageSubtitle || (runsText.charAt(0).toUpperCase() + runsText.slice(1) + ' on ' + hub + '. Open source; run your own.') %></p>
+	<% if (locals.intro && locals.intro.trim()) { %><p class="nc-hero-intro"><%= locals.intro %></p><% } %>
+
+	<% if (flags.register && !loggedIn) { -%>
+	<form class="nc-claim-form nc-hero-claim" action="/api/v2/register" method="get" data-claim>
+		<label class="nc-sr" for="claim-name">Username</label>
+		<input id="claim-name" name="name" type="text" placeholder="yourname" autocomplete="off" spellcheck="false" maxlength="64" required>
+		<span class="nc-claim-at" aria-hidden="true">@</span>
+		<label class="nc-sr" for="claim-domain">Domain</label>
+		<select id="claim-domain" class="nc-select" name="domain"><option value="<%= locals.serverHost %>" selected><%= locals.serverHost %></option></select>
+		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
+	</form>
+	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>
+	<% } else if (loggedIn) { -%>
+	<div class="nc-hero-actions">
+		<% if (isAdmin) { %><a class="nc-button nc-button-primary" href="/dashboard">Dashboard</a><% } %>
+		<a class="nc-button<%= isAdmin ? '' : ' nc-button-primary' %>" href="/profile">Your profile</a>
+	</div>
+	<% } -%>
+
+	<p class="nc-hero-meta">
+		<% if (locals.homeEndpoints && (locals.homeEndpoints.relay || locals.homeEndpoints.nip96)) { %><a href="#connect-title">Or connect your client</a> · <% } %>
+		<% if (locals.serverPubkey) { %>operated by <a href="/u/<%= locals.serverPubkey %>" class="nc-mono"><%= locals.serverPubkey.slice(0, 12) %>…<%= locals.serverPubkey.slice(-6) %></a> · <% } %><a href="/tos">terms</a>
+	</p>
+</div>

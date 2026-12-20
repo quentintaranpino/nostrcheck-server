@@ -34,7 +34,7 @@ import { checkCloudflarePurge } from "../lib/security/cfpurge.js";
 import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
-import { getConfig, getTenants, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
+import { getConfig, getTenants, isConfigList, isModuleEnabled, removeTenantOverride, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
@@ -880,7 +880,7 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
 /**
  * Updates the settings of the server.
  * 
- * @param req - The request object with the new settings on the body. (name and value)
+ * @param req - The request object with the new settings on the body. (name and value; or name, domain and inherit: true to remove a tenant override)
  * @param res - The response object with the result of the operation.
  * @returns A promise that resolves to the response object.
  */
@@ -905,7 +905,7 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     }
     setAuthCookie(res, eventHeader.authkey);
 
-    const { name, value, domain } = req.body;
+    const { name, value, domain, inherit } = req.body;
 
     if (!name || typeof name !== "string") {
         logger.error(`updateSettings - Invalid parameters`, "|", reqInfo.ip);
@@ -914,6 +914,21 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
 
     const keyPath = name.split(".");
     const targetDomain = typeof domain === "string" ? domain : ""; 
+
+    // Back to global: the tenant drops its own value instead of storing a copy of the global one.
+    if (inherit === true) {
+        if (targetDomain == "") {
+            logger.warn(`updateSettings - Override removal without a domain, field:${name}`, "|", reqInfo.ip);
+            return res.status(400).send({ status: "error", message: "A domain is required to go back to the global value" });
+        }
+        const removed = await removeTenantOverride(targetDomain, keyPath);
+        if (!removed) {
+            logger.error(`updateSettings - Failed to remove override, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
+            return res.status(500).send({ status: "error", message: `Failed to remove the override of field: ${name}` });
+        }
+        logger.info(`updateSettings - Removed override, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
+        return res.status(200).send({ status: "success", message: `Field: ${name} follows the global value` });
+    }
 
     // Lists (relay.tags, relay.language_tags) arrive as the text of the field.
     // Stored like that they stayed strings and the readers expected arrays.

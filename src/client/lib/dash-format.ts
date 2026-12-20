@@ -1,0 +1,241 @@
+/**
+ * The rules of the dashboard tables, free of the DOM so they can be tested:
+ * how a query is asked for, how a stored value reads in a cell and how a
+ * page of rows becomes a CSV file.
+ */
+
+type Row = Record<string, unknown>;
+
+interface TableQuery {
+	offset: number;
+	limit: number;
+	sort: string;
+	order: 'asc' | 'desc';
+	search: string;
+	// field -> value, as /admin/moduledata takes them ("!1" is "not 1").
+	filters: Record<string, string>;
+}
+
+const text = (value: unknown): string => value == null ? '' : String(value);
+
+/**
+ * URL of a page of rows.
+ * @param module - Name /admin/moduledata knows the table by.
+ * @param query - Page, order, search and filters.
+ * @returns The path with its query string.
+ */
+const moduleDataUrl = (module: string, query: TableQuery): string => {
+	const params = new URLSearchParams();
+	params.set('module', module);
+	params.set('offset', String(query.offset));
+	params.set('limit', String(query.limit));
+	if (query.search != '') params.set('search', query.search);
+	if (query.sort != '') {
+		params.set('sort', query.sort);
+		params.set('order', query.order);
+	}
+	const filters = Object.entries(query.filters).filter(([, value]) => value != '');
+	if (filters.length > 0) params.set('filter', JSON.stringify(Object.fromEntries(filters)));
+	return `/api/v2/admin/moduledata?${params}`;
+};
+
+/**
+ * A long key with its middle taken out: "89e14be4…a4fdd02c".
+ * @param value - The whole value.
+ * @param head - Characters kept at the start.
+ * @param tail - Characters kept at the end.
+ * @returns The short form, or the value itself when it already fits.
+ */
+const shorten = (value: string, head: number = 8, tail: number = 8): string => {
+	return value.length > head + tail + 1 ? `${value.slice(0, head)}…${value.slice(-tail)}` : value;
+};
+
+/**
+ * The first characters of a long text.
+ * @param value - The whole text.
+ * @param max - Characters kept.
+ * @returns The text cut with an ellipsis, or itself when it fits.
+ */
+const clip = (value: string, max: number = 60): string => {
+	return value.length > max ? `${value.slice(0, max)}…` : value;
+};
+
+/**
+ * A size in bytes as "812 B", "20.4 KB", "3.1 MB".
+ * @param size - Bytes.
+ * @returns The size in the largest unit that keeps it above one.
+ */
+const bytes = (size: number): string => {
+	if (!Number.isFinite(size) || size < 0) return '';
+	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+	let value = size;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit++;
+	}
+	return `${unit == 0 ? value : value.toFixed(1)} ${units[unit]}`;
+};
+
+const pad = (n: number): string => String(n).padStart(2, '0');
+
+/**
+ * Unix seconds as local "2026-12-07 09:41".
+ * @param value - Seconds since the epoch, as the events and bans store them.
+ * @returns The date, or "" when the value is not a time.
+ */
+const unixToLocal = (value: unknown): string => {
+	const seconds = Number(value);
+	if (value == null || value === '' || !Number.isFinite(seconds) || seconds <= 0) return '';
+	const d = new Date(seconds * 1000);
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/**
+ * A stored date as UTC "2026-12-07 09:41:03", without the T and the Z.
+ * @param value - Anything Date can read.
+ * @param millis - True keeps the milliseconds (logs).
+ * @returns The date, or the value as text when it can't be read.
+ */
+const toUtc = (value: unknown, millis: boolean = false): string => {
+	if (value == null || value === '') return '';
+	const parsed = new Date(value as string | number);
+	if (isNaN(parsed.getTime())) return text(value);
+	return parsed.toISOString().slice(0, millis ? 23 : 19).replace('T', ' ');
+};
+
+/**
+ * A 0/1 column in a word. 2 is "moderating": the classifier has the file.
+ * @param value - The stored value.
+ * @returns "yes", "no", "running" or "" when it is neither.
+ */
+const flagWord = (value: unknown): string => {
+	const n = Number(value);
+	if (value == null || value === '') return '';
+	return n == 1 ? 'yes' : n == 0 ? 'no' : n == 2 ? 'running' : text(value);
+};
+
+// The audit log keeps the real column values; the reading of each lives here.
+// checked = 0 is "unchecked" and nothing more: it means both "never moderated"
+// and "the classifier did not return SAFE".
+const AUDIT_WORDS: Record<string, Record<string, string>> = {
+	checked: { '0': 'unchecked', '1': 'checked', '2': 'moderating' },
+	nsfw: { '0': 'not nsfw', '1': 'nsfw' },
+	active: { '0': 'inactive', '1': 'active' },
+	visibility: { '0': 'hidden', '1': 'visible' },
+};
+
+// Which column each event's pair refers to. The rest store words or dates already.
+const AUDIT_COLUMN: Record<string, string> = {
+	classified: 'checked',
+	checked_set: 'checked',
+	checked_unset: 'checked',
+	nsfw_set: 'nsfw',
+	nsfw_unset: 'nsfw',
+	activated: 'active',
+	deactivated: 'active',
+	visibility_changed: 'visibility',
+};
+
+// Events that have to reach somebody: the ones to see first in the log.
+const AUDIT_INCIDENTS = ['csam_report', 'illegal_report', 'banned_hash_reupload', 'banned'];
+
+/**
+ * A value of the audit log as a person reads it.
+ * @param eventtype - The event of the entry.
+ * @param raw - The stored value.
+ * @returns The word for it, or the value itself when there is none.
+ */
+const auditWord = (eventtype: unknown, raw: unknown): string => {
+	const value = text(raw);
+	if (value == '') return '';
+	const words = AUDIT_WORDS[AUDIT_COLUMN[text(eventtype)] || ''];
+	return words && words[value] != undefined ? words[value] : value;
+};
+
+const csvCell = (value: unknown): string => {
+	const cell = text(value);
+	// A leading = + - @ would run as a formula in a spreadsheet.
+	const safe = /^[=+\-@]/.test(cell) ? `'${cell}` : cell;
+	return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+};
+
+/**
+ * The rows on screen as a CSV file, stored values and all columns.
+ * @param fields - Column names, in order.
+ * @param rows - The rows.
+ * @returns The file's text.
+ */
+const rowsToCsv = (fields: string[], rows: Row[]): string => {
+	const lines = [fields.map(csvCell).join(',')];
+	for (const row of rows) lines.push(fields.map(field => csvCell(row[field])).join(','));
+	return lines.join('\r\n');
+};
+
+/**
+ * The plural of a noun the tables use: "users", "ip addresses", "audit entries".
+ * @param noun - The singular.
+ * @returns The plural.
+ */
+const plural = (noun: string): string => {
+	if (/[^aeiou]y$/.test(noun)) return `${noun.slice(0, -1)}ies`;
+	return `${noun}${noun.endsWith('s') ? 'es' : 's'}`;
+};
+
+/**
+ * "1 user", "3 users".
+ * @param count - How many.
+ * @param noun - The singular.
+ * @returns The count with its noun.
+ */
+const countOf = (count: number, noun: string): string => {
+	return `${count.toLocaleString('en')} ${count == 1 ? noun : plural(noun)}`;
+};
+
+// ISO 8601 week number of a date.
+const isoWeek = (date: Date): number => {
+	const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+	const day = d.getUTCDay() || 7;
+	d.setUTCDate(d.getUTCDate() + 4 - day);
+	const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+	return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+};
+
+/**
+ * Lays the counts the server grouped by week, month or year on a fixed run
+ * of buckets ending now, so a bucket with nothing in it still has its place.
+ * @param bucket - Size of the bucket.
+ * @param data - Rows of /admin/modulecountdata?action=bucketCount: { bucket: "2026-12", count }.
+ * @param size - How many buckets, the last one being the current.
+ * @param now - Today, for tests.
+ * @returns One { label, count } per bucket, oldest first.
+ */
+const bucketSeries = (bucket: 'week' | 'month' | 'year', data: { bucket?: unknown; count?: unknown }[], size: number, now: Date = new Date()): { label: string; count: number }[] => {
+	const series: { label: string; count: number }[] = [];
+	for (let i = size - 1; i >= 0; i--) {
+		if (bucket == 'month') {
+			const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+			series.push({ label: `${d.toLocaleString('en', { month: 'short' })} ${String(d.getFullYear()).slice(2)}`, count: 0 });
+		} else if (bucket == 'week') {
+			const d = new Date(now);
+			d.setDate(d.getDate() - i * 7);
+			series.push({ label: `W${isoWeek(d)}`, count: 0 });
+		} else {
+			series.push({ label: String(now.getFullYear() - i), count: 0 });
+		}
+	}
+	for (const row of data) {
+		const key = text(row.bucket);
+		if (key == '') continue;
+		const parts = key.split('-').map(Number);
+		let ago = -1;
+		if (bucket == 'month') ago = (now.getFullYear() - parts[0]) * 12 + (now.getMonth() - (parts[1] - 1));
+		else if (bucket == 'week') ago = (now.getFullYear() - parts[0]) * 52 + (isoWeek(now) - parts[1]);
+		else ago = now.getFullYear() - parts[0];
+		if (ago >= 0 && ago < size) series[size - 1 - ago].count += Number(row.count) || 0;
+	}
+	return series;
+};
+
+export { text, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, AUDIT_INCIDENTS };
+export type { Row, TableQuery };

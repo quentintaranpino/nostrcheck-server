@@ -1,0 +1,23 @@
+<%
+	const modules = locals.availableModules || {};
+	const cfg = locals.domainConfig?.server?.availableModules || {};
+	const globalCfg = locals.globalConfig?.server?.availableModules || {};
+	// The modules a domain can turn on or off for itself.
+	const perDomain = ["frontend", "media", "lightning", "nostraddress", "plugins", "register", "relay", "verify", "payments"];
+-%>
+<p class="nc-set-lede">What this server does. A module that is off answers none of its endpoints.</p>
+
+<% for (const key in modules) {
+	const localValue = cfg?.[key]?.enabled;
+	const globalValue = globalCfg?.[key]?.enabled;
+-%>
+<%- include('../field', {
+	type: "checkbox",
+	name: `server.availableModules.${key}.enabled`,
+	label: key,
+	description: modules[key].description,
+	value: localValue !== undefined ? localValue : globalValue,
+	globalValue: globalValue,
+	overridable: perDomain.includes(key)
+}) %>
+<% } -%>

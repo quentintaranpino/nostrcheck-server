@@ -4,6 +4,10 @@ type Mount = (el: HTMLElement, props: Record<string, unknown>) => void;
 // that carries a matching <div data-island="name">.
 const islands: Record<string, () => Promise<{ mount: Mount }>> = {
 	tools: () => import('./tools/index.js'),
+	gallery: () => import('./gallery/index.js'),
+	settings: () => import('./settings/index.js'),
+	dashboard: () => import('./dashboard/index.js'),
+	moderation: () => import('./moderation/index.js'),
 };
 
 const readProps = (el: HTMLElement): Record<string, unknown> => {

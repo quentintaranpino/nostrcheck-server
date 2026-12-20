@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.7.1",
+  "version": "0.8.0.0001",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -10,6 +10,8 @@
     "dev:server": "nodemon --inspect=9229 --watch src --ignore src/client --ext ts --exec \"node --expose-gc --loader ts-node/esm\" src/init.ts",
     "build": "tsc && tsc -p src/client && node scripts/build-client.mjs",
     "build:client": "node scripts/build-client.mjs",
+    "check:settings": "node scripts/check-settings.mjs",
+    "check:dashboard": "node scripts/check-dashboard.mjs",
     "package": "node package.js && npm run build",
     "lint": "eslint --ignore-path .gitignore . --ext .ts,.tsx",
     "lint:fix": "npm run lint -- --fix",
@@ -18,6 +20,7 @@
   "author": "https://github.com/quentintaranpino",
   "license": "MIT",
   "devDependencies": {
+    "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",
     "@types/bcrypt": "^5.0.2",

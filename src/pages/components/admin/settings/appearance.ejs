@@ -1,0 +1,116 @@
+<%
+	const cfg = locals.domainConfig?.appearance || {};
+	const globalCfg = locals.globalConfig?.appearance || {};
+	const bg = cfg.dynamicbackground || {};
+	const globalBg = globalCfg.dynamicbackground || {};
+	const selectedDomain = locals.selectedDomain || null;
+	const themes = locals.settingsLookAndFeelThemes || {};
+	const stops = [
+		{ n: 1, label: "Primary color", description: "Also sets the accent of the whole interface: buttons, links and focus." },
+		{ n: 2, label: "Secondary color", description: "" },
+		{ n: 3, label: "Tertiary color", description: "" },
+	];
+-%>
+<p class="nc-set-lede">Name, logo and colours of the site. Titles and descriptions of each page are in <a href="/settings/pages<%= selectedDomain ? `?domain=${encodeURIComponent(selectedDomain)}` : '' %>">Pages</a>.</p>
+
+<%- include('../field', {
+	type: "text",
+	name: "appearance.siteName",
+	label: "Site name",
+	description: "Friendly name of the instance, used in page titles and across the interface. Empty uses {server.host}.",
+	value: cfg.siteName,
+	globalValue: globalCfg.siteName,
+	placeholder: "Nostrcheck.me",
+	required: true
+}) %>
+<%- include('../field', {
+	type: "file",
+	name: "appearance.server.logo.light",
+	label: "Light logo",
+	description: "Logo on the light theme. Use a transparent background.",
+	previewSrc: `/static/resources/appearance-server-logo-light.png${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
+	previewSize: { width: 180, height: 61 },
+	overridable: true,
+	noBadge: true
+}) %>
+<%- include('../field', {
+	type: "file",
+	name: "appearance.server.logo.dark",
+	label: "Dark logo",
+	description: "Logo on the dark theme. Use a transparent background.",
+	previewSrc: `/static/resources/appearance-server-logo-dark.png${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
+	previewSize: { width: 180, height: 61 },
+	previewDark: true,
+	overridable: true,
+	noBadge: true
+}) %>
+
+<h2 class="nc-set-group">Background gradient</h2>
+<p class="nc-set-lede">Three colours, where each one sits and the direction they run in. The home page paints it behind its header.</p>
+<div data-gradient>
+	<%- include('../field', {
+		type: "select",
+		name: "appearance.dynamicbackground.theme",
+		label: "Preset",
+		description: "Fills in the colours, positions, direction and particles below. Nothing is saved until you apply.",
+		value: bg.theme,
+		globalValue: globalBg.theme,
+		overridable: true,
+		noBadge: true,
+		options: Object.keys(themes).map(key => ({ value: key, label: themes[key].name || key }))
+	}) %>
+	<% for (const stop of stops) { -%>
+	<%- include('../field', {
+		type: "color",
+		name: `appearance.dynamicbackground.color${stop.n}`,
+		label: stop.label,
+		description: stop.description,
+		value: bg[`color${stop.n}`],
+		globalValue: globalBg[`color${stop.n}`],
+		overridable: true,
+		stop: {
+			name: `appearance.dynamicbackground.color${stop.n}Percent`,
+			label: "Position",
+			value: bg[`color${stop.n}Percent`],
+			globalValue: globalBg[`color${stop.n}Percent`]
+		}
+	}) %>
+	<% } -%>
+	<%- include('../field', {
+		type: "select",
+		name: "appearance.dynamicbackground.orientation",
+		label: "Direction",
+		description: "Which way the gradient runs.",
+		value: bg.orientation,
+		globalValue: globalBg.orientation,
+		overridable: true,
+		options: [
+			{ value: "to top", label: "To top" },
+			{ value: "to right", label: "To right" },
+			{ value: "to bottom", label: "To bottom" },
+			{ value: "to left", label: "To left" },
+			{ value: "to top left", label: "To top left" },
+			{ value: "to top right", label: "To top right" },
+			{ value: "to bottom left", label: "To bottom left" },
+			{ value: "to bottom right", label: "To bottom right" }
+		]
+	}) %>
+	<div class="nc-set-row">
+		<div class="nc-set-what">
+			<span class="nc-set-label">Preview</span>
+			<p class="nc-set-desc">How the gradient looks with the values above.</p>
+		</div>
+		<div class="nc-set-control"><div class="nc-set-gradient" data-gradient-preview role="img" aria-label="Preview of the background gradient"></div></div>
+	</div>
+	<%- include('../field', {
+		type: "select",
+		name: "appearance.dynamicbackground.particles",
+		label: "Particles effect",
+		description: "Particles drawn over the gradient. Only the pages still on the old layout draw them.",
+		value: bg.particles,
+		globalValue: globalBg.particles,
+		overridable: true,
+		options: (locals.settingsLookAndFeelParticles || ["quantum", "astral", "nexus", "none"]).map(p => ({ value: p, label: p.charAt(0).toUpperCase() + p.slice(1) }))
+	}) %>
+	<script type="application/json" data-gradient-themes><%- JSON.stringify(themes).replace(/</g, "\\u003c") %></script>
+</div>

@@ -27,16 +27,32 @@ const initNav = (): void => {
 		}
 	});
 
+	// The search palette (lib/search-palette.ts), fetched on first use. Without
+	// JavaScript the search link and the forms still go to the directory.
+	const openSearch = (q = ''): void => {
+		import('../lib/search-palette.js').then(mod => mod.openSearch(q)).catch(() => { location.href = '/directory'; });
+	};
+
 	// The Ctrl/Cmd+K hint has to be true. "/" works too, outside a field.
 	const search = document.querySelector<HTMLAnchorElement>('[data-search]');
 	if (search) {
+		search.addEventListener('click', e => { e.preventDefault(); openSearch(); });
 		addEventListener('keydown', e => {
 			const inField = e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]') != null;
 			const cmdK = (e.key == 'k' || e.key == 'K') && (e.ctrlKey || e.metaKey);
 			const slash = e.key == '/' && !inField && !e.ctrlKey && !e.metaKey && !e.altKey;
 			if (!cmdK && !slash) return;
 			e.preventDefault();
-			search.click();
+			openSearch();
+		});
+	}
+
+	// Search boxes in a page (the home hero) open the palette with what was typed.
+	for (const form of document.querySelectorAll<HTMLFormElement>('[data-search-form]')) {
+		form.addEventListener('submit', e => {
+			e.preventDefault();
+			const field = form.querySelector<HTMLInputElement>('input[name="q"]');
+			openSearch(field ? field.value.trim() : '');
 		});
 	}
 

@@ -1,28 +1,102 @@
-<link rel="stylesheet" href="/static/css/particles.css">
+<!doctype html>
 <html lang="en">
-<%- include('./partials/head'); %>
-<body class="d-flex flex-column h-100">
-  <%- include('./partials/navbar', {active:'media'}); %>
-  <div class="background-theme h-100">
-    <div class="container-fluid px-4 px-lg-5 d-flex flex-column h-100 align-items-center justify-content-center">
-      <div class="d-flex">
-          <div class="text-center z-1">
-              <h1 class="text-white my-0 text-uppercase display-2">Nostr file hosting</h1>
-              <h2 class="text-white-50 mt-2 mb-4 display-6">Incredibly fast, scalable, made for nostr</h2>
-          </div>
-      </div>
-      <div class="col-12 col-md-10 col-lg-9 col-xl-8 col-xxl-7 z-1 text-white mb-3">
-        <%- include('./components/uploader', {instance: "cdn", hideTos:false}); %>
-      </div>
-    </div>
-  </div>
-  <div id="particles-js"></div> 
-  <%- include('./partials/footer', {active:'media'}); %>     
-  <%- include('./components/modals/message-modal', {"object":"firstUse"}); %>
-</body>
-<script>
-  if ("<%= locals.firstUse %>" != undefined && "<%= locals.firstUse %>" != null && "<%= locals.firstUse %>" != "") {
-    initMessageModal("#firstUse", "<%- locals.firstUse %>", "Welcome to your sovereignty");
-  }
-</script>
+	<%- include('./layout/head', { styles: ['upload.css'] }); %>
+<%
+	// Rendered by loadCdnPage (controllers/frontend.ts). behaviors/upload.ts does
+	// the work: hashes each file, asks the server what it costs (HEAD, Blossom
+	// auth), takes a Lightning payment when one is due, then uploads over NIP-96
+	// (resize on) or Blossom PUT (resize off), signed with the browser extension.
+	// The legacy components/uploader.ejs stays for the settings pages.
+	const loggedIn = !!(request.session && request.session.identifier);
+	const up = locals.upload || {};
+	const host = locals.siteName || locals.serverHost;
+	const icons = asset('icons.svg');
+-%>
+	<body>
+		<%- include('./layout/nav', { active: 'media', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-up" data-width="wide" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
+
+			<section class="nc-up-hero" aria-labelledby="up-title">
+				<div class="nc-up-copy">
+					<h1 id="up-title">Your files, <span class="nc-up-accent">on Nostr</span>.</h1>
+					<p class="nc-up-lede">Upload once and use the link in any Nostr client. Each file is signed with your key and served from <strong><%= host %></strong>.</p>
+					<dl class="nc-up-facts">
+						<div><dt>Signed by</dt><dd>Your key, through a browser extension</dd></div>
+						<div><dt>Served from</dt><dd class="nc-mono"><%= up.cdn || host %></dd></div>
+						<div><dt>Protocols</dt><dd>Blossom and NIP-96</dd></div>
+						<% if (up.maxMB) { %><div><dt>Max size</dt><dd><%= up.maxMB %> MB per file</dd></div><% } %>
+						<div><dt>Price</dt><dd><%= up.paid ? 'Free for most files; larger ones ask for a few sats' : 'Free' %></dd></div>
+					</dl>
+				</div>
+
+				<div class="nc-up-drop" data-up-drop>
+					<input id="up-files" class="nc-up-input" type="file" multiple data-up-input>
+					<label for="up-files" class="nc-up-zone">
+						<span class="nc-up-zone-mark" aria-hidden="true"><svg class="nc-icon"><use href="<%= icons %>#upload"/></svg></span>
+						<span class="nc-up-zone-title">Drop files to upload</span>
+						<span class="nc-up-zone-sub">Images, video, audio and documents</span>
+						<span class="nc-button nc-button-primary nc-up-zone-pick">Choose files</span>
+					</label>
+				</div>
+			</section>
+
+			<div class="nc-up-queue" data-up-queue hidden>
+				<table class="nc-up-table">
+					<thead>
+						<tr>
+							<th scope="col">File</th>
+							<th scope="col" class="nc-up-col-size">Size</th>
+							<th scope="col">Resize</th>
+							<th scope="col">Price</th>
+							<th scope="col"><span class="nc-sr">Status</span></th>
+						</tr>
+					</thead>
+					<tbody data-up-rows></tbody>
+				</table>
+				<div class="nc-up-actions">
+					<button type="button" class="nc-button nc-button-primary" data-up-start disabled><%= loggedIn ? 'Upload' : 'Upload with browser extension' %></button>
+					<p class="nc-up-status" data-up-status aria-live="polite"></p>
+				</div>
+			</div>
+
+			<% if (!loggedIn) { -%>
+			<p class="nc-up-note" data-up-guest>
+				Uploads are signed with a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr browser extension</a>.
+				<a href="/login">Log in</a> or <a href="/register">register</a> to manage your files later.
+			</p>
+			<p class="nc-up-note" data-up-after hidden>
+				Don't have an account? <a href="/register">Register</a> to manage the files you just uploaded.
+			</p>
+			<% } -%>
+			<p class="nc-up-note nc-up-tos">By uploading you agree to the <a href="/tos">terms of service</a>.</p>
+
+			<% if (locals.homeMedia && locals.homeMedia.length) { -%>
+			<section class="nc-up-recent" aria-labelledby="up-recent-title">
+				<div class="nc-section-head nc-section-head-row">
+					<h2 id="up-recent-title">Uploaded here lately</h2>
+					<a href="/gallery" class="nc-more">Open the gallery</a>
+				</div>
+				<%- include('./components/recent-files', { files: locals.homeMedia }); %>
+			</section>
+			<% } -%>
+
+			<dialog class="nc-dialog nc-up-pay" data-up-pay aria-labelledby="up-pay-title">
+				<div class="nc-dialog-head">
+					<h2 id="up-pay-title">Lightning invoice</h2>
+					<button type="button" class="nc-up-pay-close" data-up-pay-close aria-label="Close">×</button>
+				</div>
+				<div class="nc-up-pay-body">
+					<div class="nc-up-pay-qr" data-up-pay-qr></div>
+					<p class="nc-up-pay-amount" data-up-pay-amount></p>
+					<div class="nc-up-pay-links" data-up-pay-links>
+						<a class="nc-button nc-button-primary" data-up-pay-open href="#">Open in wallet</a>
+						<button type="button" class="nc-button" data-up-pay-copy>Copy invoice</button>
+					</div>
+					<p class="nc-up-pay-state" data-up-pay-state aria-live="polite">Waiting for payment…</p>
+				</div>
+			</dialog>
+
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
 </html>

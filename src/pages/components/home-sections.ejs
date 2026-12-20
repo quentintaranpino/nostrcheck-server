@@ -1,0 +1,125 @@
+<%#
+	Home, the part under the hero: endpoints as a ledger, NIP-05 claim, a strip
+	of recent files and a line of new users. Shared by every home variant. Params: noClaim - the hero already has
+	the claim form.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const endpoints = locals.homeEndpoints || {};
+	const loggedIn = !!(request.session && request.session.identifier);
+	const hub = locals.siteName || locals.serverHost;
+-%>
+<% if (endpoints.relay || endpoints.nip96 || endpoints.blossom) {
+	const rows = [
+		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Add to your relay list' },
+		endpoints.nip96 && { line: 'media', name: 'NIP-96', url: endpoints.nip96, what: 'Media server in upload settings' },
+		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Blossom server list' },
+	].filter(Boolean);
+-%>
+<section class="nc-home-section nc-connect" aria-labelledby="connect-title">
+	<div class="nc-section-head">
+		<h2 id="connect-title">Connect your client</h2>
+		<p>Paste these into any Nostr client. No account needed to read.</p>
+	</div>
+	<table class="nc-ledger">
+		<thead><tr><th scope="col">Service</th><th scope="col">Address</th><th scope="col">Where it goes</th><th scope="col"><span class="nc-sr">Copy</span></th></tr></thead>
+		<tbody>
+			<% for (const r of rows) { -%>
+			<tr data-line="<%= r.line %>">
+				<th scope="row"><%= r.name %></th>
+				<td class="nc-ledger-url"><code><%= r.url %></code></td>
+				<td class="nc-ledger-what"><%= r.what %></td>
+				<td class="nc-ledger-copy"><button type="button" class="nc-button nc-button-small" data-copy="<%= r.url %>" aria-label="Copy the <%= r.name %> address">Copy</button></td>
+			</tr>
+			<% } -%>
+		</tbody>
+	</table>
+</section>
+<% } -%>
+
+<% if (flags.register && !loggedIn && !locals.noClaim) { -%>
+<section class="nc-home-section nc-claim" data-line="identity" aria-labelledby="claim-title">
+	<div class="nc-section-head">
+		<h2 id="claim-title">Get a Nostr address</h2>
+		<p>A NIP-05 address that clients show next to your name and use to find you.</p>
+	</div>
+	<form class="nc-claim-form" action="/api/v2/register" method="get" data-claim>
+		<label class="nc-sr" for="claim-name">Username</label>
+		<input id="claim-name" name="name" type="text" placeholder="username" autocomplete="off" spellcheck="false" maxlength="64" required>
+		<span class="nc-claim-at" aria-hidden="true">@</span>
+		<label class="nc-sr" for="claim-domain">Domain</label>
+		<select id="claim-domain" name="domain"><option value="<%= locals.serverHost %>" selected><%= locals.serverHost %></option></select>
+		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
+	</form>
+	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>
+</section>
+<% } -%>
+
+<% if (flags.media && locals.homeMedia && locals.homeMedia.length) { -%>
+<section class="nc-home-section nc-recent" aria-labelledby="files-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="files-title">Recent files</h2>
+		<a href="/gallery" class="nc-more">Open the gallery</a>
+	</div>
+	<%- include('./recent-files', { files: locals.homeMedia }); %>
+</section>
+<% } -%>
+
+<% if (flags.relay && locals.homeNotes && locals.homeNotes.length) {
+	// A picture in a note shows as a thumbnail, not as its URL; other links
+	// shrink to their host.
+	const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
+	const shape = (text) => {
+		const pics = text.match(IMG) || [];
+		const rest = text.replace(IMG, ' ').replace(/https?:\/\/([^\/\s]+)\S*/g, (m, host) => host.replace(/^www\./, '') + '/…').replace(/\s+/g, ' ').trim();
+		return { pic: pics[0] || '', text: rest };
+	};
+	const notes = locals.homeNotes.slice().sort((a, b) => Number(b.created_at) - Number(a.created_at)).slice(0, 8);
+	const ago = (t) => { const s = Math.max(0, Math.floor(Date.now() / 1000) - Number(t || 0)); return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d'; };
+-%>
+<section class="nc-home-section nc-notes" data-line="relay" aria-labelledby="notes-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="notes-title">Recent notes</h2>
+		<a href="/relay" class="nc-more">Open the relay</a>
+	</div>
+	<ol class="nc-note-list" data-note-group>
+		<% for (const n of notes) { const pk = String(n.pubkey || ''); const body = shape(String(n.content || '')); -%>
+		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>" data-note-item tabindex="0" data-event="<%= JSON.stringify({ event_id: n.event_id, pubkey: pk, created_at: Number(n.created_at), content: String(n.content || ''), kind: Number(n.kind) || 1, tags: n.tags || '[]', authorName: n.authorName || '', authorPicture: n.authorPicture || '' }) %>">
+			<% if (body.pic) { %><img class="nc-note-thumb" src="<%= body.pic %>" alt="" loading="lazy" decoding="async"><% } %>
+			<% if (body.text) { %><p class="nc-note-text"><%= body.text.slice(0, 400) %></p><% } else { %><p class="nc-note-text nc-note-only">Picture</p><% } %>
+			<p class="nc-note-meta">
+				<a href="/u/<%= pk %>" class="nc-note-author<%= n.authorName ? '' : ' nc-mono' %>" data-hex="<%= pk %>"<% if (!n.authorName) { %> data-profile="missing"<% } %>>
+					<span class="nc-person-avatar" aria-hidden="true"><%- robot(pk) %><% if (n.authorPicture) { %><img src="<%= n.authorPicture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
+					<span data-field="name"><%= n.authorName || (pk.slice(0, 10) + '…' + pk.slice(-4)) %></span>
+				</a>
+				<span aria-hidden="true">·</span>
+				<time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time>
+				<% if (n.event_id) { %><span aria-hidden="true">·</span>
+				<a href="https://njump.me/<%= n.event_id %>" target="_blank" rel="noopener noreferrer">Open</a><% } %>
+			</p>
+		</li>
+		<% } -%>
+	</ol>
+</section>
+<% } -%>
+
+<% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
+<section class="nc-home-section nc-newcomers" aria-labelledby="users-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="users-title">New on <%= hub %></h2>
+		<a href="/directory" class="nc-more">Open the directory</a>
+	</div>
+	<ul class="nc-people">
+		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
+		<li><a class="nc-person-card" href="/api/v2/profile/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+			<span class="nc-person-avatar" aria-hidden="true">
+				<%- robot(u.hex) %>
+				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
+			</span>
+			<span class="nc-person-card-name" data-field="name"><%= title %></span>
+			<span class="nc-person-card-nip05"><%= u.username %>@<%= u.domain %></span>
+		</a></li>
+		<% } -%>
+	</ul>
+</section>
+<% } -%>

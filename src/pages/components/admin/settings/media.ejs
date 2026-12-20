@@ -1,0 +1,186 @@
+<%
+	const cfg = locals.domainConfig?.media || {};
+	const globalCfg = locals.globalConfig?.media || {};
+	const selectedDomain = locals.selectedDomain || null;
+-%>
+<p class="nc-set-lede">Uploads: who can send files, how large, and what the server does to them on the way in.</p>
+
+<%- include('../field', {
+	type: "text",
+	name: "media.returnURL",
+	label: "Return URL",
+	description: "Base URL the server answers with after an upload, the address clients will link to.",
+	value: cfg.returnURL,
+	globalValue: globalCfg.returnURL,
+	placeholder: "default: https://servername/media",
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.useCDNPrefix",
+	label: "CDN prefix",
+	description: "Serve media from the host with the cdn prefix (cdn.example.com).",
+	value: cfg.useCDNPrefix,
+	globalValue: globalCfg.useCDNPrefix,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.allowPublicUploads",
+	label: "Allow public uploads",
+	description: "Off: only registered pubkeys can upload.",
+	value: cfg.allowPublicUploads,
+	globalValue: globalCfg.allowPublicUploads,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "media.maxMBfilesize",
+	label: "Max file size (MB)",
+	description: "Largest upload accepted, in megabytes.",
+	value: cfg.maxMBfilesize,
+	globalValue: globalCfg.maxMBfilesize,
+	placeholder: "Max file size (in MB)",
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.maxInputPixels",
+	label: "Max input pixels",
+	description: "Hard cap on the decoded pixel count of an uploaded image, against image bombs: a tiny file that expands to hundreds of megapixels in memory. 200,000,000 covers 10K x 20K; 50,000,000 is stricter and still covers 8K. Under 20,000,000 common phone photos start being rejected.",
+	value: cfg.maxInputPixels,
+	globalValue: globalCfg.maxInputPixels,
+	placeholder: "e.g. 200000000",
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.cdnCacheSeconds",
+	label: "CDN cache time (seconds)",
+	description: "How long a CDN in front of the server (Cloudflare, Bunny...) may keep a file, sent as CDN-Cache-Control. Browsers still keep files for a year. A banned or deleted file drops out of the CDN within this time without purging it.",
+	value: cfg.cdnCacheSeconds,
+	globalValue: globalCfg.cdnCacheSeconds,
+	placeholder: "e.g. 3600",
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.reports.enabled",
+	label: "Accept blob reports (BUD-09)",
+	description: "Users can PUT a NIP-56 / kind 1984 event to /report to flag a blob hosted here. Reports are stored as nostr events and shown to the admin. A report typed CSAM hides the blob until you review it.",
+	value: cfg.reports?.enabled,
+	globalValue: globalCfg.reports?.enabled,
+	overridable: true
+}) %>
+
+<h2 class="nc-set-group">Resizing</h2>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.transform.enabled",
+	label: "Resize images and videos",
+	description: "Scale every uploaded image and video down to the target size below.",
+	value: cfg.transform?.enabled,
+	globalValue: globalCfg.transform?.enabled,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.transform.media.image.width",
+	label: "Image width",
+	description: "Target width of a resized image, in pixels.",
+	value: cfg.transform?.media?.image?.width,
+	globalValue: globalCfg.transform?.media?.image?.width,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.transform.media.image.height",
+	label: "Image height",
+	description: "Target height of a resized image, in pixels.",
+	value: cfg.transform?.media?.image?.height,
+	globalValue: globalCfg.transform?.media?.image?.height,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.transform.media.video.width",
+	label: "Video width",
+	description: "Target width of a resized video, in pixels.",
+	value: cfg.transform?.media?.video?.width,
+	globalValue: globalCfg.transform?.media?.video?.width,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.transform.media.video.height",
+	label: "Video height",
+	description: "Target height of a resized video, in pixels.",
+	value: cfg.transform?.media?.video?.height,
+	globalValue: globalCfg.transform?.media?.video?.height,
+	overridable: true
+}) %>
+
+<h2 class="nc-set-group">AI media inspector</h2>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.mediainspector.enabled",
+	label: "Inspect uploads",
+	description: "Run every upload through the AI media inspector.",
+	value: cfg.mediainspector?.enabled,
+	globalValue: globalCfg.mediainspector?.enabled,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "select",
+	name: "media.mediainspector.type",
+	label: "Engine type",
+	description: "A model running on this server, or a remote inspector.",
+	value: cfg.mediainspector?.type,
+	globalValue: globalCfg.mediainspector?.type,
+	options: [
+		{ value: "local", label: "local" },
+		{ value: "remote", label: "remote" }
+	],
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "media.mediainspector.local.modelName",
+	label: "Local model name",
+	description: "Hugging Face model used by the local engine.",
+	value: cfg.mediainspector?.local?.modelName,
+	globalValue: globalCfg.mediainspector?.local?.modelName,
+	placeholder: "e.g. openai/clip-vit-base-patch32",
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "media.mediainspector.local.strictness",
+	label: "Local model strictness",
+	description: "How close (0 to 0.5) a stricter label (QUESTIONABLE, UNSAFE) has to come to the top score to win. 0 takes the top label as is; 0.03 makes the classifier about 3 points harder.",
+	value: cfg.mediainspector?.local?.strictness,
+	globalValue: globalCfg.mediainspector?.local?.strictness,
+	placeholder: "e.g. 0.03",
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "media.mediainspector.remote.endpoint",
+	label: "Media inspector URL",
+	description: "URL of the remote inspector.",
+	value: cfg.mediainspector?.remote?.endpoint,
+	globalValue: globalCfg.mediainspector?.remote?.endpoint,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "password",
+	name: "media.mediainspector.remote.apikey",
+	label: "Media inspector API key",
+	description: "Key that authenticates this server against the remote inspector.",
+	value: cfg.mediainspector?.remote?.apikey,
+	globalValue: globalCfg.mediainspector?.remote?.apikey,
+	overridable: true
+}) %>

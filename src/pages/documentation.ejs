@@ -1,227 +1,188 @@
+<!doctype html>
 <html lang="en">
-  <%- include('./partials/head'); %>
-<body class="d-flex flex-column h-100">
-    <%- include('./partials/navbar', {active:'documentation'}); %>
-    <main class="pb-5">
-      <div class="container mt-4 px-3 px-md-4">
+	<%- include('./layout/head', { styles: ['docs.css'] }); %>
+<%
+	// Rendered by loadDocumentationPage (controllers/frontend.ts): the wire
+	// endpoints this server exposes, its active API modules, and the NIPs, BUDs
+	// and LUDs it implements. behaviors/docs.ts marks the section in view in
+	// the contents list; copy buttons are behaviors/copy.ts.
+	const icons = asset('icons.svg');
+	const host = locals.siteName || locals.serverHost;
+	const ep = locals.docsEndpoints || {};
+	const modules = Object.values(locals.activeModules || {});
+	const nips = locals.docsRelayEnabled ? (locals.docsNips || []) : [];
+	const buds = locals.docsMediaEnabled ? (locals.docsBuds || []) : [];
+	const luds = locals.docsLightning ? [
+		{ id: 'LUD-06', url: 'https://github.com/lnurl/luds/blob/luds/06.md', desc: 'payRequest base' },
+		{ id: 'LUD-16', url: 'https://github.com/lnurl/luds/blob/luds/16.md', desc: 'Lightning addresses (name@server)' },
+		{ id: 'LUD-21', url: 'https://github.com/lnurl/luds/blob/luds/21.md', desc: 'verify (proof of payment)' },
+		{ id: 'NIP-57', url: 'https://github.com/nostr-protocol/nips/blob/master/57.md', desc: 'Zaps (Lightning payments on Nostr)' },
+	] : [];
+	const WIKI = 'https://github.com/quentintaranpino/nostrcheck-server/wiki';
+	const REPO = 'https://github.com/quentintaranpino/nostrcheck-server';
 
-        <div class="text-center mb-2">
-          <h1 class="display-4 gradient-text">Documentation</h1>
-          <p class="lead text-muted">Everything you need to use, integrate or self-host this Nostr server.</p>
-        </div>
+	// Each endpoint: its service line, what it speaks, the URL to copy, what it
+	// is, and one request to try it with.
+	const endpoints = [
+		ep.relay && { id: 'relay', name: 'Relay', line: 'relay', proto: 'WSS', url: ep.relay,
+			desc: 'Nostr relay (NIP-01). NIP-11 info available via HTTPS with <code>Accept: application/nostr+json</code>.',
+			example: `curl -H 'Accept: application/nostr+json' ${String(ep.relay).replace(/^ws(s?):\/\//, 'http$1://')}` },
+		ep.nip96 && { id: 'nip96', name: 'NIP-96', line: 'media', proto: 'GET', url: ep.nip96,
+			desc: 'Service info JSON: <code>api_url</code>, <code>download_url</code>, supported MIMEs, plans, content type policy.',
+			example: `curl ${ep.nip96}` },
+		ep.blossom && { id: 'blossom', name: 'Blossom', line: 'media', proto: 'HTTPS', url: ep.blossom,
+			desc: 'Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Auth via BUD-11 (Nostr-signed event header).',
+			example: `curl -I ${ep.blossom}/<sha256>` },
+		ep.nip05 && { id: 'nip05', name: 'NIP-05', line: 'identity', proto: 'GET', url: ep.nip05,
+			desc: '<code>?name=&lt;local-part&gt;</code> → JSON with <code>names</code> map and optional <code>relays</code>, <code>nip96</code> fields.',
+			example: `curl '${ep.nip05}?name=yourname'` },
+	].filter(Boolean);
 
-        <!-- Endpoints (technical) -->
-        <section id="connect" class="mt-5">
-          <h2 class="mb-3">Endpoints</h2>
-          <p class="text-muted">Wire protocols exposed by this server. Click a row to copy the URL.</p>
-          <% const ep = locals.docsEndpoints; %>
-          <div class="docs-endpoints">
-            <% if (ep.relay) { %>
-            <div class="docs-endpoint" role="button" tabindex="0">
-              <div class="docs-endpoint-row">
-                <span class="docs-endpoint-label">Relay</span>
-                <code class="docs-endpoint-url" data-value="<%= ep.relay %>"><%= ep.relay %></code>
-                <span class="btn btn-sm btn-outline-secondary pe-none"><i class="fa-solid fa-copy"></i></span>
-              </div>
-              <div class="docs-endpoint-meta"><span class="docs-method">WSS</span> Nostr relay (NIP-01). NIP-11 info available via HTTPS with <code>Accept: application/nostr+json</code>.</div>
-            </div>
-            <% } %>
-            <% if (ep.nip96) { %>
-            <div class="docs-endpoint" role="button" tabindex="0">
-              <div class="docs-endpoint-row">
-                <span class="docs-endpoint-label">NIP-96</span>
-                <code class="docs-endpoint-url" data-value="<%= ep.nip96 %>"><%= ep.nip96 %></code>
-                <span class="btn btn-sm btn-outline-secondary pe-none"><i class="fa-solid fa-copy"></i></span>
-              </div>
-              <div class="docs-endpoint-meta"><span class="docs-method">GET</span> Service info JSON: <code>api_url</code>, <code>download_url</code>, supported MIMEs, plans, content type policy.</div>
-            </div>
-            <% } %>
-            <% if (ep.blossom) { %>
-            <div class="docs-endpoint" role="button" tabindex="0">
-              <div class="docs-endpoint-row">
-                <span class="docs-endpoint-label">Blossom</span>
-                <code class="docs-endpoint-url" data-value="<%= ep.blossom %>"><%= ep.blossom %></code>
-                <span class="btn btn-sm btn-outline-secondary pe-none"><i class="fa-solid fa-copy"></i></span>
-              </div>
-              <div class="docs-endpoint-meta"><span class="docs-method">HTTPS</span> Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Auth via BUD-11 (Nostr-signed event header).</div>
-            </div>
-            <% } %>
-            <% if (ep.nip05) { %>
-            <div class="docs-endpoint" role="button" tabindex="0">
-              <div class="docs-endpoint-row">
-                <span class="docs-endpoint-label">NIP-05</span>
-                <code class="docs-endpoint-url" data-value="<%= ep.nip05 %>"><%= ep.nip05 %></code>
-                <span class="btn btn-sm btn-outline-secondary pe-none"><i class="fa-solid fa-copy"></i></span>
-              </div>
-              <div class="docs-endpoint-meta"><span class="docs-method">GET</span> <code>?name=&lt;local-part&gt;</code> → JSON with <code>names</code> map and optional <code>relays</code>, <code>nip96</code> fields.</div>
-            </div>
-            <% } %>
-          </div>
-        </section>
+	const toc = [
+		endpoints.length && { id: 'connect', label: 'Endpoints', count: endpoints.length },
+		{ id: 'api', label: 'Active modules', count: modules.length },
+		nips.length && { id: 'nips', label: 'Supported NIPs', count: nips.length },
+		buds.length && { id: 'buds', label: 'Supported BUDs', count: buds.length },
+		luds.length && { id: 'lightning', label: 'Lightning', count: luds.length },
+		{ id: 'selfhost', label: 'Self-host', count: 0 },
+	].filter(Boolean);
 
-        <!-- API modules -->
-        <section id="api" class="mt-5">
-          <h2 class="mb-3">Active modules</h2>
-          <p class="text-muted">REST API surface. Each module links to its wiki chapter.</p>
-          <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle">
-              <thead><tr><th>Module</th><th>Path</th><th>Methods</th><th>Description</th></tr></thead>
-              <tbody>
-                <% for(const key in locals.activeModules) {
-                     const mod = locals.activeModules[key];
-                     const anchor = (mod.name || "").toLowerCase(); %>
-                <tr>
-                  <td><a class="text-decoration-none" href="https://github.com/quentintaranpino/nostrcheck-server/wiki/API-Documentation#<%= anchor %>" target="_blank" rel="noopener"><strong><%= mod.name %></strong> <i class="fa-solid fa-arrow-up-right-from-square ms-1 small opacity-50"></i></a></td>
-                  <td><code class="small"><%= mod.path %></code></td>
-                  <td>
-                    <% (mod.methods || []).forEach(m => {
-                        let cls = "secondary";
-                        if (m === "GET") cls = "success";
-                        else if (m === "POST") cls = "warning";
-                        else if (m === "PUT") cls = "primary";
-                        else if (m === "DELETE") cls = "danger";
-                    %>
-                    <span class="badge text-bg-<%= cls %> me-1"><%= m %></span>
-                    <% }); %>
-                  </td>
-                  <td class="small text-muted"><%= mod.description %></td>
-                </tr>
-                <% } %>
-              </tbody>
-            </table>
-          </div>
-          <p class="small text-muted mt-2">
-            More on the <a href="https://github.com/quentintaranpino/nostrcheck-server/wiki" target="_blank" rel="noopener">wiki</a>:
-            <a href="https://github.com/quentintaranpino/nostrcheck-server/wiki/Configuration" target="_blank" rel="noopener">Configuration</a> ·
-            <a href="https://github.com/quentintaranpino/nostrcheck-server/wiki/Multi-tenancy" target="_blank" rel="noopener">Multi-tenancy</a> ·
-            <a href="https://github.com/quentintaranpino/nostrcheck-server/wiki/Plugins" target="_blank" rel="noopener">Plugins</a>
-          </p>
-        </section>
+	const methodTone = (m) => ({ GET: 'get', POST: 'post', PUT: 'put', DELETE: 'delete' }[m] || 'other');
+-%>
+	<body>
+		<%- include('./layout/nav', { active: 'documentation', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-docs" data-width="wide" data-docs>
 
-        <!-- Supported NIPs -->
-        <% if (locals.docsRelayEnabled) { %>
-        <section id="nips" class="mt-5">
-          <h2 class="mb-3">Supported NIPs <small class="text-muted">(Nostr)</small></h2>
-          <p class="text-muted">Each one links to the official spec.</p>
-          <div class="row g-2">
-            <% locals.docsNips.forEach(n => { %>
-            <div class="col-12 col-sm-6 col-lg-4">
-              <a class="docs-cap-row d-flex align-items-start gap-2 p-2 rounded text-decoration-none" href="https://github.com/nostr-protocol/nips/blob/master/<%= n.label %>.md" target="_blank" rel="noopener">
-                <span class="badge text-bg-secondary">NIP-<%= n.label %></span>
-                <span class="small text-muted flex-grow-1"><%= n.desc %></span>
-              </a>
-            </div>
-            <% }); %>
-          </div>
-        </section>
-        <% } %>
+			<header class="nc-docs-head">
+				<h1>Documentation</h1>
+				<p class="nc-docs-lede">Everything you need to use, integrate or self-host this Nostr server.</p>
+				<p class="nc-docs-facts">
+					<span class="nc-mono"><%= host %></span>
+					<span aria-hidden="true">·</span><span><%= modules.length %> active <%= modules.length == 1 ? 'module' : 'modules' %></span>
+					<% if (nips.length) { %><span aria-hidden="true">·</span><span><%= nips.length %> NIPs</span><% } %>
+					<% if (buds.length) { %><span aria-hidden="true">·</span><span><%= buds.length %> BUDs</span><% } %>
+				</p>
+			</header>
 
-        <!-- Supported BUDs -->
-        <% if (locals.docsMediaEnabled) { %>
-        <section id="buds" class="mt-5">
-          <h2 class="mb-3">Supported BUDs <small class="text-muted">(Blossom)</small></h2>
-          <p class="text-muted">Blossom Upgrade Documents implemented by this server.</p>
-          <div class="row g-2">
-            <% locals.docsBuds.forEach(b => { %>
-            <div class="col-12 col-sm-6 col-lg-4">
-              <a class="docs-cap-row d-flex align-items-start gap-2 p-2 rounded text-decoration-none" href="https://github.com/hzrd149/blossom/blob/master/buds/<%= b.num %>.md" target="_blank" rel="noopener">
-                <span class="badge text-bg-secondary" style="background:#a575ff !important;">BUD-<%= b.num %></span>
-                <span class="small text-muted flex-grow-1"><%= b.desc %></span>
-              </a>
-            </div>
-            <% }); %>
-          </div>
-        </section>
-        <% } %>
+			<div class="nc-docs-layout">
+				<nav class="nc-docs-toc" aria-label="On this page">
+					<details open data-docs-toc>
+						<summary>On this page</summary>
+						<ol>
+							<% for (const t of toc) { -%>
+							<li><a href="#<%= t.id %>" data-docs-link="<%= t.id %>"><span><%= t.label %></span><% if (t.count) { %><span class="nc-docs-toc-count"><%= t.count %></span><% } %></a></li>
+							<% } -%>
+						</ol>
+					</details>
+				</nav>
 
-        <!-- Lightning -->
-        <% if (locals.docsLightning) { %>
-        <section id="lightning" class="mt-5">
-          <h2 class="mb-3">Lightning</h2>
-          <p class="text-muted">Payments and zaps via Lightning Network. Specs supported:</p>
-          <div class="row g-2">
-            <% [
-              { num: "06", url: "https://github.com/lnurl/luds/blob/luds/06.md", desc: "payRequest base" },
-              { num: "16", url: "https://github.com/lnurl/luds/blob/luds/16.md", desc: "Lightning addresses (name@server)" },
-              { num: "21", url: "https://github.com/lnurl/luds/blob/luds/21.md", desc: "verify (proof of payment)" }
-            ].forEach(l => { %>
-            <div class="col-12 col-sm-6 col-lg-4">
-              <a class="docs-cap-row d-flex align-items-start gap-2 p-2 rounded text-decoration-none" href="<%= l.url %>" target="_blank" rel="noopener">
-                <span class="badge text-bg-warning">LUD-<%= l.num %></span>
-                <span class="small text-muted flex-grow-1"><%= l.desc %></span>
-              </a>
-            </div>
-            <% }); %>
-            <div class="col-12 col-sm-6 col-lg-4">
-              <a class="docs-cap-row d-flex align-items-start gap-2 p-2 rounded text-decoration-none" href="https://github.com/nostr-protocol/nips/blob/master/57.md" target="_blank" rel="noopener">
-                <span class="badge text-bg-secondary">NIP-57</span>
-                <span class="small text-muted flex-grow-1">Zaps (Lightning payments on Nostr)</span>
-              </a>
-            </div>
-          </div>
-        </section>
-        <% } %>
+				<div class="nc-docs-body">
 
-        <!-- Self-host -->
-        <section id="selfhost" class="mt-5 mb-5">
-          <div class="card border-0 shadow-sm bg-body-tertiary">
-            <div class="card-body p-4">
-              <h2 class="mb-2"><i class="fa-brands fa-github me-2"></i>Self-host this server</h2>
-              <p class="mb-3">This server runs <strong>nostrcheck-server</strong>, an open-source project (MIT). You can run your own instance — same software, your rules.</p>
-              <a class="btn btn-primary" href="https://github.com/quentintaranpino/nostrcheck-server" target="_blank" rel="noopener">
-                <i class="fa-brands fa-github me-1"></i> View on GitHub
-              </a>
-            </div>
-          </div>
-        </section>
+					<% if (endpoints.length) { -%>
+					<section id="connect" class="nc-docs-section" aria-labelledby="connect-title">
+						<h2 id="connect-title">Endpoints<a class="nc-docs-anchor" href="#connect" aria-label="Link to Endpoints">#</a></h2>
+						<p class="nc-docs-intro">Wire protocols exposed by this server. Copy a URL into your client, or try it with the request under it.</p>
+						<div class="nc-docs-eps">
+							<% for (const e of endpoints) { -%>
+							<article class="nc-docs-ep" id="ep-<%= e.id %>" style="--line: var(--line-<%= e.line %>)">
+								<div class="nc-docs-ep-head">
+									<h3><%= e.name %></h3>
+									<span class="nc-docs-proto"><%= e.proto %></span>
+								</div>
+								<div class="nc-docs-url">
+									<code><%= e.url %></code>
+									<button type="button" class="nc-button nc-button-small" data-copy="<%= e.url %>" aria-label="Copy the <%= e.name %> URL">Copy</button>
+								</div>
+								<p class="nc-docs-ep-desc"><%- e.desc %></p>
+								<div class="nc-docs-code">
+									<pre><code><%= e.example %></code></pre>
+									<button type="button" class="nc-docs-code-copy" data-copy="<%= e.example %>" aria-label="Copy the example request">Copy</button>
+								</div>
+							</article>
+							<% } -%>
+						</div>
+					</section>
+					<% } -%>
 
-      </div>
-    </main>
+					<section id="api" class="nc-docs-section" aria-labelledby="api-title">
+						<h2 id="api-title">Active modules<a class="nc-docs-anchor" href="#api" aria-label="Link to Active modules">#</a></h2>
+						<p class="nc-docs-intro">REST API surface. Each module links to its wiki chapter.</p>
+						<table class="nc-docs-modules">
+							<thead><tr><th scope="col">Module</th><th scope="col">Path</th><th scope="col">Methods</th><th scope="col">Description</th></tr></thead>
+							<tbody>
+								<% for (const mod of modules) { const anchor = (mod.name || '').toLowerCase(); -%>
+								<tr>
+									<td class="nc-docs-mod-name"><a href="<%= WIKI %>/API-Documentation#<%= anchor %>" target="_blank" rel="noopener"><%= mod.name %><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#external"/></svg></a></td>
+									<td><code><%= mod.path %></code></td>
+									<td class="nc-docs-methods"><% for (const m of (mod.methods || [])) { %><span class="nc-docs-method" data-tone="<%= methodTone(m) %>"><%= m %></span><% } %></td>
+									<td class="nc-docs-mod-desc"><%= mod.description %></td>
+								</tr>
+								<% } -%>
+							</tbody>
+						</table>
+						<p class="nc-docs-more">
+							More on the <a href="<%= WIKI %>" target="_blank" rel="noopener">wiki</a>:
+							<a href="<%= WIKI %>/Configuration" target="_blank" rel="noopener">Configuration</a> ·
+							<a href="<%= WIKI %>/Multi-tenancy" target="_blank" rel="noopener">Multi-tenancy</a> ·
+							<a href="<%= WIKI %>/Plugins" target="_blank" rel="noopener">Plugins</a>
+						</p>
+					</section>
 
-    <%- include('./partials/footer', {active:'documentation'}); %>
-    <%- include('./components/modals/message-modal', {"object":"firstUse"}); %>
-  </body>
+					<% if (nips.length) { -%>
+					<section id="nips" class="nc-docs-section" style="--line: var(--line-relay)" aria-labelledby="nips-title">
+						<h2 id="nips-title">Supported NIPs <span class="nc-docs-h-note">Nostr</span><a class="nc-docs-anchor" href="#nips" aria-label="Link to Supported NIPs">#</a></h2>
+						<p class="nc-docs-intro">Each one links to the official spec.</p>
+						<ul class="nc-docs-specs">
+							<% for (const n of nips) { -%>
+							<li><a href="https://github.com/nostr-protocol/nips/blob/master/<%= n.label %>.md" target="_blank" rel="noopener"><span class="nc-docs-spec-id">NIP-<%= n.label %></span><span class="nc-docs-spec-desc"><%= n.desc %></span></a></li>
+							<% } -%>
+						</ul>
+					</section>
+					<% } -%>
 
-  <style>
-    .docs-endpoints { display: flex; flex-direction: column; gap: 8px; }
-    .docs-endpoint { padding: 10px 12px; border: 1px solid rgba(128,128,128,0.2); border-radius: 6px; background: rgba(0,0,0,0.03); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
-    .docs-endpoint:hover { border-color: rgba(165, 117, 255, 0.6); background: rgba(165, 117, 255, 0.06); }
-    .docs-endpoint-row { display: flex; align-items: center; gap: 8px; }
-    .docs-endpoint-label { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; color: #888; min-width: 80px; flex-shrink: 0; }
-    .docs-endpoint-url { flex: 1; min-width: 0; word-break: break-all; font-size: 0.85rem; color: var(--bs-body-color); background: none; padding: 0; }
-    .docs-endpoint-meta { font-size: 0.78rem; color: var(--bs-secondary-color); margin-top: 6px; padding-left: 88px; line-height: 1.5; }
-    .docs-endpoint-meta code { font-size: 0.85em; padding: 1px 4px; background: rgba(128,128,128,0.15); border-radius: 3px; color: var(--bs-body-color); }
-    .docs-method { display: inline-block; font-weight: 600; color: #a575ff; margin-right: 6px; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; }
-    @media (max-width: 575.98px) { .docs-endpoint-meta { padding-left: 0; } }
+					<% if (buds.length) { -%>
+					<section id="buds" class="nc-docs-section" style="--line: var(--line-media)" aria-labelledby="buds-title">
+						<h2 id="buds-title">Supported BUDs <span class="nc-docs-h-note">Blossom</span><a class="nc-docs-anchor" href="#buds" aria-label="Link to Supported BUDs">#</a></h2>
+						<p class="nc-docs-intro">Blossom Upgrade Documents implemented by this server.</p>
+						<ul class="nc-docs-specs">
+							<% for (const b of buds) { -%>
+							<li><a href="https://github.com/hzrd149/blossom/blob/master/buds/<%= b.num %>.md" target="_blank" rel="noopener"><span class="nc-docs-spec-id">BUD-<%= b.num %></span><span class="nc-docs-spec-desc"><%= b.desc %></span></a></li>
+							<% } -%>
+						</ul>
+					</section>
+					<% } -%>
 
-    .docs-cap-row { border: 1px solid rgba(128,128,128,0.15); }
-    .docs-cap-row:hover { border-color: rgba(165, 117, 255, 0.6); background: rgba(165, 117, 255, 0.04); }
+					<% if (luds.length) { -%>
+					<section id="lightning" class="nc-docs-section" style="--line: var(--line-pay)" aria-labelledby="lightning-title">
+						<h2 id="lightning-title">Lightning<a class="nc-docs-anchor" href="#lightning" aria-label="Link to Lightning">#</a></h2>
+						<p class="nc-docs-intro">Payments and zaps via Lightning Network. Specs supported:</p>
+						<ul class="nc-docs-specs">
+							<% for (const l of luds) { -%>
+							<li><a href="<%= l.url %>" target="_blank" rel="noopener"><span class="nc-docs-spec-id"><%= l.id %></span><span class="nc-docs-spec-desc"><%= l.desc %></span></a></li>
+							<% } -%>
+						</ul>
+					</section>
+					<% } -%>
 
-    .docs-step-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 1.75rem; height: 1.75rem;
-      background: #a575ff;
-      color: #fff;
-      border-radius: 50%;
-      font-size: 0.95rem;
-      font-weight: 600;
-    }
-  </style>
+					<section id="selfhost" class="nc-docs-section nc-docs-selfhost" aria-labelledby="selfhost-title">
+						<h2 id="selfhost-title">Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>
+						<p>This server runs <strong>nostrcheck-server</strong>, an open-source project (MIT). You can run your own instance — same software, your rules.</p>
+						<p class="nc-docs-step">On Debian 12/13 or Ubuntu 22.04/24.04, as root or with sudo (<a href="<%= REPO %>/blob/main/scripts/install.sh" target="_blank" rel="noopener">read the script</a>):</p>
+						<div class="nc-docs-code">
+							<pre><code>curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh &amp;&amp; bash install.sh</code></pre>
+							<button type="button" class="nc-docs-code-copy" data-copy="curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh &amp;&amp; bash install.sh" aria-label="Copy the install command">Copy</button>
+						</div>
+						<p class="nc-docs-step">Or with Docker:</p>
+						<div class="nc-docs-code">
+							<pre><code>git clone https://github.com/quentintaranpino/nostrcheck-server.git &amp;&amp; cd nostrcheck-server &amp;&amp; sudo docker compose up -d</code></pre>
+							<button type="button" class="nc-docs-code-copy" data-copy="git clone https://github.com/quentintaranpino/nostrcheck-server.git &amp;&amp; cd nostrcheck-server &amp;&amp; sudo docker compose up -d" aria-label="Copy the Docker command">Copy</button>
+						</div>
+						<a class="nc-button nc-button-primary" href="<%= REPO %>" target="_blank" rel="noopener"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#external"/></svg>View on GitHub</a>
+					</section>
 
-<script>
-  if ("<%= locals.firstUse %>" != undefined && "<%= locals.firstUse %>" != null && "<%= locals.firstUse %>" != "") {
-    initMessageModal("#firstUse", "<%- locals.firstUse %>", "Welcome to your sovereignty");
-  }
-
-  document.querySelectorAll(".docs-endpoint").forEach(row => {
-    const copy = () => {
-      const url = row.querySelector(".docs-endpoint-url")?.dataset.value;
-      if (url) copyToClipboard(row, url);
-    };
-    row.addEventListener("click", copy);
-    row.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); copy(); } });
-  });
-</script>
+				</div>
+			</div>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
 </html>

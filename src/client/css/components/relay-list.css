@@ -1,0 +1,56 @@
+/* A relay list as cards (lib/relay-list.ts): name and reachability, the
+   read / write / inbox roles, what the relay says about itself and its
+   address. Read only on the public profile, editable on /account. */
+.nc-rl-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--space-3); }
+.nc-rl {
+	display: grid;
+	gap: var(--space-2);
+	align-content: start;
+	padding: var(--space-3) var(--space-4);
+	border: 1px solid var(--border-subtle);
+	border-top: 2px solid var(--line-relay);
+	border-radius: var(--radius-md);
+}
+.nc-rl[data-removed] { opacity: 0.5; border-top-color: var(--border-subtle); }
+.nc-rl[data-removed] .nc-rl-name { text-decoration: line-through; }
+.nc-rl-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.nc-rl-name { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-rl-ping { font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-rl-dot { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--ink-muted); }
+.nc-rl-dot[data-state="fast"] { background: var(--success); }
+.nc-rl-dot[data-state="slow"] { background: var(--warning); }
+.nc-rl-dot[data-state="down"] { background: var(--danger); }
+.nc-rl-act {
+	min-height: 32px;
+	padding: 0 var(--space-2);
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font: inherit;
+	font-size: var(--text-sm);
+	cursor: pointer;
+}
+.nc-rl-act:hover { color: var(--ink); background: var(--surface); }
+.nc-rl-act-danger:hover { color: var(--danger); }
+.nc-rl-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nc-rl-flags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.nc-rl-flag {
+	padding: 0 var(--space-2);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--ink-muted);
+	font: inherit;
+	font-size: var(--text-xs);
+	line-height: 1.8;
+}
+button.nc-rl-flag { min-height: 28px; cursor: pointer; }
+button.nc-rl-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nc-rl-flag[aria-pressed="true"], span.nc-rl-flag { color: var(--ink); border-color: var(--line-relay); }
+.nc-rl-flag:disabled { cursor: default; }
+.nc-rl-desc { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nc-rl-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; }
+.nc-rl-url { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--text-xs); cursor: copy; overflow-wrap: anywhere; text-align: left; }
+.nc-rl-url:hover { color: var(--ink); }
+.nc-rl-nips { font-size: var(--text-xs); color: var(--ink-muted); }

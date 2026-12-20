@@ -1,0 +1,284 @@
+<%#
+	Home hero ground: the visitor's key in a distributed network (Baran's mesh),
+	reaching several servers at once. This server is one of them, tied to the
+	key by one strand per service it runs, in the fixed service colours. Nostr
+	has no centre but the user, so nothing else is drawn as one.
+	Three tiers: the network (small, flat), the servers the key reaches (ringed),
+	the key and this server (large). Colour only on the key's own lines.
+	The mesh is seeded from the host name: every tenant gets its own, and the
+	same one on every load. The top-left is kept clear for the hero text.
+-%>
+<%
+	const flags = locals.homeFlags || {};
+	const stats = locals.homeStats || {};
+	const hub = locals.siteName || locals.serverHost;
+	const fmt = (n) => Number(n || 0).toLocaleString('en');
+	const services = [
+		flags.relay && { key: 'relay', proto: 'Relay', name: 'Relay', figure: fmt(stats.eventsTotal), unit: 'events', href: '/relay' },
+		flags.media && { key: 'media', proto: 'Blossom', name: 'Media', figure: fmt(stats.files), unit: 'files', href: '/gallery' },
+		flags.register && { key: 'identity', proto: 'Nostr address', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: '/directory' },
+		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: '/register' },
+	].filter(Boolean);
+
+	// Seeded PRNG (mulberry32) off the host name.
+	let seed = 0;
+	for (const ch of String(hub)) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+	const rand = () => {
+		seed = (seed + 0x6D2B79F5) >>> 0;
+		let t = seed;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+
+	// The drawing is the page column (COL) plus a margin (M) each side: the
+	// network bleeds to both edges of the window and fades there; everything
+	// named stays in COL. x runs from -M to COL + M.
+	const COL = 1088, M = 520, W = COL + 2 * M, H = 480;
+	const key = { x: 810, y: 255 };
+	// Behind the hero text the network goes on, faint enough to read over:
+	// full from x 660, down to FAINT by x 480 and from there to the left edge.
+	const FAINT = 0.2;
+	const fadeOf = (p) => FAINT + (1 - FAINT) * Math.max(0, Math.min(1, (p.x - 480) / 180));
+	const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+	// The network's shape. 'scatter' is the default; the others are kept to try
+	// out (locals.meshShape, ?shape= on the preview).
+	const shape = ['grid', 'scatter', 'rings', 'clusters', 'constellation'].includes(locals.meshShape) ? locals.meshShape : 'scatter';
+	const nodes = [];
+	const keep = (x, y, extra) => {
+		const node = Object.assign({ x: Math.round(x), y: Math.round(y) }, extra || {});
+		node.op = fadeOf(node);
+		if (node.op < 0.12 || dist(node, key) < 66) return null;
+		if (node.x < -M - 30 || node.x > COL + M + 30 || node.y < -30 || node.y > H + 30) return null;
+		nodes.push(node);
+		return node;
+	};
+	// Dart throwing: points no closer than min to each other, evenly spread.
+	const poisson = (min, tries) => {
+		const pts = [];
+		for (let t = 0; t < tries; t++) {
+			const p = { x: -M - 20 + rand() * (W + 40), y: -20 + rand() * (H + 40) };
+			if (pts.every(q => dist(p, q) >= min)) pts.push(p);
+		}
+		return pts;
+	};
+	const pairs = [];   // [a, b] links proposed by the shape
+	const nearest = (list, k, max) => {
+		for (const a of list) for (const b of list.filter(b => b !== a).sort((p, q) => dist(a, p) - dist(a, q)).slice(0, k)) {
+			if (dist(a, b) <= max) pairs.push([a, b]);
+		}
+	};
+
+	if (shape == 'grid') {
+		// Jittered grid, so it reads as a network and not as a lattice. Dense,
+		// running past the edges so it fills the frame.
+		const cols = 43, rows = 13, cw = (W + 40) / (cols - 1), ch = (H + 40) / (rows - 1);
+		for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+			keep(-M - 20 + c * cw + (rand() - 0.5) * cw * 0.8, -20 + r * ch + (rand() - 0.5) * ch * 0.8);
+		}
+		nearest(nodes, 3, 110);
+	} else if (shape == 'scatter') {
+		// Even but organic: no trace of a grid.
+		for (const p of poisson(42, 16000)) keep(p.x, p.y);
+		nearest(nodes, 3, 95);
+	} else if (shape == 'rings') {
+		// Orbits around the key, like a web: links along each ring and to the
+		// ring inside.
+		const rings = [];
+		for (let k = 0; ; k++) {
+			const radius = 92 + k * 46;
+			if (radius > 900) break;
+			const count = Math.round((2 * Math.PI * radius) / 54);
+			const offset = rand() * Math.PI * 2;
+			const ring = [];
+			for (let j = 0; j < count; j++) {
+				const a = offset + (j / count) * Math.PI * 2;
+				const rr = radius + (rand() - 0.5) * 10;
+				const nd = keep(key.x + Math.cos(a) * rr, key.y + Math.sin(a) * rr);
+				ring.push(nd);
+			}
+			ring.forEach((nd, j) => { const next = ring[(j + 1) % ring.length]; if (nd && next) pairs.push([nd, next]); });
+			if (rings.length) {
+				const inner = rings[rings.length - 1].filter(Boolean);
+				for (const nd of ring) if (nd && inner.length) pairs.push([nd, inner.slice().sort((p, q) => dist(nd, p) - dist(nd, q))[0]]);
+			}
+			rings.push(ring);
+		}
+	} else if (shape == 'clusters') {
+		// Communities: tight groups, each tied to its nearest groups.
+		const centres = [];
+		for (const c of poisson(120, 4500)) {
+			const hubNd = keep(c.x, c.y, { centre: true });
+			const members = hubNd ? [hubNd] : [];
+			const n = 4 + Math.floor(rand() * 5);
+			for (let m = 0; m < n; m++) {
+				const a = rand() * Math.PI * 2, rr = 14 + rand() * 38;
+				const nd = keep(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr);
+				if (nd) members.push(nd);
+			}
+			nearest(members, 2, 90);
+			if (hubNd) centres.push(hubNd);
+		}
+		nearest(centres, 2, 230);
+	} else {
+		// Constellation: fewer points, longer lines.
+		for (const p of poisson(78, 7000)) keep(p.x, p.y);
+		nearest(nodes, 2, 170);
+	}
+	nodes.forEach((nd, i) => nd.i = i);
+
+	const edgeSet = new Map();
+	for (const [a, b] of pairs) {
+		const k = Math.min(a.i, b.i) + '-' + Math.max(a.i, b.i);
+		if (a !== b && !edgeSet.has(k)) edgeSet.set(k, [a, b]);
+	}
+	const edges = [...edgeSet.values()];
+
+	// This server is the instance closest to the key (about 150 px), above
+	// it, either side, clear of the text and the edges. Never the middle of
+	// anything: the key is.
+	const hubScore = (nd) => Math.abs(dist(nd, key) - 150) + 3 * Math.max(0, 130 - dist(nd, key)) + 2 * Math.max(0, nd.y - key.y + 80) + 4 * Math.max(0, 690 - nd.x) + 4 * Math.max(0, nd.x - (COL - 120)) + 4 * Math.max(0, 110 - nd.y);
+	const hubNode = nodes.slice().sort((p, q) => hubScore(p) - hubScore(q))[0];
+
+	// Other servers the key reaches, spread evenly around it.
+	const angle = (nd) => Math.atan2(nd.y - key.y, nd.x - key.x);
+	const gap = (nd, target) => Math.abs(Math.atan2(Math.sin(angle(nd) - target), Math.cos(angle(nd) - target)));
+	// Other servers sit further out than this one: it is the nearest.
+	const hubDist = dist(hubNode, key);
+	// Nothing in the box this server's name and protocols take up.
+	const underLabel = (nd) => Math.abs(nd.x - hubNode.x) < 150 && nd.y > hubNode.y - 110 && nd.y < hubNode.y + 20;
+	const others = nodes.filter(nd => nd !== hubNode && !underLabel(nd) && nd.op >= 0.95 && nd.x > 20 && nd.x < COL - 20 && nd.y > 50 && nd.y < H - 60 && dist(nd, key) > hubDist + 40 && dist(nd, key) < hubDist + 320 && dist(nd, hubNode) > 90);
+	const reach = [];
+	const slots = 8;
+	for (let s = 1; s <= slots; s++) {
+		const target = angle(hubNode) + (s * 2 * Math.PI) / (slots + 1);
+		// Apart from each other, so two servers and their labels never touch.
+		const pick = others.filter(nd => !reach.includes(nd) && reach.every(o => dist(o, nd) > 92)).sort((p, q) => gap(p, target) - gap(q, target))[0];
+		if (pick) { reach.push(pick); continue; }
+		// Sparse shapes may have no node there: put a server in the slot and tie
+		// it to the network around it.
+		const d = hubDist + 60;
+		const nx = Math.max(655, Math.min(COL - 40, key.x + Math.cos(target) * d)), ny = Math.max(55, Math.min(H - 65, key.y + Math.sin(target) * d));
+		const made = { x: Math.round(nx), y: Math.round(ny), op: 1, i: nodes.length };
+		if (fadeOf(made) < 0.9 || underLabel(made) || reach.some(o => dist(o, made) <= 92) || dist(made, hubNode) <= 90) continue;
+		nodes.push(made);
+		for (const nb of nodes.filter(nb => nb !== made).sort((p, q) => dist(made, p) - dist(made, q)).slice(0, 2)) edges.push([made, nb]);
+		reach.push(made);
+	}
+	// Two far ones, a relay and a Blossom server: the key also reaches servers
+	// well away from it, out past the column on a wide screen.
+	const named = () => [hubNode, ...reach];
+	for (const want of [{ y0: 40, y1: H / 2 - 30 }, { y0: H / 2 + 30, y1: H - 70 }]) {
+		const far = nodes.filter(nd => nd.op >= 0.95 && nd.x > COL - 60 && nd.x < COL + 170 && nd.y > want.y0 && nd.y < want.y1 && !underLabel(nd) && named().every(o => dist(o, nd) > 110))
+			.sort((p, q) => dist(q, key) - dist(p, key))[0];
+		if (far) reach.push(far);
+	}
+	// Each of them is another relay or another Blossom server: a key reads and
+	// writes on many of both. Its Nostr address is one, and it lives here.
+	const spread = services.filter(sv => sv.key == 'relay' || sv.key == 'media');
+	reach.forEach((nd, i) => {
+		const svc = spread.length ? spread[i % spread.length] : { key: 'relay', proto: 'Relay' };
+		nd.type = svc.key;
+		nd.proto = svc.proto;
+		// The label sits past the node, on the side away from the key.
+		const a = angle(nd);
+		nd.lx = nd.x + Math.cos(a) * 26;
+		nd.ly = nd.y + Math.sin(a) * 26 + 6;
+		nd.anchor = Math.cos(a) > 0.35 ? 'start' : Math.cos(a) < -0.35 ? 'end' : 'middle';
+		// Near the right or bottom edge the label goes above the node instead.
+		if ((nd.anchor == 'start' && nd.lx > COL - 90) || nd.ly > H - 14) { nd.lx = nd.x; nd.ly = nd.y - 22; nd.anchor = 'middle'; }
+		if (nd.ly < 16) { nd.ly = nd.y + 34; }
+	});
+
+	// Parallel strands from the key to this server, one per service. They stop
+	// at the rims of both discs.
+	const strands = (() => {
+		const dx = hubNode.x - key.x, dy = hubNode.y - key.y, len = Math.hypot(dx, dy) || 1;
+		const ux = dx / len, uy = dy / len, nx = -uy, ny = ux, step = 13;
+		const count = Math.max(services.length, 1);
+		return Array.from({ length: count }, (_, i) => {
+			const o = (i - (count - 1) / 2) * step;
+			const x1 = key.x + ux * 49 + nx * o, y1 = key.y + uy * 49 + ny * o;
+			const x2 = hubNode.x - ux * 24 + nx * o, y2 = hubNode.y - uy * 24 + ny * o;
+			return { d: `M${x1.toFixed(1)} ${y1.toFixed(1)} L${x2.toFixed(1)} ${y2.toFixed(1)}`, line: services[i] ? services[i].key : 'relay', i };
+		});
+	})();
+-%>
+<figure class="nc-mesh" data-mesh>
+	<div class="nc-mesh-bleed">
+	<svg viewBox="<%= -M %> 0 <%= W %> <%= H %>" preserveAspectRatio="xMidYMid slice" data-key-x="<%= key.x %>" data-h="<%= H %>" role="img" aria-labelledby="mesh-title">
+		<title id="mesh-title">Your key reaches several servers at once. <%= hub %> is one of them<% if (services.length) { %>, running <%= services.map(s => s.name.toLowerCase()).join(', ') %><% } %>.</title>
+		<g class="nc-mesh-edges">
+			<% for (const [a, b] of edges) { const op = Math.min(a.op, b.op); %><line x1="<%= a.x %>" y1="<%= a.y %>" x2="<%= b.x %>" y2="<%= b.y %>"<% if (op < 1) { %> opacity="<%= op.toFixed(2) %>"<% } %>/><% } %>
+		</g>
+		<g class="nc-mesh-nodes">
+			<% for (const nd of nodes) { if (nd === hubNode || reach.includes(nd)) continue; %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="2.5"<% if (nd.op < 1) { %> opacity="<%= nd.op.toFixed(2) %>"<% } %>/><% } %>
+		</g>
+		<g class="nc-mesh-reach">
+			<% reach.forEach((nd, i) => { %><line data-line="<%= nd.type %>" x1="<%= key.x %>" y1="<%= key.y %>" x2="<%= nd.x %>" y2="<%= nd.y %>" pathLength="100" style="--i: <%= i %>"/><% }) %>
+		</g>
+		<g class="nc-mesh-strands">
+			<% for (const s of strands) { %><path data-line="<%= s.line %>" d="<%= s.d %>" pathLength="100" style="--i: <%= s.i %>"/><% } %>
+		</g>
+		<%
+			// Signals: the key keeps talking to every server it reaches. On the
+			// links to the other servers a dot crosses now and then, either way.
+			// On this server's strands data goes up and comes down all the time:
+			// each strand carries an upload (key to server) and a download (server
+			// to key), half a cycle apart so they cross. Seeded, so the rhythm is
+			// the same on every load.
+			const signals = reach.map((nd, i) => {
+				const out = rand() < 0.6;
+				return { d: out ? `M${key.x} ${key.y} L${nd.x} ${nd.y}` : `M${nd.x} ${nd.y} L${key.x} ${key.y}`, line: nd.type, dur: (3.6 + rand() * 2.4).toFixed(2), begin: (1.6 + i * 0.6 + rand() * 1.2).toFixed(2), own: false };
+			});
+			strands.forEach((st, i) => {
+				const m = st.d.match(/M([\d.]+) ([\d.]+) L([\d.]+) ([\d.]+)/);
+				if (!m) return;
+				const dur = 2.2 + rand() * 0.6;
+				const start = 1.2 + i * 0.35;
+				signals.push({ d: `M${m[1]} ${m[2]} L${m[3]} ${m[4]}`, line: st.line, dur: dur.toFixed(2), begin: start.toFixed(2), own: true });
+				signals.push({ d: `M${m[3]} ${m[4]} L${m[1]} ${m[2]}`, line: st.line, dur: dur.toFixed(2), begin: (start + dur / 2).toFixed(2), own: true });
+			});
+		-%>
+		<g class="nc-mesh-signals" aria-hidden="true">
+			<% for (const sg of signals) { -%>
+			<circle r="<%= sg.own ? 6.5 : 5 %>"<% if (sg.line) { %> data-line="<%= sg.line %>"<% } %> opacity="0">
+				<animateMotion dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" path="<%= sg.d %>" keyPoints="0;1;1" keyTimes="0;0.45;1" calcMode="linear"/>
+				<animate attributeName="opacity" dur="<%= sg.dur %>s" begin="<%= sg.begin %>s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.06;0.4;0.47;1"/>
+			</circle>
+			<% } -%>
+		</g>
+		<g class="nc-mesh-servers">
+			<% for (const nd of reach) { %><circle cx="<%= nd.x %>" cy="<%= nd.y %>" r="12"/><% } %>
+		</g>
+		<g class="nc-mesh-types">
+			<% for (const nd of reach) { %><text x="<%= nd.lx.toFixed(1) %>" y="<%= nd.ly.toFixed(1) %>" text-anchor="<%= nd.anchor %>"><%= nd.proto %></text><% } %>
+		</g>
+		<g class="nc-mesh-hub">
+			<circle cx="<%= hubNode.x %>" cy="<%= hubNode.y %>" r="18"/>
+			<%
+				// Name and, under it, what this server speaks. Above the node when
+				// there is room, beside it at the top edge.
+				const labelTop = hubNode.y - 60 >= 24, labelRight = hubNode.x < COL - 220;
+				const lx = labelTop ? hubNode.x : hubNode.x + (labelRight ? 30 : -30);
+				const anchor = labelTop ? 'middle' : (labelRight ? 'start' : 'end');
+				const nameY = labelTop ? hubNode.y - 50 : hubNode.y - 4;
+			-%>
+			<text x="<%= lx %>" y="<%= nameY %>" text-anchor="<%= anchor %>"><%= hub.length > 26 ? hub.slice(0, 25) + '…' : hub %></text>
+			<% if (services.length) { %><text class="nc-mesh-hub-protos" x="<%= lx %>" y="<%= nameY + 22 %>" text-anchor="<%= anchor %>"><%= services.map(sv => sv.proto).join(' · ') %></text><% } %>
+		</g>
+		<g class="nc-mesh-key">
+			<circle cx="<%= key.x %>" cy="<%= key.y %>" r="45"/>
+			<text x="<%= key.x %>" y="<%= key.y + 8 %>" text-anchor="middle">you</text>
+		</g>
+	</svg>
+	</div>
+	<% if (services.length) { -%>
+	<ul class="nc-mesh-legend" aria-label="Services on <%= hub %>">
+		<% for (const s of services) { -%>
+		<li><a href="<%= s.href %>" data-line="<%= s.key %>"><span class="nc-mesh-swatch" aria-hidden="true"></span><span class="nc-mesh-name"><%= s.name %></span><span class="nc-mesh-fig"><%= s.figure %></span><% if (s.unit) { %><span class="nc-mesh-unit"><%= s.unit %></span><% } %></a></li>
+		<% } -%>
+	</ul>
+	<% } -%>
+</figure>

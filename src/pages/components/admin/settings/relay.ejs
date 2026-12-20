@@ -1,0 +1,194 @@
+<%
+	const cfg = locals.domainConfig?.relay || {};
+	const globalCfg = locals.globalConfig?.relay || {};
+	const limitation = cfg.limitation || {};
+	const globalLimitation = globalCfg.limitation || {};
+	const selectedDomain = locals.selectedDomain || null;
+-%>
+<p class="nc-set-lede">The relay as other clients see it (NIP-11) and the limits it enforces on every socket.</p>
+
+<%- include('../field', {
+	type: "text",
+	name: "relay.description",
+	label: "Relay description",
+	description: "What this relay is, in a sentence people can read.",
+	value: cfg.description,
+	globalValue: globalCfg.description,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "relay.contact",
+	label: "Relay contact",
+	description: "Second administrative contact. The first one is the server's pubkey.",
+	value: cfg.contact,
+	globalValue: globalCfg.contact,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "file",
+	name: "relay.icon",
+	label: "Relay icon",
+	description: "Icon clients show for the relay. A transparent background works best.",
+	previewSrc: `/static/resources/relay-icon.png${selectedDomain ? `?domain=${selectedDomain}` : ""}`,
+	previewSize: { width: 61, height: 61 },
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "relay.language_tags",
+	label: "Language tags",
+	description: "Main languages spoken on the relay, as tags separated by commas.",
+	value: cfg.language_tags,
+	globalValue: globalCfg.language_tags,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.workers",
+	label: "Workers",
+	description: "Worker processes of the relay. Applies after the relay restarts.",
+	value: cfg.workers,
+	globalValue: globalCfg.workers,
+	required: true,
+	overridable: false,
+	alert: {
+		type: "warning",
+		message: "Keep it under the number of CPU cores of the server."
+	}
+}) %>
+<%- include('../field', {
+	type: "checkbox",
+	name: "relay.isolated",
+	label: "Isolated relay",
+	description: "With multi-tenancy on, this domain's relay keeps its own events, apart from the other domains.",
+	value: cfg.isolated,
+	globalValue: globalCfg.isolated,
+	required: true,
+	overridable: true
+}) %>
+
+<h2 class="nc-set-group">Server limits</h2>
+<p class="nc-set-lede">The most the relay accepts from a client.</p>
+<%- include('../field', {
+	type: "checkbox",
+	name: "relay.limitation.auth_required",
+	label: "Authentication required",
+	description: "Every request has to be authenticated (NIP-42).",
+	value: limitation.auth_required,
+	globalValue: globalLimitation.auth_required,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_message_length",
+	label: "Max message length",
+	description: "Maximum allowed message length (in bytes) per socket.",
+	value: limitation.max_message_length,
+	globalValue: globalLimitation.max_message_length,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_subscriptions",
+	label: "Max subscriptions",
+	description: "Maximum allowed subscriptions per socket.",
+	value: limitation.max_subscriptions,
+	globalValue: globalLimitation.max_subscriptions,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_filters",
+	label: "Max filters",
+	description: "Maximum allowed filters per socket.",
+	value: limitation.max_filters,
+	globalValue: globalLimitation.max_filters,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_limit",
+	label: "Max filter limit",
+	description: "Maximum allowed filtered results.",
+	value: limitation.max_limit,
+	globalValue: globalLimitation.max_limit,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_subid_length",
+	label: "Max subscription ID length",
+	description: "Maximum allowed length of the subscription id.",
+	value: limitation.max_subid_length,
+	globalValue: globalLimitation.max_subid_length,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_event_tags",
+	label: "Max event tags",
+	description: "Maximum number of tags that can be used in an event.",
+	value: limitation.max_event_tags,
+	globalValue: globalLimitation.max_event_tags,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.max_content_length",
+	label: "Max content length",
+	description: "Maximum number of characters in the content field of any event.",
+	value: limitation.max_content_length,
+	globalValue: globalLimitation.max_content_length,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.min_pow_difficulty",
+	label: "Min PoW difficulty",
+	description: "Minimum required PoW difficulty based on NIP-13. Set to 0 to disable PoW.",
+	value: limitation.min_pow_difficulty,
+	globalValue: globalLimitation.min_pow_difficulty,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.created_at_lower_limit",
+	label: "Created_at lower limit",
+	description: "Lower limit of the created_at field of any event (in timestamp format).",
+	value: limitation.created_at_lower_limit,
+	globalValue: globalLimitation.created_at_lower_limit,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "relay.limitation.created_at_upper_limit",
+	label: "Created_at upper limit",
+	description: "Upper limit of the created_at field of any event (in timestamp format).",
+	value: limitation.created_at_upper_limit,
+	globalValue: globalLimitation.created_at_upper_limit,
+	required: true,
+	overridable: true
+}) %>
+<%- include('../field', {
+	type: "text",
+	name: "relay.tags",
+	label: "Allowed tags",
+	description: "Comma-separated list of allowed tags for this relay. Leave empty to allow all.",
+	value: cfg.tags,
+	globalValue: globalCfg.tags,
+	required: true,
+	overridable: true
+}) %>

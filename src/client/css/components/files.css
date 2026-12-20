@@ -1,0 +1,70 @@
+/* Section heads: a title with an optional link to the full list on its right. */
+.nc-section-head { margin-bottom: var(--space-4); }
+.nc-section-head h2 { margin: 0 0 var(--space-2); }
+.nc-section-head p { margin: 0; color: var(--ink-muted); max-width: 62ch; }
+.nc-section-head-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
+.nc-section-head-row h2 { margin: 0; }
+.nc-more { font-size: var(--text-sm); white-space: nowrap; }
+
+/* Recent files (components/recent-files.ejs): two justified rows on a wide
+   screen, one row to swipe through on a phone. Home and upload page. */
+/* Two justified rows: every file keeps its proportions and the rows fill the
+   width. Whatever doesn't fit in two rows is left for the gallery. */
+.nc-files {
+	--row: 170px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	max-height: calc(var(--row) * 2 + var(--space-2));
+	overflow: hidden;
+}
+.nc-files li {
+	flex: var(--ar, 1) 1 calc(var(--ar, 1) * var(--row));
+	height: var(--row);
+	min-width: 0;
+}
+/* Keeps the last row from stretching a lone file across the width. */
+.nc-files::after { content: ""; flex: 10 1 0; }
+.nc-file {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--space-1);
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	color: var(--ink-muted);
+	text-decoration: none;
+}
+.nc-file img, .nc-file video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform var(--dur-base) var(--ease-out); }
+.nc-file:hover img, .nc-file:hover video { transform: scale(1.03); }
+.nc-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A file with no preview is still a file: its type and size, large. */
+.nc-file-doc { border: 1px solid var(--border-subtle); }
+.nc-file-ext { font-size: var(--text-lg); font-weight: 600; color: var(--ink); }
+.nc-file-size { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.nc-file-kind {
+	position: absolute;
+	left: var(--space-1);
+	bottom: var(--space-1);
+	padding: 0 var(--space-1);
+	border-radius: var(--radius-sm);
+	background: color-mix(in oklch, var(--bg) 80%, transparent);
+	color: var(--ink);
+	font-size: var(--text-xs);
+}
+
+@media (max-width: 760px) {
+	/* On a phone the files are one row to swipe through. */
+	.nc-files { flex-wrap: nowrap; max-height: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; padding-bottom: var(--space-2); }
+	.nc-files li { flex: 0 0 auto; aspect-ratio: var(--ar, 1); scroll-snap-align: start; }
+	.nc-files::after { content: none; }
+	.nc-files li { height: 140px; }
+}

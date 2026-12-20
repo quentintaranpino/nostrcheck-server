@@ -7,6 +7,15 @@
    as you move between them. */
 html { scrollbar-gutter: stable; }
 
+/* Browser surfaces carry the palette too: selection, caret, native checks
+   and ranges, scrollbars. color-scheme lets form controls and scrollbars
+   pick the right base for the theme. */
+html { color-scheme: dark; accent-color: var(--accent); scrollbar-color: var(--border) var(--bg); }
+html[data-bs-theme="light"] { color-scheme: light; }
+::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); color: var(--ink); }
+input, textarea { caret-color: var(--accent); }
+option { background: var(--surface-raised); color: var(--ink); }
+
 /* Footer sits at the bottom without hardcoding the chrome heights. */
 body {
 	margin: 0;
@@ -26,8 +35,14 @@ h1, h2, h3, h4 {
 	font-weight: 600;
 	line-height: var(--leading-tight);
 }
-h1 { font-size: var(--text-2xl); letter-spacing: var(--tracking-tight); }
-h2 { font-size: var(--text-xl); letter-spacing: var(--tracking-snug); }
+/* h1 and h2 take the display face; h3 down stay in the UI face. */
+h1, h2 {
+	font-family: var(--font-display);
+	font-stretch: var(--display-stretch);
+	letter-spacing: var(--tracking-display);
+}
+h1 { font-size: var(--text-3xl); font-weight: 700; line-height: 1.05; }
+h2 { font-size: var(--text-xl); font-weight: 650; }
 h3 { font-size: var(--text-lg); line-height: var(--leading-snug); }
 h4 { font-size: var(--text-base); line-height: var(--leading-snug); }
 

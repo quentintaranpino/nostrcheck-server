@@ -1,12 +1,71 @@
+<!doctype html>
 <html lang="en">
-  <%- include('./partials/head'); %>
-  <link rel="stylesheet" href="/static/css/form.css">
-  <body class="d-flex flex-column h-100">
-    <%- include('./partials/navbar', {active:'login'}); %>
-    <main>
-      <%- include('./components/loginform'); %>
-    </main>
-    <%- include('./partials/footer', {active:'login'}); %>
-    <%- include('./components/modals/alert-modal', {"objectId":"login"}); %>
-  </body>
+	<%- include('./layout/head', { styles: ['auth.css'] }); %>
+<%
+	// Sign in. behaviors/auth.ts does the work, against the same endpoints as
+	// before: POST /login with a signed NIP-98 event (extension), POST
+	// /login/:pubkey then POST /login {otc} (one-time code by DM), or POST
+	// /login {username, password}. Success goes back where the visitor came from, else /account.
+	const host = locals.siteName || locals.serverHost;
+-%>
+	<body>
+		<%- include('./layout/nav', { active: 'login', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-auth" data-width="wide" data-auth="login">
+			<section class="nc-auth-intro">
+				<h1>Sign in</h1>
+				<p class="nc-auth-lede">Your key is your account. Sign in with it to manage your files, your Nostr address and your settings on <strong><%= host %></strong>.</p>
+				<ul class="nc-auth-points">
+					<li><strong>Browser extension.</strong> One click with Alby, nos2x or any NIP-07 signer. Nothing to remember.</li>
+					<li><strong>One-time code.</strong> No extension? We send a code to your Nostr inbox; paste it here.</li>
+					<li><strong>Password.</strong> Only if you set one when you registered.</li>
+				</ul>
+			</section>
+
+			<section class="nc-auth-panel" aria-label="Sign in">
+				<div class="nc-segmented" role="tablist" aria-label="Sign-in method">
+					<button type="button" role="tab" aria-selected="true" aria-controls="auth-ext" data-auth-tab="ext">Extension</button>
+					<button type="button" role="tab" aria-selected="false" aria-controls="auth-otc" data-auth-tab="otc">One-time code</button>
+					<button type="button" role="tab" aria-selected="false" aria-controls="auth-pass" data-auth-tab="pass">Password</button>
+				</div>
+
+				<p class="nc-form-msg" data-auth-msg role="alert"></p>
+
+				<div id="auth-ext" role="tabpanel" data-auth-pane="ext">
+					<p class="nc-auth-help">Your extension signs a one-off login event. Nothing is published.</p>
+					<button type="button" class="nc-button nc-button-primary nc-auth-go" data-auth-ext>Sign in with extension</button>
+				</div>
+
+				<form id="auth-otc" role="tabpanel" data-auth-pane="otc" hidden novalidate>
+					<div class="nc-field" data-otc-step="key">
+						<label for="otc-key">Your public key</label>
+						<input id="otc-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" spellcheck="false">
+						<p class="nc-field-hint">We'll send a one-time code to this key as a Nostr direct message.</p>
+					</div>
+					<div class="nc-field" data-otc-step="code" hidden>
+						<label for="otc-code">Code from your Nostr inbox</label>
+						<input id="otc-code" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false">
+						<p class="nc-field-hint">Sent to <span class="nc-mono" data-otc-to></span>. <button type="button" class="nc-linkbutton" data-otc-back>Use another key</button></p>
+					</div>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-otc-submit>Send me a code</button>
+				</form>
+
+				<form id="auth-pass" role="tabpanel" data-auth-pane="pass" hidden novalidate>
+					<div class="nc-field">
+						<label for="pass-user">Username</label>
+						<input id="pass-user" class="nc-input" type="text" autocomplete="username" spellcheck="false">
+					</div>
+					<div class="nc-field">
+						<label for="pass-word">Password</label>
+						<input id="pass-word" class="nc-input" type="password" autocomplete="current-password">
+					</div>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go">Sign in</button>
+				</form>
+
+				<label class="nc-check nc-auth-remember"><input type="checkbox" data-auth-remember> Stay signed in on this device</label>
+
+				<p class="nc-auth-foot">New here? <a href="/register">Get a Nostr address</a>.</p>
+			</section>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
 </html>

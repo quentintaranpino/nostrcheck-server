@@ -2078,6 +2078,118 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 };
 
+interface OwnFileResult { status: "success" | "error"; code: number; message: string; legacy: string }
+
+/**
+ * The uploader shows or hides one of their own files in the public listings.
+ * Shared by PUT /media/:id/visibility and the account page's bulk action, so
+ * both leave the same audit row and clear the same cache.
+ * @param fileRef the file's id or original hash
+ */
+const setOwnFileVisibility = async (pubkey: string, fileRef: string, visibility: string, tenant: string, ip: string): Promise<OwnFileResult> => {
+
+	if (visibility != "1" && visibility != "0") return { status: "error", code: 400, message: "Invalid visibility value", legacy: "Invalid visibility value" };
+
+	const fileData = await dbMultiSelect(["id", "filename", "visibility", "original_hash"], "mediafiles", "(id = ? or original_hash = ?) and pubkey = ?", [fileRef, fileRef, pubkey], true);
+	if (fileData.length == 0) return { status: "error", code: 404, message: "Media visibility not updated, media file not found", legacy: "Media visibility not updated, media file not found" };
+
+	const update = await dbUpdate("mediafiles", {"visibility": visibility}, ["id", "pubkey"], [fileData[0].id, pubkey]);
+	if (!update) return { status: "error", code: 404, message: "Media visibility not updated, media file not found", legacy: "Media visibility not updated, media file not found" };
+
+	// Visibility belongs to the uploader, so this one is on them and not on any
+	// moderator. Audited all the same: it is the difference between a file being
+	// listed and not being listed.
+	await logAuditEvent({
+		eventtype: "visibility_changed",
+		origintable: "mediafiles",
+		originid: fileData[0].id,
+		actor: pubkey,
+		source: "user",
+		tenant: tenant,
+		pubkey: pubkey,
+		ip: ip,
+		filehash: fileData[0].original_hash || "",
+		previous_value: fileData[0].visibility,
+		new_value: visibility,
+	});
+
+	await redisCore.del(fileData[0].filename + "-" + pubkey);
+
+	const message = "Media visibility has changed with value " + visibility;
+	return { status: "success", code: 200, message, legacy: message };
+};
+
+/**
+ * The uploader deletes one of their own files: the row always, the stored
+ * file only when no other row points at it. Shared by DELETE /media/:id and
+ * the account page's bulk action.
+ * @param fileRef the file's hash, original hash, filename or row id
+ * @param allowId false for Blossom, which never addresses a blob by row id
+ */
+const deleteOwnFile = async (pubkey: string, fileRef: string, tenant: string, ip: string, allowId: boolean = true): Promise<OwnFileResult> => {
+
+	// The blob is matched by hash (the served one first, then the upload hash of a
+	// transformed file) or stored filename. By row id only for an all-digits id:
+	// MySQL would coerce a hash starting with digits to a number.
+	const idHash = fileRef.split(".")[0].toLowerCase();
+	const byId = allowId && /^\d+$/.test(fileRef);
+	const selectedFile = await dbMultiSelect(	["id", "filename", "hash", "original_hash", "mimetype"],
+												"mediafiles",
+												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
+												byId ? [pubkey, idHash, idHash, fileRef, fileRef, idHash] : [pubkey, idHash, idHash, fileRef, idHash],
+												true);
+	if (selectedFile.length == 0) return { status: "error", code: 404, message: "Mediafile not found", legacy: "Mediafile deletion not found" };
+
+	const fileid = selectedFile[0].id;
+	const filename = selectedFile[0].filename;
+	if (filename === undefined || filename === null || filename === "") {
+		logger.error("deleteOwnFile - Error getting file data from database", pubkey, fileid, "|", ip);
+		return { status: "error", code: 500, message: "Error getting file data from database", legacy: "Error getting file data from database" };
+	}
+
+	// Several rows can share one stored file (same hash): only the last one deletes it.
+	const hashCount = await dbSelect("SELECT COUNT(*) as 'count' FROM mediafiles WHERE filename = ?", "count", [filename]);
+	if (hashCount != '1') {
+		logger.debug(`deleteOwnFile - Detected more files with same hash, skipping deletion from storage server`, pubkey, filename, "|", ip);
+	} else {
+		logger.info(`deleteOwnFile - Detected last file with same hash, deleting from storage server`, pubkey, filename, "|", ip);
+		if (!await deleteFile(filename)) {
+			logger.error(`deleteOwnFile - Error deleting file from storage server`, pubkey, filename, "|", ip);
+			return { status: "error", code: 500, message: "Error deleting file from storage server", legacy: "Error deleting file from remote server" };
+		}
+	}
+
+	if (!await dbDelete("mediafiles", ["id", "pubkey"], [fileid, pubkey])) {
+		return { status: "error", code: 404, message: "Mediafile not found on database", legacy: "Mediafile  not found on database" };
+	}
+
+	// The mediafiles row is gone, so this entry is the only trace left of the
+	// file. It carries the filename and both hashes for that reason.
+	await logAuditEvent({
+		eventtype: "deleted",
+		origintable: "mediafiles",
+		originid: fileid,
+		actor: pubkey,
+		source: "user",
+		tenant: tenant,
+		pubkey: pubkey,
+		ip: ip,
+		filehash: selectedFile[0].original_hash || "",
+		details: {filename: filename, hash: selectedFile[0].hash || "", storagedeleted: hashCount == '1'},
+	});
+
+	// The row is gone, so it goes as it was read. Other uploaders of the same blob keep
+	// it servable; their URLs only miss the edge once. The Redis scan doesn't hold the answer.
+	void purgeServedFiles([{ filename: filename, hash: selectedFile[0].hash, original_hash: selectedFile[0].original_hash, pubkey: pubkey, mimetype: selectedFile[0].mimetype }]);
+
+	return {
+		status: "success",
+		code: 200,
+		message: `Mediafile deletion with id: ${fileid}, filename: ${filename} and pubkey: ${pubkey} successful`,
+		legacy: `Mediafile deletion for id: ${fileid}, filename: ${filename} and pubkey ${pubkey} successful`,
+	};
+};
+
 const updateMediaVisibility = async (req: Request, res: Response, version: string): Promise<Response> => {
 
 	// Check if the request IP is allowed
@@ -2128,50 +2240,17 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 		return res.status(400).send(result);
 	}
 
-	const fileData = await dbMultiSelect(["id", "filename", "visibility", "original_hash"], "mediafiles", "(id = ? or original_hash = ?) and pubkey = ?", [req.params.fileId, req.params.fileId, eventHeader.pubkey], true);
-
-	const update = await dbUpdate("mediafiles", {"visibility": req.params.visibility}, ["id", "pubkey"], [fileData[0].id, eventHeader.pubkey]);
-	if (!update) {
-		logger.warn(`updateMediaVisibility - 404 Not found - Media visibility not updated, media file not found`, "|", reqInfo.ip);
-		if (version != "v2") {
-			return res.status(404).send({"result": false, "description" : "Media visibility not updated, media file not found"});
-		}
-		const result: ResultMessagev2 = {
-			status: "error",
-			message: "Media visibility not updated, media file not found",
-		};
-		res.setHeader("X-Reason", "Media file not found");
-		return res.status(404).send(result); 
+	const changed = await setOwnFileVisibility(eventHeader.pubkey, req.params.fileId, req.params.visibility, req.hostname, reqInfo.ip);
+	if (changed.status != "success") {
+		logger.warn(`updateMediaVisibility - ${changed.code} - ${changed.message}`, "|", reqInfo.ip);
+		if (version != "v2") return res.status(changed.code).send({"result": false, "description" : changed.message});
+		res.setHeader("X-Reason", changed.code == 404 ? "Media file not found" : changed.message);
+		return res.status(changed.code).send({status: "error", message: changed.message} as ResultMessagev2);
 	}
 
 	logger.info(`updateMediaVisibility - Media visibility updated successfully`, "|", reqInfo.ip);
-
-	// Visibility belongs to the uploader, so this one is on them and not on any
-	// moderator. Audited all the same: it is the difference between a file being
-	// listed and not being listed.
-	await logAuditEvent({
-		eventtype: "visibility_changed",
-		origintable: "mediafiles",
-		originid: fileData[0].id,
-		actor: eventHeader.pubkey,
-		source: "user",
-		tenant: req.hostname,
-		pubkey: eventHeader.pubkey,
-		ip: reqInfo.ip,
-		filehash: fileData[0].original_hash || "",
-		previous_value: fileData[0].visibility,
-		new_value: req.params.visibility,
-	});
-
-	// Clear redis cache
-	await redisCore.del(fileData[0].filename + "-" + eventHeader.pubkey);
-	
-	if (version != "v2") return res.status(200).send({"result": true, "description" : "Media visibility has changed with value " + req.params.visibility});
-	const result: ResultMessagev2 = {
-		status: "success",
-		message: "Media visibility has changed with value " + req.params.visibility,
-	};
-	return res.status(200).send(result);
+	if (version != "v2") return res.status(200).send({"result": true, "description" : changed.message});
+	return res.status(200).send({status: "success", message: changed.message} as ResultMessagev2);
 
 };
 
@@ -2239,115 +2318,20 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	
 	logger.info(`deleteMedia - Request from:`, reqInfo.ip);
 
-	// Blossom matches the blob by hash (the served one first, then the upload hash of a
-	// transformed file) or stored filename, never by row id: MySQL would coerce a hash
-	// starting with digits to a number. The row id lookup stays for NIP-96 / NIP-98, and
-	// only for an all-digits id, for the same reason.
-	const idHash = req.params.id.split(".")[0].toLowerCase();
-	const byId = eventHeader.kind != BUDKinds.BUD11_auth && /^\d+$/.test(req.params.id);
-	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash", "mimetype"],
-												"mediafiles",
-												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
-												byId ? [eventHeader.pubkey, idHash, idHash, req.params.id, req.params.id, idHash] : [eventHeader.pubkey, idHash, idHash, req.params.id, idHash],
-												true);
-	if (selectedFile.length == 0) {
-		logger.warn("RES Delete Mediafile -> 404 Not found", eventHeader.pubkey, req.params.id, "|", reqInfo.ip);
-		if(version != "v2"){return res.status(404).send({"result": false, "description" : "Mediafile deletion not found"});}
-
-		const result: ResultMessagev2 = {
-			status: MediaStatus[1],
-			message: "Mediafile not found",
-		};
-
-		res.setHeader("X-Reason", "Mediafile not found");
-		return res.status(404).send(result);
-	}
-
-	const fileid = selectedFile[0].id
-	const filename = selectedFile[0].filename;
-
-	logger.debug(`deleteMedia - Deleting file with id: ${fileid} and filename: ${filename}`, "|", reqInfo.ip);
-
-	if (filename === undefined || filename === null || filename === "") {
-		logger.error("Error getting file data from database", eventHeader.pubkey, fileid, "|", reqInfo.ip);
-		if(version != "v2"){return res.status(500).send({"result": false, "description" : "Error getting file data from database"});}
-		const result: ResultMessagev2 = {
-			status: "error",
-			message: "Error getting file data from database",
-		};
-		res.setHeader("X-Reason", "Internal Server Error");
-		return res.status(500).send(result);
-	}
-
-
-	// Check if the file is the last one with the same hash, counting the number of files with the same hash
-	const hashCount = await dbSelect("SELECT COUNT(*) as 'count' FROM mediafiles WHERE filename = ?", "count", [filename]);
-	if (hashCount != '1') {
-		logger.debug(`deleteMedia - Detected more files with same hash, skipping deletion from storage server`, eventHeader.pubkey, filename, "|", reqInfo.ip);
-	}else{
-		logger.info(`deleteMedia - Detected last file with same hash, deleting from storage server`, eventHeader.pubkey, filename, "|", reqInfo.ip);
-		const result = deleteFile(filename);
-		if (!result) {
-			logger.error(`deleteMedia - 500 Internal Server Error - Error deleting file from remote server`, eventHeader.pubkey, filename, "|", reqInfo.ip);
-			//v0 and v1 compatibility
-			if(version != "v2"){return res.status(500).send({"result": false, "description" : "Error deleting file from remote server"})}
-
-			const result: ResultMessagev2 = {
-				status: MediaStatus[1],
-				message: "Error deleting file from storage server",
-			};
-			res.setHeader("X-Reason", "Internal Server Error");
-			return res.status(500).send(result);
-		}
-	}
-
-	//Delete mediafile from database
-	logger.debug(`deleteMedia - Deleting file from database with id:`, fileid, "pubkey:", eventHeader.pubkey, "filename:", filename, "|", reqInfo.ip);
-	const deleteResult = await dbDelete("mediafiles", ["id","pubkey"],[fileid, eventHeader.pubkey]);
-	if (deleteResult == false) {
-		logger.warn(`deleteMedia - 404 Not found - file deletion not found on database`, "|", reqInfo.ip);
-
+	const deleted = await deleteOwnFile(eventHeader.pubkey, req.params.id, req.hostname, reqInfo.ip, eventHeader.kind != BUDKinds.BUD11_auth);
+	if (deleted.status != "success") {
+		logger.warn(`deleteMedia - ${deleted.code} - ${deleted.message}`, eventHeader.pubkey, req.params.id, "|", reqInfo.ip);
 		//v0 and v1 compatibility
-		if(version != "v2"){return res.status(404).send({"result": false, "description" : "Mediafile  not found on database"});}
-
-		const result: ResultMessagev2 = {
-			status: MediaStatus[1],
-			message: "Mediafile not found on database",
-		};
-		res.setHeader("X-Reason", "Mediafile not found on database");
-		return res.status(404).send(result);
+		if (version != "v2") return res.status(deleted.code).send({"result": false, "description" : deleted.legacy});
+		res.setHeader("X-Reason", deleted.code == 500 ? "Internal Server Error" : deleted.message);
+		return res.status(deleted.code).send({status: MediaStatus[1], message: deleted.message} as ResultMessagev2);
 	}
-
-	// The row is gone, so it goes as it was read. Other uploaders of the same blob keep
-	// it servable; their URLs only miss the edge once. The Redis scan doesn't hold the answer.
-	void purgeServedFiles([{ filename: filename, hash: selectedFile[0].hash, original_hash: selectedFile[0].original_hash, pubkey: eventHeader.pubkey, mimetype: selectedFile[0].mimetype }]);
-
-	// The mediafiles row is gone, so this entry is the only trace left of the
-	// file. It carries the filename and both hashes for that reason.
-	await logAuditEvent({
-		eventtype: "deleted",
-		origintable: "mediafiles",
-		originid: fileid,
-		actor: eventHeader.pubkey,
-		source: "user",
-		tenant: req.hostname,
-		pubkey: eventHeader.pubkey,
-		ip: reqInfo.ip,
-		filehash: selectedFile[0].original_hash || "",
-		details: {filename: filename, hash: selectedFile[0].hash || "", storagedeleted: hashCount == '1'},
-	});
 
 	//v0 and v1 compatibility
-	if (version != "v2"){
-		return res.status(200).send({result: true, description: `Mediafile deletion for id: ${fileid}, filename: ${filename} and pubkey ${eventHeader.pubkey} successful`});
-	}
+	if (version != "v2") return res.status(200).send({result: true, description: deleted.legacy});
 
-	const result = {
-		status: MediaStatus[0],
-		message: `Mediafile deletion with id: ${fileid}, filename: ${filename} and pubkey: ${eventHeader.pubkey} successful`,
-	};
-	logger.info(`deleteMedia - File deletion successfully: ${fileid} | ${filename} | ${eventHeader.pubkey}`, "|", reqInfo.ip);
-	return res.status(200).send(result);
+	logger.info(`deleteMedia - File deletion successfully: ${deleted.message}`, "|", reqInfo.ip);
+	return res.status(200).send({status: MediaStatus[0], message: deleted.message});
 
 };
 
@@ -2549,5 +2533,7 @@ export { uploadBlossom,
 		getMediabyURL,
 		deleteMedia,
 		updateMediaVisibility,
+		setOwnFileVisibility,
+		deleteOwnFile,
 		headUpload,
 		reportBlob };

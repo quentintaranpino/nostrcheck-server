@@ -1,0 +1,362 @@
+/**
+ * Your account (/account). The server renders the addresses, storage and
+ * balance; this adds:
+ *   - the plan band: adding funds over Lightning (amount, invoice, paid) and
+ *     paying extra storage from the balance, both behind a button press;
+ *   - the name and picture from the key's Nostr profile (kind 0);
+ *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
+ *   - when "Your Nostr profile" is opened, the kind 0 editor and the relay
+ *     list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
+ *     browser extension or an nsec typed in the page.
+ */
+import { el } from '../lib/dom.js';
+import { DEFAULT_RELAYS, clean, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
+
+// ── Plan band: add funds and pay storage from the balance ─────────────
+// POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
+// POST /api/v2/account/storage/pay { amount } -> { status, message }; amount is the due the page showed, so a stale page can't pay a different sum.
+interface Deposit { status: string; message?: string; payment_request: string; payment_hash: string; expires_at: number }
+
+const MIN_DEPOSIT = 1000;
+const POLL_MS = 3000;
+
+const mountPlan = (plan: HTMLElement): void => {
+	const flow = plan.querySelector<HTMLElement>('[data-plan-flow]');
+	const state = plan.querySelector<HTMLElement>('[data-plan-state]');
+	const say = (text: string, kind = ''): void => { if (state) { state.textContent = text; if (kind) state.dataset.state = kind; else delete state.dataset.state; } };
+	const sats = (n: number): string => `${n.toLocaleString('en')} sats`;
+	const reason = (error: unknown): string => error instanceof Error ? error.message : 'the server did not answer';
+	const post = async (url: string, body: object): Promise<Record<string, unknown>> => {
+		const response = await fetch(url, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+		const data = await response.json().catch(() => ({}));
+		if (data.status != 'success') throw new Error(data.message || `The server answered ${response.status}`);
+		return data;
+	};
+
+	// After a payment the server renders the band again and the changed parts
+	// are swapped in: numbers, meter and notices keep one template, the EJS.
+	const refresh = async (): Promise<void> => {
+		const response = await fetch(location.pathname + location.search, { credentials: 'include' });
+		if (!response.ok) throw new Error(`The server answered ${response.status}`);
+		const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+		const fresh = doc.querySelector<HTMLElement>('[data-acct-plan]');
+		if (!fresh) return;
+		for (const name of ['tone', 'due', 'canPay'] as const) {
+			if (fresh.dataset[name] != undefined) plan.dataset[name] = fresh.dataset[name];
+			else delete plan.dataset[name];
+		}
+		for (const part of plan.querySelectorAll<HTMLElement>('[data-acct-swap]')) {
+			const next = fresh.querySelector(`[data-acct-swap="${part.dataset.acctSwap}"]`);
+			if (next) part.replaceWith(document.importNode(next, true));
+		}
+		syncOpeners();
+	};
+	const balance = (): number => Number(plan.querySelector<HTMLElement>('[data-acct-balance]')?.dataset.acctBalance) || 0;
+
+	// Paying is always a button press with the sum on it; nothing is charged on its own.
+	const pay = async (button: HTMLButtonElement): Promise<void> => {
+		const due = Number(plan.dataset.due) || 0;
+		if (!due) return;
+		button.disabled = true;
+		say('Paying…');
+		try {
+			await post('/api/v2/account/storage/pay', { amount: due });
+			closeFlow();
+			await refresh();
+			say(`Paid ${sats(due)} from your balance. Uploads are on again.`, 'ok');
+		} catch (error) {
+			say(`Not paid: ${reason(error)}.`, 'bad');
+			button.disabled = false;
+		}
+	};
+
+	// ── Add funds ──
+	const form = flow?.querySelector<HTMLFormElement>('[data-flow-pane="amount"]');
+	const custom = flow?.querySelector<HTMLInputElement>('[data-flow-custom]');
+	const create = flow?.querySelector<HTMLButtonElement>('[data-flow-create]');
+	const qr = flow?.querySelector<HTMLElement>('[data-flow-qr]');
+	const code = flow?.querySelector<HTMLElement>('[data-flow-invoice]');
+	const copy = flow?.querySelector<HTMLButtonElement>('[data-flow-copy]');
+	const open = flow?.querySelector<HTMLAnchorElement>('[data-flow-open]');
+	const back = flow?.querySelector<HTMLButtonElement>('[data-flow-back]');
+	const waitText = flow?.querySelector<HTMLElement>('[data-flow-wait-text]');
+	const payButton = flow?.querySelector<HTMLButtonElement>('[data-flow-pay]');
+	const doneButton = flow?.querySelector<HTMLButtonElement>('[data-flow-done]');
+	const title = flow?.querySelector<HTMLElement>('[data-flow-title]');
+	const flowError = flow?.querySelector<HTMLElement>('[data-flow-error]');
+	// Amount and invoice errors show under the fields, not at the foot of the band.
+	const sayFlow = (text: string): void => { if (flowError) flowError.textContent = text; };
+	let amount = Number(flow?.querySelector<HTMLElement>('[data-flow-preset][aria-pressed="true"]')?.dataset.flowPreset) || 0;
+	let ticker = 0;
+	let poll = 0;
+
+	const syncOpeners = (): void => {
+		for (const opener of plan.querySelectorAll('[data-plan-open]')) opener.setAttribute('aria-expanded', String(!!flow && !flow.hidden));
+	};
+	const stop = (): void => { window.clearInterval(ticker); window.clearInterval(poll); };
+	const setAmount = (n: number): void => {
+		amount = n;
+		for (const node of flow?.querySelectorAll('[data-flow-amount]') || []) node.textContent = n > 0 ? n.toLocaleString('en') : '…';
+	};
+	const show = (step: 'amount' | 'invoice' | 'paid'): void => {
+		if (!flow) return;
+		for (const pane of flow.querySelectorAll<HTMLElement>('[data-flow-pane]')) pane.hidden = pane.dataset.flowPane != step;
+		for (const item of flow.querySelectorAll<HTMLElement>('[data-flow-step]')) {
+			if (item.dataset.flowStep == step) item.setAttribute('aria-current', 'step');
+			else item.removeAttribute('aria-current');
+		}
+	};
+	const openFlow = (): void => {
+		if (!flow) return;
+		stop();
+		show('amount');
+		sayFlow('');
+		flow.hidden = false;
+		syncOpeners();
+		say('');
+		flow.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		title?.focus({ preventScroll: true });
+	};
+	const closeFlow = (): void => {
+		if (!flow) return;
+		stop();
+		flow.hidden = true;
+		syncOpeners();
+	};
+
+	const showInvoice = async (deposit: Deposit): Promise<void> => {
+		if (!flow) return;
+		delete flow.dataset.expired;
+		if (code) code.textContent = deposit.payment_request;
+		if (copy) { copy.dataset.copy = deposit.payment_request; copy.hidden = false; }
+		if (open) { open.href = `lightning:${deposit.payment_request}`; open.hidden = false; }
+		if (back) back.textContent = 'Change amount';
+		show('invoice');
+		title?.focus({ preventScroll: true });
+		if (qr) {
+			qr.hidden = false;
+			qr.replaceChildren();
+			try {
+				// CommonJS package: its functions sit on the default export.
+				const mod = await import('qrcode');
+				const QR = (mod as unknown as { default?: typeof mod }).default || mod;
+				qr.innerHTML = await QR.toString(deposit.payment_request.toUpperCase(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+			} catch (error) { console.error('account - QR code failed', error); qr.hidden = true; }
+		}
+
+		// Countdown to the invoice's expiry; once it lapses, a new one is a click away.
+		const expires = Number(deposit.expires_at) * 1000;
+		const tick = (): void => {
+			const left = Math.max(0, Math.round((expires - Date.now()) / 1000));
+			if (left > 0) {
+				if (waitText) waitText.textContent = `Waiting for payment. Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`;
+				return;
+			}
+			stop();
+			flow.dataset.expired = '';
+			if (waitText) waitText.textContent = 'This invoice expired. Nothing was charged.';
+			if (open) open.hidden = true;
+			if (copy) copy.hidden = true;
+			if (back) back.textContent = 'New invoice';
+		};
+		tick();
+		ticker = window.setInterval(tick, 1000);
+
+		poll = window.setInterval(async () => {
+			try {
+				const response = await fetch(`/api/v2/payments/invoices/${encodeURIComponent(deposit.payment_request)}`);
+				const data = await response.json();
+				if (data && data.invoice && data.invoice.isPaid == true) await paid();
+			} catch { /* next tick tries again */ }
+		}, POLL_MS);
+	};
+
+	const paid = async (): Promise<void> => {
+		stop();
+		try { await refresh(); } catch { /* the confirmation still stands; a reload shows the new numbers */ }
+		const due = Number(plan.dataset.due) || 0;
+		const balanceNode = flow?.querySelector('[data-flow-balance]');
+		if (balanceNode) balanceNode.textContent = sats(balance());
+		// Still over the quota and now able to pay: offer it, it is the reason they topped up.
+		const canPay = plan.dataset.canPay != undefined && due > 0;
+		if (payButton) { payButton.hidden = !canPay; payButton.disabled = false; payButton.textContent = `Pay ${sats(due)} with balance`; }
+		if (doneButton) doneButton.textContent = canPay ? 'Not now' : 'Done';
+		show('paid');
+		title?.focus({ preventScroll: true });
+	};
+
+	form?.addEventListener('submit', async event => {
+		event.preventDefault();
+		if (!create) return;
+		if (!(amount >= MIN_DEPOSIT)) {
+			custom?.setAttribute('aria-invalid', 'true');
+			sayFlow(`The minimum is ${sats(MIN_DEPOSIT)}.`);
+			custom?.focus();
+			return;
+		}
+		create.disabled = true;
+		sayFlow('');
+		try {
+			const deposit = await post('/api/v2/account/deposit', { amount }) as unknown as Deposit;
+			if (!deposit.payment_request) throw new Error('No invoice came back');
+			await showInvoice(deposit);
+		} catch (error) {
+			sayFlow(`No invoice: ${reason(error)}.`);
+		} finally { create.disabled = false; }
+	});
+	custom?.addEventListener('input', () => {
+		custom.removeAttribute('aria-invalid');
+		sayFlow('');
+		const n = parseInt(custom.value.replace(/\D/g, ''), 10) || 0;
+		for (const preset of flow?.querySelectorAll('[data-flow-preset]') || []) preset.setAttribute('aria-pressed', 'false');
+		setAmount(n);
+	});
+
+	plan.addEventListener('click', event => {
+		const button = (event.target as Element).closest<HTMLButtonElement>('button');
+		if (!button || !plan.contains(button)) return;
+		if (button.matches('[data-plan-pay]')) pay(button);
+		else if (button.matches('[data-plan-open]')) openFlow();
+		else if (button.matches('[data-plan-close]')) closeFlow();
+		else if (button.matches('[data-flow-back]')) { stop(); show('amount'); custom?.focus(); }
+		else if (button.dataset.flowPreset) {
+			for (const preset of flow?.querySelectorAll('[data-flow-preset]') || []) preset.setAttribute('aria-pressed', String(preset == button));
+			if (custom) { custom.value = ''; custom.removeAttribute('aria-invalid'); }
+			setAmount(Number(button.dataset.flowPreset));
+		}
+	});
+	flow?.addEventListener('keydown', event => { if (event.key == 'Escape' && flow.querySelector('[data-flow-pane="amount"]:not([hidden])')) closeFlow(); });
+};
+
+const initAccount = (): void => {
+	const root = document.querySelector<HTMLElement>('[data-account]');
+	if (!root) return;
+	const pubkey = root.dataset.pubkey || '';
+	if (!/^[a-f0-9]{64}$/.test(pubkey)) return;
+	let addresses: string[] = [];
+	try { addresses = JSON.parse(root.dataset.addresses || '[]'); } catch { addresses = []; }
+	const serverRelay = root.dataset.serverRelay || '';
+	const readRelays = (): string[] => [...new Set([...(serverRelay ? [serverRelay] : []), ...DEFAULT_RELAYS])];
+	const $ = <T extends Element = HTMLElement>(selector: string): T | null => root.querySelector<T>(selector);
+
+	// ── Name and picture from Nostr ────────────────────────────────────
+	const showProfile = (profile: Kind0): void => {
+		const name = clean(profile.display_name, 64) || clean(profile.name, 64);
+		const h1 = $('[data-acct-name]');
+		// The address stays the title when there is one; the Nostr name fills in otherwise.
+		if (h1 && name && addresses.length == 0) h1.textContent = name;
+		const avatar = $('[data-acct-avatar]');
+		const picture = safeUrl(profile.picture);
+		if (avatar && picture) {
+			avatar.querySelector('img')?.remove();
+			const img = el('img');
+			img.alt = ''; img.referrerPolicy = 'no-referrer'; img.decoding = 'async'; img.src = picture;
+			img.addEventListener('error', () => img.remove());
+			avatar.append(img);
+		}
+	};
+	try {
+		const cached = JSON.parse(localStorage.getItem('profileData') || 'null');
+		if (cached && typeof cached == 'object' && cached.pubkey == pubkey) showProfile(cached);
+	} catch { /* no cache */ }
+	newest(readRelays(), 0, pubkey).then(event => {
+		if (!event) return;
+		try {
+			const profile = JSON.parse(event.content);
+			if (!profile || typeof profile != 'object') return;
+			showProfile(profile);
+			try { localStorage.setItem('profileData', JSON.stringify({ ...profile, pubkey })); } catch { /* blocked */ }
+		} catch { /* not JSON */ }
+	});
+
+	// ── Lightning forwarding (server side, no signing) ─────────────────
+	const lnForm = $<HTMLFormElement>('[data-acct-ln-form]');
+	if (lnForm) {
+		const input = lnForm.querySelector<HTMLInputElement>('input');
+		const saveButton = lnForm.querySelector<HTMLButtonElement>('[data-acct-ln-save]');
+		const removeButton = lnForm.querySelector<HTMLButtonElement>('[data-acct-ln-remove]');
+		const state = lnForm.querySelector<HTMLElement>('[data-acct-ln-state]');
+		const say = (text: string, kind = ''): void => { if (state) { state.textContent = text; if (kind) state.dataset.state = kind; else delete state.dataset.state; } };
+		const send = async (method: 'PUT' | 'DELETE', value = ''): Promise<boolean> => {
+			const url = method == 'PUT' ? `/api/v2/lightningaddress/${encodeURIComponent(value)}` : '/api/v2/lightningaddress';
+			const response = await fetch(url, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' } });
+			const data = await response.json().catch(() => ({}));
+			if (data.status != 'success') throw new Error(data.message || `The server answered ${response.status}`);
+			return true;
+		};
+		lnForm.addEventListener('submit', async event => {
+			event.preventDefault();
+			if (!input || !saveButton) return;
+			const value = input.value.trim();
+			if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) { input.setAttribute('aria-invalid', 'true'); say('That is not a Lightning address. It looks like name@wallet.com.', 'bad'); input.focus(); return; }
+			if (value.length > 50) { input.setAttribute('aria-invalid', 'true'); say('Lightning addresses here are up to 50 characters.', 'bad'); return; }
+			input.removeAttribute('aria-invalid');
+			if (value == input.dataset.saved) { say('Forwarding is already set to that address.'); return; }
+			saveButton.disabled = true;
+			say('Saving…');
+			try {
+				await send('PUT', value);
+				input.dataset.saved = value;
+				if (removeButton) removeButton.hidden = false;
+				say(`Saved. Payments now go to ${value}.`, 'ok');
+			} catch (error) {
+				say(`Not saved: ${error instanceof Error ? error.message : 'the server did not answer'}.`, 'bad');
+			} finally { saveButton.disabled = false; }
+		});
+		input?.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+		removeButton?.addEventListener('click', async () => {
+			removeButton.disabled = true;
+			say('Stopping…');
+			try {
+				await send('DELETE');
+				if (input) { input.value = ''; input.dataset.saved = ''; }
+				removeButton.hidden = true;
+				say('Forwarding is off: payments to your address here have nowhere to go.');
+			} catch (error) {
+				say(`Still forwarding: ${error instanceof Error ? error.message : 'the server did not answer'}.`, 'bad');
+			} finally { removeButton.disabled = false; }
+		});
+	}
+
+	// ── Plan band ─────────────────────────────────────────────────────
+	const plan = $('[data-acct-plan]');
+	if (plan) mountPlan(plan);
+
+	// ── Your Nostr profile: loaded the first time it is opened ─────────
+	const nostr = $<HTMLDetailsElement>('[data-acct-nostr]');
+	const nsecRow = $('[data-acct-nsec-row]');
+	const nsecInput = $<HTMLInputElement>('#acct-nsec');
+	const signerState = $('[data-acct-signer]');
+	const needKey = (): void => { if (nsecRow) { nsecRow.hidden = false; nsecInput?.focus(); } };
+	const nsec = (): string => nsecInput?.value || '';
+	let started = false;
+	const start = async (): Promise<void> => {
+		if (started) return;
+		started = true;
+		// Extensions inject window.nostr a moment after load: give them that moment.
+		window.setTimeout(() => {
+			if (!signerState) return;
+			if (signer()) signerState.textContent = 'Signing with your browser extension.';
+			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (Alby, nos2x).'; if (nsecRow) nsecRow.hidden = false; }
+		}, 600);
+		const form = $<HTMLFormElement>('[data-pf-form]');
+		const [{ mountProfileForm }, { mountRelayList }] = await Promise.all([import('../lib/profile-form.js'), import('../lib/relay-list.js')]);
+		if (form) mountProfileForm(form, { pubkey, readRelays, addresses, nsec, needKey, onSaved: profile => {
+			showProfile(profile);
+			try { localStorage.setItem('profileData', JSON.stringify({ ...profile, pubkey })); } catch { /* blocked */ }
+		} });
+		const relays = $<HTMLDetailsElement>('[data-acct-relays]');
+		let relaysStarted = false;
+		const startRelays = (): void => {
+			if (relaysStarted || !relays) return;
+			relaysStarted = true;
+			mountRelayList(relays, { pubkey, owner: true, readRelays, nsec, needKey });
+		};
+		relays?.addEventListener('toggle', () => { if (relays.open) startRelays(); });
+		if (relays?.open) startRelays();
+	};
+	nostr?.addEventListener('toggle', () => { if (nostr.open) { start(); history.replaceState(null, '', '#nostr'); } else history.replaceState(null, '', location.pathname); });
+	if (nostr && location.hash == '#nostr') { nostr.open = true; start(); }
+};
+
+export { initAccount };

@@ -69,7 +69,7 @@
 <script src="/static/js/form.js"></script>
 <script>
 // Where to go after signing in: the ?next= page the server sent us here from,
-// else the page the visitor came from on this site, else the profile.
+// else the page the visitor came from on this site, else the account page.
 // Only same-site paths, so the link can't send anyone elsewhere.
 const afterLoginPage = () => {
   const isLocalPath = (path) => {
@@ -84,7 +84,7 @@ const afterLoginPage = () => {
     const path = ref.pathname + ref.search + ref.hash;
     if (ref.origin == window.location.origin && !isAuthPage(ref.pathname)) return path;
   } catch (e) {}
-  return "/profile";
+  return "/account";
 };
 
 const logIn = async (type, rememberMe, buttonId) =>{

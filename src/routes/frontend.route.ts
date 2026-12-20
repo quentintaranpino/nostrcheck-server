@@ -19,6 +19,7 @@ import { 	loadDashboardPage,
 			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
+import { loadAccountPage, getAccount, getAccountFiles, updateAccountFiles } from "../controllers/account.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
 import { limiter } from "../lib/security/core.js";
@@ -27,6 +28,7 @@ import { getClientInfo } from "../lib/security/ips.js";
 import { faviconPaths } from "../interfaces/media.js";
 import { NIP11Data } from "../controllers/nostr.js";
 import { isModuleEnabled } from "../lib/config/core.js";
+import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
 
@@ -126,32 +128,45 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		loadConverterPage(req,res,version);
 	});
 
-	// Dashboard
-	app.get([`/api/${version}/dashboard`, `/dashboard`], limiter(), async (req, res) => {
+	// Dashboard: the overview, then one table per URL. /dashboard/legacy is the old single page.
+	app.get([`/api/${version}/dashboard`, `/dashboard`, `/dashboard/:section`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
 			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
 			if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-			loadDashboardPage(req,res,version);
+			loadDashboardPage(req,res,version,req.params.section || "");
 		}
 	});
 
-	// Settings
-	app.get([`/api/${version}/settings`, `/settings`], limiter(), async (req, res) => {
+	// Settings: one section per URL. A wrong or missing section goes to the first one.
+	app.get([`/api/${version}/settings`, `/settings`, `/settings/:section`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
 			res.redirect(loginThenBack(req));
 		}else if (await isPubkeyValid(req.session.identifier, true) == false){
 			res.redirect("/api/v2/");
 		}else{
+			const section = req.params.section || "";
+			if (section != "legacy" && getSettingsSection(section) == null) {
+				const domain = typeof req.query.domain === "string" && req.query.domain != "" ? `?domain=${encodeURIComponent(req.query.domain)}` : "";
+				return res.redirect(`/settings/${defaultSettingsSection}${domain}`);
+			}
 			if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
-			loadSettingsPage(req,res,version);
+			loadSettingsPage(req,res,version,section);
 		}
 	});
 
-	// Profile (private and public)
+	// Your account: addresses, Lightning, storage, balance, Nostr profile; and your files
+	app.get([`/account`], limiter(), (req, res) => { loadAccountPage(req, res, "account"); });
+	app.get([`/account/files`], limiter(), (req, res) => { loadAccountPage(req, res, "files"); });
+	app.get(`/api/${version}/account`, limiter(), getAccount);
+	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
+	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);
+
+	// Public profile. Your own, without a name in the URL, is your account page now.
 	app.get([`/api/${version}/profile/:param1?`, `/profile/:param1?`, `/u/:param1?`], limiter(), async (req, res) => {
+		if (!req.params.param1 && req.session.identifier) return res.redirect("/account");
 		if (await isAutoLoginEnabled(req,res)){
 			logger.info("Autologin enabled. Showing alert on frontend", "|", getClientInfo(req).ip)
 		}

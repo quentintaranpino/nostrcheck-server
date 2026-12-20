@@ -1,6 +1,6 @@
 // Mirrors --bg per theme; scripts/check-contrast.mjs fails the build if these
 // drift from the tokens. The same two values live in layout/head.ejs.
-const THEME_COLOR = { dark: '#0c0912', light: '#fcfbfe' };
+const THEME_COLOR = { dark: '#0f0e11', light: '#fcfbfe' };
 
 type Theme = 'dark' | 'light';
 
@@ -12,6 +12,7 @@ const readSaved = (): string | null => {
  * Theme toggle. Reads and writes the same localStorage key and the same
  * data-bs-theme attribute as the legacy pages, so the choice survives a jump
  * between both. The first paint is handled by the inline script in the head.
+ * The page switches at once; only the icon turns (components/nav.css).
  */
 const initTheme = (): void => {
 

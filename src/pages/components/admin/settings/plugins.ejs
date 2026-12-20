@@ -1,0 +1,30 @@
+<%
+	const cfg = locals.domainConfig?.plugins || {};
+	const globalCfg = locals.globalConfig?.plugins || {};
+-%>
+<p class="nc-set-lede">Plugins run inside a module and can accept or reject what goes through it. <a href="https://github.com/quentintaranpino/nostrcheck-server/blob/main/PLUGINS.md" target="_blank" rel="noopener">How plugins work</a>.</p>
+
+<%- include('../field', {
+	type: "text",
+	name: "plugins.path",
+	label: "Plugins folder path",
+	description: "Folder the plugins are loaded from.",
+	value: cfg.path,
+	globalValue: globalCfg.path,
+	placeholder: "Default: plugins/",
+	required: true,
+	overridable: false
+}) %>
+
+<h2 class="nc-set-group">Installed plugins</h2>
+<p class="nc-set-lede">Name, order and whether a plugin is enabled are set in the plugin's own file. Each needs a unique name and a module; they run in order within their module.</p>
+<div class="nc-set-plugins" data-plugins>
+	<div class="nc-set-plugins-actions">
+		<button type="button" class="nc-button nc-button-small" data-plugins-reload>Reload plugins</button>
+		<span class="nc-field-hint" data-plugins-msg role="status"></span>
+	</div>
+	<table class="nc-set-table">
+		<thead><tr><th scope="col">Order</th><th scope="col">Name</th><th scope="col">Module</th><th scope="col">State</th></tr></thead>
+		<tbody data-plugins-rows><tr><td colspan="4" class="nc-set-table-empty">Loading…</td></tr></tbody>
+	</table>
+</div>

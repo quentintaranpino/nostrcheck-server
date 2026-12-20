@@ -8,10 +8,12 @@ import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLog
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
+import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
+import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { getModules, getConfig, getTenants, isModuleEnabled } from "../lib/config/core.js";
+import { getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
@@ -85,7 +87,15 @@ const getRelayUrl = (hostname: string): string => {
     return configured != "" ? configured : `wss://relay.${hostname}`;
 };
 
-const loadDashboardPage = async (req: Request, res: Response, version:string): Promise<Response | void> => {
+/**
+ * Renders the dashboard: its overview, one of its tables, or the legacy single page.
+ * @param req - The request object.
+ * @param res - The response object.
+ * @param version - API version, for the log line.
+ * @param section - "" for the overview, the slug of a table (see lib/frontend/dashboard.ts) or "legacy" for the old page.
+ * @returns Promise resolving once the page is sent.
+ */
+const loadDashboardPage = async (req: Request, res: Response, version:string, section: string = "legacy"): Promise<Response | void> => {
 
     // Check if current module is enabled
 	if (!isModuleEnabled("frontend", req.hostname)) {
@@ -118,10 +128,33 @@ const loadDashboardPage = async (req: Request, res: Response, version:string): P
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
+    if (section == "legacy") return res.render("dashboard-legacy.ejs", {request: req});
+
+    // The v8 admin shell: the overview, or one table per URL. A table whose
+    // module is off doesn't exist on this host.
+    const modules = activeModules.map(mod => mod.name);
+    const known = getDashboardSection(section);
+    if (section != "" && (known == null || !modules.includes(known.module))) return res.redirect("/dashboard");
+
+    res.locals.dashboardProps = dashboardPageProps(
+        section,
+        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
+        Number(getConfig(null, ["relay", "memoryDays"])) || 0,
+        res.locals.version || "");
+    res.locals.adminNav = dashboardNav(section, modules);
+    res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
 };
 
-const loadSettingsPage = async (req: Request, res: Response, version: string): Promise<Response | void> => {
+/**
+ * Renders a section of the settings area, or the legacy single-page settings.
+ * @param req - The request object. `?domain=` picks the tenant whose overrides are edited.
+ * @param res - The response object.
+ * @param version - API version, for the log line.
+ * @param section - Slug of the section (see lib/frontend/admin.ts), or "legacy" for the old page.
+ * @returns Promise resolving once the page is sent.
+ */
+const loadSettingsPage = async (req: Request, res: Response, version: string, section: string = "legacy"): Promise<Response | void> => {
 
 	if (!isModuleEnabled("frontend", req.hostname)) {
         logger.info("Attempt to access a non-active module:", "frontend", "|", "IP:", getClientInfo(req).ip);
@@ -189,6 +222,8 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
     res.locals.selectedDomain = domain;
     res.locals.globalConfig = globalConfig;
     res.locals.domainConfig = domainConfig;
+    // Tells a field with its own value from one that only happens to differ, or to match.
+    res.locals.hasOverride = (name: string): boolean => domain != null && hasTenantOverride(domain, name.split("."));
     res.locals.domainsList = getTenants().map((tenant) => tenant.domain);
     res.locals.settingsLookAndFeelThemes = dynamicbackgroundThemes;
     res.locals.settingsLookAndFeelParticles = particles;
@@ -197,6 +232,12 @@ const loadSettingsPage = async (req: Request, res: Response, version: string): P
     setAuthCookie(res, req.cookies.authkey);
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
   
+    if (section == "legacy") return res.render("settings-legacy.ejs", { request: req });
+
+    // The v8 admin shell: one section per URL
+    res.locals.settingsSection = getSettingsSection(section);
+    res.locals.adminNav = settingsNav(section, res.locals.availableModules, domain);
+    res.locals.noindex = true;
     res.render("settings.ejs", { request: req });
 
 };
@@ -277,7 +318,9 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
 
     // Public identifier (for vanity URL)
     res.locals.publicIdentifier = identifier;
-    res.locals.isPublic = identifier != req.session.identifier;
+    // The profile is always the public view; the owner manages everything on /account.
+    res.locals.isPublic = true;
+    res.locals.isOwner = identifier == req.session.identifier;
 
     if (req.session.metadata.usernames.length == 0){
         return loadRegisterPage(req,res,version);
@@ -452,30 +495,29 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 : 0;
             return { users, files, bytes, eventsTotal };
         }),
-        mediaEnabled ? homeFeedCache(`home:${hostKey}:media`, 60, async () => {
-            const rows = await dbMultiSelect(
-                ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"],
-                "mediafiles",
-                "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
-                [], false);
-            return rows.map((r: any) => ({
-                ...r,
-                url: getFileUrl(r.filename, "", req.hostname),
-                ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
-            }));
-        }) : Promise.resolve([]),
+        mediaEnabled ? recentPublicMedia(req) : Promise.resolve([]),
         registerEnabled ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
-            return await dbMultiSelect(
+            const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
                 "registered",
-                "active = '1' ORDER BY id DESC LIMIT 8",
+                "active = '1' ORDER BY id DESC LIMIT 12",
                 [], false);
+            const profiles = relayEnabled ? await profilesFor(rows.map((r: any) => String(r.hex || ""))) : new Map();
+            return rows.map((r: any) => {
+                const p = profiles.get(r.hex);
+                return { ...r, name: p?.name || "", picture: p?.picture || "", hasProfile: !!p };
+            });
         }) : Promise.resolve([]),
         relayEnabled ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
             // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
             // for the metadata chips (otherwise the popup looks bare when opened from home).
             // Restricted to kind 1 — the home preview shows short notes, not long-form.
-            return await fetchRelayNotes(null, 8, 30, [1]);
+            const notes = await fetchRelayNotes(null, 8, 30, [1]);
+            const profiles = await profilesFor(notes.map((n: any) => String(n.pubkey || "")));
+            return notes.map((n: any) => {
+                const p = profiles.get(n.pubkey);
+                return { ...n, authorName: p?.name || "", authorPicture: p?.picture || "" };
+            });
         }) : Promise.resolve([]),
     ]);
 
@@ -655,6 +697,76 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
     res.render("gallery.ejs", {request: req});
 };
 
+// One page of the public directory, rendered on the server: 48 users, newest
+// first, optionally narrowed by domain and by a search on the username (or an
+// exact pubkey, hex or npub). The profile comes from the newest kind 0 on this
+// relay when there is one; the page fills the rest in from other relays.
+const DIRECTORY_PAGE_SIZE = 48;
+// What a card shows from a kind 0, cleaned: text stays text, the picture has
+// to be a plain http(s) URL.
+const profileCard = (content: unknown): { name: string, about: string, picture: string } => {
+	let profile: any = {};
+	try { profile = typeof content === "string" && content ? JSON.parse(content) : {}; } catch { profile = {}; }
+	if (!profile || typeof profile !== "object") profile = {};
+	const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+	const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
+	return { name: text(profile.display_name, 64) || text(profile.name, 64), about: text(profile.about, 160), picture };
+};
+
+// Newest kind 0 this relay holds for each pubkey, in one query.
+const profilesFor = async (hexes: string[]): Promise<Map<string, { name: string, about: string, picture: string }>> => {
+	const found = new Map<string, { name: string, about: string, picture: string }>();
+	const list = [...new Set(hexes.filter(h => /^[a-f0-9]{64}$/.test(h)))].slice(0, 32);
+	if (list.length == 0) return found;
+	const rows = await dbMultiSelect(["pubkey", "content"], "events",
+		`kind = 0 AND active = 1 AND pubkey IN (${list.map(() => "?").join(",")}) ORDER BY created_at DESC`, list, false);
+	for (const row of rows as any[]) if (!found.has(row.pubkey)) found.set(row.pubkey, profileCard(row.content));
+	return found;
+};
+
+const getDirectoryPage = async (req: Request) => {
+
+	const domains = (await dbMultiSelect(["DISTINCT domain"], "registered", "active = '1' ORDER BY domain", [], false))
+		.map((row: any) => String(row.domain || "")).filter(Boolean);
+
+	const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 64) : "";
+	const domain = typeof req.query.domain === "string" && domains.includes(req.query.domain) ? req.query.domain : "";
+	const page = Math.max(1, Math.min(10000, Math.floor(Number(req.query.page)) || 1));
+
+	const where: string[] = ["active = '1'"];
+	const params: string[] = [];
+	if (domain) { where.push("domain = ?"); params.push(domain); }
+	if (q) {
+		let hex = /^[a-f0-9]{64}$/i.test(q) ? q.toLowerCase() : "";
+		if (!hex && q.startsWith("npub1")) hex = await npubToHex(q);
+		if (hex) { where.push("hex = ?"); params.push(hex); }
+		else { where.push("username LIKE ?"); params.push(`%${q.replace(/[%_\\]/g, c => "\\" + c)}%`); }
+	}
+
+	const total = Number(await dbSelect(`SELECT COUNT(*) AS c FROM registered WHERE ${where.join(" AND ")}`, "c", params) || 0);
+	const pages = Math.max(1, Math.ceil(total / DIRECTORY_PAGE_SIZE));
+	const current = Math.min(page, pages);
+
+	const rows = await dbMultiSelect(
+		["id", "username", "domain", "hex",
+		 "(SELECT e.content FROM events e WHERE e.pubkey = registered.hex AND e.kind = 0 AND e.active = 1 ORDER BY e.created_at DESC LIMIT 1) AS profile"],
+		"registered",
+		`${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${(current - 1) * DIRECTORY_PAGE_SIZE}`,
+		params, false);
+
+	// Only what the card shows, cleaned: text stays text, the picture has to be
+	// a plain http(s) URL.
+	const users = rows.map((row: any) => ({
+		username: String(row.username || ""),
+		domain: String(row.domain || ""),
+		hex: String(row.hex || ""),
+		...profileCard(row.profile),
+		hasProfile: !!row.profile,
+	}));
+
+	return { users, total, page: current, pages, q, domain, domains, pageSize: DIRECTORY_PAGE_SIZE };
+};
+
 const loadDirectoryPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
@@ -691,6 +803,8 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+
+    res.locals.directory = await getDirectoryPage(req);
 
     res.render("directory.ejs", {request: req});
 };
@@ -775,6 +889,20 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.render("register.ejs", {request: req});
 };
 
+// The newest public, reviewed, safe files: the home and the upload page show them.
+const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:media`, 60, async () => {
+    const rows = await dbMultiSelect(
+        ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
+        "mediafiles",
+        "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
+        [], false);
+    return rows.map((r: any) => ({
+        ...r,
+        url: getFileUrl(r.filename, "", req.hostname),
+        ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
+    }));
+});
+
 const loadCdnPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
@@ -813,6 +941,14 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+
+    // What the page says about the service, and a strip of what people upload.
+    res.locals.upload = {
+        maxMB: Number(getConfig(req.hostname, ["media", "maxMBfilesize"])) || 0,
+        paid: isModuleEnabled("payments", req.hostname),
+        cdn: getConfig(req.hostname, ["media", "useCDNPrefix"]) ? `cdn.${res.locals.serverHost}` : res.locals.serverHost,
+    };
+    res.locals.homeMedia = isModuleEnabled("media", req.hostname) ? await recentPublicMedia(req) : [];
 
     res.render("cdn.ejs", {request: req});
 };
@@ -1234,7 +1370,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     [like], false)
                 : Promise.resolve([]),
             mediaEnabled
-                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey"], "mediafiles",
+                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"], "mediafiles",
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),

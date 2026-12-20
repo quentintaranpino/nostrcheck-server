@@ -1,0 +1,321 @@
+/* Home: the key-centred network hero and the sections under it. Loaded only by /. */
+.nc-home a:not(.nc-button, .nc-file, .nc-user, svg a) {
+	color: var(--ink);
+	text-decoration: underline;
+	text-decoration-color: var(--border);
+	text-underline-offset: 3px;
+}
+.nc-home a:not(.nc-button, .nc-file, .nc-user, svg a):hover { text-decoration-color: currentColor; }
+
+/* ── Hero: the network is the ground, the text sits in its clear corner ── */
+/* The figure dissolves into the hero grid, so the svg and the copy can share
+   one area: the svg is absolutely placed in it and the copy sets its height. */
+.nc-hero {
+	/* The hero spans the window, so its text can sit left of the page column:
+	   about 12% of it, never closer than 1.5rem to the window edge. */
+	--hero-shift: max(0px, min(8rem, (100vw - 100%) / 2 - 1.5rem));
+	position: relative;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: minmax(30rem, auto) auto;
+	grid-template-areas: "ground" "legend";
+	margin-bottom: var(--space-6);
+}
+.nc-mesh { display: contents; }
+/* The network runs edge to edge of the window, centred on the page column,
+   and fades out on every side instead of being cut. */
+.nc-mesh-bleed {
+	grid-area: ground;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc((100% - 100vw) / 2);
+	right: calc((100% - 100vw) / 2);
+	overflow: hidden;
+	pointer-events: none;
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+	-webkit-mask-composite: source-in;
+	mask-image: linear-gradient(to bottom, transparent, #000 8%, #000 93%, transparent), linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+	mask-composite: intersect;
+}
+.nc-mesh-bleed svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+/* The bleed reaches the window edge; keep it from adding a sideways scroll. */
+body:has(.nc-mesh-bleed) { overflow-x: clip; }
+.nc-hero-copy {
+	grid-area: ground;
+	margin-left: calc(-1 * var(--hero-shift));
+	position: relative;
+	z-index: 1;
+	align-self: start;
+	max-width: 35rem;
+	padding-block: var(--space-7) var(--space-6);
+}
+.nc-hero h1 {
+	font-size: var(--text-hero);
+	line-height: 1.02;
+	margin: 0 0 var(--space-4);
+	overflow-wrap: anywhere;
+}
+.nc-hero-sub {
+	font-size: var(--text-lg);
+	line-height: var(--leading-snug);
+	color: var(--ink-muted);
+	max-width: 28rem;
+	margin: 0 0 var(--space-6);
+}
+.nc-hero-intro {
+	color: var(--ink-muted);
+	line-height: var(--leading-normal);
+	max-width: 60ch;
+	margin: calc(-1 * var(--space-4)) 0 var(--space-6);
+}
+.nc-hero-claim { max-width: none; }
+.nc-hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.nc-hero-meta {
+	margin: var(--space-3) 0 0;
+	font-size: var(--text-sm);
+	color: var(--ink-muted);
+	line-height: var(--leading-normal);
+}
+
+/* ── The mesh ──────────────────────────────────────────────── */
+/* Three tiers: the network (small, flat, no colour), the servers the key
+   reaches (ringed) and the key with this server (large). Colour only on the
+   key's own strands. */
+.nc-mesh-edges line { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.nc-mesh-nodes circle { fill: var(--border); }
+.nc-mesh-reach line { stroke: var(--line, var(--ink-muted)); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.nc-mesh-servers circle { fill: var(--bg); stroke: var(--ink); stroke-width: 3; }
+/* What each reached server speaks. Ink, not the line colour: small coloured
+   text on a light ground would not read; the line carries the colour. */
+.nc-mesh-types text {
+	fill: var(--ink);
+	font-size: 15px;
+	font-weight: 600;
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 5px;
+	stroke-linejoin: round;
+}
+.nc-mesh-hub circle { fill: var(--ink); stroke: var(--bg); stroke-width: 4; }
+.nc-mesh-hub text {
+	fill: var(--ink);
+	font-size: 19px;
+	font-weight: 600;
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 6px;
+	stroke-linejoin: round;
+}
+.nc-mesh-key circle { fill: var(--accent); }
+.nc-mesh-key text { fill: var(--bg); font-size: 20px; font-weight: 700; }
+.nc-mesh-hub .nc-mesh-hub-protos { font-size: 14px; font-weight: 500; fill: var(--ink-muted); }
+.nc-mesh-strands path {
+	fill: none;
+	stroke: var(--line);
+	stroke-width: 8;
+	transition: opacity var(--dur-base) var(--ease-out), stroke-width var(--dur-base) var(--ease-out);
+}
+/* The one authored moment: the strands draw from the key to this server,
+   then rest. */
+@media (prefers-reduced-motion: no-preference) {
+	.nc-mesh-strands path {
+		stroke-dasharray: 100;
+		stroke-dashoffset: 100;
+		animation: nc-strand 600ms var(--ease-out) calc(150ms + var(--i) * 120ms) forwards;
+	}
+}
+@keyframes nc-strand { to { stroke-dashoffset: 0; } }
+/* Then the links to the other servers the key reaches draw, one after
+   another: this server is one of several. */
+@media (prefers-reduced-motion: no-preference) {
+	.nc-mesh-reach line {
+		stroke-dasharray: 100;
+		stroke-dashoffset: 100;
+		animation: nc-strand 520ms var(--ease-out) calc(700ms + var(--i) * 110ms) forwards;
+	}
+}
+/* Signals running on the key's links; colour per service on this server's
+   strands, the accent elsewhere. Off with reduced motion (SMIL ignores the
+   media query, so the whole group goes). */
+.nc-mesh-signals circle { fill: var(--accent); }
+.nc-mesh-signals circle[data-line] { fill: var(--line); stroke: var(--bg); stroke-width: 1.5; }
+@media (prefers-reduced-motion: reduce) { .nc-mesh-signals { display: none; } }
+/* A legend row in focus singles out its strand. */
+.nc-mesh[data-focus] .nc-mesh-strands path { opacity: 0.3; }
+.nc-mesh[data-focus] .nc-mesh-strands path.is-active { opacity: 1; stroke-width: 9; }
+
+.nc-mesh-legend {
+	grid-area: legend;
+	list-style: none;
+	margin: 0 0 0 calc(-1 * var(--hero-shift));
+	padding: var(--space-3) 0 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-5);
+}
+.nc-home .nc-mesh-legend a {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-2);
+	padding: var(--space-2) 0;
+	color: var(--ink);
+	text-decoration: none;
+}
+.nc-mesh-legend a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-mesh-swatch {
+	align-self: center;
+	width: 20px;
+	height: 6px;
+	background: var(--line);
+	transition: width var(--dur-base) var(--ease-out);
+}
+.nc-mesh-legend a:hover .nc-mesh-swatch, .nc-mesh-legend a:focus-visible .nc-mesh-swatch { width: 28px; }
+.nc-mesh-name { font-weight: 600; }
+.nc-mesh-fig { font-variant-numeric: tabular-nums; }
+.nc-mesh-unit { color: var(--ink-muted); }
+
+@media (max-width: 760px) {
+	/* The mesh goes under the copy; slice keeps the key end of it. */
+	.nc-hero { grid-template-rows: auto 22rem auto; grid-template-areas: "copy" "ground" "legend"; }
+	.nc-mesh-hub text, .nc-mesh-key text { font-size: 28px; }
+	.nc-mesh-types text, .nc-mesh-hub .nc-mesh-hub-protos { font-size: 22px; }
+	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
+	/* No bleed on a phone; behaviors/mesh.ts centres the view on the key. */
+	.nc-mesh-bleed { left: 0; right: 0; }
+	.nc-hero { --hero-shift: 0px; }
+}
+
+/* ── Sections ──────────────────────────────────────────────── */
+/* No rules between sections: the spacing does the grouping. The ledger
+   stands apart from the hero; the two strips sit closer together. */
+.nc-connect { padding-top: var(--space-8); }
+.nc-recent { padding-top: var(--space-8); }
+.nc-notes { padding-top: var(--space-6); }
+.nc-note-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); column-gap: var(--space-6); }
+.nc-note { padding: var(--space-3) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-top: 1px solid var(--border-subtle); min-width: 0; cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }
+.nc-note:hover { background: var(--surface); }
+.nc-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-note-author { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 16rem; }
+.nc-note-author [data-field="name"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-note-author .nc-person-avatar { width: 20px; height: 20px; }
+.nc-note-meta { align-items: center; }
+
+/* New people: a row of small cards, picture first. */
+.nc-people { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: var(--space-2); }
+.nc-person-card {
+	display: grid;
+	grid-template-columns: 40px minmax(0, 1fr);
+	grid-template-rows: auto auto;
+	column-gap: var(--space-3);
+	align-items: center;
+	padding: var(--space-3);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	color: var(--ink);
+	text-decoration: none;
+	transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.nc-person-card:hover { background: var(--surface); border-color: var(--border); }
+.nc-person-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-person-card .nc-person-avatar { grid-row: 1 / span 2; width: 40px; height: 40px; }
+.nc-person-card-name, .nc-person-card-nip05 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-person-card-name { font-weight: 600; }
+.nc-person-card-nip05 { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-note-text {
+	margin: 0 0 var(--space-2);
+	display: -webkit-box;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	line-height: var(--leading-snug);
+}
+.nc-note-pic { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; column-gap: var(--space-3); }
+.nc-note-pic > :not(.nc-note-thumb) { grid-column: 1; }
+.nc-note-thumb { grid-column: 2; grid-row: 1 / span 2; width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface); }
+.nc-note-only { color: var(--ink-muted); }
+.nc-note-meta { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-note-meta a { color: inherit; }
+.nc-note-meta a:hover { color: var(--ink); }
+.nc-newcomers { padding-top: var(--space-6); }
+
+/* ── Endpoints ledger ──────────────────────────────────────── */
+.nc-ledger { width: 100%; border-collapse: collapse; }
+.nc-ledger th, .nc-ledger td {
+	padding: var(--space-3) var(--space-4) var(--space-3) 0;
+	border-bottom: 1px solid var(--border-subtle);
+	text-align: left;
+	vertical-align: middle;
+}
+.nc-ledger thead th {
+	padding-block: 0 var(--space-2);
+	border-bottom-color: var(--border);
+	font-size: var(--text-sm);
+	font-weight: 500;
+	color: var(--ink-muted);
+}
+.nc-ledger tbody th { font-weight: 600; white-space: nowrap; width: 1%; }
+.nc-ledger-url { min-width: 0; }
+.nc-ledger-url code {
+	display: block;
+	max-width: 32rem;
+	font-size: var(--text-base);
+	color: var(--ink);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.nc-ledger-what { color: var(--ink-muted); }
+.nc-ledger .nc-ledger-copy { padding-right: 0; width: 1%; text-align: right; }
+.nc-button[data-copied] { border-color: var(--success); }
+
+.nc-claim-form {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	max-width: 40rem;
+	flex-wrap: wrap;
+}
+.nc-claim-form input, .nc-claim-form select {
+	min-height: 44px;
+	padding: 0 var(--space-3);
+	background-color: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	color: var(--ink);
+	font: inherit;
+	caret-color: var(--accent);
+}
+.nc-claim-form input { flex: 1 1 12rem; min-width: 0; }
+.nc-claim-form select { flex: 0 1 auto; max-width: 16rem; }
+.nc-claim-form input:focus-visible, .nc-claim-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nc-claim-at { color: var(--ink-muted); font-weight: 600; }
+.nc-claim-status { min-height: 1.5em; margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-claim-status[data-state="available"] { color: var(--success); }
+.nc-claim-status[data-state="taken"] { color: var(--danger); }
+
+
+/* ── Recent files: one row at each file's own shape ────────── */
+/* ── New users ─────────────────────────────────────────────── */
+.nc-newcomers h2 { margin: 0 0 var(--space-3); }
+
+@media (max-width: 640px) {
+	/* The ledger stacks: name and copy on one line, the address under it. */
+	.nc-ledger thead { display: none; }
+	.nc-ledger, .nc-ledger tbody { display: block; }
+	.nc-ledger tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--space-1) var(--space-3);
+		padding-block: var(--space-3);
+		border-bottom: 1px solid var(--border-subtle);
+	}
+	.nc-ledger tr:first-child { border-top: 1px solid var(--border-subtle); }
+	.nc-ledger th, .nc-ledger td { display: block; padding: 0; border: 0; width: auto; }
+	.nc-ledger-url { grid-column: 1 / -1; grid-row: 2; }
+	.nc-ledger-url code { font-size: var(--text-sm); }
+	.nc-ledger-what { grid-column: 1 / -1; grid-row: 3; font-size: var(--text-sm); }
+	.nc-ledger .nc-ledger-copy { grid-column: 2; grid-row: 1; }
+}
