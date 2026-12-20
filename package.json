@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.8.0.0012",
+  "version": "0.8.0.0013",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -68,6 +68,7 @@
     "franc": "^6.2.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
+    "lmdb": "3.5.12",
     "lz-string": "^1.5.0",
     "markdown-it": "^14.1.0",
     "multer": "1.4.5-lts.1",

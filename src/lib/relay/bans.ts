@@ -37,6 +37,10 @@ const refreshRelayBans = async (): Promise<void> => {
 const isRelayHidden = (event: { id: string, pubkey: string }): boolean =>
 	bannedPubkeys.has(event.pubkey) || bannedEventIds.has(event.id);
 
+// The same sets as lists, for the LMDB store reader, which runs in another thread.
+const getRelayBans = (): { hiddenPubkeys: string[], hiddenIds: string[] } =>
+	({ hiddenPubkeys: Array.from(bannedPubkeys), hiddenIds: Array.from(bannedEventIds) });
+
 const setRelayPubkeyBan = (pubkey: string, banned: boolean): void => {
 	if (banned) bannedPubkeys.add(pubkey); else bannedPubkeys.delete(pubkey);
 };
@@ -52,4 +56,4 @@ setInterval(refreshRelayBans, 60 * 1000).unref();
 registerGauge("relay.bannedPubkeys", () => bannedPubkeys.size);
 registerGauge("relay.bannedEvents", () => bannedEventIds.size);
 
-export { refreshRelayBans, isRelayHidden, setRelayPubkeyBan, setRelayEventBan };
+export { refreshRelayBans, isRelayHidden, getRelayBans, setRelayPubkeyBan, setRelayEventBan };

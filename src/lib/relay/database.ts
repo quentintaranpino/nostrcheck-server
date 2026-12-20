@@ -14,6 +14,7 @@ import { cacheVanishLookup, getCachedVanish, getLocalVanish } from "./vanish.js"
 import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, archiveUntil, buildArchiveWhere, buildTagCandidatesQuery, buildTagIdsQuery, getArchiveHint, isHex64, isTagKey, isTagWalkDone, isU32, pickDrivingTag, tagWalkLimit } from "./archivequery.js";
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
 import { registerGauge } from "../diagnostics.js";
+import { shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
 
 // Length of eventtags.tag_value; longer values go whole to eventtags.full_value.
 const TAG_VALUE_MAX = 512;
@@ -628,6 +629,7 @@ const deleteEventRowsDB = async (pool: Pool, ids: string[]): Promise<number> => 
   await pool.execute(`DELETE FROM eventtags WHERE event_id IN (${placeholders})`, ids);
   await pool.execute(`DELETE FROM eventmetadata WHERE event_id IN (${placeholders})`, ids);
   const [result] = await pool.execute(`DELETE FROM events WHERE event_id IN (${placeholders})`, ids);
+  shadowDeleteEvents(ids);
   return (result as ResultSetHeader).affectedRows || 0;
 };
 
@@ -812,6 +814,10 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
 
     if (eventsToStore.length === 0) return 0;
 
+    // LMDB store: events that reach MySQL without going through handleEvent (BUD-09
+    // reports, NIP-86). The ones handleEvent already wrote are duplicates there.
+    shadowPutEvents(eventsToStore);
+
 
     const now = Math.floor(Date.now() / 1000);
     const eventValues = eventsToStore.map(e => [
@@ -946,6 +952,8 @@ const deleteEvents = async (eventsInput: MetadataEvent | MetadataEvent[], delete
     // dropping it would make REQs by that author skip memory entirely.
     eventStore.globalExpirable.delete(event.id);
   }
+
+  shadowDeleteEvents(eventsToProcess.map(event => event.id));
 
   return affectedCount;
 };

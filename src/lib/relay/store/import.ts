@@ -1,0 +1,232 @@
+// One-off import of the relay events from MySQL into the LMDB store (scripts/relay-lmdb-import.mjs).
+//
+// Three passes: requests to vanish (kind 62), deletions (kind 5), then everything else. The
+// first two leave the marks and tombstones, so the third goes through the same write function
+// as the relay with its rules on: replaced, deleted, vanished and expired events are resolved
+// there and not here. Only active rows are read.
+//
+// Idempotent (an event already stored is a duplicate) and resumable: the position of each
+// pass is kept in the store's meta. It can run while the relay is up in shadow mode.
+
+import { getEventHash } from "nostr-tools";
+import { RowDataPacket } from "mysql2/promise";
+
+import { connect } from "../../database/core.js";
+import { logger } from "../../logger.js";
+import { MetadataEvent } from "../../../interfaces/relay.js";
+import { StoreEnv } from "../../../interfaces/relaystore.js";
+import { IMPORT_DONE_MARK, getStoreMark, setStoreMark } from "./env.js";
+import { putEvents } from "./write.js";
+
+type ImportPass = "vanish" | "deletions" | "events";
+const IMPORT_PASSES: ImportPass[] = ["vanish", "deletions", "events"];
+
+interface ImportRow {
+	event: MetadataEvent;
+	receivedAt: number;
+	checked: boolean;
+}
+
+interface ImportBatch {
+	rows: ImportRow[];
+	// Where the next batch starts; opaque to the importer, kept in meta.
+	cursor: string;
+	done: boolean;
+}
+
+// Where the rows come from. MySQL in production, an array in the tests.
+type ImportSource = (pass: ImportPass, cursor: string, limit: number) => Promise<ImportBatch | null>;
+
+interface ImportOptions {
+	batchSize?: number;
+	pauseMs?: number;
+	restart?: boolean;
+	getScope: (tenantid: number) => number;
+	now?: number;
+}
+
+interface ImportResult {
+	status: "success" | "error";
+	message: string;
+	read: number;
+	stored: number;
+	// Rows not stored, by reason (duplicate, superseded, deleted, vanished, expired, id mismatch...).
+	skipped: { [reason: string]: number };
+}
+
+const IMPORT_STATEMENT_SECONDS = 30;
+
+const cursorMark = (pass: ImportPass): string => `import:cursor:${pass}`;
+
+/**
+ * Checks a row against its id and repairs what the tags table loses: a tag stored without a
+ * value comes back as [name, ""]. The signature is not verified, the relay did that on arrival.
+ * @param event - The event as rebuilt from the rows.
+ * @returns The event whose hash is its id, or null when no reading of the row gives it.
+ */
+const repairEvent = (event: MetadataEvent): MetadataEvent | null => {
+	try {
+		if (getEventHash(event) == event.id) return event;
+		const trimmed = { ...event, tags: event.tags.map(tag => tag.length == 2 && tag[1] == "" ? [tag[0]] : tag) };
+		if (getEventHash(trimmed) == event.id) return trimmed;
+	} catch {
+		return null;
+	}
+	return null;
+};
+
+/**
+ * Reads batches of active events from MySQL with three plain queries each (events, their
+ * tags, their metadata), no aggregation. Kinds 62 and 5 are walked by idx_kind_created_at;
+ * the rest by primary key.
+ */
+const mysqlImportSource: ImportSource = async (pass, cursor, limit) => {
+
+	const safeLimit = Math.max(1, Math.min(Number(limit) || 5000, 20000));
+	const columns = "id, event_id, pubkey, kind, created_at, content, sig, received_at, tenantid, checked";
+	let query: string;
+	let params: number[];
+
+	if (pass == "events") {
+		query = `SELECT ${columns} FROM events WHERE id > ? AND active = 1 AND kind NOT IN (5, 62) ORDER BY id LIMIT ${safeLimit}`;
+		params = [Number(cursor) || 0];
+	} else {
+		const [createdAt, id] = cursor.split(":").map(part => Number(part) || 0);
+		query = `SELECT ${columns} FROM events WHERE kind = ? AND active = 1 AND (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at, id LIMIT ${safeLimit}`;
+		params = [pass == "vanish" ? 62 : 5, createdAt, createdAt, id];
+	}
+
+	try {
+		const pool = await connect("mysqlImportSource", "relay");
+		const [eventRows] = await pool.query<RowDataPacket[]>(`SET STATEMENT max_statement_time = ${IMPORT_STATEMENT_SECONDS} FOR ${query}`, params);
+		if (eventRows.length == 0) return { rows: [], cursor, done: true };
+
+		const ids = eventRows.map(row => row.event_id);
+		const [tagRows] = await pool.query<RowDataPacket[]>(`SET STATEMENT max_statement_time = ${IMPORT_STATEMENT_SECONDS} FOR
+			SELECT event_id, tag_name, COALESCE(full_value, tag_value) AS tag_value, position, extra_values FROM eventtags WHERE event_id IN (?)`, [ids]);
+		const [metaRows] = await pool.query<RowDataPacket[]>(`SET STATEMENT max_statement_time = ${IMPORT_STATEMENT_SECONDS} FOR
+			SELECT event_id, metadata_type, metadata_value, position FROM eventmetadata WHERE event_id IN (?)`, [ids]);
+
+		const tags = new Map<string, { position: number, tag: string[] }[]>();
+		for (const row of tagRows) {
+			// Same reading as selectEventsDB: extra_values is a JSON array of what follows the value.
+			let rest: string[] = [];
+			if (typeof row.extra_values == "string" && row.extra_values.trim().startsWith("[")) {
+				try { rest = JSON.parse(row.extra_values); } catch { rest = [row.extra_values]; }
+			} else if (row.extra_values) {
+				rest = [row.extra_values];
+			}
+			const list = tags.get(row.event_id) || [];
+			list.push({ position: Number(row.position), tag: [row.tag_name, row.tag_value, ...rest] });
+			tags.set(row.event_id, list);
+		}
+
+		const metadata = new Map<string, { [key: string]: { position: number, value: string }[] }>();
+		for (const row of metaRows) {
+			const entry = metadata.get(row.event_id) || {};
+			(entry[row.metadata_type] = entry[row.metadata_type] || []).push({ position: Number(row.position), value: row.metadata_value });
+			metadata.set(row.event_id, entry);
+		}
+
+		const rows: ImportRow[] = eventRows.map(row => {
+			const meta: { [key: string]: string[] } = {};
+			for (const [type, values] of Object.entries(metadata.get(row.event_id) || {})) meta[type] = values.sort((a, b) => a.position - b.position).map(v => v.value);
+			return {
+				event: {
+					id: row.event_id,
+					pubkey: row.pubkey,
+					created_at: Number(row.created_at),
+					kind: Number(row.kind),
+					tags: (tags.get(row.event_id) || []).sort((a, b) => a.position - b.position).map(t => t.tag),
+					content: row.content ?? "",
+					sig: row.sig,
+					tenantid: Number(row.tenantid) || 0,
+					metadata: meta,
+				},
+				receivedAt: Number(row.received_at) || 0,
+				checked: Number(row.checked) == 1,
+			};
+		});
+
+		const last = eventRows[eventRows.length - 1];
+		return { rows, cursor: pass == "events" ? String(last.id) : `${last.created_at}:${last.id}`, done: eventRows.length < safeLimit };
+	} catch (error) {
+		logger.error(`mysqlImportSource - Error reading ${pass} after ${cursor}: ${error}`);
+		return null;
+	}
+};
+
+/**
+ * Imports every event of a source into the LMDB store and leaves the mark that tells the
+ * shadow comparison the store is whole.
+ * @param store - The store, opened for writing.
+ * @param source - Where the rows come from (mysqlImportSource).
+ * @param options.getScope - Scope of a tenant's events (getTenantScope).
+ * @param options.batchSize - Rows per batch and per transaction, 5000 by default.
+ * @param options.pauseMs - Rest between batches, so the relay and MySQL keep breathing.
+ * @param options.restart - Forget the saved positions and read everything again.
+ * @returns What was read, stored and skipped. On error the positions stay, run it again.
+ */
+const importEvents = async (store: StoreEnv, source: ImportSource, options: ImportOptions): Promise<ImportResult> => {
+
+	const result: ImportResult = { status: "success", message: "", read: 0, stored: 0, skipped: {} };
+	const batchSize = options.batchSize || 5000;
+	const skip = (reason: string) => { result.skipped[reason] = (result.skipped[reason] || 0) + 1; };
+
+	if (!options.restart && getStoreMark(store, IMPORT_DONE_MARK) != null) {
+		return { ...result, message: `already imported on ${getStoreMark(store, IMPORT_DONE_MARK)}` };
+	}
+
+	for (const pass of IMPORT_PASSES) {
+
+		let cursor = options.restart ? "" : getStoreMark(store, cursorMark(pass)) || "";
+		if (cursor == "done") continue;
+		logger.info(`importEvents - Pass ${pass} from ${cursor || "the start"}`);
+
+		while (true) {
+			const batch = await source(pass, cursor, batchSize);
+			if (batch == null) return { ...result, status: "error", message: `reading ${pass} failed after ${cursor || "the start"}` };
+
+			// One transaction per scope; within a pass the order between scopes doesn't matter.
+			const byScope = new Map<number, ImportRow[]>();
+			for (const row of batch.rows) {
+				result.read++;
+				const event = repairEvent(row.event);
+				if (event == null) {
+					skip("id mismatch");
+					logger.debug(`importEvents - Event ${row.event.id} skipped, its rows don't hash to its id`);
+					continue;
+				}
+				const scope = options.getScope(event.tenantid);
+				const group = byScope.get(scope) || [];
+				group.push({ ...row, event });
+				byScope.set(scope, group);
+			}
+
+			for (const [scope, rows] of byScope) {
+				const written = await putEvents(store, rows.map(row => row.event), { scope, enforce: true, now: options.now }, rows.map(row => ({ receivedAt: row.receivedAt, checked: row.checked })));
+				for (const item of written) {
+					// An event the store can not encode is left out; a failed transaction stops the import.
+					if (item.status != "success" && item.message.startsWith("transaction failed")) return { ...result, status: "error", message: `writing ${pass} failed after ${cursor || "the start"}: ${item.message}` };
+					if (item.stored) result.stored++; else skip(item.message);
+				}
+			}
+
+			cursor = batch.cursor;
+			if (!await setStoreMark(store, cursorMark(pass), batch.done ? "done" : cursor)) {
+				return { ...result, status: "error", message: `saving the position of ${pass} failed` };
+			}
+			logger.info(`importEvents - Pass ${pass} at ${cursor}: ${result.read} read, ${result.stored} stored`);
+			if (batch.done) break;
+			if (options.pauseMs) await new Promise(resolve => setTimeout(resolve, options.pauseMs));
+		}
+	}
+
+	if (!await setStoreMark(store, IMPORT_DONE_MARK, new Date().toISOString())) {
+		return { ...result, status: "error", message: "saving the import mark failed" };
+	}
+	return result;
+};
+
+export { importEvents, mysqlImportSource, repairEvent };
+export type { ImportSource, ImportBatch, ImportRow, ImportPass, ImportResult };

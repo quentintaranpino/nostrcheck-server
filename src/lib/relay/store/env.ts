@@ -1,0 +1,163 @@
+// The LMDB environment of the relay store: one directory, eleven sub-databases, all with
+// binary keys and values we encode ourselves (keys.ts, record.ts).
+//
+// No logger here: this module is also loaded by worker threads and scripts. Functions return
+// a status and the caller logs it.
+
+import fs from "fs";
+import { open } from "lmdb";
+
+import { StoreDB, StoreEnv, StoreOpenResult } from "../../../interfaces/relaystore.js";
+import { metaKey, u32Value } from "./keys.js";
+
+const STORE_SCHEMA_VERSION = 1;
+const STORE_MAX_DBS = 16;
+const STORE_DEFAULT_PAGE_SIZE = 8192;
+// Events over this size are LZ4-compressed by lmdb-js in its write thread. Part of the
+// on-disk format: the env must always be opened with the same value.
+const STORE_COMPRESSION_THRESHOLD = 500;
+
+const META_SCHEMA = "schema";
+const META_SEQ = "seq";
+const META_COUNT = "count";
+const META_SCOPES = "scopes";
+// Set by the import when everything MySQL had is in the store.
+const IMPORT_DONE_MARK = "import:done";
+
+const stores: Map<string, StoreEnv> = new Map();
+
+/**
+ * Opens the relay store, or returns the one this thread already has for that path.
+ * @param path - Directory of the environment (relay.lmdb.path).
+ * @param options.readOnly - Readers (worker threads, tools) open it read-only; the directory has to exist.
+ * @param options.pageSize - Only used when the environment is created.
+ * @returns The status and the store, null on error.
+ */
+const openStore = (path: string, options: { readOnly?: boolean, pageSize?: number } = {}): StoreOpenResult => {
+
+	const opened = stores.get(path);
+	if (opened) {
+		if (opened.readOnly && options.readOnly != true) return { status: "error", message: `store ${path} is already open read-only`, store: null };
+		return { status: "success", message: "", store: opened };
+	}
+
+	const readOnly = options.readOnly == true;
+
+	try {
+		if (readOnly && !fs.existsSync(path)) return { status: "error", message: `store ${path} does not exist`, store: null };
+		if (!readOnly) fs.mkdirSync(path, { recursive: true });
+	} catch (error) {
+		return { status: "error", message: `can't create ${path}: ${error}`, store: null };
+	}
+
+	let store: StoreEnv;
+	try {
+		const root = open<Buffer, Buffer>({
+			path,
+			maxDbs: STORE_MAX_DBS,
+			pageSize: options.pageSize || STORE_DEFAULT_PAGE_SIZE,
+			readOnly,
+			keyEncoding: "binary",
+			encoding: "binary",
+			compression: false,
+		});
+		const sub = (name: string, compressed: boolean = false): StoreDB => root.openDB<Buffer, Buffer>(name, {
+			keyEncoding: "binary",
+			encoding: "binary",
+			compression: compressed ? { threshold: STORE_COMPRESSION_THRESHOLD } : false,
+		});
+		store = {
+			path, readOnly, root,
+			ev: sub("ev", true), id: sub("id"), ca: sub("ca"), kc: sub("kc"), pkc: sub("pkc"), tg: sub("tg"),
+			ad: sub("ad"), ex: sub("ex"), del: sub("del"), van: sub("van"), meta: sub("meta"),
+		};
+	} catch (error) {
+		return { status: "error", message: `can't open ${path}: ${error}`, store: null };
+	}
+
+	// A store written by a newer layout is not touched.
+	try {
+		const schema = store.meta.get(metaKey(META_SCHEMA));
+		if (schema == undefined) {
+			if (!readOnly) store.meta.putSync(metaKey(META_SCHEMA), u32Value(STORE_SCHEMA_VERSION));
+		} else if (schema.readUInt32BE(0) != STORE_SCHEMA_VERSION) {
+			const found = schema.readUInt32BE(0);
+			store.root.close();
+			return { status: "error", message: `store ${path} has schema ${found}, this build reads ${STORE_SCHEMA_VERSION}`, store: null };
+		}
+	} catch (error) {
+		return { status: "error", message: `can't read the schema of ${path}: ${error}`, store: null };
+	}
+
+	stores.set(path, store);
+	return { status: "success", message: "", store };
+};
+
+/**
+ * Closes a store opened by this thread.
+ * @param store - The store.
+ */
+const closeStore = async (store: StoreEnv): Promise<boolean> => {
+	stores.delete(store.path);
+	try {
+		await store.root.close();
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const readCounter = (store: StoreEnv, name: string): number => {
+	const value = store.meta.get(metaKey(name));
+	return value == undefined ? 0 : value.readUIntBE(0, 6);
+};
+
+const writeCounter = (store: StoreEnv, name: string, value: number): void => {
+	const buffer = Buffer.allocUnsafe(6);
+	buffer.writeUIntBE(Math.max(0, value), 0, 6);
+	store.meta.put(metaKey(name), buffer);
+};
+
+/**
+ * The scopes events have been written in: 0 (shared) and one per isolated tenant. Readers
+ * need them to look an address up everywhere the reader can see.
+ */
+const getStoreScopes = (store: StoreEnv): number[] => {
+	const scopes = [0];
+	const value = store.meta.get(metaKey(META_SCOPES));
+	if (value != undefined) for (let i = 0; i + 1 < value.length; i += 2) scopes.push(value.readUInt16BE(i));
+	return scopes;
+};
+
+/**
+ * Remembers a scope the first time an event is written in it. Must run inside a transaction.
+ */
+const addStoreScope = (store: StoreEnv, scope: number): void => {
+	if (scope == 0 || getStoreScopes(store).includes(scope)) return;
+	const added = Buffer.allocUnsafe(2);
+	added.writeUInt16BE(scope, 0);
+	store.meta.put(metaKey(META_SCOPES), Buffer.concat([store.meta.get(metaKey(META_SCOPES)) ?? Buffer.alloc(0), added]));
+};
+
+/**
+ * Number of events in the store, kept by the writer (no COUNT needed).
+ */
+const getStoreCount = (store: StoreEnv): number => readCounter(store, META_COUNT);
+
+/**
+ * A text value of `meta` (import marks and the like).
+ */
+const getStoreMark = (store: StoreEnv, name: string): string | null => {
+	const value = store.meta.get(metaKey(name));
+	return value == undefined ? null : value.toString("utf8");
+};
+
+const setStoreMark = async (store: StoreEnv, name: string, value: string): Promise<boolean> => {
+	try {
+		return await store.meta.put(metaKey(name), Buffer.from(value, "utf8"));
+	} catch {
+		return false;
+	}
+};
+
+export { STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };

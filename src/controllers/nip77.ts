@@ -12,7 +12,8 @@ import { ExtendedWebSocket, MetadataEvent, eventStore } from "../interfaces/rela
 import { socketSafeSend } from "../lib/relay/core.js";
 import { validateFilter } from "../lib/relay/utils.js";
 import { getArchivedIdsDB, isArchiveFilterSelective } from "../lib/relay/database.js";
-import { isRelayHidden } from "../lib/relay/bans.js";
+import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
+import { shadowCompareRecords } from "../lib/relay/store/shadow.js";
 import { NegentropyResponder } from "../lib/relay/negentropy.js";
 import { getConfig } from "../lib/config/core.js";
 import { createSlots } from "../lib/utils.js";
@@ -52,6 +53,23 @@ const isTagKey = (filter: Filter, key: string): boolean =>
  * @returns The records, or an error with a "blocked:" reason.
  */
 const collectRecords = async (socket: ExtendedWebSocket, filter: Filter, maxRecords: number = NEG_MAX_RECORDS): Promise<Collected> => {
+
+	const started = Date.now();
+	const collected = await collectServedRecords(socket, filter, maxRecords);
+
+	// LMDB shadow: the same record set from the store. A "blocked:" refusal other than the
+	// cap has nothing to compare.
+	if ("records" in collected || collected.tooBig) {
+		const tenantid = getConfig(socket.reqInfo.domain, ["relay", "isolated"]) == true ? socket.reqInfo.domainId : undefined;
+		shadowCompareRecords(filter, maxRecords, tenantid, "records" in collected ? collected.records.map(record => record.id) : null, Date.now() - started, () => {
+			const bans = getRelayBans();
+			return { hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...(eventStore.pendingDelete?.keys() ?? [])] };
+		});
+	}
+	return collected;
+};
+
+const collectServedRecords = async (socket: ExtendedWebSocket, filter: Filter, maxRecords: number): Promise<Collected> => {
 
 	const tooBig = (): Collected => ({ error: `blocked: this query is too big, more than ${maxRecords} events. Narrow it with since and until`, tooBig: true });
 

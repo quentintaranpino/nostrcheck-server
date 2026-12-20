@@ -43,6 +43,8 @@ services:
       - ./config:/usr/src/app/config
       - ./logs:/usr/src/app/logs
       - ./plugins:/usr/src/app/plugins
+      # Relay events in LMDB (relay.storage other than "mysql"). Local disk only, not NFS.
+      - ./data/relay-lmdb:/usr/src/app/data/relay-lmdb
 
     restart: always
     environment:

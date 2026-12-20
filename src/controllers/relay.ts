@@ -20,7 +20,7 @@ import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
-import { isRelayHidden } from "../lib/relay/bans.js";
+import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
 import { handleCount } from "./nip45.js";
 import { MEMBERSHIP_LIST_KIND, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
@@ -29,6 +29,8 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
+import { initRelayStore, sampleReqFilters, shadowCompareReq, shadowPutEvents } from "../lib/relay/store/shadow.js";
+import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
@@ -39,6 +41,8 @@ const redisCore = await initRedis(0, false);
 await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
+// LMDB store (relay.storage): written next to the current engine, nothing is served from it yet.
+initRelayStore();
 // NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).
 const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
 const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
@@ -57,6 +61,13 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (!authed || authed.size == 0) return false;
   if (event.kind == 4 && authed.has(event.pubkey)) return true;
   return event.tags.some(tag => tag[0] == "p" && authed.has(tag[1]));
+};
+
+// The same rule for the LMDB store reader, which applies it in its worker: who is reading,
+// the bans, and the deletions that have not reached the store yet.
+const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions => {
+  const bans = getRelayBans();
+  return { visibility: true, authed: [...(authSessions.get(socket) || [])], hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...eventStore.pendingDelete.keys()] };
 };
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
@@ -799,6 +810,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       return;
     }
     eventStore.pendingArchive.set(event.id, event);
+    shadowPutEvents([event], isIsolated ? event.tenantid : 0);
     await socketSafeSend(socket, ["OK", event.id, true, returnMessage]);
     return;
   }
@@ -810,6 +822,10 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
     return;
   }
+
+  // The LMDB store takes it as it is, before the content is compressed for the chunks.
+  shadowPutEvents([event], isIsolated ? event.tenantid : 0);
+
   event = await compressEvent(event);
   const expiration = expirationTag ? Number(expirationTag[1]) : undefined;
   eventStore.eventIndex.set(event.id, {
@@ -1264,6 +1280,7 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
   };
 
   try {
+   const servedStart = Date.now();
    // A discard is only the whole answer for filters by ids or authors.
    const memory: StoredEventsResult = storedFilters.length == 0
      ? { events: [], more: false, complete: true }
@@ -1276,6 +1293,14 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    const withArchive = await addArchivedEvents(storedFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
    const eventsList = stored.events.filter(event => canReadEvent(socket, event));
+
+   // LMDB shadow: the store hides what canReadEvent hides, and is told when this answer
+   // lost events to that after the limit, which the store does before it.
+   if (type === "REQ") {
+     sampleReqFilters(clientFilters);
+     const served = { events: eventsList, more: stored.more, complete: stored.complete && eventsList.length == stored.events.length };
+     shadowCompareReq(clientFilters, maxLimit, tenantFilter, served, Date.now() - servedStart, () => getStoreVisibility(socket));
+   }
 
    // NIP-67 hint for the EOSE: "more" when a limit left matching events out, "finish" when
    // every one was sent. Nothing when it can't be told (time budget spent, store still

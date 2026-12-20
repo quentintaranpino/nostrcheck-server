@@ -1,0 +1,127 @@
+import { Event } from "nostr-tools";
+import type { Database, RootDatabase } from "lmdb";
+
+// relay.storage: which engine holds the relay events.
+//   mysql      memory chunks + MySQL, as always (default)
+//   shadow     same, and LMDB is written and compared without serving anything from it
+//   lmdb       LMDB serves, MySQL keeps receiving writes
+//   lmdb-only  LMDB alone
+type RelayStorage = "mysql" | "shadow" | "lmdb" | "lmdb-only";
+
+type StoreDB = Database<Buffer, Buffer>;
+
+interface StoreEnv {
+	path: string;
+	readOnly: boolean;
+	root: RootDatabase<Buffer, Buffer>;
+	ev: StoreDB;
+	id: StoreDB;
+	ca: StoreDB;
+	kc: StoreDB;
+	pkc: StoreDB;
+	tg: StoreDB;
+	ad: StoreDB;
+	ex: StoreDB;
+	del: StoreDB;
+	van: StoreDB;
+	meta: StoreDB;
+}
+
+interface StoreOpenResult {
+	status: "success" | "error";
+	message: string;
+	store: StoreEnv | null;
+}
+
+// tenant + kind + flags: the value of every index entry and the head of a `ca` summary.
+interface StoreIv {
+	tenantid: number;
+	kind: number;
+	flags: number;
+}
+
+interface StoreSummary extends StoreIv {
+	expiration: number;
+	id: string;
+	pubkey: string;
+}
+
+interface StoreRecordHeader extends StoreIv {
+	version: number;
+	created_at: number;
+	received_at: number;
+	expiration: number;
+	metaLength: number;
+}
+
+interface StoreRecord extends StoreRecordHeader {
+	metadata: { [key: string]: string | string[] };
+	json: string;
+}
+
+interface StorePutOptions {
+	// 0 for the shared space, the tenant id when the receiving tenant is isolated.
+	scope: number;
+	// false: the caller already decided the event is accepted, only what the store can't hold
+	// is refused (a duplicate, an older replaceable). true: tombstones, requests to vanish and
+	// expiration are checked too, and deletions are carried out.
+	enforce: boolean;
+	receivedAt?: number;
+	checked?: boolean;
+	now?: number;
+}
+
+interface StoreWriteResult {
+	status: "success" | "error";
+	message: string;
+	stored: boolean;
+	seq: number;
+	replaced: number;
+	deleted: number;
+}
+
+interface StoreQueryOptions {
+	// Only events received by this tenant (isolated mode).
+	tenantid?: number;
+	budgetMs?: number;
+	maxCursors?: number;
+	// NIP-50: events a search may read before it gives up (default in query.ts).
+	searchMaxScanned?: number;
+	now?: number;
+	// What the reader may see, applied before the limit. With `visibility` on, private kinds
+	// (4, 14, 1059) are only for `authed`, the NIP-42 pubkeys of the reader. The hidden lists
+	// are the relay bans and the deletions still on their way.
+	visibility?: boolean;
+	authed?: string[];
+	hiddenPubkeys?: string[];
+	hiddenIds?: string[];
+}
+
+interface StoreQueryResult {
+	status: "success" | "error" | "unsupported";
+	message: string;
+	events: Event[];
+	more: boolean;
+	complete: boolean;
+	plans: string[];
+	scanned: number;
+	ms: number;
+}
+
+interface StoreRecordsResult {
+	status: "success" | "error" | "unsupported";
+	message: string;
+	// id, created_at and pubkey of each match: what COUNT, its HLL and negentropy need.
+	records: { id: string, created_at: number, pubkey: string }[];
+	// More matches than the cap: the records are a part of them.
+	tooBig: boolean;
+	// False when the cap or the time budget cut the walk.
+	complete: boolean;
+	plan: string;
+	// True when no event had to be opened.
+	indexOnly: boolean;
+	scanned: number;
+	ms: number;
+}
+
+export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult };
