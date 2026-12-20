@@ -24,6 +24,16 @@
 	required: true
 }) %>
 <%- include('../field', {
+	type: "text",
+	name: "appearance.accentColor",
+	label: "Accent colour",
+	description: "Links, buttons and the current tab, as a hex colour. Adjusted per theme to stay readable. Empty uses the nostrcheck purple.",
+	value: cfg.accentColor,
+	globalValue: globalCfg.accentColor,
+	placeholder: "#a575ff",
+	overridable: true
+}) %>
+<%- include('../field', {
 	type: "file",
 	name: "appearance.server.logo.light",
 	label: "Light logo",

@@ -55,6 +55,7 @@
 		</div>
 	</div>
 </header>
+<%- include("./tabbar", { set: "admin", active: currentItem && /moderation/.test(String(currentItem.href)) ? "moderation" : area }); %>
 
 <div class="nc-adm">
 	<aside class="nc-adm-side" data-adm-side>

@@ -1311,8 +1311,9 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
         }
     `;
 
-    // v8 tokens: the tenant's hue and a contrast-safe accent, from the same colour.
-    const tokens = themeTokensCss(theme.color1 || "");
+    // v8 tokens: the tenant's hue and a contrast-safe accent, from appearance.accentColor.
+    // Empty keeps the nostrcheck purple: the legacy gradient colour used to set it and turned it blue.
+    const tokens = themeTokensCss(String(getConfig(tenant, ["appearance", "accentColor"]) || ""));
 
     res.setHeader("Content-Type", "text/css");
     // Cacheable: it only changes when an admin edits appearance settings.

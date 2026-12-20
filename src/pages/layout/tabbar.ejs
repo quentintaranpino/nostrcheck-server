@@ -1,0 +1,38 @@
+<%#
+	Phone tab bar, fixed at the bottom like an installed app (the site is a
+	standalone PWA, site.webmanifest). Shown up to 920px, where the top bar
+	folds its links into the burger. Params: set    - 'site' | 'admin'
+	                                         active - page key, or the admin area
+-%>
+<%
+	const tabIcons = asset('icons.svg');
+	const tabModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const tabLoggedIn = !!(request.session && request.session.identifier);
+	const tabAdmin = tabLoggedIn && request.session.allowed == true;
+	const tabActive = locals.active || "";
+	const tabs = (locals.set == "admin" ? [
+		{ label: "Overview", href: "/dashboard", icon: "gauge", key: "dashboard", on: true },
+		{ label: "Moderation", href: "/dashboard/moderation", icon: "flag", key: "moderation", on: tabModule("media") },
+		{ label: "Settings", href: "/settings", icon: "sliders", key: "settings", on: true },
+		{ label: "Site", href: "/", icon: "home", key: "site", on: true },
+		{ label: "Account", href: "/account", icon: "user", key: "account", on: true },
+	] : [
+		tabAdmin
+			? { label: "Dashboard", href: "/dashboard", icon: "gauge", key: "dashboard", on: true }
+			: { label: "Home", href: "/", icon: "home", key: "home", on: true },
+		{ label: "Gallery", href: "/gallery", icon: "image", key: "gallery", on: tabModule("media") },
+		{ label: "Upload", href: "/media", icon: "upload", key: "media", on: tabModule("media"), primary: true },
+		{ label: "Search", href: "/directory", icon: "search", key: "directory", on: tabModule("register") || tabModule("media") || tabModule("relay"), search: true },
+		tabLoggedIn
+			? { label: "Account", href: "/account", icon: "user", key: "account", on: true }
+			: { label: "Login", href: "/login", icon: "user", key: "login", on: true },
+	]).filter(tab => tab.on);
+-%>
+<nav class="nc-tabbar" aria-label="App">
+	<% for (const tab of tabs) { -%>
+	<a href="<%= tab.href %>" class="nc-tab"<% if (tab.primary) { %> data-primary<% } %><% if (tab.search) { %> data-search-tab<% } %><% if (tabActive == tab.key) { %> aria-current="page"<% } %>>
+		<span class="nc-tab-icon"><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg></span>
+		<span class="nc-tab-label"><%= tab.label %></span>
+	</a>
+	<% } -%>
+</nav>

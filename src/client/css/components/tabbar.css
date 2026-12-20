@@ -1,0 +1,66 @@
+/* Phone tab bar (layout/tabbar.ejs): fixed at the bottom like an installed
+   app, above the home indicator. Hidden on wider screens, where the top bar
+   holds every link. */
+.nc-tabbar { display: none; }
+
+@media (max-width: 920px) {
+	:root { --tabbar-h: 60px; }
+
+	.nc-tabbar {
+		position: fixed;
+		inset: auto 0 0 0;
+		z-index: 40;
+		display: flex;
+		justify-content: space-around;
+		align-items: stretch;
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+		background: color-mix(in oklch, var(--bg) 92%, transparent);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.nc-tab {
+		flex: 1 1 0;
+		min-width: 0;
+		height: var(--tabbar-h);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		color: var(--ink-muted);
+		text-decoration: none;
+		font-size: 0.6875rem;
+		font-weight: 500;
+		-webkit-tap-highlight-color: transparent;
+	}
+	.nc-tab .nc-icon { width: 22px; height: 22px; }
+	.nc-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.nc-tab:active .nc-tab-icon { transform: scale(0.92); }
+	.nc-tab-icon { display: grid; place-items: center; transition: transform 120ms ease-out; }
+
+	/* The current page and the upload action take the brand purple. */
+	.nc-tab[aria-current="page"] { color: var(--accent); }
+	.nc-tab[data-primary] .nc-tab-icon {
+		width: 40px;
+		height: 30px;
+		border-radius: 999px;
+		background: var(--accent);
+		color: var(--bg);
+	}
+	.nc-tab[data-primary] { color: var(--ink); }
+	.nc-tab[data-primary][aria-current="page"] { color: var(--accent); }
+
+	.nc-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
+
+	/* Nothing ends up under the bar. */
+	body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Installed as an app: the top bar clears the status bar and notch too. */
+@media (display-mode: standalone) {
+	.nc-nav { padding-top: env(safe-area-inset-top, 0px); }
+}
+
+@media (prefers-reduced-motion: reduce) { .nc-tab-icon { transition: none; } }

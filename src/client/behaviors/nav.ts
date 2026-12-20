@@ -47,6 +47,11 @@ const initNav = (): void => {
 		});
 	}
 
+	// The search tab of the phone bar (layout/tabbar.ejs) opens the same palette.
+	for (const tab of document.querySelectorAll<HTMLAnchorElement>('[data-search-tab]')) {
+		tab.addEventListener('click', e => { e.preventDefault(); openSearch(); });
+	}
+
 	// Search boxes in a page (the home hero) open the palette with what was typed.
 	for (const form of document.querySelectorAll<HTMLFormElement>('[data-search-form]')) {
 		form.addEventListener('submit', e => {

@@ -23,7 +23,11 @@
 -%>
 <head>
 	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<!-- Installed from the browser it opens as an app (site.webmanifest: standalone). -->
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="default">
 	<!-- These two hex values mirror --bg per theme; the build fails if they drift. -->
 	<meta name="theme-color" content="#0f0e11">
 	<!-- Before any stylesheet: same localStorage key and attribute as the legacy

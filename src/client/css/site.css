@@ -7,6 +7,7 @@
 @import "./base.css";
 @import "./components/nav.css";
 @import "./components/foot.css";
+@import "./components/tabbar.css";
 @import "./components/prose.css";
 @import "./components/dialog.css";
 @import "./components/button.css";
