@@ -1,0 +1,154 @@
+import fs from "fs";
+import { logger, countRecentLogs } from "./logger.js";
+import { getConfig } from "./config/core.js";
+import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
+import { getLocalEngineHealth } from "./moderation/local.js";
+
+// What the dashboard overview shows beyond the counters: the figures an
+// operator otherwise goes looking for by hand. One reading serves every
+// admin for a minute, so polling the overview costs a handful of queries.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const GB = 1024 * 1024 * 1024;
+const CACHE_MS = 60 * 1000;
+// More uploads than this many times a normal day is a burst worth a look.
+const BURST = 3;
+// One key with more than this share of the day's uploads stands out.
+const TOP_SHARE = 0.25;
+
+// A figure as the overview draws it: the value, a line under it, and whether it needs attention.
+interface Insight {
+	value: number | string | null;
+	sub?: string;
+	state?: "bad";
+	href?: string;
+}
+
+type Insights = Record<string, Insight>;
+
+let cached: { at: number; data: Insights } | null = null;
+let reading: Promise<Insights> | null = null;
+
+const banned = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1')";
+
+const round = (n: number, digits = 1): number => Math.round(n * 10 ** digits) / 10 ** digits;
+const plural = (n: number, one: string, many: string): string => `${n.toLocaleString("en")} ${n == 1 ? one : many}`;
+
+// Boots of the server, newest last, kept in jobstate so a restart can be counted.
+const BOOTS_KEY = "server-boots";
+let boots: number[] = [];
+const recordBoot = async (): Promise<void> => {
+	try {
+		const stored = await dbSelect("SELECT state FROM jobstate WHERE name = ?", "state", [BOOTS_KEY]);
+		const previous = stored ? JSON.parse(String(stored)) : [];
+		boots = [...(Array.isArray(previous) ? previous.filter((at: unknown) => Number.isFinite(at)) : []), Date.now()].slice(-50);
+		await dbUpsert("jobstate", { name: BOOTS_KEY, state: JSON.stringify(boots), done: 0, paused: 0 }, ["name"]);
+	} catch (error) {
+		logger.warn(`recordBoot - Could not record the boot: ${error}`);
+	}
+};
+
+const diskInsights = async (): Promise<Insights> => {
+	if (getConfig(null, ["storage", "type"]) != "local") return {};
+	const out: Insights = {};
+	try {
+		const stats = await fs.promises.statfs(getConfig(null, ["storage", "local", "mediaPath"]) || ".");
+		const total = stats.blocks * stats.bsize;
+		const free = stats.bavail * stats.bsize;
+		const used = total > 0 ? (total - free) / total * 100 : 0;
+		out.diskUsed = { value: round(used), sub: `${round(free / GB)} GB free of ${round(total / GB, 0)} GB`, state: used >= 90 ? "bad" : undefined };
+
+		const week = Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE date >= NOW() - INTERVAL 7 DAY", "bytes", [])) || 0;
+		const perDay = week / 7;
+		out.diskGrowth = { value: round(perDay / GB, 2), sub: "a day, average of the last 7" };
+		const days = perDay > 0 ? Math.floor(free / perDay) : null;
+		out.diskDaysLeft = days == null ? { value: "—", sub: "nothing uploaded this week" } : { value: days, sub: "at this week's pace", state: days < 30 ? "bad" : undefined };
+	} catch (error) {
+		logger.warn(`diskInsights - Could not read the disk: ${error}`);
+	}
+	return out;
+};
+
+const uploadInsights = async (): Promise<Insights> => {
+	const out: Insights = {};
+	const today = Number(await dbSelect("SELECT COUNT(*) AS n FROM mediafiles WHERE date >= NOW() - INTERVAL 1 DAY", "n", [])) || 0;
+	const before = Number(await dbSelect("SELECT COUNT(*) AS n FROM mediafiles WHERE date >= NOW() - INTERVAL 8 DAY AND date < NOW() - INTERVAL 1 DAY", "n", [])) || 0;
+	const typical = Math.round(before / 7);
+	out.uploads24h = { value: today, sub: `${typical.toLocaleString("en")} on a normal day`, state: typical > 0 && today > typical * BURST ? "bad" : undefined };
+
+	const top = await dbMultiSelect(["pubkey", "COUNT(*) AS n"], "mediafiles", "date >= NOW() - INTERVAL 1 DAY GROUP BY pubkey ORDER BY n DESC", [], true, "LIMIT 1");
+	if (top.length > 0 && Number(top[0].n) > 0) {
+		const pubkey = String(top[0].pubkey);
+		const name = String(await dbSelect("SELECT username FROM registered WHERE hex = ? ORDER BY id ASC LIMIT 1", "username", [pubkey]) || "");
+		const files = Number(top[0].n);
+		out.topUploader = {
+			value: files,
+			sub: name != "" ? name : `${pubkey.slice(0, 12)}…, no address`,
+			state: today >= 50 && files > today * TOP_SHARE ? "bad" : undefined,
+			href: `/dashboard/moderation?pubkey=${pubkey}`,
+		};
+	} else {
+		out.topUploader = { value: 0, sub: "nobody uploaded today" };
+	}
+	return out;
+};
+
+const reviewInsights = async (): Promise<Insights> => {
+	const out: Insights = {};
+	const pending = await dbMultiSelect(["COUNT(*) AS n", "SUM(date >= NOW() - INTERVAL 1 DAY) AS today", "MIN(date) AS oldest"], "mediafiles", `active = '1' AND checked <> 1 AND NOT ${banned}`, [], true);
+	const n = Number(pending[0]?.n) || 0;
+	out.reviewPending = { value: n, sub: `${plural(Number(pending[0]?.today) || 0, "came", "came")} in the last 24 h`, href: "/dashboard/moderation" };
+
+	const oldest = pending[0]?.oldest ? new Date(pending[0].oldest).getTime() : NaN;
+	out.reviewOldest = Number.isFinite(oldest) ? { value: Math.floor((Date.now() - oldest) / DAY_MS), sub: "days waiting, the oldest" } : { value: 0, sub: "nothing waiting" };
+
+	// auditlog dates are UTC.
+	const reviewed = Number(await dbSelect(
+		"SELECT COUNT(DISTINCT originid) AS n FROM auditlog WHERE source = 'admin' AND createddate >= UTC_TIMESTAMP() - INTERVAL 1 DAY AND origintable = 'mediafiles' AND eventtype IN ('checked_set', 'nsfw_set', 'banned')",
+		"n", [])) || 0;
+	out.reviewed24h = { value: reviewed, sub: "files decided in the last 24 h" };
+	return out;
+};
+
+const inspectorInsights = (): Insights => {
+	if (getConfig(null, ["media", "mediainspector", "enabled"]) != true || getConfig(null, ["media", "mediainspector", "type"]) != "local") return {};
+	const health = getLocalEngineHealth();
+	const total = health.ok + health.failed;
+	const share = total > 0 ? health.failed / total : 0;
+	return {
+		aiState: { value: health.running ? "Running" : "Stopped", sub: health.running ? "local model server" : "starts with the next file" },
+		aiFailed: { value: health.failed, sub: `of ${plural(total, "file", "files")} in the last 24 h`, state: health.failed >= 5 && share >= 0.1 ? "bad" : undefined },
+	};
+};
+
+const serverInsights = (): Insights => {
+	const since = Date.now() - DAY_MS;
+	const logs = countRecentLogs(since);
+	const uptime = process.uptime() * 1000;
+	const window = uptime < DAY_MS ? "since the start" : "in the last 24 h";
+	const restarts = boots.filter(at => at >= Date.now() - 7 * DAY_MS).length - 1;
+	return {
+		errors24h: { value: logs.errors, sub: `${plural(logs.warnings, "warning", "warnings")} ${logs.complete ? window : "in the last 10,000 lines"}`, state: logs.errors > 0 ? "bad" : undefined, href: "/dashboard/logs" },
+		restarts7d: { value: Math.max(0, restarts), sub: "in the last 7 days", state: restarts >= 3 ? "bad" : undefined },
+	};
+};
+
+const readInsights = async (): Promise<Insights> => {
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights()]);
+	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
+};
+
+/**
+ * The overview's extra figures, read at most once a minute whoever asks.
+ */
+const getInsights = async (): Promise<Insights> => {
+	if (cached && Date.now() - cached.at < CACHE_MS) return cached.data;
+	if (!reading) {
+		reading = readInsights()
+			.then(data => { cached = { at: Date.now(), data }; return data; })
+			.finally(() => { reading = null; });
+	}
+	return reading;
+};
+
+export { getInsights, recordBoot, Insight, Insights };

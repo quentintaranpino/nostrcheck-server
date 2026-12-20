@@ -24,6 +24,7 @@ import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 // in, so it doesn't compete with the relay load at startup.
 setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
+import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { deleteFile, getFilePath } from "../lib/storage/core.js";
 import { releaseContagion, reholdContagion } from "../lib/moderation/contagion.js";
@@ -107,6 +108,35 @@ const serverStatus = async (req: Request, res: Response): Promise<Response> => {
     if (hits % 100 == 0) logger.debug(`ServerStatus - ${hits} hits`);
 
 	return res.status(200).send(result);
+};
+
+/**
+ * GET /admin/insights: the overview figures beyond the counters (disk, uploads,
+ * review, AI moderation, errors and restarts), read at most once a minute.
+ */
+const serverInsights = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`serverInsights - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.warn("serverInsights - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+	const eventHeader = await parseAuthHeader(req,"serverInsights", true, true, true);
+	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    try {
+        return res.status(200).send({ status: "success", ...(await getInsights()) });
+    } catch (error) {
+        logger.error(`serverInsights - Could not read the figures: ${error}`);
+        return res.status(500).send({"status": "error", "message": "Could not read the figures"});
+    }
 };
 
 /**
@@ -2316,6 +2346,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 };
 
 export {    serverStatus,
+            serverInsights,
             getModerationVideoPreview,
             applyCloudflareRules,
             serverUpdates,

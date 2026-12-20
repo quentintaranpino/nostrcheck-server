@@ -4,7 +4,9 @@ import { getJson } from '../../lib/dash-api.js';
 import { pollVisible } from '../../lib/poll.js';
 import type { DashMetric } from '../../../lib/frontend/dashboard.js';
 
-type Figure = { main: string; sub: string; approximate: boolean; failed: boolean };
+// `bad` asks for attention; `href` overrides where the figure links to.
+type Figure = { main: string; sub: string; approximate: boolean; failed: boolean; bad?: boolean; href?: string };
+type InsightValue = { value?: unknown; sub?: unknown; state?: unknown; href?: unknown };
 type Reading = { at: string; failed: boolean };
 
 // One beat of the poller. Status figures are read on every beat; counts every N beats.
@@ -45,13 +47,20 @@ const useFigures = (metrics: DashMetric[], root: RefObject<HTMLElement | null>):
 			let failed = false;
 			const failedFigure: Figure = { main: '—', sub: '', approximate: false, failed: true };
 
-			const whole = async (from: 'status' | 'relay', url: string): Promise<void> => {
+			const whole = async (from: 'status' | 'relay' | 'insights', url: string): Promise<void> => {
 				const wanted = metrics.filter(metric => metric.source.from == from);
 				if (wanted.length == 0) return;
 				try {
 					const data = await getJson<Record<string, unknown>>(url);
 					for (const metric of wanted) {
 						const value = data[(metric.source as { field: string }).field];
+						if (from == 'insights') {
+							const insight = (value || {}) as InsightValue;
+							next[metric.key] = insight.value === undefined
+								? { main: '—', sub: 'not available here', approximate: false, failed: false }
+								: { main: number(insight.value), sub: typeof insight.sub == 'string' ? insight.sub : '', approximate: false, failed: false, bad: insight.state == 'bad', href: typeof insight.href == 'string' && insight.href.startsWith('/') ? insight.href : undefined };
+							continue;
+						}
 						next[metric.key] = { main: metric.key == 'uptime' ? uptime(value) : number(value), sub: '', approximate: false, failed: false };
 					}
 				} catch {
@@ -80,6 +89,8 @@ const useFigures = (metrics: DashMetric[], root: RefObject<HTMLElement | null>):
 			await Promise.all([
 				whole('status', '/api/v2/admin/status'),
 				whole('relay', '/api/v2/relay/status'),
+				// Read once a minute on the server, so every beat is a cached answer.
+				whole('insights', '/api/v2/admin/insights'),
 				...metrics.map(one),
 			]);
 
@@ -106,18 +117,19 @@ const FigureList = ({ metrics, figures, links = false }: FigureListProps) => (
 	<dl class="nc-ov-figures">
 		{metrics.map(metric => {
 			const figure = figures[metric.key];
-			const twoLines = metric.note != undefined || (metric.source.from == 'count' && metric.source.show == 'both');
+			const twoLines = metric.note != undefined || metric.source.from == 'insights' || (metric.source.from == 'count' && metric.source.show == 'both');
 			const body = (
 				<>
 					<dt>{metric.label}</dt>
-					<dd data-wait={figure ? undefined : ''} data-state={figure?.failed ? 'bad' : undefined} title={figure?.approximate ? 'An estimate: the table is too large to count on every read' : figure?.failed ? 'Did not answer' : ''}>
+					<dd data-wait={figure ? undefined : ''} data-state={figure?.failed ? 'bad' : figure?.bad ? 'alert' : undefined} title={figure?.approximate ? 'An estimate: the table is too large to count on every read' : figure?.failed ? 'Did not answer' : ''}>
 						{figure ? <>{figure.approximate ? '~' : ''}{figure.main}{metric.unit && !figure.failed && <span class="nc-ov-unit"> {metric.unit}</span>}</> : '\u00a0'}
 					</dd>
 					{twoLines && <dd class="nc-ov-sub" data-wait={figure || metric.note ? undefined : ''}>{metric.note || (figure && figure.sub != '' ? figure.sub : '\u00a0')}</dd>}
 				</>
 			);
-			return links && metric.section
-				? <a class="nc-ov-figure" key={metric.key} href={`/dashboard/${metric.section}`}>{body}</a>
+			const href = figure?.href || (metric.section ? `/dashboard/${metric.section}` : '');
+			return links && href != ''
+				? <a class="nc-ov-figure" key={metric.key} href={href}>{body}</a>
 				: <div class="nc-ov-figure" key={metric.key}>{body}</div>;
 		})}
 	</dl>

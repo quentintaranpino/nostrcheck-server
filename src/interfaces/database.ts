@@ -413,6 +413,8 @@ const auditlogTableFields: AuditlogTableStructure = {
 		"INDEX idx_auditlog_delivery (notified, status, createddate)",
 		// "everything this pubkey did", the other half of an audit question.
 		"INDEX idx_auditlog_actor_created (actor, createddate)",
+		// What the admins reviewed lately, for the dashboard overview.
+		"INDEX idx_auditlog_source_created (source, createddate)",
 	],
 	constructor: {
 		name: 'RowDataPacket',

@@ -41,6 +41,11 @@ const firstFilters = (): ModFilters => {
 		if (STATUSES.some(item => item[0] == kept.status)) filters.status = kept.status;
 		if (typeof kept.mimetype == 'string') filters.mimetype = kept.mimetype;
 	} catch { /* what was stored is not ours */ }
+	// A link from the overview (top uploader) opens the queue on one key.
+	try {
+		const pubkey = new URLSearchParams(location.search).get('pubkey') || '';
+		if (/^[a-f0-9]{64}$/i.test(pubkey)) filters.pubkey = pubkey.toLowerCase();
+	} catch { /* no location */ }
 	return filters;
 };
 
@@ -71,7 +76,7 @@ const Queue = ({ categories }: QueueProps) => {
 
 	const [filters, setFilters] = useState<ModFilters>(firstFilters);
 	const [months, setMonths] = useState({ from: '', to: '' });
-	const [pubkeyText, setPubkeyText] = useState('');
+	const [pubkeyText, setPubkeyText] = useState(filters.pubkey);
 	const [total, setTotal] = useState<number | null>(null);
 	const [pending, setPending] = useState<ModPending | null>(null);
 	const [facets, setFacets] = useState<Facets>({});

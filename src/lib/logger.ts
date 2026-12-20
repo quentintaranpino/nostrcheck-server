@@ -173,4 +173,20 @@ const getLogHistory = (offset: number, limit: number, order: string = "desc", so
 	return { total, totalNotFiltered, rows };
 };
 
-export { logger, getLogHistory };
+/**
+ * Errors and warnings logged since `since` (ms), from the in-memory history.
+ * `complete` is false when the history no longer reaches back that far.
+ */
+const countRecentLogs = (since: number): { errors: number; warnings: number; complete: boolean } => {
+	let errors = 0, warnings = 0;
+	for (let i = logHistory.length - 1; i >= 0; i--) {
+		const at = new Date(logHistory[i].date).getTime();
+		if (at < since) return { errors, warnings, complete: true };
+		const severity = String(logHistory[i].severity).toUpperCase();
+		if (severity == "ERROR" || severity == "FATAL") errors++;
+		else if (severity == "WARN") warnings++;
+	}
+	return { errors, warnings, complete: logHistory.length < 10000 };
+};
+
+export { logger, getLogHistory, countRecentLogs };

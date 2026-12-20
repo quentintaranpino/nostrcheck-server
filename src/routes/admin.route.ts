@@ -21,6 +21,7 @@ import {
     banDBRecord,
     updateSettingsFile,
     serverUpdates,
+    serverInsights,
     getMediaModerationData,
     getModerationVideoPreview,
     bulkModerateRecords,
@@ -50,6 +51,9 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
 
     // Get server updates
     app.get(`${base}/updates`, limiter(), cors(adminCORS), serverUpdates);
+
+    // Figures of the dashboard overview beyond the counters
+    app.get(`${base}/insights`, limiter(), cors(adminCORS), serverInsights);
 
     // Reset user password
     app.post(`${base}/resetpassword`, limiter(), cors(adminCORS), express.json(), resetUserPassword);

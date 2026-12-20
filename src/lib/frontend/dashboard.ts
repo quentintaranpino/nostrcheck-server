@@ -59,16 +59,17 @@ interface DashTable {
 	poll: number;
 }
 
-// Where a figure comes from. "status" and "relay" are one request each for all
-// their figures; a "count" is a query of its own, asked for every N beats.
+// Where a figure comes from. "status", "relay" and "insights" are one request each for all
+// their figures; a "count" is a query of its own, asked for every N beats. An "insights"
+// field answers { value, sub, state, href } (lib/insights.ts).
 type DashMetricSource =
-	| { from: "status" | "relay"; field: string }
+	| { from: "status" | "relay" | "insights"; field: string }
 	| { from: "count"; module: string; action: string; field: string; show: "total" | "both"; fieldLabel: string; every: number };
 
 interface DashMetric {
 	key: string;
-	// Id of the card that showed it in the old dashboard (components/dashcards.ejs).
-	card: string;
+	// Id of the card that showed it in the old dashboard (components/dashcards.ejs). None for figures the old one never had.
+	card?: string;
 	label: string;
 	unit?: string;
 	// A fixed line under the figure, for what the number does not cover.
@@ -352,7 +353,9 @@ const count = (module: string, field: string, every: number, action: string = "c
  * @param memoryDays - relay.memoryDays: how many days of events the relay keeps in memory, 0 for all.
  * @returns The groups whose module is active.
  */
-const dashboardMetrics = (modules: string[], memoryDays: number = 0): DashMetricGroup[] => {
+const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: boolean = false): DashMetricGroup[] => {
+
+	const insight = (field: string) => ({ from: "insights" as const, field });
 
 	const groups: DashMetricGroup[] = [
 		{
@@ -361,6 +364,8 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0): DashMetric
 				{ key: "ram", card: "serverRam", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
 				{ key: "cpu", card: "serverCPU", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
 				{ key: "warnings", card: "logHistory", label: "Warnings logged", section: "logs", source: count("logger", "", 2, "countWarning", "total") },
+				{ key: "errors", label: "Errors", section: "logs", source: insight("errors24h") },
+				{ key: "restarts", label: "Restarts", source: insight("restarts7d") },
 			],
 		},
 		{
@@ -373,8 +378,30 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0): DashMetric
 			label: "Media", module: "media", metrics: [
 				{ key: "files", card: "mediaCount", label: "Files", section: "files", source: count("media", "checked", 12) },
 				{ key: "queue", card: "moderationQueue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
+				{ key: "uploads", label: "Uploads, 24 h", section: "files", source: insight("uploads24h") },
+				{ key: "top-uploader", label: "Top uploader, 24 h", unit: "files", source: insight("topUploader") },
 			],
 		},
+		{
+			label: "Storage", module: "media", metrics: [
+				{ key: "disk-used", label: "Disk used", unit: "%", source: insight("diskUsed") },
+				{ key: "disk-growth", label: "Growth", unit: "GB", source: insight("diskGrowth") },
+				{ key: "disk-days", label: "Days until full", source: insight("diskDaysLeft") },
+			],
+		},
+		{
+			label: "Review", module: "media", metrics: [
+				{ key: "review-pending", label: "Waiting for review", source: insight("reviewPending") },
+				{ key: "review-done", label: "Reviewed, 24 h", source: insight("reviewed24h") },
+				{ key: "review-oldest", label: "Oldest waiting", unit: "days", source: insight("reviewOldest") },
+			],
+		},
+		...(inspector ? [{
+			label: "AI moderation", module: "media", metrics: [
+				{ key: "ai-state", label: "Classifier", source: insight("aiState") },
+				{ key: "ai-failed", label: "Failed, 24 h", source: insight("aiFailed") },
+			] as DashMetric[],
+		}] : []),
 		{
 			label: "Payments", module: "payments", metrics: [
 				{ key: "transactions", card: "paymentsCount", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
@@ -442,7 +469,7 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number, version: string): Record<string, unknown> => {
-	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays), trends: dashboardTrends(context), version };
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context), version };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
 };

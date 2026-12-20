@@ -14,6 +14,25 @@ let localModel: PythonShell | null = null;
 const START_TIMEOUT = 30000;
 const KILL_GRACE = 5000;
 
+// Outcome of every classify request in the last 24 h, for the dashboard overview.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const classifyLog: { at: number; ok: boolean }[] = [];
+const noteClassify = (ok: boolean): void => {
+    const now = Date.now();
+    classifyLog.push({ at: now, ok });
+    while (classifyLog.length > 0 && classifyLog[0].at < now - DAY_MS) classifyLog.shift();
+};
+
+/**
+ * Whether the local model server is up and how its classify requests went in
+ * the last 24 h (since the start, when the process is younger).
+ */
+const getLocalEngineHealth = (): { running: boolean; ok: number; failed: number } => {
+    const since = Date.now() - DAY_MS;
+    const recent = classifyLog.filter(entry => entry.at >= since);
+    return { running: localModel != null, ok: recent.filter(entry => entry.ok).length, failed: recent.filter(entry => !entry.ok).length };
+};
+
 /**
  * Start the local AI moderation server using a Python virtual environment
  * @returns {Promise<boolean>}
@@ -162,6 +181,7 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
             const initLocalModel = await localEngineStart();
             if (!initLocalModel) {
                 logger.error(`sendRequest - Local AI moderation server is not running.`);
+                if (endpoint === "classify") noteClassify(false);
                 return "99:Unknown";
             }
         }
@@ -180,6 +200,7 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
                     timeout: 60000 
                 }
             );
+			noteClassify(!!response.data);
 			return response.data ? response.data.label.toString() : "99:Unknown";
 		}
         if (endpoint === "classes") {
@@ -204,6 +225,8 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
         // Only stop the model when the server itself is unreachable. A 4xx/5xx on one
         // file used to kill it for every file behind it, and the next one paid a cold
         // start plus model load inside the same 60s budget.
+        if (endpoint === "classify") noteClassify(false);
+
         const engineDown = error instanceof AggregateError || (axios.isAxiosError(error) && !error.response);
         if (engineDown) localEngineStop();
 
@@ -284,4 +307,4 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
 
 
 
-export { localEngineClassify}
+export { localEngineClassify, getLocalEngineHealth }
