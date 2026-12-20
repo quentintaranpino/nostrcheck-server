@@ -253,6 +253,44 @@ const addBalance = async (tenant: string, accountid: number, amount: number) : P
     return await _addBalance(tenant, accountid, amount);
 }
 
+/**
+ * Takes `amount` sats from a user account's balance as revenue: a paid debit
+ * transaction, the user account debited and Revenue credited. The caller checks
+ * the balance first; this doesn't refuse to go below zero.
+ */
+const payFromBalance = async (tenant: string, accountid: number, amount: number, comments: string) : Promise<boolean> => {
+    if (!isModuleEnabled("payments", tenant) || !accountid || amount <= 0) return false;
+
+    const transaction = await addTransacion("debit", accountid, {
+                                                accountid: accountid,
+                                                paymentRequest: "",
+                                                paymentHash: "",
+                                                createdDate: getNewDate(),
+                                                expiryDate: getNewDate(),
+                                                paidDate: getNewDate(),
+                                                description: comments,
+                                                isPaid: true,
+                                                preimage: "",
+                                                transactionid: 0,
+                                                satoshi: amount
+                                            },
+                                            amount);
+    if (!transaction) {
+        logger.error(`payFromBalance - Error adding transaction for account: ${accountid}, amount: ${amount}`);
+        return false;
+    }
+
+    const debit = await addJournalEntry(accountid, transaction, amount, 0, comments);
+    const credit = await addJournalEntry(accounts[3].accountid, transaction, 0, amount, "Revenue: " + comments);
+    await getBalance(tenant, accountid);
+    if (!debit || !credit) {
+        logger.error(`payFromBalance - Journal entries incomplete for transaction: ${transaction}, debit: ${debit}, credit: ${credit}`);
+        return false;
+    }
+    logger.info(`payFromBalance - ${amount} sats from account ${accountid}, transaction ${transaction}: ${comments}`);
+    return true;
+}
+
 const getPendingInvoices = async () : Promise<Invoice[]> => {
 
     const result = await dbMultiSelect(["id", "accountid", "paymentrequest", "paymenthash",  "satoshi", "preimage", "createddate", "expirydate", "paiddate", "comments"],
@@ -613,6 +651,7 @@ const updateAccountId = async (tenant: string, pubkey : string, transaction_id :
 
 export {    checkTransaction, 
             addBalance, 
+            payFromBalance,
             getBalance, 
             payInvoiceFromExpenses,
             collectInvoice,

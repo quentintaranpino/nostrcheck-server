@@ -40,6 +40,7 @@ import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { isCloudflarePurgeReady } from "../lib/security/cfpurge.js";
 import { cdnCacheValue, isPurgedForm, purgedNames, purgeServedFiles } from "../lib/servecache.js";
+import { checkUploadQuota } from "../lib/quota.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -391,6 +392,15 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		};
 		res.setHeader("X-Reason", "Empty file");
 		return res.status(400).send(result);
+	}
+
+	// Storage quota (media.quota): checked with the received size, before anything is processed or stored.
+	const quotaRefusal = await checkUploadQuota(pubkey, file.size, req.hostname);
+	if (quotaRefusal) {
+		logger.info(`uploadMedia - 413 Storage quota exceeded | ${pubkey}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", quotaRefusal);
+		if(version != "v2"){return res.status(413).send({"result": false, "description" : quotaRefusal});}
+		return res.status(413).send({status: MediaStatus[1], message: quotaRefusal});
 	}
 
 	// Filedata
@@ -2407,6 +2417,13 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const maxBytes = getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024;
 	if (Number.isFinite(maxBytes) && maxBytes > 0 && size > maxBytes) {
 		res.setHeader("X-Reason", "Payload too large");
+		return res.status(413).send();
+	}
+
+	// Storage quota, so a client learns it before sending the body (BUD-06).
+	const quotaRefusal = await checkUploadQuota(eventHeader.pubkey, size, req.hostname);
+	if (quotaRefusal) {
+		res.setHeader("X-Reason", quotaRefusal);
 		return res.status(413).send();
 	}
 

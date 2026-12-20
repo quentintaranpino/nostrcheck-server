@@ -1,0 +1,184 @@
+import { logger } from "./logger.js";
+import { getConfig, isModuleEnabled } from "./config/core.js";
+import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
+import { formatAccountNumber, getBalance, payFromBalance } from "./payments/core.js";
+import { initRedis } from "./redis/client.js";
+import { StorageQuota } from "../interfaces/account.js";
+
+const redisCore = await initRedis(0, false);
+
+const GB = 1024 * 1024 * 1024;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// One payment covers this many days; the price is per 30 days.
+const PERIOD_DAYS = 30;
+
+interface QuotaSettings {
+	enabled: boolean;
+	anonymousGB: number;
+	registeredGB: number;
+	pricePerGbMonth: number;
+}
+
+interface PaidExtra {
+	extrabytes: number;
+	paiduntil: Date | null;
+}
+
+interface QuotaState extends StorageQuota {
+	registered: boolean;
+	used: number;
+	limit: number;
+	needGb: number;			// whole GB of extra the current use needs, 0 when it fits
+}
+
+/**
+ * One limit for every domain: read from the global config, never a tenant's.
+ * Files carry no domain, so a per-domain limit would only mean "the highest one".
+ */
+const quotaSettings = (): QuotaSettings => ({
+	enabled: [true, "true", 1, "1"].includes(getConfig(null, ["media", "quota", "enabled"])),
+	anonymousGB: Math.max(0, Number(getConfig(null, ["media", "quota", "anonymousGB"])) || 0),
+	registeredGB: Math.max(0, Number(getConfig(null, ["media", "quota", "registeredGB"])) || 0),
+	pricePerGbMonth: Math.max(0, Math.round(Number(getConfig(null, ["media", "quota", "pricePerGbMonth"])) || 0)),
+});
+
+/**
+ * The quota for a key, from what it uses and what it paid. Pure, so it can be tested.
+ * `due` buys the whole extra the current use needs for a new period; what is
+ * left of a running period is discounted, so paying early loses nothing.
+ */
+const computeQuota = (used: number, registered: boolean, settings: QuotaSettings, paid: PaidExtra | null, now: Date): QuotaState => {
+	const free = (registered ? settings.registeredGB : settings.anonymousGB) * GB;
+	const running = !!paid && !!paid.paiduntil && paid.paiduntil.getTime() > now.getTime();
+	const extra = running ? Math.max(0, paid!.extrabytes) : 0;
+	const limit = free + extra;
+	const needGb = used > limit ? Math.ceil((used - free) / GB) : 0;
+
+	let due = 0;
+	if (registered && needGb > 0) {
+		const left = running ? Math.min(1, (paid!.paiduntil!.getTime() - now.getTime()) / (PERIOD_DAYS * DAY_MS)) : 0;
+		const credit = (extra / GB) * settings.pricePerGbMonth * left;
+		due = Math.max(0, Math.ceil(needGb * settings.pricePerGbMonth - credit));
+	}
+
+	return {
+		registered,
+		used,
+		limit,
+		needGb,
+		free,
+		extra,
+		paidUntil: running ? paid!.paiduntil!.toISOString() : null,
+		pricePerGbMonth: settings.pricePerGbMonth,
+		due,
+	};
+};
+
+// DATETIME columns are read back as local time (mysql2 default), so they are written as local time too.
+const localDatetime = (date: Date): string => {
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+const getUsedBytes = async (pubkey: string): Promise<number> =>
+	Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE pubkey = ? AND active = '1'", "bytes", [pubkey])) || 0;
+
+const getPaidExtra = async (pubkey: string): Promise<PaidExtra | null> => {
+	const rows = await dbMultiSelect(["extrabytes", "paiduntil"], "storagequota", "pubkey = ?", [pubkey], true);
+	if (rows.length == 0) return null;
+	const until = rows[0].paiduntil ? new Date(rows[0].paiduntil) : null;
+	return { extrabytes: Number(rows[0].extrabytes) || 0, paiduntil: until && !isNaN(until.getTime()) ? until : null };
+};
+
+const isRegistered = async (pubkey: string): Promise<boolean> =>
+	(await dbMultiSelect(["id"], "registered", "hex = ?", [pubkey], true)).length > 0;
+
+/**
+ * The quota state of a key, or null when quotas are off.
+ */
+const getQuota = async (pubkey: string): Promise<QuotaState | null> => {
+	const settings = quotaSettings();
+	if (!settings.enabled || !pubkey) return null;
+	const [used, registered, paid] = await Promise.all([getUsedBytes(pubkey), isRegistered(pubkey), getPaidExtra(pubkey)]);
+	return computeQuota(used, registered, settings, paid, new Date());
+};
+
+const formatSize = (bytes: number): string => {
+	if (bytes >= GB) return `${Math.round(bytes / GB * 100) / 100} GB`;
+	return `${Math.round(bytes / (1024 * 1024))} MB`;
+};
+
+/**
+ * Whether a key may store `incoming` more bytes. Null when it may, otherwise the
+ * reason for the uploader. The server's own key is never limited.
+ */
+const checkUploadQuota = async (pubkey: string, incoming: number, host: string): Promise<string | null> => {
+	if (pubkey == getConfig(host, ["server", "pubkey"])) return null;
+	const quota = await getQuota(pubkey);
+	if (!quota || quota.used + incoming <= quota.limit) return null;
+
+	const settings = quotaSettings();
+	logger.info(`checkUploadQuota - Refused: ${quota.used} used + ${incoming} incoming > ${quota.limit} | ${pubkey}`);
+	if (!quota.registered) {
+		return `Storage full: ${formatSize(quota.used)} of ${formatSize(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;
+	}
+	return `Storage full: ${formatSize(quota.used)} of ${formatSize(quota.limit)} used. Extra storage is ${settings.pricePerGbMonth} sats per GB per month, from https://${host}/account`;
+};
+
+interface PayResult { status: "success" | "error"; code: number; message: string }
+
+/**
+ * Pays the extra storage a key needs from the balance of its addresses, oldest
+ * first, and sets it for a new period. `amount` is the due the page showed: if it
+ * changed meanwhile nothing is paid. One payment per key at a time.
+ */
+const payStorageFromBalance = async (pubkey: string, host: string, amount: number): Promise<PayResult> => {
+	if (!isModuleEnabled("payments", host)) return { status: "error", code: 403, message: "Payments are not enabled" };
+
+	const lockKey = `quota:pay:${pubkey}`;
+	if (!await redisCore.setNX(lockKey, "1", 60)) return { status: "error", code: 409, message: "A payment for this key is already running" };
+
+	try {
+		const quota = await getQuota(pubkey);
+		if (!quota) return { status: "error", code: 403, message: "Storage quotas are not enabled" };
+		if (!quota.registered) return { status: "error", code: 403, message: "Register an address to pay for extra storage" };
+		if (quota.due <= 0) return { status: "error", code: 400, message: "Nothing to pay" };
+		if (Math.round(Number(amount)) != quota.due) return { status: "error", code: 409, message: "The amount changed, reload the page" };
+
+		const rows = await dbMultiSelect(["id"], "registered", "hex = ? ORDER BY id ASC", [pubkey], false);
+		const balances: { account: number; balance: number }[] = [];
+		for (const row of rows) {
+			const account = formatAccountNumber(Number(row.id));
+			balances.push({ account, balance: await getBalance(host, account) });
+		}
+		const total = balances.reduce((sum, b) => sum + Math.max(0, b.balance), 0);
+		if (total < quota.due) return { status: "error", code: 402, message: `Not enough balance: ${quota.due} sats needed, ${total} available` };
+
+		const until = new Date(Date.now() + PERIOD_DAYS * DAY_MS);
+		const comments = `Storage: ${quota.needGb} GB extra until ${until.toISOString().slice(0, 10)}`;
+		let left = quota.due;
+		for (const b of balances) {
+			if (left <= 0) break;
+			const take = Math.min(left, Math.max(0, b.balance));
+			if (take <= 0) continue;
+			if (!await payFromBalance(host, b.account, take, comments)) {
+				logger.error(`payStorageFromBalance - Payment stopped with ${left} sats left to take | ${pubkey}`);
+				return { status: "error", code: 500, message: "The payment could not be completed" };
+			}
+			left -= take;
+		}
+
+		const saved = await dbUpsert("storagequota", { pubkey, extrabytes: quota.needGb * GB, paiduntil: localDatetime(until) }, ["pubkey"]);
+		if (!saved) {
+			logger.error(`payStorageFromBalance - Paid ${quota.due} sats but the quota row was not saved | ${pubkey}`);
+			return { status: "error", code: 500, message: "Paid, but the storage was not updated. Contact the administrator" };
+		}
+
+		logger.info(`payStorageFromBalance - ${quota.due} sats for ${quota.needGb} GB until ${until.toISOString()} | ${pubkey}`);
+		return { status: "success", code: 200, message: `${quota.needGb} GB of extra storage until ${until.toISOString().slice(0, 10)}` };
+	} finally {
+		await redisCore.del(lockKey);
+	}
+};
+
+export { GB, QuotaSettings, QuotaState, computeQuota, getQuota, checkUploadQuota, payStorageFromBalance, quotaSettings };

@@ -155,6 +155,14 @@ const defaultConfig = {
 		"cdnCacheSeconds": 3600,
 		"maxInputPixels": 200000000,
 		"allowPublicUploads" : true,
+		// Storage per key, counted over every domain. Keys with an address here get
+		// registeredGB, the rest anonymousGB; past that, extra GB are paid from the balance.
+		"quota" : {
+			"enabled" : false,
+			"anonymousGB" : 1,
+			"registeredGB" : 5,
+			"pricePerGbMonth" : 500
+		},
 		"reports" : {
 			"enabled" : true
 		},

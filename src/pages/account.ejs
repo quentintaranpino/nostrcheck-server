@@ -55,7 +55,8 @@
 			extra: pct(Math.min(used, limit) - quota.free),
 			excess: pct(used - limit),
 			tick: scale > quota.free ? pct(quota.free) : null,
-			buyGb: Math.ceil((used - limit) / GB),
+			// A payment covers the whole extra the use needs (lib/quota.ts), not only what is past the current limit.
+			buyGb: Math.ceil((used - quota.free) / GB),
 			of: quota.extra ? 'your ' + size(limit) : 'the free ' + size(quota.free),
 		};
 	})() : null;

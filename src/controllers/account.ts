@@ -12,6 +12,7 @@ import { checkTransaction, formatAccountNumber, getBalance } from "../lib/paymen
 import { Transaction } from "../interfaces/payments.js";
 import { AccountAddress, AccountSummary } from "../interfaces/account.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
+import { getQuota, payStorageFromBalance } from "../lib/quota.js";
 
 /**
  * The signed-in account: /account (addresses, Lightning, storage, balance and
@@ -56,19 +57,19 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 
 	const files = Number(await dbSelect("SELECT COUNT(*) AS count FROM mediafiles WHERE pubkey = ? AND active = '1'", "count", [pubkey])) || 0;
 	const bytes = Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE pubkey = ? AND active = '1'", "bytes", [pubkey])) || 0;
+	const quota = await getQuota(pubkey);
 
 	return {
 		pubkey,
 		npub: await hextoNpub(pubkey),
 		addresses,
 		lightning: { enabled: isModuleEnabled("lightning", host), redirect: await getLightningAddress(pubkey) },
-		// No storage quota exists yet. When paid storage lands this carries a
-		// StorageQuota and the page shows the meter and the notices from it.
-		storage: { bytes, files, quota: null },
+		// The page shows the meter and the notices from the quota, null when quotas are off.
+		storage: { bytes, files, quota: quota ? { free: quota.free, extra: quota.extra, paidUntil: quota.paidUntil, pricePerGbMonth: quota.pricePerGbMonth, due: quota.due } : null },
 		balance: addresses.reduce((sum, address) => sum + address.balance, 0),
 		payments,
-		// Deposits and paying storage from the balance have no endpoint yet; the page hides both.
-		capabilities: { deposit: false, payWithBalance: false },
+		// Deposits have no endpoint yet; the page hides them.
+		capabilities: { deposit: false, payWithBalance: payments && !!quota },
 	};
 };
 
@@ -222,4 +223,18 @@ const updateAccountFiles = async (req: Request, res: Response): Promise<Response
 	return res.status(failed.length && !done.length ? 404 : 200).send({ status: failed.length ? (done.length ? "partial" : "error") : "success", done, failed });
 };
 
-export { accountSummary, loadAccountPage, getAccount, getAccountFiles, updateAccountFiles };
+/**
+ * POST /api/v2/account/storage/pay { amount }
+ * Pays the extra storage the key needs from its balance. `amount` is the due the
+ * page showed, so a stale page can't pay a different sum.
+ */
+const payAccountStorage = async (req: Request, res: Response): Promise<Response> => {
+	const pubkey = await accountKey(req, res, "accountStorage");
+	if (!pubkey) return res;
+
+	const result = await payStorageFromBalance(pubkey, req.hostname, Number(req.body?.amount));
+	logger.info(`payAccountStorage - ${result.code} ${result.message} | ${pubkey}`, "|", getClientInfo(req).ip);
+	return res.status(result.code).send({ status: result.status, message: result.message });
+};
+
+export { accountSummary, loadAccountPage, getAccount, getAccountFiles, updateAccountFiles, payAccountStorage };

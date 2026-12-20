@@ -76,6 +76,46 @@
 	overridable: true
 }) %>
 
+<h2 class="nc-set-group">Storage quota</h2>
+<%- include('../field', {
+	type: "checkbox",
+	name: "media.quota.enabled",
+	label: "Limit storage per key",
+	description: "Counts what each key stores over every domain. A key over its limit can't upload more until it deletes files or pays for extra storage from its balance on /account; its files stay online.",
+	value: globalCfg.quota?.enabled,
+	globalValue: globalCfg.quota?.enabled,
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.quota.anonymousGB",
+	label: "Free storage without an address (GB)",
+	description: "For keys with no address registered on any domain. They can't pay for more; registering an address raises them to the limit below.",
+	value: globalCfg.quota?.anonymousGB,
+	globalValue: globalCfg.quota?.anonymousGB,
+	placeholder: "e.g. 1",
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.quota.registeredGB",
+	label: "Free storage with an address (GB)",
+	description: "For keys with at least one address on any domain, free or paid.",
+	value: globalCfg.quota?.registeredGB,
+	globalValue: globalCfg.quota?.registeredGB,
+	placeholder: "e.g. 5",
+	overridable: false
+}) %>
+<%- include('../field', {
+	type: "number",
+	name: "media.quota.pricePerGbMonth",
+	label: "Extra storage price (sats per GB per month)",
+	description: "What each whole GB past the free storage costs for 30 days. Paid from the balance, and only when the payments module is on.",
+	value: globalCfg.quota?.pricePerGbMonth,
+	globalValue: globalCfg.quota?.pricePerGbMonth,
+	placeholder: "e.g. 500",
+	overridable: false
+}) %>
 <h2 class="nc-set-group">Resizing</h2>
 <%- include('../field', {
 	type: "checkbox",

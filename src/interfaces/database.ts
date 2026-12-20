@@ -713,6 +713,27 @@ const jobStateTableFields: JobStateTableStructure = {
 	},
 };
 
+interface StorageQuotaTableStructure extends RowDataPacket {
+	id: string;
+	pubkey: string;
+	extrabytes: string;
+	paiduntil: string;
+	updated_at: string;
+}
+
+// Extra storage a key paid for on top of the free quota (media.quota), one row per key.
+// The extra counts while paiduntil is in the future; paying again replaces the row.
+const storageQuotaTableFields: StorageQuotaTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	pubkey: "varchar(64) NOT NULL UNIQUE",
+	extrabytes: "bigint(20) NOT NULL DEFAULT 0",
+	paiduntil: "datetime",
+	updated_at: "timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 //If you add a new field that is substituting an old one, add it here
 const newFieldcompatibility = [
 	{ newfield: 'newFieldname', oldField: 'oldFiedName' },
@@ -733,6 +754,7 @@ const newFieldcompatibility = [
 	{"ips": ipsTableFields},
 	{"pubkeys": pubkeysTableFields},
 	{"jobstate": jobStateTableFields},
+	{"storagequota": storageQuotaTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},
 	{"userprefs": userPreferencesTableFields},
