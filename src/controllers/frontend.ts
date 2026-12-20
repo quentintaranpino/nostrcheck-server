@@ -3,7 +3,7 @@ import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
-import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyValid, isUserPasswordValid, verifyOTC } from "../lib/authorization.js";
+import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, isUserPasswordValid, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
@@ -291,11 +291,14 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
         if (identifier.includes("@")) {
             const [username, domain] = identifier.split("@");
             const domains = await getDomains();
-            if (domain in domains) {
-                identifier = (await dbMultiSelect(["hex"], "registered", "username = ? and domain = ?", [username, domain], true))[0]?.hex;
-            }
+            // name@domain: the hex it resolves to is final, no second lookup by username.
+            identifier = domain in domains
+                ? (await dbMultiSelect(["hex"], "registered", "username = ? and domain = ?", [username, domain], true))[0]?.hex
+                : undefined;
+        } else {
+            // A bare name prefers the address on this domain (the same name can exist on each tenant).
+            identifier = (await dbMultiSelect(["hex"], "registered", "username = ? ORDER BY (domain = ?) DESC", [identifier, req.hostname], true))[0]?.hex;
         }
-        identifier = (await dbMultiSelect(["hex"], "registered", "username = ?", [identifier], true))[0]?.hex;
     }
 
     // No match → don't propagate undefined to hextoNpub / dbMultiSelect downstream.
@@ -325,6 +328,26 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     if (req.session.metadata.usernames.length == 0){
         return loadRegisterPage(req,res,version);
     }
+
+    // What search engines and link previews get: the person's own name, bio and
+    // picture from the newest kind 0 this relay holds, and /u/<name> as the address.
+    const card = (await profilesFor([identifier])).get(identifier) || { name: "", about: "", picture: "" };
+    const names = req.session.metadata.usernames as any[];
+    const main = names.find(u => u.domain == req.hostname) || names[0];
+    const address = `${main.username}@${main.domain}`;
+    const shown = card.name || main.username;
+    // A banned key keeps its page reachable for appeals, but out of search results.
+    if (await isPubkeyBanned(identifier)) res.locals.noindex = true;
+    res.locals.title = `${shown} (${address}) — ${res.locals.siteName}`;
+    res.locals.description = card.about
+        || `${shown} on ${res.locals.siteName}: Nostr address ${address}, ${req.session.metadata.hostedFiles} hosted files.`;
+    if (card.picture) { res.locals.socialImage = card.picture; res.locals.socialCard = "summary"; }
+    res.locals.ogType = "profile";
+    res.locals.canonicalPath = `/u/${encodeURIComponent(main.domain == req.hostname ? main.username : address)}`;
+    res.locals.jsonLdExtra = {
+        "@type": "ProfilePage",
+        "mainEntity": { "@type": "Person", "name": shown, "alternateName": address, ...(card.picture ? { "image": card.picture } : {}), ...(card.about ? { "description": card.about } : {}) },
+    };
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
@@ -1322,9 +1345,31 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
     res.send(css + tokens);
 };
 
+// Public profiles of the addresses on this domain, newest first, banned keys left
+// out. Built at most once an hour per host: it walks the ban cache per key.
+const SITEMAP_PROFILES_MAX = 20000;
+const sitemapProfiles = new Map<string, { at: number, pages: typeof sitemapPages }>();
+const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
+    const cached = sitemapProfiles.get(host);
+    if (cached && Date.now() - cached.at < 3600_000) return cached.pages;
+    const rows = await dbMultiSelect(["username", "hex"], "registered",
+        `domain = ? AND active = '1' AND username <> '' ORDER BY id DESC LIMIT ${SITEMAP_PROFILES_MAX}`, [host], false);
+    const pages: typeof sitemapPages = [];
+    for (const row of rows as any[]) {
+        if (await isPubkeyBanned(row.hex)) continue;
+        pages.push({ path: `/u/${encodeURIComponent(row.username)}`, lastmod: "", changefreq: "weekly", priority: 0.3 });
+    }
+    sitemapProfiles.set(host, { at: Date.now(), pages });
+    return pages;
+};
+
 const loadSitemap = async (req: Request, res: Response): Promise<void> => {
-    const baseUrl = `${req.protocol}://${req.hostname}`;
-    const sitemap = generateSitemap(sitemapPages, baseUrl);
+    const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
+    const baseUrl = `${proto}://${req.hostname}`;
+    let profiles: typeof sitemapPages = [];
+    try { profiles = await profilePagesFor(req.hostname); }
+    catch (error) { logger.warn(`loadSitemap - Profiles left out: ${error}`); }
+    const sitemap = generateSitemap([...sitemapPages, ...profiles], baseUrl);
     res.setHeader("Content-Type", "application/xml");
     res.send(sitemap);
 };

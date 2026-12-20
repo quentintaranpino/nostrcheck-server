@@ -16,7 +16,7 @@
 	font-size: clamp(2.4rem, 4.6vw, 3.6rem);
 	line-height: 1.02;
 }
-.nc-up-accent { color: var(--line-media); }
+.nc-up-accent { color: var(--accent); }
 .nc-up-lede { margin: 0 0 var(--space-5); color: var(--ink-muted); font-size: var(--text-lg); line-height: var(--leading-normal); max-width: 46ch; }
 .nc-up-lede strong { color: var(--ink); font-weight: 600; }
 .nc-up-facts { margin: 0; }

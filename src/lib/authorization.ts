@@ -363,6 +363,7 @@ const generateAuthToken = (identifier: string, allowed: boolean): string => {
 export { 	isPubkeyValid, 
 			isPubkeyRegistered, 
 			isPubkeyAllowed,
+			isPubkeyBanned,
 			isUserPasswordValid, 
 			isAuthkeyValid, 
 			generatePassword,

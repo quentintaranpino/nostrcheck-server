@@ -9,7 +9,13 @@
 	const pageDescription = locals.description || "Self-hosted nostrcheck-server";
 	const proto = (request.headers['x-forwarded-proto'] || request.protocol || 'https');
 	const urlBase = `${proto}://${serverHost}`;
-	const jsonLd = JSON.stringify({
+	// Canonical without the query string, so ?ref=, filters and cursors don't
+	// count as separate pages. A page can give its own (profiles: /u/<name>);
+	// a paginated list keeps ?page=N, each page is its own canonical.
+	const listPage = Math.floor(Number(request.query && request.query.page)) || 1;
+	const canonical = urlBase + (locals.canonicalPath || (request.path + (listPage > 1 ? `?page=${listPage}` : "")));
+	const socialImage = locals.socialImage || `${urlBase}/static/resources/logo-server.webp`;
+	const site = {
 		"@context": "https://schema.org",
 		"@type": "WebSite",
 		"name": brandName,
@@ -19,7 +25,11 @@
 			"target": `${urlBase}/directory?q={search_term_string}`,
 			"query-input": "required name=search_term_string"
 		}
-	}).replace(/</g, "\\u003c");
+	};
+	// A page can add its own node (profile: ProfilePage + Person) next to the site.
+	const jsonLd = JSON.stringify(locals.jsonLdExtra
+		? { "@context": "https://schema.org", "@graph": [ { ...site, "@context": undefined }, { ...locals.jsonLdExtra, "url": canonical } ] }
+		: site).replace(/</g, "\\u003c");
 -%>
 <head>
 	<meta charset="utf-8">
@@ -47,20 +57,20 @@
 	<title><%= pageTitle %></title>
 	<meta name="description" content="<%= pageDescription %>">
 	<% if (locals.noindex) { %><meta name="robots" content="noindex,nofollow"><% } %>
-	<link rel="canonical" href="<%= urlBase + request.originalUrl %>">
+	<link rel="canonical" href="<%= canonical %>">
 
 	<meta property="og:locale" content="en_US">
-	<meta property="og:type" content="website">
+	<meta property="og:type" content="<%= locals.ogType || 'website' %>">
 	<meta property="og:site_name" content="<%= brandName %>">
 	<meta property="og:title" content="<%= pageTitle %>">
 	<meta property="og:description" content="<%= pageDescription %>">
-	<meta property="og:image" content="<%= urlBase %>/static/resources/logo-server.webp">
-	<meta property="og:url" content="<%= urlBase + request.originalUrl %>">
+	<meta property="og:image" content="<%= socialImage %>">
+	<meta property="og:url" content="<%= canonical %>">
 
-	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:card" content="<%= locals.socialCard || 'summary_large_image' %>">
 	<meta name="twitter:title" content="<%= pageTitle %>">
 	<meta name="twitter:description" content="<%= pageDescription %>">
-	<meta name="twitter:image" content="<%= urlBase %>/static/resources/logo-server.webp">
+	<meta name="twitter:image" content="<%= socialImage %>">
 	<meta name="twitter:image:alt" content="<%= pageTitle %>">
 
 	<script type="application/ld+json"><%- jsonLd %></script>
