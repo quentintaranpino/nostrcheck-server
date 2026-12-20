@@ -29,8 +29,19 @@ import { faviconPaths } from "../interfaces/media.js";
 import { NIP11Data } from "../controllers/nostr.js";
 import { isModuleEnabled } from "../lib/config/core.js";
 import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
+import { getNavAvatar } from "../lib/frontend/avatar.js";
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
+
+	// Signed-in pages show the key's avatar in the top bar and the tab bar (layout/nav, layout/tabbar).
+	app.use(async (req, res, next) => {
+		try {
+			if (req.method == "GET" && req.session?.identifier && (req.headers.accept || "").includes("text/html")) {
+				res.locals.navAvatar = await getNavAvatar(String(req.session.identifier), req.get("host") || req.hostname);
+			}
+		} catch { /* the plain icon stays */ }
+		next();
+	});
 
 	// Legacy frontend routes
 	app.get("/api", (_req, res) => {

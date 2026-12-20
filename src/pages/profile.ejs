@@ -24,7 +24,7 @@
 			data-npub="<%= meta.npub %>"
 			data-username="<%= first.username %>"
 			data-usernames="<%= JSON.stringify(usernames.map(u => u.username + '@' + u.domain)) %>"
-			data-server-relay="<%= hasModule('relay') ? 'wss://' + locals.serverHost + '/relay' : '' %>">
+			data-server-relay="<%= hasModule('relay') ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '' %>">
 
 			<header class="nc-pf-head" style="--pf-hue: <%= hue %>">
 				<div class="nc-pf-banner" data-pf-banner aria-hidden="true"></div>

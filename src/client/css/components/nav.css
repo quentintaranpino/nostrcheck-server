@@ -221,3 +221,25 @@ html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; trans
 	.nc-nav { height: 60px; }
 	.nc-nav-logo { height: 34px; max-width: 160px; }
 }
+
+/* Signed-in avatar (layout/avatar.ejs): picture or initial, in the top bar and the tab bar. */
+.nc-avatar {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--surface-raised);
+	box-shadow: 0 0 0 1px var(--border-subtle);
+}
+.nc-avatar[data-size="tab"] { width: 24px; height: 24px; }
+.nc-avatar-initial {
+	background: var(--accent);
+	color: var(--bg);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	line-height: 1;
+}
+.nc-avatar[data-size="tab"].nc-avatar-initial { font-size: 0.75rem; }
+[aria-current="page"] .nc-avatar { box-shadow: 0 0 0 2px var(--accent); }

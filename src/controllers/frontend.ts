@@ -343,6 +343,8 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
         || `${shown} on ${res.locals.siteName}: Nostr address ${address}, ${req.session.metadata.hostedFiles} hosted files.`;
     if (card.picture) { res.locals.socialImage = card.picture; res.locals.socialCard = "summary"; }
     res.locals.ogType = "profile";
+    // In development the browser reaches the server as it typed it (localhost:3000), not as server.host.
+    if (getConfig(null, ["environment"]) == "development") res.locals.serverRelay = `ws://${req.get("host")}/relay`;
     res.locals.canonicalPath = `/u/${encodeURIComponent(main.domain == req.hostname ? main.username : address)}`;
     res.locals.jsonLdExtra = {
         "@type": "ProfilePage",

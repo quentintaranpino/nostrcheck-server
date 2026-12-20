@@ -31,7 +31,7 @@
 <nav class="nc-tabbar" aria-label="App">
 	<% for (const tab of tabs) { -%>
 	<a href="<%= tab.href %>" class="nc-tab"<% if (tab.primary) { %> data-primary<% } %><% if (tab.search) { %> data-search-tab<% } %><% if (tabActive == tab.key) { %> aria-current="page"<% } %>>
-		<span class="nc-tab-icon"><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg></span>
+		<span class="nc-tab-icon"><% if (tab.key == "account" && locals.navAvatar) { %><%- include('./avatar', { size: 'tab' }); %><% } else { %><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg><% } %></span>
 		<span class="nc-tab-label"><%= tab.label %></span>
 	</a>
 	<% } -%>

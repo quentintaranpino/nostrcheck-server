@@ -52,8 +52,8 @@
 			<% if (hasModule("register")) { %><a href="/register" class="nc-nav-cta">Register</a><% } %>
 			<% } else { -%>
 			<details class="nc-nav-acct" data-menu>
-				<summary aria-label="Account">
-					<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#user"/></svg>
+				<summary aria-label="Account<%= locals.navAvatar && locals.navAvatar.name ? ', ' + locals.navAvatar.name : '' %>">
+					<%- include('./avatar', { size: 'nav' }); %>
 				</summary>
 				<div class="nc-nav-menu">
 					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>

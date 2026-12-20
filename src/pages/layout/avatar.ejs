@@ -1,0 +1,12 @@
+<%#
+	Signed-in avatar for the top bar and the tab bar. Uses locals.navAvatar
+	(lib/frontend/avatar.ts): own-hosted picture, else the initial, else the icon.
+-%>
+<% const av = locals.navAvatar; -%>
+<% if (av && av.picture) { -%>
+<img class="nc-avatar" data-size="<%= locals.size %>" src="<%= av.picture %>" alt="" width="28" height="28" decoding="async" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'nc-avatar nc-avatar-initial',textContent:'<%= (av.initial || '').replace(/[^\p{L}\p{N}]/gu, '') %>'}))">
+<% } else if (av && av.initial) { -%>
+<span class="nc-avatar nc-avatar-initial" data-size="<%= locals.size %>" aria-hidden="true"><%= av.initial %></span>
+<% } else { -%>
+<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#user"/></svg>
+<% } -%>
