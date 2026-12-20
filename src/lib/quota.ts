@@ -48,7 +48,7 @@ const quotaSettings = (): QuotaSettings => ({
  * left of a running period is discounted, so paying early loses nothing.
  */
 const computeQuota = (used: number, registered: boolean, settings: QuotaSettings, paid: PaidExtra | null, now: Date): QuotaState => {
-	const free = (registered ? settings.registeredGB : settings.anonymousGB) * GB;
+	const free = Math.round((registered ? settings.registeredGB : settings.anonymousGB) * GB);
 	const running = !!paid && !!paid.paiduntil && paid.paiduntil.getTime() > now.getTime();
 	const extra = running ? Math.max(0, paid!.extrabytes) : 0;
 	const limit = free + extra;
