@@ -319,7 +319,7 @@ const defaultConfig = {
 		"limitation": {
 			"max_message_length": 256000,
 			"max_subscriptions": 10,
-			"max_filters": 5,
+			"max_filters": 20,
 			"max_limit": 1000,
 			"max_subid_length": 100,
 			"max_event_tags": 500,

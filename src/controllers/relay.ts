@@ -1217,9 +1217,10 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
     return;
   }
 
-  if (filters.length > getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_filters"])) {
+  const maxFilters = Number(getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_filters"]));
+  if (filters.length > maxFilters) {
     logger.debug(`handleReqOrCount - Too many filters: ${subId}`);
-    await socketSafeSend(socket, ["CLOSED", subId, "unsupported: too many filters"]);
+    await socketSafeSend(socket, ["CLOSED", subId, `unsupported: too many filters, max ${maxFilters}`]);
     return;
   }
 
