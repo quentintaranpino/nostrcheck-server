@@ -10,7 +10,7 @@ import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/da
 import { logger } from "../lib/logger.js";
 import { getNostrToken, isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
 import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
-import { requestQueue } from "../lib/media.js";
+import { getMediaQueue } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
 import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.js";
@@ -842,13 +842,14 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	if (processFile){
 
 		const t: MediaJob = {req, filedata};
-		logger.info(`uploadMedia - ${requestQueue.length() + 1} items in media processing queue`);
+		const mediaQueue = getMediaQueue(filedata);
+		logger.info(`uploadMedia - ${mediaQueue.length() + 1} items in media processing queue`);
 
 		// BUD-05 needs sync: await the worker before building the descriptor.
 		// NIP-96 keeps its async processing_url contract.
 		if (mode === "blossom") {
 			try {
-				await requestQueue.push(t);
+				await mediaQueue.push(t);
 			} catch (err) {
 				// Nothing was stored: drop what this request left behind, the row included
 				// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
@@ -863,7 +864,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			filedata.description = "File enqueued for processing";
 			filedata.processing_url = filedata.no_transform == true ? "" : `${getMediaUrl("NIP96", req.hostname)}/${filedata.fileid}`;
 			res.status(202);
-			requestQueue.push(t).catch((err) => {
+			mediaQueue.push(t).catch((err) => {
 				logger.error(`uploadMedia - Error pushing file to queue`, err);
 			});
 		}

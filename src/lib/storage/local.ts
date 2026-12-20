@@ -27,9 +27,16 @@ const getLocalFolder = (path: string) : string => {
 }
 
 const copyLocalFile = async (originPath: string, destPath: string) : Promise<boolean> => {
+    // Written aside and renamed when complete: a crash or a full disk halfway never
+    // leaves a cut file under the final name, where later uploads take it as stored.
+    const partial = `${destPath}.${crypto.randomBytes(6).toString("hex")}.part`;
     try {
-        fs.copyFileSync(originPath, destPath);
+        await fs.promises.copyFile(originPath, partial);
+        const handle = await fs.promises.open(partial, "r+");
+        try { await handle.sync(); } finally { await handle.close(); }
+        await fs.promises.rename(partial, destPath);
     } catch (err){
+        await fs.promises.rm(partial, { force: true }).catch(() => undefined);
         logger.error(`copyLocalFile - Error copying file to pubkey folder: ${originPath} -> ${destPath} with error: ${err}`);
         return false;
     }

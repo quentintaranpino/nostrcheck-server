@@ -11,6 +11,7 @@ import { getConfig } from "../config/core.js";
 import { isEventValid } from "../nostr/core.js";
 import { getHostInfo } from "../utils.js";
 import { initRedis } from "../redis/client.js";
+import { dbMultiSelect } from "../database/core.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -134,6 +135,15 @@ const getReplayBlob = (xTags: string[], bodyHash: string, sourceUrl: string): st
 	if (blobs.length == 1) return blobs[0];
 	const urlHash = /[a-f0-9]{64}/.exec(sourceUrl.toLowerCase())?.[0] || "";
 	return blobs.includes(urlHash) ? urlHash : "";
+};
+
+/**
+ * Whether this key already has the blob here. Deleted files don't count, so a used
+ * token can't bring one back.
+ */
+const isBlobStored = async (pubkey: string, hash: string): Promise<boolean> => {
+	const rows = await dbMultiSelect(["id"], "mediafiles", "original_hash = ? AND pubkey = ? AND active = '1'", [hash, pubkey], true);
+	return rows.length > 0;
 };
 
 /**
@@ -280,8 +290,8 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	// Cross-check against (a) the uploaded file buffer when present, (b) the `X-SHA-256` header
 	// when present (BUD-11 HEAD /upload pre-flight). Multiple `x` tags are allowed per spec.
 	let replayBlob = "";
+	let bodyHash = "";
 	if (X_TAG_REQUIRED_ENDPOINTS.has(endpoint)) {
-		let bodyHash = "";
 		const xTags = authevent.tags.filter(tag => tag[0] === "x").map(tag => tag[1]);
 		if (xTags.length == 0) {
 			logger.warn(`isBUD11AuthValid - Missing x tag on ${endpoint} auth | ${getClientInfo(req).ip}`);
@@ -335,6 +345,12 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		if (!isFirstUse) {
 			// setNX is also false when Redis fails: then there is no key, and the token wasn't used.
 			const used = await redisCore.get(replayKey) !== null;
+			// A client that lost the answer sends the same upload again: the body is here, it
+			// hashes to the token and the key still has the file, so the answer is that file.
+			if (used && bodyHash != "" && await isBlobStored(authevent.pubkey, bodyHash)) {
+				logger.debug(`isBUD11AuthValid - Same upload sent again: ${authevent.id} | ${getClientInfo(req).ip}`);
+				return {status: "success", message: "Auth header is valid", authkey: "", pubkey: authevent.pubkey, kind: +authevent.kind};
+			}
 			logger.warn(`isBUD11AuthValid - ${used ? "Auth event already used (replay)" : "Replay check failed"}: ${authevent.id} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: used ? "Auth event already used, sign a new one" : "The authorization could not be checked, try again", authkey: "", pubkey: "", kind: 0};
 		}

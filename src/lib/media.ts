@@ -20,7 +20,7 @@ import { getConfig } from "./config/core.js";
 
 const prepareFile = async (t: MediaJob): Promise<void> =>{
 
-	logger.info(`prepareFile - Processing file, queue size = ${requestQueue.length() +1}`);
+	logger.info(`prepareFile - Processing file, queue size = ${getMediaQueue(t.filedata).length() +1}`);
 
 	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an error.
 	if (!Array.isArray(t.req.files) || t.req.files.length == 0) {
@@ -38,8 +38,16 @@ const prepareFile = async (t: MediaJob): Promise<void> =>{
 	}
 
 }
-// Create the fastq queue for media tasks
-const requestQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 1);
+// One lane per kind of work, so an image doesn't wait for somebody else's video.
+// Untouched files only get stored; a video takes the machine for itself.
+const storeQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 4);
+const imageQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 2);
+const videoQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 1);
+
+const getMediaQueue = (filedata: FileData): queueAsPromised<MediaJob> => {
+	if (filedata.no_transform == true) return storeQueue;
+	return filedata.originalmime.startsWith("image") ? imageQueue : videoQueue;
+};
 
 const processFile = async ( inputFile: Express.Multer.File,	options: FileData, retry:number = 0): Promise<boolean> =>{
 
@@ -206,7 +214,12 @@ const initVideoConversionEngine = (file: FileData) => {
         ffmpegEngine.outputOptions(file.outputoptions)
     }
 
+	// ffmpeg copies the metadata by default, and phones write the GPS position there.
+	ffmpegEngine.outputOptions(["-map_metadata", "-1"]);
+
 	if (file.filename.split(".").pop() == "mp4") {
+		// The index goes first, so playback starts before the whole file is down.
+		ffmpegEngine.outputOptions(["-movflags", "+faststart"]);
 		ffmpegEngine.videoCodec("libx264");
 		ffmpegEngine.fps(30);
 	}
@@ -745,7 +758,7 @@ const getFileUrl = (filename: string, pubkey : string = "", domain: string): str
 };
 
 export {processFile, 
-		requestQueue, 
+		getMediaQueue, 
 		getUploadType, 
 		getFileMimeType, 
 		GetFileTags,
