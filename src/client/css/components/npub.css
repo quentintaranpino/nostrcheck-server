@@ -1,0 +1,28 @@
+/* The npub badge (components/npub.ejs): both ends of the key around a colon,
+   with a copy icon that turns into a check. */
+.nc-npub {
+	display: inline-flex;
+	align-items: center;
+	max-width: 100%;
+	padding: 3px var(--space-2);
+	border: 0;
+	border-radius: var(--radius-lg);
+	background: var(--surface);
+	color: var(--ink);
+	font-family: var(--font-mono);
+	font-size: var(--text-xs);
+	line-height: 1.5;
+	cursor: copy;
+	transition: background 120ms ease-out;
+}
+/* Widths in whole characters: no letter is cut in half. */
+.nc-npub-start, .nc-npub-end { flex: none; width: 24ch; overflow: hidden; white-space: nowrap; }
+/* Cut from the left, so the last characters are the ones that stay. */
+.nc-npub-end { direction: rtl; }
+.nc-npub-sep { flex: none; color: var(--ink-muted); }
+.nc-npub .nc-icon { flex: none; width: 14px; height: 14px; margin-left: var(--space-2); color: var(--ink-muted); }
+.nc-npub:hover { background: color-mix(in oklch, var(--surface) 88%, var(--ink)); }
+.nc-npub[data-copied] .nc-icon { color: var(--accent); }
+.nc-npub:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 760px) { .nc-npub-start, .nc-npub-end { width: 11ch; } }
+@media (prefers-reduced-motion: reduce) { .nc-npub { transition: none; } }

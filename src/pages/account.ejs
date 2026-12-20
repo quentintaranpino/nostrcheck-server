@@ -16,7 +16,6 @@
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const icons = asset('icons.svg');
 	const npub = String(acct.npub || '');
-	const shortNpub = npub ? npub.slice(0, 20) + '…' + npub.slice(-8) : '';
 	const first = addresses[0];
 	const sats = (n) => Number(n || 0).toLocaleString('en') + ' sats';
 	const bytes = (n) => {
@@ -68,7 +67,7 @@
 			data-pubkey="<%= acct.pubkey %>"
 			data-npub="<%= npub %>"
 			data-addresses="<%= JSON.stringify(addresses.map(a => a.username + '@' + a.domain)) %>"
-			data-server-relay="<%= hasModule('relay') ? 'wss://' + locals.serverHost + '/relay' : '' %>">
+			data-server-relay="<%= hasModule('relay') ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '' %>">
 
 			<header class="nc-acct-id">
 				<span class="nc-person-avatar nc-acct-avatar" data-acct-avatar aria-hidden="true">
@@ -76,13 +75,11 @@
 				</span>
 				<div class="nc-acct-names">
 					<h1 data-acct-name><%= first ? first.username : 'Your account' %></h1>
-					<p class="nc-acct-key">
-						<button type="button" class="nc-acct-npub" data-copy="<%= npub %>" data-copy-keep aria-label="Copy your npub" title="Copy your npub">
-							<span class="nc-mono"><%= shortNpub %></span>
-							<svg class="nc-icon" aria-hidden="true"><use data-copy-icon href="<%= asset('icons.svg') %>#copy"/></svg>
-						</button>
+					<div class="nc-acct-key">
+						<%- include('./components/npub', { npub }) %>
 						<% if (first) { %><a href="/u/<%= encodeURIComponent(first.username) %>">View public profile</a><% } %>
-					</p>
+					</div>
+					<p class="nc-acct-stats"><span><strong data-acct-followers>…</strong> followers</span><span><strong data-acct-following>…</strong> following</span></p>
 				</div>
 			</header>
 

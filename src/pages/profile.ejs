@@ -12,6 +12,7 @@
 	const usernames = Array.isArray(meta.usernames) ? meta.usernames : [];
 	const first = usernames[0] || { username: '', domain: '' };
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const icons = asset('icons.svg');
 	const shortNpub = meta.npub ? meta.npub.slice(0, 14) + '…' + meta.npub.slice(-6) : '';
 	const hue = parseInt(String(meta.pubkey || '0').slice(0, 6), 16) % 360;
 	const props = JSON.stringify({ source: 'vanity', pubkey: meta.pubkey }).replace(/</g, '\\u003c');
@@ -34,22 +35,23 @@
 					</span>
 					<div class="nc-pf-names">
 						<h1 data-pf-name><%= first.username || shortNpub %></h1>
-						<% if (usernames.length) { -%>
-						<p class="nc-pf-nip05" data-pf-nip05><%= usernames.map(u => u.username + '@' + u.domain).join(' · ') %></p>
-						<% } -%>
+						<%- include('./components/npub', { npub: meta.npub }) %>
 					</div>
 					<div class="nc-pf-actions">
-						<% if (meta.npub) { %><button type="button" class="nc-button nc-pf-npub" data-copy="<%= meta.npub %>" title="Copy npub"><%= shortNpub %></button><% } %>
-						<button type="button" class="nc-button nc-pf-qr" data-pf-qr aria-label="Show npub as QR code">QR</button>
 						<% if (owner) { %><a class="nc-button" href="/account">Manage account</a><% } %>
 					</div>
 				</div>
 
 				<p class="nc-pf-about" data-pf-about hidden></p>
-				<ul class="nc-pf-links" data-pf-links hidden></ul>
+				<ul class="nc-pf-links" data-pf-links>
+					<% for (const u of usernames) { -%>
+					<li class="nc-pf-link" data-kind="nip05" title="Nostr address, registered here"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#check-circle"/></svg><span><span class="nc-sr">Nostr address: </span><%= u.username %>@<%= u.domain %></span></li>
+					<% } -%>
+				</ul>
 
 				<dl class="nc-pf-stats">
 					<div><dt>Files</dt><dd><%= Number(meta.hostedFiles || 0).toLocaleString('en') %></dd></div>
+					<div><dt>Followers</dt><dd data-pf-followers>…</dd></div>
 					<div><dt>Following</dt><dd data-pf-following>…</dd></div>
 					<div><dt>Relays</dt><dd data-pf-relays>…</dd></div>
 				</dl>
@@ -77,12 +79,6 @@
 				<ul class="nc-rl-list" data-rl-list></ul>
 				<p class="nc-pf-state" data-rl-state aria-live="polite"></p>
 			</section>
-
-			<dialog class="nc-dialog nc-pf-qr-dialog" data-pf-qr-dialog aria-label="npub QR code">
-				<div class="nc-pf-qr-box" data-pf-qr-box></div>
-				<p class="nc-mono nc-pf-qr-text"><%= meta.npub %></p>
-				<form method="dialog"><button class="nc-button">Close</button></form>
-			</dialog>
 		</main>
 		<%- include('./layout/foot', { width: 'wide' }); %>
 	</body>

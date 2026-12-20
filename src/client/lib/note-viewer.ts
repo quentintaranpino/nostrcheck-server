@@ -7,8 +7,9 @@
  *   facts - published, kind, hashtags, reply, event id;
  *   act   - open in a Nostr client, copy note id, copy author.
  */
-import { decode, neventEncode, noteEncode, npubEncode } from 'nostr-tools/nip19';
+import { neventEncode, noteEncode } from 'nostr-tools/nip19';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
+import { fillMentions, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
 
 interface NoteItem {
@@ -23,79 +24,11 @@ interface NoteItem {
 }
 
 const KINDS: { [kind: number]: string } = { 1: 'Note', 6: 'Repost', 7: 'Reaction', 20: 'Picture', 1111: 'Comment', 30023: 'Article' };
-const IMAGE = /\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?$/i;
-const VIDEO = /\.(?:mp4|webm|mov)(?:\?\S*)?$/i;
-const TOKEN = /(https?:\/\/[^\s<>"]+|nostr:(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+|#[\p{L}\p{N}_]+)/gu;
-
-const safe = <T>(fn: () => T, fallback: T): T => { try { return fn(); } catch { return fallback; } };
-const npubOf = (hex: string): string => safe(() => npubEncode(hex), '');
-const shortNpub = (hex: string): string => { const n = npubOf(hex); return n ? `${n.slice(0, 12)}…${n.slice(-6)}` : hex.slice(0, 12); };
 
 // Tags arrive as JSON from the server: [name, value, extra] rows.
 const tagsOf = (item: NoteItem): string[][] => {
 	const raw = typeof item.tags == 'string' ? safe(() => JSON.parse(item.tags as string), []) : item.tags;
 	return Array.isArray(raw) ? raw.filter(Array.isArray).map(t => t.map(v => String(v ?? ''))) : [];
-};
-
-// The text as nodes: pictures and videos become media, links stay links,
-// mentions point at the profile, hashtags are marked. Text is never HTML.
-const renderBody = (content: string): DocumentFragment => {
-	const out = document.createDocumentFragment();
-	const media: HTMLElement[] = [];
-	let last = 0;
-	for (const match of content.matchAll(TOKEN)) {
-		const token = match[0];
-		const at = match.index || 0;
-		if (at > last) out.append(content.slice(last, at));
-		last = at + token.length;
-		if (token.startsWith('http')) {
-			const url = token.replace(/[),.;:!?]+$/, '');
-			last -= token.length - url.length;
-			if (IMAGE.test(url)) {
-				const link = el('a', 'nc-nv-pic');
-				link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-				const img = el('img');
-				img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-				link.append(img);
-				media.push(link);
-				continue;
-			}
-			if (VIDEO.test(url)) {
-				const video = el('video', 'nc-nv-video');
-				video.src = url; video.controls = true; video.preload = 'metadata';
-				media.push(video);
-				continue;
-			}
-			const link = el('a', '', url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) + (url.length > 68 ? '…' : ''));
-			link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer nofollow';
-			out.append(link);
-			continue;
-		}
-		if (token.startsWith('nostr:')) {
-			const bech = token.slice(6);
-			const decoded = safe(() => decode(bech), null);
-			const link = el('a', 'nc-nv-mention');
-			if (decoded && (decoded.type == 'npub' || decoded.type == 'nprofile')) {
-				const hex = decoded.type == 'npub' ? decoded.data : decoded.data.pubkey;
-				link.href = `/u/${hex}`;
-				link.textContent = '@' + shortNpub(hex);
-			} else {
-				link.href = `https://njump.me/${bech}`;
-				link.target = '_blank'; link.rel = 'noopener noreferrer';
-				link.textContent = bech.slice(0, 14) + '…';
-			}
-			out.append(link);
-			continue;
-		}
-		out.append(el('span', 'nc-nv-tag', token));
-	}
-	if (last < content.length) out.append(content.slice(last));
-	if (media.length) {
-		const strip = el('div', 'nc-nv-media');
-		strip.append(...media);
-		out.append(strip);
-	}
-	return out;
 };
 
 // ── The dialog, built once ─────────────────────────────────────
@@ -162,6 +95,7 @@ const show = (index: number): void => {
 	}
 
 	body.replaceChildren(renderBody(String(item.content || '').trim()));
+	fillMentions(body);
 	body.scrollTop = 0;
 
 	const tags = tagsOf(item);

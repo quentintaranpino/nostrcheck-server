@@ -11,11 +11,13 @@
  * The owner manages all of it on /account; here they only get a link there.
  */
 import type { NoteItem } from '../lib/note-viewer.js';
-import { el } from '../lib/dom.js';
-import { DEFAULT_RELAYS, clean, newest, now, query, safeUrl, type Kind0, type NostrEvent } from '../lib/nostr.js';
+import { el, icon } from '../lib/dom.js';
+import { fillMentions, renderBody } from '../lib/note-body.js';
+import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, now, query, safeUrl, type Kind0, type NostrEvent } from '../lib/nostr.js';
 import { fetchRelayList, mountRelayList } from '../lib/relay-list.js';
 
 const PAGE = 20;
+const MAX_MEDIA = 4;
 
 const initProfile = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-profile]');
@@ -68,21 +70,27 @@ const initProfile = (): void => {
 		if (about) { about.textContent = aboutText; about.hidden = !aboutText; }
 		const links = $('[data-pf-links]');
 		if (links) {
-			links.replaceChildren();
-			const nip05 = clean(profile.nip05, 120);
-			if (nip05 && !usernames.includes(nip05)) links.append(Object.assign(el('li'), { textContent: nip05 }));
+			// The addresses registered here come from the server and stay.
+			links.querySelectorAll('[data-filled]').forEach(node => node.remove());
+			const add = (kind: string, symbol: string, label: string, text: string, href = ''): void => {
+				const li = el('li', 'nc-pf-link');
+				li.dataset.kind = kind; li.dataset.filled = ''; li.title = label;
+				const value = href ? el('a') : el('span');
+				value.append(el('span', 'nc-sr', `${label}: `), text);
+				if (value instanceof HTMLAnchorElement) {
+					value.href = href;
+					if (/^https?:/.test(href)) { value.target = '_blank'; value.rel = 'noopener noreferrer nofollow me'; }
+				}
+				li.append(icon(symbol), value);
+				links.append(li);
+			};
+			const nip05 = clean(profile.nip05, 120).replace(/^_@/, '');
+			// Claimed in the profile, not checked by this server: no check mark.
+			if (nip05 && !usernames.includes(nip05)) add('claimed', 'user', 'Nostr address', nip05);
 			const website = safeUrl(profile.website) || (typeof profile.website == 'string' && /^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(profile.website.trim()) ? 'https://' + profile.website.trim() : '');
-			if (website) {
-				const li = el('li'); const a = el('a', '', website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
-				a.href = website; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow me';
-				li.append(a); links.append(li);
-			}
+			if (website) add('web', 'link', 'Website', website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''), website);
 			const lud16 = clean(profile.lud16, 120);
-			if (lud16 && /^[^\s@]+@[^\s@]+$/.test(lud16)) {
-				const li = el('li', 'nc-pf-ln'); const a = el('a', '', lud16);
-				a.href = `lightning:${lud16}`;
-				li.append(a); links.append(li);
-			}
+			if (/^[^\s@]+@[^\s@]+$/.test(lud16)) add('pay', 'bolt', 'Lightning address', lud16, `lightning:${lud16}`);
 			links.hidden = links.children.length == 0;
 		}
 	};
@@ -106,31 +114,23 @@ const initProfile = (): void => {
 	};
 
 	const loadFollowing = async (): Promise<void> => {
-		const event = await newest(readRelays(), 3, pubkey);
+		const count = await countFollowing(readRelays(), pubkey);
 		const target = $('[data-pf-following]');
-		if (target) target.textContent = event ? String(event.tags.filter(t => t[0] == 'p').length) : '0';
+		if (target) target.textContent = (count || 0).toLocaleString();
 	};
+
+	// No relay answered: the figure goes away rather than say zero.
+	const loadFollowers = (): Promise<void> => countFollowers(pubkey, count => {
+		const target = $('[data-pf-followers]');
+		if (!target) return;
+		if (count == null) target.parentElement?.remove();
+		else target.textContent = count.toLocaleString();
+	});
 
 	// The author's relay list, once: the relay count in the header and the notes' sources.
 	const relayCount = $('[data-pf-relays]');
 	const relayList = fetchRelayList(pubkey, readRelays());
 	relayList.then(({ relays }) => { if (relayCount) relayCount.textContent = String(relays.length); });
-
-	// ── QR of the npub ─────────────────────────────────────────────────
-	const qrButton = $<HTMLButtonElement>('[data-pf-qr]');
-	const qrDialog = $<HTMLDialogElement>('[data-pf-qr-dialog]');
-	qrButton?.addEventListener('click', async () => {
-		const box = $('[data-pf-qr-box]');
-		if (!qrDialog || !box) return;
-		if (!box.firstChild) {
-			try {
-				const mod = await import('qrcode');
-				const QR = (mod as unknown as { default?: typeof mod }).default || mod;
-				box.innerHTML = await QR.toString(npub, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-			} catch { box.textContent = 'QR code unavailable'; }
-		}
-		qrDialog.showModal();
-	});
 
 	// ── Tabs, addressable by hash (#nostrNotes, #hostedFiles, #userRelays) ──
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-pf-tab]')];
@@ -161,7 +161,6 @@ const initProfile = (): void => {
 	}
 
 	// ── Notes ──────────────────────────────────────────────────────────
-	const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
 	const startNotes = (): void => {
 		const list = $('[data-pf-notes]');
 		const state = $('[data-pf-notes-state]');
@@ -174,21 +173,27 @@ const initProfile = (): void => {
 
 		const item = (event: NostrEvent): HTMLLIElement => {
 			const text = String(event.content || '');
-			const pic = (text.match(IMG) || [])[0] || '';
-			const body = text.replace(IMG, ' ').replace(/https?:\/\/([^/\s]+)\S*/g, (_m, host: string) => host.replace(/^www\./, '') + '/…')
-				.replace(/nostr:(npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]+/g, m => m.slice(6, 18) + '…').replace(/\s+/g, ' ').trim();
-			const li = el('li', 'nc-pf-note' + (pic ? ' has-pic' : ''));
+			const li = el('li', 'nc-pf-note');
 			li.tabIndex = 0;
 			li.dataset.noteItem = '';
 			const data: NoteItem = { event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: text, kind: event.kind, tags: event.tags, authorName: clean(profile.display_name, 64) || clean(profile.name, 64) || username, authorPicture: safeUrl(profile.picture) };
 			li.dataset.event = JSON.stringify(data);
-			if (pic) {
-				const img = el('img', 'nc-pf-note-thumb');
-				img.src = pic; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-				img.addEventListener('error', () => img.remove());
-				li.append(img);
+			const body = el('div', 'nc-pf-note-text');
+			body.append(renderBody(text.trim().replace(/\n{3,}/g, '\n\n')));
+			const media = body.querySelector('.nc-nv-media');
+			if (media) {
+				// Here a picture opens the note, like the rest of it, and only the first ones show.
+				const all = [...media.children];
+				for (const extra of all.slice(MAX_MEDIA)) extra.remove();
+				for (const link of media.querySelectorAll('a')) { const box = el('div', link.className); box.append(...link.childNodes); link.replaceWith(box); }
+				for (const img of media.querySelectorAll('img')) img.addEventListener('error', () => img.parentElement?.remove());
+				for (const video of media.querySelectorAll('video')) video.addEventListener('click', event => event.stopPropagation());
+				if (all.length > MAX_MEDIA) media.append(el('span', 'nc-pf-note-more', `+${all.length - MAX_MEDIA}`));
+				media.remove();
 			}
-			li.append(el('p', 'nc-pf-note-text' + (body ? '' : ' is-empty'), body || 'Picture'));
+			if (body.textContent?.trim()) li.append(body);
+			if (media) li.append(media);
+			fillMentions(li);
 			const meta = el('p', 'nc-pf-note-meta');
 			const time = el('time', '', new Date(event.created_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
 			time.dateTime = new Date(event.created_at * 1000).toISOString();
@@ -238,6 +243,7 @@ const initProfile = (): void => {
 
 	loadProfile();
 	loadFollowing();
+	loadFollowers();
 	const fromHash = window.location.hash.slice(1);
 	select(tabs.some(t => t.dataset.pfTab == fromHash) ? fromHash : 'nostrNotes');
 	window.addEventListener('hashchange', () => { const id = window.location.hash.slice(1); if (tabs.some(t => t.dataset.pfTab == id)) select(id); });

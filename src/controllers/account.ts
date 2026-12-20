@@ -96,6 +96,7 @@ const loadAccountPage = async (req: Request, res: Response, view: "account" | "f
 	res.locals.activeModules = getModules(req.hostname, true);
 	res.locals.version = getConfig(req.hostname, ["version"]);
 	res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+	if (getConfig(null, ["environment"]) == "development") res.locals.serverRelay = `ws://${req.get("host")}/relay`;
 	res.locals.siteName = siteName;
 	res.locals.title = `${view == "files" ? "Your files" : "Your account"} — ${siteName}`;
 	res.locals.description = "Your addresses, files and balance on this server.";

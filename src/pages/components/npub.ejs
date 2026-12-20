@@ -1,0 +1,11 @@
+<%
+	// The npub as a small badge that copies it. Both ends show, as many
+	// characters as fit (components/npub.css); the whole key stays in data-copy.
+	const key = String(locals.npub || '');
+	if (key) {
+-%>
+<button type="button" class="nc-npub" data-copy="<%= key %>" data-copy-keep aria-label="Copy npub" title="<%= key %>">
+	<span class="nc-npub-start"><%= key.slice(0, 32) %></span><span class="nc-npub-sep">:</span><span class="nc-npub-end"><bdi><%= key.slice(-31) %></bdi></span>
+	<svg class="nc-icon" aria-hidden="true"><use data-copy-icon href="<%= asset('icons.svg') %>#copy"/></svg>
+</button>
+<% } -%>

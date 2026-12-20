@@ -12,7 +12,11 @@ interface Kind0 { name?: string; display_name?: string; picture?: string; banner
 interface Signer { getPublicKey: () => Promise<string>; signEvent: (event: object) => Promise<object> }
 
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://nos.lol', 'wss://purplepag.es'];
+// The ones with the widest view among those that answer NIP-45 COUNT.
+const COUNT_RELAYS = ['wss://relay.ditto.pub', 'wss://relay.primal.net', 'wss://nos.lol'];
 const TIMEOUT_MS = 5000;
+// Counting a popular key takes a relay longer than reading a few events.
+const COUNT_TIMEOUT_MS = 12000;
 
 const now = (): number => Math.floor(Date.now() / 1000);
 const safeUrl = (value: unknown): string => typeof value == 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(value.trim()) ? value.trim() : '';
@@ -49,6 +53,43 @@ const query = async (relays: string[], filter: Filter): Promise<NostrEvent[]> =>
 
 const newest = async (relays: string[], kind: number, author: string): Promise<NostrEvent | null> =>
 	(await query(relays, { kinds: [kind], authors: [author], limit: 1 }))[0] || null;
+
+// NIP-45 COUNT, one relay. Null when it doesn't answer or doesn't support it.
+const countRelay = (url: string, filter: object): Promise<number | null> => new Promise(resolve => {
+	let socket: WebSocket;
+	try { socket = new WebSocket(url); } catch { resolve(null); return; }
+	const sub = 'nc' + Math.random().toString(36).slice(2, 8);
+	const finish = (count: number | null): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve(count); };
+	const timer = window.setTimeout(() => finish(null), COUNT_TIMEOUT_MS);
+	socket.addEventListener('open', () => socket.send(JSON.stringify(['COUNT', sub, filter])));
+	socket.addEventListener('error', () => finish(null));
+	socket.addEventListener('message', message => {
+		let data: unknown;
+		try { data = JSON.parse(String(message.data)); } catch { return; }
+		if (!Array.isArray(data) || data[1] != sub) return;
+		if (data[0] == 'COUNT') finish(Number.isFinite(data[2]?.count) ? Number(data[2].count) : null);
+		else if (data[0] == 'CLOSED') finish(null);
+	});
+});
+
+// Contact lists naming this key. Each relay only counts what it stores, so the
+// largest answer is the closest one. onCount gets each better figure as it
+// arrives, or null at the end when no relay answered.
+const countFollowers = async (pubkey: string, onCount: (count: number | null) => void): Promise<void> => {
+	let best: number | null = null;
+	await Promise.all(COUNT_RELAYS.map(async url => {
+		const count = await countRelay(url, { kinds: [3], '#p': [pubkey] });
+		if (count == null || (best != null && count <= best)) return;
+		best = count;
+		onCount(best);
+	}));
+	if (best == null) onCount(null);
+};
+
+const countFollowing = async (relays: string[], pubkey: string): Promise<number | null> => {
+	const event = await newest(relays, 3, pubkey);
+	return event ? new Set(event.tags.filter(t => t[0] == 'p').map(t => t[1])).size : null;
+};
 
 const publishTo = (url: string, event: NostrEvent): Promise<boolean> => new Promise(resolve => {
 	let socket: WebSocket;
@@ -111,4 +152,4 @@ const signEvent = async (template: { kind: number, tags: string[][], content: st
 };
 
 export type { NostrEvent, Filter, Kind0 };
-export { DEFAULT_RELAYS, now, safeUrl, clean, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };
+export { DEFAULT_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };

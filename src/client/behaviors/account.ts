@@ -10,7 +10,7 @@
  *     browser extension or an nsec typed in the page.
  */
 import { el } from '../lib/dom.js';
-import { DEFAULT_RELAYS, clean, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
+import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
 
 // ── Plan band: add funds and pay storage from the balance ─────────────
 // POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
@@ -268,6 +268,15 @@ const initAccount = (): void => {
 			try { localStorage.setItem('profileData', JSON.stringify({ ...profile, pubkey })); } catch { /* blocked */ }
 		} catch { /* not JSON */ }
 	});
+
+	const showCount = (selector: string, count: number | null): void => {
+		const target = $(selector);
+		if (!target) return;
+		if (count == null) target.parentElement?.remove();
+		else target.textContent = count.toLocaleString();
+	};
+	countFollowers(pubkey, count => showCount('[data-acct-followers]', count));
+	countFollowing(readRelays(), pubkey).then(count => showCount('[data-acct-following]', count));
 
 	// ── Lightning forwarding (server side, no signing) ─────────────────
 	const lnForm = $<HTMLFormElement>('[data-acct-ln-form]');
