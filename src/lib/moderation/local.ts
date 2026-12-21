@@ -1,11 +1,12 @@
 import { PythonShell } from 'python-shell';
 import axios from 'axios';
 import FormData from 'form-data';
+import crypto from 'crypto';
 import fs from 'fs';
+import path from 'path';
 import { logger } from '../logger.js';
 import { emptyModerationCategory, moderationCategories, ModerationCategory } from '../../interfaces/moderation.js';
 import { extractVideoFrames } from '../media.js';
-import { deleteLocalFile } from '../storage/local.js';
 import { getModerationQueueLength } from './core.js';
 import { getConfig } from '../config/core.js';
 
@@ -269,16 +270,16 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
 
     // Video files need to be split into frames and each frame needs to be moderated
     if (fileExtension == 'mp4' || fileExtension == 'webm' || fileExtension == 'mov') {
-        const frames = await extractVideoFrames(filePath, getConfig(tenant, ["storage", "local", "tempPath"]));
-        if (frames.length == 0) return emptyModerationCategory;
+        const framesPath = path.join(getConfig(tenant, ["storage", "local", "tempPath"]), `frames-${crypto.randomUUID()}`);
+        const frames = await extractVideoFrames(filePath, framesPath);
         let unsafeFrames = 0;
         for (const f of frames) {
             const reqResult = await sendRequest(modelName, "classify", f, strictness);
             const frameResult = parseResult(reqResult);
             if (frameResult.code != '0') unsafeFrames++;
-            const deleteFrame = await deleteLocalFile(f);
-            if (!deleteFrame) logger.error(`localEngineClassify - Failed to delete video frame: ${f}`);
         }
+        await fs.promises.rm(framesPath, { recursive: true, force: true }).catch(error => logger.error(`localEngineClassify - Failed to delete video frames: ${framesPath} ${error}`));
+        if (frames.length == 0) return emptyModerationCategory;
 
         if (unsafeFrames > 0) {
             return { code: '2', description: 'UNSAFE' };

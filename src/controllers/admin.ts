@@ -220,8 +220,9 @@ const StopServer = async (req: Request, res: Response): Promise<Response> => {
         status: "success",
         message: "Stopping server...",
         };
-    res.status(200).json(result);
-    process.exit(0);
+    // The server saves the relay events before leaving.
+    res.once("finish", () => process.emit("SIGTERM", "SIGTERM"));
+    return res.status(200).json(result);
 };
 
 /**

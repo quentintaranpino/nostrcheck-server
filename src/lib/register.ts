@@ -98,7 +98,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     
     if (regeneratePassword) {
         // Generate definitive password for the user and send it to the user via nostr DM.
-        const newPassword = await generatePassword(domain, pubkey, true, sendDM, false, false);
+        const newPassword = await generatePassword(domain, pubkey, true, sendDM, false, false, createUsername);
         if (!newPassword) {return 0}
     }
 

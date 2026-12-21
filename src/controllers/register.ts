@@ -71,6 +71,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		logger.info(`registerUsername - 400 Bad request - Domain not provided`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "Domain not provided"});
 	}
+	if (!Object.prototype.hasOwnProperty.call(await getDomains(), domain)) {
+		logger.warn(`registerUsername - 406 Not Acceptable - Invalid domain`, "|", reqInfo.ip);
+		return res.status(406).send({status: "error", message: "Invalid domain"});
+	}
 
 	let validUsername = validator.default.isLength(username, { min: getConfig(domain, ["register","minUsernameLength"]), max: getConfig(domain, ["register","maxUsernameLength"]) });
 	validUsername == true? validUsername = validator.default.matches(username, /^[a-zA-Z0-9-_]+$/) : validUsername = false;

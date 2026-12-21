@@ -198,7 +198,7 @@ const prepareAppFolders = async () => {
 
         if (path === "storage.local.tempPath") {
             const files = await fsPromises.readdir(config.get(path));
-            await Promise.all(files.map(file => fsPromises.unlink(`${config.get(path)}${file}`).catch(err => console.error(`Failed to delete file: ${file}`, err))));
+            await Promise.all(files.map(file => fsPromises.rm(`${config.get(path)}${file}`, { recursive: true, force: true }).catch(err => console.error(`Failed to delete file: ${file}`, err))));
         }
     }
 }
