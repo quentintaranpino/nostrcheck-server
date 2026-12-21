@@ -5,7 +5,7 @@ import fs from "fs";
 import { MediaJob, LegacyMediaReturnMessage, FileData, UploadTypes } from "../interfaces/media.js";
 import { logger } from "./logger.js";
 import { connect, dbMultiSelect, dbUpdate } from "./database/core.js";
-import {fileTypeFromBuffer} from 'file-type';
+import {FileTypeParser, FileTypeResult} from 'file-type/core';
 import { Request } from "express";
 import { generatefileHashfromfile } from "./hash.js";
 import crypto from "crypto";
@@ -269,9 +269,40 @@ const isAsciiSTL = (buf: Buffer): boolean => {
   return head.startsWith('solid') && head.includes('facet normal');
 }
 
+// file-type loops forever on some malformed files, moving back or never ahead: stop reading there.
+const MAX_TYPE_SKIPS = 100000;
+class SafeFileTypeParser extends FileTypeParser {
+	override async fromTokenizer(tokenizer: any): Promise<FileTypeResult | undefined> {
+		if (!tokenizer.skipsChecked) {
+			tokenizer.skipsChecked = true;
+			const ignore = tokenizer.ignore.bind(tokenizer);
+			let skips = 0;
+			tokenizer.ignore = async (length: number): Promise<number> => {
+				if (!(length >= 0) || ++skips > MAX_TYPE_SKIPS) throw new Error("malformed file");
+				return ignore(length);
+			};
+		}
+		return super.fromTokenizer(tokenizer);
+	}
+}
+
+/**
+ * file-type detection that always ends.
+ * @param buffer - The file.
+ * @returns The type, undefined when it's not known or the file is malformed.
+ */
+const detectFileType = async (buffer: Buffer): Promise<FileTypeResult | undefined> => {
+	try {
+		return await new SafeFileTypeParser().fromBuffer(buffer);
+	} catch (error) {
+		logger.warn(`detectFileType - Type not detected: ${error}`);
+		return undefined;
+	}
+};
+
 const getFileMimeType = async (file : Express.Multer.File): Promise<string> => {
 
-	const fileType: {mime: string, ext: string} = await fileTypeFromBuffer(file.buffer) || {mime: "", ext: ""};
+	const fileType: {mime: string, ext: string} = await detectFileType(file.buffer) || {mime: "", ext: ""};
 	// Remember whether file-type actually identified the bytes, so the STL
 	// fallback below doesn't override a real detection (a JPEG saying it's an STL).
 	const sniffed = fileType.mime;
@@ -669,7 +700,8 @@ const getVideoDuration = async (videoPath: string): Promise<number> => {
 
 
 /**
- * Extract frames from a video file
+ * Extract frames from a video file into a directory of their own: the temp path also holds
+ * the files of the uploads in progress. The caller deletes the directory.
  * @param videoPath The path to the video file
  * @param outputDir The path to the output directory
  * @param frameRate The frame rate
@@ -677,11 +709,8 @@ const getVideoDuration = async (videoPath: string): Promise<number> => {
  **/
 const extractVideoFrames = async (videoPath: string, outputDir: string): Promise<string[]> => {
 
-	if (!fs.existsSync(outputDir)) {
-		fs.mkdirSync(outputDir, { recursive: true });
-	}
-
 	const mediaDuration = await getVideoDuration(videoPath);
+	fs.mkdirSync(outputDir, { recursive: true });
 	let fps: number = 1;
 	if (mediaDuration < 1800) {
 		fps = Math.max(0.5, Math.min(500 / mediaDuration, 10));
