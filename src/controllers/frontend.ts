@@ -3,7 +3,7 @@ import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
-import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyValid, isUserPasswordValid, verifyOTC } from "../lib/authorization.js";
+import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
@@ -1020,9 +1020,9 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         if (!canLogin) loginMessage = "NIP98 event verification failed";
     }
     if (req.body.username != undefined && req.body.password != undefined){
-        canLogin = await isUserPasswordValid(req.body.username, req.body.password, false);
-        if (!canLogin) {loginMessage = "Invalid username or password"}
-        if (canLogin == true) {req.body.pubkey = await dbSelect("SELECT hex FROM registered WHERE username = ?", "hex", [req.body.username]) as string}
+        const loginPubkey = await getPasswordUser(req.body.username, req.body.password, false);
+        canLogin = loginPubkey != "";
+        if (canLogin) {req.body.pubkey = loginPubkey} else {loginMessage = "Invalid username or password"}
     }
     if (req.body.otc != undefined){
         const result = await verifyOTC(req.body.otc);
