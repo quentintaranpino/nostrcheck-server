@@ -109,6 +109,18 @@ const isPolicyRefusal = (message: string): boolean => /pubkey is not valid/i.tes
 // Longest a mirror request may spend downloading, across all its sources.
 const MIRROR_DEADLINE_MS = 120000;
 
+/**
+ * Whether moderation hid a file with these bytes, uploaded or served, whoever uploaded it.
+ * A failed upload is inactive too, but nobody hid it.
+ */
+const isBlobHidden = async (hash: string): Promise<boolean> => {
+	const rows = await dbMultiSelect(["id"], "mediafiles", "(original_hash = ? OR hash = ?) AND active = '0' AND status NOT IN ('error', 'failed')", [hash, hash], true);
+	return rows.length > 0;
+};
+
+// X-Reason of a file hidden by moderation, on upload and delete.
+const HIDDEN_REASON = "File blocked by moderation";
+
 // X-Reason of a banned blob on Blossom routes.
 const BLOCKED_REASON = "Blocked for legal reasons";
 
@@ -514,6 +526,14 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		return res.status(403).send(bannedResult);
 	}
 
+	// Hidden files stay hidden: a new row for the same bytes would serve them again.
+	if (await isBlobHidden(filedata.originalhash)) {
+		logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a hidden file: ${filedata.originalhash}`, "|", reqInfo.ip);
+		if(version != "v2"){return res.status(403).send({"result": false, "description" : HIDDEN_REASON});}
+		res.setHeader("X-Reason", HIDDEN_REASON);
+		return res.status(403).send({status: MediaStatus[1], message: HIDDEN_REASON});
+	}
+
 	// Default return status
 	res.status(200);
 
@@ -619,6 +639,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			}
 			filedata.transaction_id = dbFile.transactionid;
 			
+			// A failed upload left its row inactive: this one tries again.
+			if (isNewBlob && dbFile.active != "1") await dbUpdate("mediafiles", {"active": "1"}, ["id", "status"], [dbFile.id, "error"]);
+
 			processFile = isNewBlob;
 			insertfiledb = false;
 			makeBlurhash = false;
@@ -2245,7 +2268,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	// only for an all-digits id, for the same reason.
 	const idHash = req.params.id.split(".")[0].toLowerCase();
 	const byId = eventHeader.kind != BUDKinds.BUD11_auth && /^\d+$/.test(req.params.id);
-	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash", "mimetype"],
+	const selectedFile = await dbMultiSelect(	["id","filename", "hash", "original_hash", "mimetype", "active", "status"],
 												"mediafiles",
 												`pubkey = ? and (hash = ? OR original_hash = ? OR filename = ?${byId ? " OR id = ?" : ""}) ORDER BY (hash = ?) DESC, id DESC`,
 												byId ? [eventHeader.pubkey, idHash, idHash, req.params.id, req.params.id, idHash] : [eventHeader.pubkey, idHash, idHash, req.params.id, idHash],
@@ -2261,6 +2284,20 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 
 		res.setHeader("X-Reason", "Mediafile not found");
 		return res.status(404).send(result);
+	}
+
+	// The row is what keeps a banned or hidden file from coming back, so its uploader can't delete it.
+	const isHidden = selectedFile[0].active != "1" && !["error", "failed"].includes(String(selectedFile[0].status));
+	const isFileBanned = await isAnyEntityBanned([
+		{ id: selectedFile[0].id, table: "mediafiles" },
+		{ id: selectedFile[0].original_hash, table: "mediafiles" },
+		{ id: selectedFile[0].hash, table: "mediafiles" },
+	]);
+	if (isHidden || isFileBanned) {
+		logger.warn(`deleteMedia - 403 Forbidden - File is banned or hidden: ${selectedFile[0].id}`, eventHeader.pubkey, "|", reqInfo.ip);
+		if(version != "v2"){return res.status(403).send({"result": false, "description" : HIDDEN_REASON});}
+		res.setHeader("X-Reason", HIDDEN_REASON);
+		return res.status(403).send({status: MediaStatus[1], message: HIDDEN_REASON});
 	}
 
 	const fileid = selectedFile[0].id
@@ -2437,6 +2474,12 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	if (isHashBanned) {
 		logger.warn(`headUpload - 403 Forbidden - SHA-256 hash banned: ${hash}`, "|", reqInfo.ip);
 		res.header("X-Reason", "SHA-256 hash banned");
+		return res.status(403).send();
+	}
+
+	if (await isBlobHidden(hash)) {
+		logger.warn(`headUpload - 403 Forbidden - Same bytes as a hidden file: ${hash}`, "|", reqInfo.ip);
+		res.header("X-Reason", HIDDEN_REASON);
 		return res.status(403).send();
 	}
 
