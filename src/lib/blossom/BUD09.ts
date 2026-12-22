@@ -17,6 +17,45 @@ import { purgeServedFiles } from "../servecache.js";
 
 const redisCore = await initRedis(0, false);
 
+// Blobs one reporter (key or address) can hide per day. Past it the reports are
+// still stored and notified, and an admin decides.
+const MAX_REPORT_HIDES = 10;
+const REPORT_HIDES_SECONDS = 86400;
+
+// An IPv6 client has a whole /64 to pick addresses from: it counts as one.
+const reporterNetwork = (ip: string): string => {
+	if (!ip.includes(":")) return ip;
+	const [head, tail] = ip.split("::");
+	const groups = head == "" ? [] : head.split(":");
+	const last = tail ? tail.split(":") : [];
+	if (tail !== undefined) while (groups.length + last.length < 8) groups.push("0");
+	return groups.concat(last).slice(0, 4).join(":");
+};
+
+/**
+ * Why a csam report must not hide the blob by itself, or "" when it can.
+ * Without Redis there is no count, and the blob is hidden.
+ *
+ * @param affected - The mediafile rows of the blob.
+ * @param reporter - Pubkey of the reporter.
+ * @param ip - Address of the reporter.
+ */
+const getHideRefusal = async (affected: any[], reporter: string, ip: string): Promise<string> => {
+
+	const served = affected.filter(row => row.active == 1);
+	if (served.length == 0) return "";
+
+	// Hidden by a report before and served again: an admin already looked at it.
+	for (const row of served) {
+		if (row.checked != 1) continue;
+		const earlier = await dbMultiSelect(["id"], "auditlog", "origintable = 'mediafiles' AND originid = ? AND eventtype = 'deactivated' AND source = 'report'", [String(row.id)], true);
+		if (earlier.length > 0) return "already reviewed after an earlier report";
+	}
+
+	const byKey = await redisCore.incrementWithExpire(`reporthides:key:${reporter}`, REPORT_HIDES_SECONDS);
+	const byIp = ip != "" ? await redisCore.incrementWithExpire(`reporthides:ip:${reporterNetwork(ip)}`, REPORT_HIDES_SECONDS) : 0;
+	return (byKey ?? 0) > MAX_REPORT_HIDES || (byIp ?? 0) > MAX_REPORT_HIDES ? "too many reports from the same reporter today" : "";
+};
 
 /**
  * Parses a NIP-56 / BUD-09 blob report event (kind 1984) and checks if it is valid. Visit for more information:
@@ -73,7 +112,8 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
  * `eventtags` / `eventmetadata` tables (same store the relay uses for nostr
  * events) and, for any `csam`-typed `x` tag, immediately marks the matching
  * mediafile rows as `active = 0` so they stop being served until an admin
- * reviews them. `csam` and `illegal` tags also leave a record in the
+ * reviews them, up to a daily limit per reporter (admins have none).
+ * `csam` and `illegal` tags also leave a record in the
  * `notifications` table and reach the operator through it. Other report types
  * are stored without taking action.
  *
@@ -111,7 +151,8 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 
 	// A report from an admin pubkey takes the blob out of service until it is
 	// reviewed again: inactive and not checked, whatever the report type.
-	if (await isPubkeyAllowed(reportEvent.pubkey)) {
+	const isAdminReport = await isPubkeyAllowed(reportEvent.pubkey);
+	if (isAdminReport) {
 		for (const tag of xTags) await holdForReview(tag[1].toLowerCase(), reportEvent, req);
 	}
 
@@ -129,12 +170,22 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 		let affected: any[] = [];
 		try {
 			// A transformed file is served (and reported) under its final hash, stored under the upload one.
-			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active", "filename", "hash", "original_hash", "mimetype"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
+			affected = await dbMultiSelect(["id", "pubkey", "ip_address", "active", "checked", "filename", "hash", "original_hash", "mimetype"], "mediafiles", "(original_hash = ? OR hash = ?)", [blobHash, blobHash], false);
 		} catch (error) {
 			logger.error(`saveBlobReport - Cannot resolve mediafile rows for blob ${blobHash}: ${error}`);
 		}
 
-		if (tagType == "csam") {
+		let hideRefusal = "";
+		if (tagType == "csam" && !isAdminReport) {
+			try {
+				hideRefusal = await getHideRefusal(affected, reportEvent.pubkey, getClientInfo(req).ip);
+			} catch (error) {
+				logger.error(`saveBlobReport - Cannot check the hide limit for blob ${blobHash}: ${error}`);
+			}
+			if (hideRefusal != "") logger.warn(`saveBlobReport - CSAM report not hidden, ${hideRefusal} | blob: ${blobHash} | reporter: ${reportEvent.pubkey} | ${getClientInfo(req).ip}`);
+		}
+
+		if (tagType == "csam" && hideRefusal == "") {
 			try {
 				const updatedOriginal = await dbUpdate("mediafiles", {"active": 0}, ["original_hash"], [blobHash]);
 				const updatedServed = await dbUpdate("mediafiles", {"active": 0}, ["hash"], [blobHash]);
@@ -159,7 +210,7 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 
 		const eventtype = tagType == "csam" ? "csam_report" : "illegal_report";
 		const action = tagType == "csam"
-			? (affected.length > 0 ? `${affected.length} mediafile row(s) hidden (active = 0)` : "nothing to hide, no mediafile row matched the blob")
+			? hideRefusal != "" ? `none, ${hideRefusal}` : (affected.length > 0 ? `${affected.length} mediafile row(s) hidden (active = 0)` : "nothing to hide, no mediafile row matched the blob")
 			: "none, report stored for review";
 		const details = {
 			reporttype: tagType,

@@ -567,8 +567,7 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 			return false;
 		}
 		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
-		await dbUpdate('mediafiles',{'visibility':'1'},['id'], [filedata.fileid]);
-		await dbUpdate('mediafiles',{'active':'1'},['id'], [filedata.fileid]);
+		// active and visibility stay as they are: the file may have been hidden while it was processed.
 		// Mirror final values on filedata so awaiting callers (BUD-05 sync) read them.
 		const finalHash = filedata.no_transform == true ? filedata.originalhash : await generatefileHashfromfile(filedata.conversionOutputPath);
 		filedata.hash = finalHash;
