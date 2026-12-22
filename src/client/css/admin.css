@@ -114,7 +114,7 @@
 
 /* ── Settings page ─────────────────────────────────────────── */
 .nc-set { width: 100%; max-width: 60rem; }
-.nc-set-head { margin-bottom: var(--space-5); }
+.nc-set-head { margin-bottom: var(--space-3); }
 .nc-set-head h1 { margin: 0 0 var(--space-2); font-size: var(--text-2xl); }
 .nc-set-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-set-lede { margin: 0 0 var(--space-4); max-width: 68ch; color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
@@ -143,6 +143,8 @@
 .nc-set-note[data-tone="danger"]::before { content: "Careful."; color: var(--danger); }
 .nc-set-note[data-tone="warning"] { border-color: color-mix(in oklch, var(--warning) 50%, transparent); }
 .nc-set-note[data-tone="warning"]::before { content: "Note."; color: var(--warning); }
+.nc-adm-notice { max-width: none; margin: 0 0 var(--space-5); }
+.nc-adm-notice .nc-linkbutton { font-size: inherit; }
 .nc-set-head .nc-set-note { margin: var(--space-3) 0 0; }
 .nc-set-form > .nc-set-note { margin: 0 0 var(--space-4); }
 

@@ -1,0 +1,11 @@
+<% if (locals.firstUse) { -%>
+<%# Autologin notice of a fresh install, once per browser; the admin area keeps a line that opens it again.
+	The text is built by the server (isAutoLoginEnabled), never from user input. -%>
+<dialog class="nc-dialog" id="first-use" data-dialog-autoshow="first-use" aria-labelledby="first-use-title">
+	<div class="nc-dialog-head">
+		<h2 id="first-use-title">Welcome to your sovereignty</h2>
+		<form method="dialog"><button class="nc-btn">Close</button></form>
+	</div>
+	<div class="nc-dialog-body"><%- locals.firstUse %></div>
+</dialog>
+<% } -%>

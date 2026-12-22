@@ -91,3 +91,6 @@
 		</div>
 	</aside>
 	<main id="main" class="nc-adm-main">
+		<% if (locals.firstUse) { -%>
+		<p class="nc-set-note nc-adm-notice" data-tone="danger"><b>Auto-login is on:</b> everyone who opens this site is an administrator. <button type="button" class="nc-linkbutton" data-dialog-open="first-use">Read the first steps</button> or <a href="/settings/server">turn it off</a>.</p>
+		<% } -%>

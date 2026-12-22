@@ -8,13 +8,4 @@
 		</footer>
 	</main>
 </div>
-<% if (locals.firstUse) { -%>
-<%# Autologin notice of a fresh install. The text is built by the server (isAutoLoginEnabled), never from user input. -%>
-<dialog class="nc-dialog" data-dialog-autoshow aria-labelledby="first-use-title">
-	<div class="nc-dialog-head">
-		<h2 id="first-use-title">Welcome to your sovereignty</h2>
-		<form method="dialog"><button class="nc-btn">Close</button></form>
-	</div>
-	<div class="nc-dialog-body"><%- locals.firstUse %></div>
-</dialog>
-<% } -%>
+<%- include('./first-use') %>

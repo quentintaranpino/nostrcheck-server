@@ -29,7 +29,7 @@ const isAutoLoginEnabled = async (req : Request, res: Response): Promise<boolean
         res.locals.firstUse =  
         "<h5 class='mt-3 mb-2'>Read this carefully 💜</h5>" +
         "<p>The server is <b>ready to run</b> as it is, but you must be very clear about the following points.</p>" +
-        "<p>You are currently logged in automatically with the super administrator account: <b>'public'</b>." + 
+        "<p>You are currently logged in automatically with the super administrator account: <b>'public'</b>. " + 
         "This user is created by default and is essential for the server's operation. <b>Do not delete this user</b>.</p>";
 
         if(getConfig(null, ["environment"]) != "production"){
@@ -41,7 +41,7 @@ const isAutoLoginEnabled = async (req : Request, res: Response): Promise<boolean
             "behind a secure HTTPS proxy (like Nginx or Traefik). Running in development mode keeps the server " +
             "less secure and should only be used temporarily during initial setup or local testing.</p>" +
             "<p>If the environment is set to <b>production</b> but the site is not served over <b>HTTPS</b>, " +
-            "you will lose access</b> to manage the server. <b>Never run a public server in development mode.</b>" +
+            "you will lose access to manage the server. <b>Never run a public server in development mode.</b>" +
           "</div>";
         }
 
@@ -50,14 +50,14 @@ const isAutoLoginEnabled = async (req : Request, res: Response): Promise<boolean
         "<div class='alert alert-danger ps-2 pe-2 pt-1 pb-0' role='alert'>" +
           "<p><b>Autologin is currently enabled.</b> This means the server will automatically log in with the public user until you manually disable autologin in the settings.</p>" +
           "<p><b>We strongly recommend that you:</b><br>" +
-          "- Backup the public/private key available on the <a class='text-decoration-none' href='settings#settingsServer' target='blank'>settings page</a>.<br>" +
+          "- Backup the public/private key available on the <a class='text-decoration-none' href='/settings/server' target='_blank'>settings page</a>.<br>" +
           "- Note down the legacy password sent via nostr DM to this 'public' user.<br>" +
-          "- Create your own user on <a class='text-decoration-none' href='dashboard'>dashboard</a> and set it as <code>allowed</code> (admin rights).<br>" +
-          "- Disable autologin in the <a class='text-decoration-none' href='settings' target='blank'>settings page</a>.</p>" +
+          "- Create your own user on <a class='text-decoration-none' href='/dashboard/users'>dashboard</a> and set it as <code>allowed</code> (admin rights).<br>" +
+          "- Disable autologin in the <a class='text-decoration-none' href='/settings/server' target='_blank'>settings page</a>.</p>" +
         "</div>" +
       
         "<h5 class='mt-3 mb-2'>Server public user</h5>" +
-        "<p>The 'public' user was created using the key pair defined in the configuration file to allow easy access during the the initial setup steps. The server communicates externally using this same key pair.</p>" +
+        "<p>The 'public' user was created using the key pair defined in the configuration file to allow easy access during the initial setup steps. The server communicates externally using this same key pair.</p>" +
         "<p>This 'public' user is also the one that answers <code>NIP-05</code> requests of the form <code>_@server.com</code>. Clients usually treat the identifier <code>_@domain</code> as the root identifier.</p>" +
        
         "<div class='alert alert-warning ps-2 pe-2 pt-1 pb-0' role='alert'>" +
