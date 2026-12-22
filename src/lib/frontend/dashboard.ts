@@ -141,9 +141,21 @@ const dashboardBanCategories: { name: string; tone: string; description: string 
 
 const banTypeLabels: [string, string][] = [["mediafiles", "Media file"], ["registered", "User"], ["pubkeys", "Pubkey"], ["ips", "IP address"], ["events", "Event"]];
 
+// How a column reads when its name in the database doesn't say it. The rest only get a capital.
+const columnLabels: Record<string, string> = {
+	nsfw: "NSFW", allowed: "Admin", pendingotc: "Pending code", ip: "IP", npub: "npub", hex: "Hex key", satoshi: "Price", date: "Date",
+	transactionid: "Transaction", accountid: "Account", paymentrequest: "Invoice", paymenthash: "Payment hash",
+	createdate: "Created", createddate: "Created", expirydate: "Expires", paiddate: "Paid on", inviteedate: "Used on", inviteeid: "Used by", originid: "Origin",
+	mimetype: "Type", filesize: "Size", filename: "File", original_hash: "Original hash",
+	original_mime: "Uploaded type", original_extension: "Uploaded extension", converted_mime: "Stored type", converted_extension: "Stored extension",
+	lightningaddress: "Lightning address", firstseen: "First seen", lastseen: "Last seen", domainId: "Domain id", event_id: "Event id",
+	isreported: "Reported", new_value: "New value", filehash: "File hash",
+};
+const columnLabel = (name: string): string => columnLabels[name] || name[0].toUpperCase() + name.slice(1);
+
 // One column. Flags: e = editable, h = hidden by default, n = dropped on a narrow screen.
 const col = (field: string, kind: DashCellKind = "text", flags: string = "", label: string = ""): DashColumn => {
-	return { field, label: label || field, kind, editable: flags.includes("e"), hidden: flags.includes("h"), narrow: flags.includes("n") };
+	return { field, label: columnLabel(label || field), kind, editable: flags.includes("e"), hidden: flags.includes("h"), narrow: flags.includes("n") };
 };
 
 const unchecked = (on: boolean = false): DashFilter => ({ field: "checked", label: "Unchecked only", value: "!1", on });
@@ -155,7 +167,7 @@ const bannedOnly: DashFilter = { field: "banned", label: "Banned only", value: "
  * @param context - Active modules and whether the media inspector is on: both add columns and actions.
  * @returns The table, or null when there is no section with that name.
  */
-const dashboardTable = (slug: string, context: DashContext): DashTable | null => {
+const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	const payments = context.modules.includes("payments");
 	const base = { slug, filters: [] as DashFilter[], chart: null as DashChart | null, poll: 60000, description: "" };
@@ -208,7 +220,7 @@ const dashboardTable = (slug: string, context: DashContext): DashTable | null =>
 			col("username"), col("npub", "pubkey", "h"), col("pubkey", "pubkey", "h"), col("filename", "file"), col("mimetype"), col("original_hash", "mono", "h"), col("hash", "mono", "h"),
 			col("status", "text", "n"), col("dimensions", "text", "hn"), col("filesize", "bytes", "n"), col("date"), col("comments", "long", "eh"),
 		];
-		if (payments) columns.splice(4, 0, col("paid", "flag"), col("satoshi", "sats"), col("transactionid", "text", "h"));
+		if (payments) columns.splice(4, 0, col("paid", "flag", "n"), col("satoshi", "sats", "h"), col("transactionid", "text", "h"));
 		return {
 			...base, id: "filesData", module: "media", title: "Files", object: "file", columns,
 			actions: ["edit", "enable", "disable", "show", "hide", ...(context.inspector ? ["moderate"] : []), ...(payments ? ["pay"] : []), "ban", "remove"],
@@ -229,7 +241,7 @@ const dashboardTable = (slug: string, context: DashContext): DashTable | null =>
 	if (slug == "reports") {
 		return {
 			...base, id: "reportsData", module: "reports", title: "Reports", object: "report",
-			description: "Reports of hosted blobs sent by users (BUD-09). A report tagged CSAM hides the blob until it is reviewed.",
+			description: "Reports of hosted blobs sent by users (BUD-09). A report tagged CSAM hides the blob until it is reviewed, up to 10 blobs a day per reporter.",
 			columns: [
 				col("checked", "flag", "", "closed"), col("blob_hash", "blob", "", "blob"), col("blob_active", "blobactive", "n", "blob state"), col("report_type_extra", "text", "", "type"),
 				col("reporter", "pubkey"), col("content", "long", "n"), col("created_at", "time", "", "date"), col("blob_id", "text", "h"), col("event_id", "mono", "h"),
@@ -323,7 +335,7 @@ const dashboardTable = (slug: string, context: DashContext): DashTable | null =>
 		return {
 			...base, id: "loggerData", module: "logs", title: "Logs", object: "log",
 			description: "Recent messages the server keeps in memory.",
-			columns: [col("date", "logdate"), col("severity", "severity"), col("message", "long")],
+			columns: [col("severity", "severity"), col("message", "long"), col("date", "logdate")],
 			actions: [],
 			filters: [{ field: "severity", label: "levels", options: [["DEBUG", "Debug"], ["INFO", "Info"], ["WARN", "Warn"], ["ERROR", "Error"]] }],
 			poll: 15000,
@@ -331,6 +343,25 @@ const dashboardTable = (slug: string, context: DashContext): DashTable | null =>
 	}
 
 	return null;
+};
+
+// The column that says which row it is. It goes first, or a phone only shows the flags.
+const leadColumns: Record<string, string> = {
+	users: "username", invites: "code", domains: "domain", lightning: "lightningaddress", files: "filename",
+	filetypes: "original_mime", reports: "blob_hash", security: "ip",
+};
+
+/**
+ * The definition of a dashboard table for a host, its lead column first.
+ * @param slug - Section name as it comes in /dashboard/<slug>.
+ * @param context - Active modules and whether the media inspector is on.
+ * @returns The table, or null when there is no section with that name.
+ */
+const dashboardTable = (slug: string, context: DashContext): DashTable | null => {
+	const table = buildTable(slug, context);
+	if (!table) return null;
+	const isLead = (column: DashColumn): boolean => column.field == leadColumns[slug];
+	return { ...table, columns: [...table.columns.filter(isLead), ...table.columns.filter(column => !isLead(column))] };
 };
 
 /**
@@ -363,8 +394,8 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 				{ key: "uptime", card: "serverUptime", label: "Uptime", source: { from: "status", field: "uptime" } },
 				{ key: "ram", card: "serverRam", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
 				{ key: "cpu", card: "serverCPU", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
-				{ key: "warnings", card: "logHistory", label: "Warnings logged", section: "logs", source: count("logger", "", 2, "countWarning", "total") },
-				{ key: "errors", label: "Errors", section: "logs", source: insight("errors24h") },
+				{ key: "warnings", card: "logHistory", label: "Warnings and errors", section: "logs", source: count("logger", "", 2, "countWarning", "total") },
+				{ key: "errors", label: "Errors, 24 h", section: "logs", source: insight("errors24h") },
 				{ key: "restarts", label: "Restarts", source: insight("restarts7d") },
 			],
 		},

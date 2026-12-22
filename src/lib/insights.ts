@@ -100,7 +100,7 @@ const reviewInsights = async (): Promise<Insights> => {
 	out.reviewPending = { value: n, sub: `${plural(Number(pending[0]?.today) || 0, "came", "came")} in the last 24 h`, href: "/dashboard/moderation" };
 
 	const oldest = pending[0]?.oldest ? new Date(pending[0].oldest).getTime() : NaN;
-	out.reviewOldest = Number.isFinite(oldest) ? { value: Math.floor((Date.now() - oldest) / DAY_MS), sub: "days waiting, the oldest" } : { value: 0, sub: "nothing waiting" };
+	out.reviewOldest = Number.isFinite(oldest) ? { value: Math.floor((Date.now() - oldest) / DAY_MS), sub: "since it was uploaded" } : { value: 0, sub: "nothing waiting" };
 
 	// auditlog dates are UTC.
 	const reviewed = Number(await dbSelect(

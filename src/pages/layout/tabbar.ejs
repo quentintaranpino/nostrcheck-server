@@ -11,7 +11,7 @@
 	const tabAdmin = tabLoggedIn && request.session.allowed == true;
 	const tabActive = locals.active || "";
 	const tabs = (locals.set == "admin" ? [
-		{ label: "Overview", href: "/dashboard", icon: "gauge", key: "dashboard", on: true },
+		{ label: "Dashboard", href: "/dashboard", icon: "gauge", key: "dashboard", on: true },
 		{ label: "Moderation", href: "/dashboard/moderation", icon: "flag", key: "moderation", on: tabModule("media") },
 		{ label: "Settings", href: "/settings", icon: "sliders", key: "settings", on: true },
 		{ label: "Site", href: "/", icon: "home", key: "site", on: true },

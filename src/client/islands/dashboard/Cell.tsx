@@ -25,6 +25,8 @@ const tag = (word: string, tone: string = '', title: string = ''): ComponentChil
  */
 const Cell = ({ column, row, objects, onDeleteObject }: CellProps) => {
 	const raw = row[column.field];
+	// Stored as the rest of the tag, ["spam"]: only the word matters.
+	if (column.field == 'report_type_extra') return <span>{text(raw).replace(/[[\]"]/g, '').replace(/,/g, ', ')}</span>;
 	const value = text(raw);
 
 	switch (column.kind) {
@@ -48,7 +50,7 @@ const Cell = ({ column, row, objects, onDeleteObject }: CellProps) => {
 		case 'mono':
 			return <span class="nc-dt-key" title={value.length > 17 ? value : ''}>{shorten(value)}</span>;
 		case 'long':
-			return value == '' ? null : <span title={value.length > 60 ? value : ''}>{clip(value)}</span>;
+			return value == '' ? null : <span title={value.length > 60 ? value : ''}>{clip(value, 300)}</span>;
 		case 'time':
 			return <span class="nc-dt-date">{unixToLocal(raw)}</span>;
 		case 'utc':

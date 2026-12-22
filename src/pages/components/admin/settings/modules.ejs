@@ -4,6 +4,21 @@
 	const globalCfg = locals.globalConfig?.server?.availableModules || {};
 	// The modules a domain can turn on or off for itself.
 	const perDomain = ["frontend", "media", "lightning", "nostraddress", "plugins", "register", "relay", "verify", "payments"];
+	// What each one is for the person who runs the server. One not listed here keeps its name and its stored description.
+	const words = {
+		nostraddress: ["Nostr addresses", "Answers which public key is behind name@domain (NIP-05)."],
+		media: ["Media", "Uploads, downloads, galleries and moderation, over Blossom and NIP-96."],
+		lightning: ["Lightning redirects", "Lightning addresses of this server that forward to a user's own."],
+		verify: ["Verify", "Checks the signature and the timestamp of a note."],
+		register: ["Registration", "Lets people get a name on the domains of this server."],
+		domains: ["Domains", "The list of domains and the names registered on each."],
+		admin: ["Administration", "The dashboard and these settings. Off: neither can read or save anything."],
+		frontend: ["Website", "Every page of the site, this one included."],
+		payments: ["Payments", "Invoices, balances and prices, in satoshis."],
+		plugins: ["Plugins", "Extra checks the server runs on uploads and registrations."],
+		relay: ["Relay", "The Nostr relay of this server."],
+		security: ["Security", "Bans, the record of IP addresses and the request limits."],
+	};
 -%>
 <p class="nc-set-lede">What this server does. A module that is off answers none of its endpoints.</p>
 
@@ -14,8 +29,8 @@
 <%- include('../field', {
 	type: "checkbox",
 	name: `server.availableModules.${key}.enabled`,
-	label: key,
-	description: modules[key].description,
+	label: words[key]?.[0] || key,
+	description: words[key]?.[1] || modules[key].description,
 	value: localValue !== undefined ? localValue : globalValue,
 	globalValue: globalValue,
 	overridable: perDomain.includes(key)

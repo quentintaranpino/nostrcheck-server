@@ -85,6 +85,7 @@ const Queue = ({ categories }: QueueProps) => {
 	const [question, setQuestion] = useState<Question | null>(null);
 	const [asking, setAsking] = useState(false);
 	const [askError, setAskError] = useState('');
+	const [more, setMore] = useState(false);
 	const [view, setView] = useState<{ ids: number[]; index: number } | null>(null);
 	const [size, setSize] = useState(() => stored(STORE.size) || '300');
 	const [autoplay, setAutoplay] = useState(() => stored(STORE.autoplay) != '0');
@@ -449,13 +450,15 @@ const Queue = ({ categories }: QueueProps) => {
 	};
 
 	const picked = [...data.picked];
+	// Filters set inside the folded panel: its button says so.
+	const narrowed = (filters.pubkey != '' ? 1 : 0) + (months.from != '' || months.to != '' ? 1 : 0);
 	const anyBanned = picked.some(id => data.rows.get(id)?.banned == 1);
 	const viewed = view ? data.rows.get(view.ids[view.index]) : undefined;
 	const first = data.rows.size == 0 && data.loading;
 	const known = (facets.mimetypes || []).map(item => String(item.mimetype || ''));
 
 	return (
-		<div class="nc-mod">
+		<div class="nc-mod" data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-mod-filters">
 				<label>Status
 					<select class="nc-input nc-select" value={filters.status} onChange={e => { const status = e.currentTarget.value as ModStatus; setFilters(now => ({ ...now, status })); }}>
@@ -477,6 +480,12 @@ const Queue = ({ categories }: QueueProps) => {
 						{!LENSES.some(item => item[0] == filters.mimetype) && !known.includes(filters.mimetype) && <option value={filters.mimetype}>{filters.mimetype}</option>}
 					</select>
 				</label>
+				<button type="button" class="nc-button nc-button-small" aria-expanded={more} aria-controls="mod-panel" onClick={() => setMore(!more)}>{more ? 'Fewer options' : `More options${narrowed > 0 ? ` (${narrowed} on)` : ''}`}</button>
+				<button type="button" class="nc-button nc-button-small" title="Read the queue again" onClick={() => reset(true)}>Reload</button>
+				<p class="nc-mod-counter" aria-live="polite">{counterParts(filters.status, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
+			</div>
+
+			<div class="nc-mod-filters nc-mod-panel" id="mod-panel" hidden={!more}>
 				<label>Top uploaders
 					<select class="nc-input nc-select" value={(facets.pubkeys || []).some(item => item.pubkey == filters.pubkey) ? filters.pubkey : ''} onChange={e => { const pubkey = e.currentTarget.value; setPubkeyText(pubkey); setFilters(now => ({ ...now, pubkey })); }}>
 						<option value="">All uploaders</option>
@@ -489,7 +498,7 @@ const Queue = ({ categories }: QueueProps) => {
 				<label title="One month: fill the first box. Fill the second to make it a range, both ends included.">Month
 					<input class="nc-input" type="month" value={months.from} onChange={e => applyMonths(e.currentTarget.value, months.to)} />
 				</label>
-				<label>to
+				<label>To
 					<input class="nc-input" type="month" value={months.to} onChange={e => applyMonths(months.from, e.currentTarget.value)} />
 				</label>
 				<label>Tiles
@@ -497,12 +506,6 @@ const Queue = ({ categories }: QueueProps) => {
 						<option value="225">S</option><option value="300">M</option><option value="420">L</option>
 					</select>
 				</label>
-				<button type="button" class="nc-button nc-button-small" title="Read the queue again" onClick={() => reset(true)}>Reload</button>
-			</div>
-
-			<div class="nc-mod-tools">
-				<button type="button" class="nc-button nc-button-small" disabled={data.rows.size == 0} onClick={pickAll}>Select all loaded</button>
-				<button type="button" class="nc-button nc-button-small" disabled={data.spent.size == 0} title="Take the processed cards off the grid. Nothing moves until this is pressed." onClick={clearSpent}>Clear processed ({data.spent.size})</button>
 				<label class="nc-mod-opt" title="Plays the videos in view, muted and looping. Files over 120 MB stay still: open them in the viewer."><input type="checkbox" checked={autoplay} onChange={e => { const value = e.currentTarget.checked; setAutoplay(value); store(STORE.autoplay, value ? '1' : '0'); videos.setAutoplay(value); }} /> Autoplay videos</label>
 				<label class="nc-mod-opt">Speed
 					<select class="nc-input nc-select" value={speed} onChange={e => { const value = e.currentTarget.value; setSpeed(value); store(STORE.speed, value); videos.setSpeed(Number(value)); }}>
@@ -510,20 +513,30 @@ const Queue = ({ categories }: QueueProps) => {
 					</select>
 				</label>
 				<label class="nc-mod-opt" title="Blurs everything not reviewed yet; pointing at a card reveals it. For when the screen is shared."><input type="checkbox" checked={blur} onChange={e => { const value = e.currentTarget.checked; setBlur(value); store(STORE.blur, value ? '1' : '0'); }} /> Blur unreviewed</label>
-				<p class="nc-mod-counter" aria-live="polite">{counterParts(filters.status, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
 			</div>
 
 			<div class="nc-dt-actions nc-mod-bulk">
-				<span class="nc-dt-count">{picked.length == 0 ? 'Nothing selected' : `${picked.length.toLocaleString('en')} selected`}</span>
-				<button type="button" class="nc-button nc-button-small" disabled={picked.length == 0} onClick={() => act(picked, 'checked', 1)}>Mark checked</button>
-				<button type="button" class="nc-button nc-button-small" disabled={picked.length == 0} title="Checked and hidden from the public listings. Still reachable by direct URL." onClick={() => act(picked, 'nsfw', 1)}>Mark NSFW</button>
-				<button type="button" class="nc-button nc-button-small" disabled={picked.length == 0} onClick={() => askActive(picked, 1)}>Activate</button>
-				<button type="button" class="nc-button nc-button-small" disabled={picked.length == 0} onClick={() => askActive(picked, 0)}>Deactivate</button>
-				<button type="button" class="nc-button nc-button-small" data-tone="danger" disabled={picked.length == 0} onClick={() => askBan(picked)}>Ban</button>
-				{anyBanned && <button type="button" class="nc-button nc-button-small" onClick={() => askRecategorize(picked)}>Change category</button>}
-				<button type="button" class="nc-button nc-button-small" data-tone="danger" disabled={picked.length == 0} title="Delete the files and their records for good. Cannot be undone." onClick={() => askDelete(picked)}>Delete</button>
-				<button type="button" class="nc-button nc-button-small" disabled={picked.length == 0} title="Put pending or failed notifications of the selection back in the queue" onClick={() => retry(picked)}>Retry notification</button>
-				{picked.length > 0 && <button type="button" class="nc-linkbutton" onClick={pickNone}>Clear selection</button>}
+				{picked.length == 0 && (
+					<>
+						<button type="button" class="nc-button nc-button-small" disabled={data.rows.size == 0} onClick={pickAll}>Select all loaded</button>
+						{data.spent.size > 0 && <button type="button" class="nc-button nc-button-small" title="Take the processed cards off the grid. Nothing moves until this is pressed." onClick={clearSpent}>Clear processed ({data.spent.size})</button>}
+					</>
+				)}
+				{picked.length > 0 && (
+					<div class="nc-dt-picked" role="group" aria-label="Actions on the selected files">
+						<span class="nc-dt-count">{picked.length.toLocaleString('en')} selected</span>
+						<button type="button" class="nc-button nc-button-small" onClick={() => act(picked, 'checked', 1)}>Mark checked</button>
+						<button type="button" class="nc-button nc-button-small" title="Checked and hidden from the public listings. Still reachable by direct URL." onClick={() => act(picked, 'nsfw', 1)}>Mark NSFW</button>
+						<button type="button" class="nc-button nc-button-small" onClick={() => askActive(picked, 1)}>Activate</button>
+						<button type="button" class="nc-button nc-button-small" onClick={() => askActive(picked, 0)}>Deactivate</button>
+						<button type="button" class="nc-button nc-button-small" data-tone="danger" onClick={() => askBan(picked)}>Ban</button>
+						{anyBanned && <button type="button" class="nc-button nc-button-small" onClick={() => askRecategorize(picked)}>Change category</button>}
+						<button type="button" class="nc-button nc-button-small" data-tone="danger" title="Delete the files and their records for good. Cannot be undone." onClick={() => askDelete(picked)}>Delete</button>
+						<button type="button" class="nc-button nc-button-small" title="Put pending or failed notifications of the selection back in the queue" onClick={() => retry(picked)}>Retry notification</button>
+						<button type="button" class="nc-linkbutton" onClick={pickAll}>Select all loaded</button>
+						<button type="button" class="nc-linkbutton" onClick={pickNone}>Clear selection</button>
+					</div>
+				)}
 			</div>
 
 			<p class="nc-dash-hint nc-dt-notice" role="status" data-state={failure != '' ? 'bad' : notice && !view ? (notice.ok ? 'ok' : 'bad') : ''}>{failure != '' ? failure : notice && !view ? notice.message : ''}</p>

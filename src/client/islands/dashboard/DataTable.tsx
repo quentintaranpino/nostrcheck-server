@@ -272,7 +272,6 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	};
 
 	const usable = (action: ActionSpec): string => {
-		if (picked.length == 0) return 'Select a row first';
 		if (action.needs == 'one' && picked.length != 1) return 'Works on one row at a time';
 		return action.blocked ? action.blocked(picked) : '';
 	};
@@ -293,7 +292,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	);
 
 	return (
-		<div class="nc-dt" ref={root}>
+		<div class="nc-dt" ref={root} data-table={table.slug} data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-dt-tools">
 				<label class="nc-sr" for="dt-search">Search {table.title.toLowerCase()}</label>
 				<input class="nc-input nc-dt-search" id="dt-search" type="search" placeholder={`Search ${table.title.toLowerCase()}`} value={search} spellcheck={false} onInput={e => setSearch(e.currentTarget.value)} />
@@ -329,13 +328,19 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			</div>
 
 			{(actions.length > 0 || canEdit) && (
-				<div class="nc-dt-actions" role="group" aria-label="Actions on the selected rows">
-					<span class="nc-dt-count">{picked.length == 0 ? 'Nothing selected' : `${picked.length} selected`}</span>
-					{canEdit && <button type="button" class="nc-button nc-button-small" disabled={picked.length != 1 || busy} title={picked.length == 1 ? '' : 'Works on one row at a time'} onClick={() => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row: picked[0] }); }}>Edit</button>}
-					{actions.map(action => {
-						const why = usable(action);
-						return <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={why != '' || busy} title={why} onClick={() => start(action, picked)}>{action.label}</button>;
-					})}
+				<div class="nc-dt-actions">
+					{picked.length == 0 && <span class="nc-dt-count">{rows.length > 0 ? `Select ${plural(table.object)} to act on them` : ''}</span>}
+					{picked.length > 0 && (
+						<div class="nc-dt-picked" role="group" aria-label="Actions on the selected rows">
+							<span class="nc-dt-count">{picked.length} selected</span>
+							{canEdit && <button type="button" class="nc-button nc-button-small" disabled={picked.length != 1 || busy} title={picked.length == 1 ? '' : 'Works on one row at a time'} onClick={() => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row: picked[0] }); }}>Edit</button>}
+							{actions.map(action => {
+								const why = usable(action);
+								return <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={why != '' || busy} title={why} onClick={() => start(action, picked)}>{action.label}</button>;
+							})}
+							<button type="button" class="nc-linkbutton" onClick={() => setSelected([])}>Clear selection</button>
+						</div>
+					)}
 				</div>
 			)}
 
@@ -349,7 +354,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					<thead>
 						<tr>
 							{(actions.length > 0 || canEdit) && <th scope="col" class="nc-dt-pick"><input type="checkbox" checked={allPicked} disabled={rows.length == 0} aria-label="Select every row on this page" onChange={toggleAll} /></th>}
-							{head('id', 'id', true, false)}
+							{head('id', 'ID', true, false)}
 							{columns.map(column => head(column.field, column.label, sortable(column), column.narrow, column.kind))}
 							<th scope="col" class="nc-dt-more"><span class="nc-sr">Details</span></th>
 						</tr>

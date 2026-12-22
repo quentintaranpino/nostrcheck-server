@@ -6,12 +6,14 @@
 .nc-mod-filters label { display: grid; gap: 4px; font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-mod-filters .nc-input { width: auto; min-width: 8rem; max-width: 16rem; min-height: 36px; font-size: var(--text-sm); }
 .nc-mod-filters .nc-button { min-height: 36px; }
+/* What is set once in a while: folded until asked for. */
+.nc-mod-panel { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
+.nc-mod-panel[hidden] { display: none; }
+.nc-mod-filters + .nc-mod-bulk { margin-top: var(--space-3); }
 
-.nc-mod-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin: var(--space-4) 0 var(--space-2); }
-.nc-mod-opt { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
-.nc-mod-opt .nc-input { width: auto; min-height: 32px; font-size: var(--text-sm); }
-.nc-mod-counter { margin: 0 0 0 auto; min-height: 1.4em; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.nc-mod-bulk .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-mod-filters .nc-mod-opt { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; font-size: var(--text-sm); color: var(--ink); }
+.nc-mod-filters .nc-mod-opt .nc-input { min-width: 0; }
+.nc-mod-counter { margin: 0 0 0 auto; align-self: center; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
 .nc-mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--mod-tile, 300px), 100%), 1fr)); gap: 6px; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
 .nc-mod-tile { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
@@ -88,7 +90,11 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 	.nc-mod-viewer[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
 	.nc-mod-stage :is(img, video) { max-height: 55dvh; }
 	.nc-mod-side { max-height: 45dvh; border-left: 0; border-top: 1px solid var(--border-subtle); }
-	.nc-mod-counter { flex-basis: 100%; margin-left: 0; }
+	/* Two controls per line, so the first file is on the first screen. */
+	.nc-mod-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-3); }
+	.nc-mod-filters .nc-input, .nc-mod-filters .nc-button { width: 100%; max-width: none; min-width: 0; min-height: 44px; }
+	.nc-mod-filters .nc-mod-opt { min-height: 44px; }
+	.nc-mod-counter { grid-column: 1 / -1; margin-left: 0; }
 	.nc-mod-acts button { min-height: 36px; }
 	.nc-mod-datemark { display: none; }
 }

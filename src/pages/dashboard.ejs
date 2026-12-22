@@ -21,7 +21,7 @@
 			<header class="nc-set-head">
 				<h1><%= moderation ? "Moderation" : table ? table.title : "Overview" %></h1>
 				<% if (moderation) { -%>
-				<p class="nc-set-lede">The hosted files, to review by looking. NSFW marks a file as reviewed and keeps it out of the public listings; it stays reachable by its direct URL. Deactivate or ban it to take it down. The <a href="/dashboard/legacy">previous page</a> stays until this one is signed off.</p>
+				<p class="nc-set-lede">NSFW keeps a file out of the public listings, not away from its direct URL. To take one down, deactivate or ban it. The <a href="/dashboard/legacy">previous page</a> stays until this one is signed off.</p>
 				<% } -%>
 				<% if (table && table.description) { -%>
 				<p class="nc-set-lede"><%= table.description %></p>

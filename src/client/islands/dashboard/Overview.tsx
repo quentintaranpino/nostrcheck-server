@@ -2,9 +2,32 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../lib/dash-api.js';
 import type { DashMetricGroup, DashTrend } from '../../../lib/frontend/dashboard.js';
 import { FigureList, useFigures } from './Figures.js';
+import type { Figure } from './Figures.js';
 import { Trend } from './Trend.js';
 
 type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[]; version: string };
+type Todo = { key: string; what: string; detail: string; href: string; warning: boolean };
+
+// The figures that can ask for somebody, most urgent first, and how each one says it.
+const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean }[] = [
+	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
+	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main} days`, href: '/settings/storage' },
+	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'errors'} in the log` },
+	{ key: 'restarts', say: figure => `${figure.main} restarts` },
+	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },
+	{ key: 'top-uploader', say: figure => `One key uploaded ${figure.main} files` },
+	{ key: 'uploads', say: figure => `${figure.main} uploads in 24 h`, href: '/dashboard/files' },
+	// A queue is work to do even on a normal day.
+	{ key: 'review-pending', say: figure => `${figure.main} ${figure.main == '1' ? 'file' : 'files'} to review`, always: true },
+];
+
+const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always }) => {
+	const figure = figures[key];
+	if (!figure || figure.failed || !(figure.bad || (always && /[1-9]/.test(figure.main)))) return [];
+	const oldest = key == 'review-pending' && /[1-9]/.test(figures['review-oldest']?.main || '') ? `, the oldest from ${figures['review-oldest'].main} days ago` : '';
+	return [{ key, what: say(figure), detail: figure.sub + oldest, href: figure.href || href || '', warning: figure.bad == true }];
+});
+
 type Update = { latest: string; url: string };
 
 /**
@@ -34,6 +57,8 @@ const Overview = ({ groups, trends, version }: OverviewProps) => {
 		setUpdate(null);
 	};
 
+	const todos = todosOf(figures);
+
 	return (
 		<div class="nc-ov">
 			<p class="nc-ov-state" role="status" data-state={reading.failed ? 'bad' : ''}>
@@ -47,6 +72,21 @@ const Overview = ({ groups, trends, version }: OverviewProps) => {
 					<button type="button" class="nc-linkbutton" onClick={dismiss}>Dismiss</button>
 				</p>
 			)}
+
+			<section class="nc-ov-todo" aria-labelledby="ov-todo">
+				<h2 id="ov-todo">Needs attention</h2>
+				{todos.length > 0 && (
+					<ul>
+						{todos.map(todo => (
+							<li key={todo.key} data-tone={todo.warning ? 'warning' : undefined}>
+								{todo.href != '' ? <a href={todo.href}>{todo.what}</a> : <span>{todo.what}</span>}
+								{todo.detail != '' && <span>{todo.detail}</span>}
+							</li>
+						))}
+					</ul>
+				)}
+				{todos.length == 0 && <p>{reading.at == '' ? <span class="nc-skel" style={{ width: '24ch' }}>&nbsp;</span> : 'Nothing right now.'}</p>}
+			</section>
 
 			<div ref={root}>
 				{groups.map(group => (
