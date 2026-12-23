@@ -47,7 +47,7 @@ const Fallback = ({ row, note, children }: { row: ModRow; note?: string; childre
 );
 
 const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent: boolean; on: TileProps['on'] }) => {
-	const kind = kindOf(row.mimetype);
+	const kind = kindOf(row.mimetype, row.filename);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const video = useRef<HTMLVideoElement>(null);
 	const [loaded, setLoaded] = useState(false);
@@ -103,7 +103,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 		if (spent != null || (event.target as HTMLElement).closest('button, input, audio, a')) return;
 		on(row.id, 'pick', event);
 	};
-	const big = kindOf(row.mimetype) == 'video' && row.filesize > BIG_BYTES;
+	const big = kindOf(row.mimetype, row.filename) == 'video' && row.filesize > BIG_BYTES;
 	return (
 		<li class="nc-mod-tile" data-id={row.id} data-state={stateOf(row)} data-cover={row.banned == 1 && row.bancategory == 'CSAM' ? '' : undefined} data-picked={picked ? '' : undefined} data-spent={spent != null ? '' : undefined} aria-busy={busy} title={tooltip(row)} onClick={pick}>
 			<Media row={row} videos={videos} spent={spent != null} on={on} />

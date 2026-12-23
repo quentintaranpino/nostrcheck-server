@@ -70,7 +70,6 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 .nc-mod-stage :is(img, video) { max-width: 100%; max-height: 92vh; object-fit: contain; }
 .nc-mod-stage audio { width: min(32rem, 90%); }
 .nc-mod-stage .nc-mod-fallback { position: static; padding: var(--space-5); }
-.nc-mod-text { align-self: stretch; justify-self: stretch; margin: 0; padding: var(--space-4); overflow: auto; font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .nc-mod-side { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); overflow-y: auto; border-left: 1px solid var(--border-subtle); }
 .nc-mod-nav { display: grid; grid-template-columns: repeat(3, 1fr); align-items: baseline; gap: var(--space-2); }
 .nc-mod-nav h2 { grid-column: span 2; margin: 0; font-size: var(--text-lg); }

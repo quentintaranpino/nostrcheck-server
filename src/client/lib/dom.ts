@@ -43,7 +43,7 @@ const robotNode = (seed: string): Element => {
 const relative = (seconds: number): string => {
 	const diff = seconds - Date.now() / 1000;
 	const steps: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
-	const format = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+	const format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 	for (const [unit, size] of steps) if (Math.abs(diff) >= size) return format.format(Math.round(diff / size), unit);
 	return format.format(0, 'minute');
 };

@@ -38,8 +38,10 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 		}
 		case 'sats':
 			return <span class="nc-dt-num">{Number(raw || 0).toLocaleString('en')} <span class="nc-dt-unit">sats</span></span>;
-		case 'bytes':
-			return value == '' ? null : <span class="nc-dt-num" title={`${Number(raw).toLocaleString('en')} bytes`}>{bytes(Number(raw))}</span>;
+		case 'bytes': {
+			const size = row.filebytes ?? raw;
+			return text(size) == '' ? null : <span class="nc-dt-num" title={`${Number(size).toLocaleString('en')} bytes`}>{bytes(Number(size))}</span>;
+		}
 		case 'pubkey':
 			if (value == '') return null;
 			return <a class="nc-dt-key" href={`https://njump.me/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;

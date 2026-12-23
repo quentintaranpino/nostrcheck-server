@@ -60,7 +60,7 @@ const FileViewer = ({ table, categories, rows, query, total, start, onClose }: F
 	useEffect(() => setComments(text(row?.comments)), [row?.id]);
 	if (!row) return null;
 
-	const file = toRow(row);
+	const file = toRow({ ...row, filesize: row.filebytes });
 	const saved = text(row.comments);
 	const patch = (id: number, change: Row): void => setList(now => now.map(item => idOf(item) == id ? { ...item, ...change } : item));
 

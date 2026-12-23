@@ -1,6 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { bytes } from '../../lib/dash-format.js';
+import { docKindOf, mountPreview } from '../../lib/file-preview.js';
+import type { DocKind } from '../../lib/file-preview.js';
 import { fileUrl, kindOf } from '../../lib/mod-queue.js';
 import type { ModField, ModRow } from '../../lib/mod-queue.js';
 
@@ -24,25 +26,15 @@ type ViewerProps = {
 	children?: ComponentChildren;
 };
 
-// Shown as text, never as a page: a file of the queue can hold anything.
-const TEXT_LIMIT = 200000;
-const isText = (mimetype: string): boolean => mimetype.startsWith('text/') || /json|xml|yaml|yml|javascript/.test(mimetype);
-
-const TextPreview = ({ url }: { url: string }) => {
-	const [body, setBody] = useState<string | null>(null);
-	useEffect(() => {
-		let alive = true;
-		fetch(url, { credentials: 'include' })
-			.then(response => response.ok ? response.text() : Promise.reject(new Error(String(response.status))))
-			.then(content => { if (alive) setBody(content.length > TEXT_LIMIT ? `${content.slice(0, TEXT_LIMIT)}\n…` : content); })
-			.catch(() => { if (alive) setBody('The file could not be read.'); });
-		return () => { alive = false; };
-	}, [url]);
-	return <pre class="nc-mod-text">{body == null ? 'Reading…' : body}</pre>;
+// Text, PDF, fonts and 3D models: drawn by the module the public viewer uses too.
+const DocPreview = ({ url, kind }: { url: string; kind: DocKind }) => {
+	const host = useRef<HTMLDivElement>(null);
+	useEffect(() => host.current ? mountPreview(host.current, url, kind) : undefined, [url, kind]);
+	return <div class="nc-fp" ref={host}></div>;
 };
 
 const Preview = ({ row }: { row: ModRow }) => {
-	const kind = kindOf(row.mimetype);
+	const kind = kindOf(row.mimetype, row.filename);
 	const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
 	const url = fileUrl(row);
 	const [broken, setBroken] = useState(false);
@@ -60,7 +52,8 @@ const Preview = ({ row }: { row: ModRow }) => {
 	if (kind == 'image') return <img src={url} alt="" onError={() => setBroken(true)} />;
 	if (kind == 'video') return <video ref={media} src={url} controls autoplay loop playsInline onError={() => setBroken(true)}></video>;
 	if (kind == 'audio') return <audio ref={media} src={url} controls></audio>;
-	if (isText(row.mimetype)) return <TextPreview url={url} />;
+	const doc = docKindOf(row.mimetype, row.filename.split('.').pop()?.toLowerCase() || '');
+	if (doc) return <DocPreview url={url} kind={doc} />;
 	return (
 		<div class="nc-mod-fallback">
 			<strong>{row.mimetype || 'unknown'}</strong>

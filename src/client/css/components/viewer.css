@@ -30,6 +30,20 @@
 .nc-view-stage audio { width: min(90%, 28rem); }
 .nc-view-noview { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6); color: oklch(0.82 0.01 var(--hue)); text-align: center; }
 .nc-view-noview strong { font-size: var(--text-2xl); color: oklch(0.95 0.01 var(--hue)); }
+
+/* Files that are neither image, video nor sound (lib/file-preview.ts), here and in the viewer of the admin. */
+.nc-fp { position: relative; display: grid; place-items: center; align-self: stretch; justify-self: stretch; min-width: 0; min-height: 0; overflow: auto; }
+.nc-fp-note, .nc-fp-hint { margin: 0; padding: var(--space-4); font-size: var(--text-sm); text-align: center; color: inherit; }
+.nc-fp-text { align-self: start; justify-self: stretch; margin: 0; padding: var(--space-5); font-family: var(--font-mono); font-size: var(--text-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nc-fp-pdf { width: 100%; height: 100%; border: 0; }
+.nc-fp-font { align-self: start; justify-self: stretch; padding: var(--space-6) var(--space-5); }
+.nc-fp-font p { margin: 0 0 var(--space-4); line-height: 1.25; overflow-wrap: anywhere; }
+.nc-fp-glyphs { font-size: 28px; }
+.nc-fp-model { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.nc-fp-model:active { cursor: grabbing; }
+.nc-fp-hint { position: absolute; inset: auto 0 0; pointer-events: none; }
+.nc-view .nc-fp { color: oklch(0.9 0.01 var(--hue)); }
+.nc-view .nc-fp :is(.nc-fp-text, .nc-fp-font) { padding-inline: 72px; }
 .nc-view-nav {
 	position: absolute;
 	top: 50%;

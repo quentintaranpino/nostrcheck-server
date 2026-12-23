@@ -11,6 +11,7 @@
  * grow while the viewer is open) and, optionally, how to load more of it.
  */
 import { npubEncode } from 'nostr-tools/nip19';
+import { docKindOf, mountPreview } from './file-preview.js';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
 
 interface ViewerItem {
@@ -65,12 +66,15 @@ const kindOf = (item: ViewerItem): 'image' | 'video' | 'audio' | 'file' => {
 	return 'file';
 };
 
+// A file without a picture comes as "0x0" or "NaNxNaN".
+const hasDim = (item: ViewerItem): boolean => /^\d+x\d+$/.test(item.dim) && item.dim != '0x0';
+
 // "WEBP image, 800 × 800, 79 KB": the file in one line.
 const summary = (item: ViewerItem): string => {
 	const format = (item.mime.split('/')[1] || item.ext || 'file').replace(/^x-/, '').toUpperCase();
 	const kind = kindOf(item);
 	const parts = [`${format} ${kind == 'file' ? 'file' : kind}`];
-	if (item.dim && item.dim != '0x0') parts.push(item.dim.replace('x', ' × '));
+	if (hasDim(item)) parts.push(item.dim.replace('x', ' × '));
 	if (item.size) parts.push(formatSize(item.size));
 	return parts.join(', ');
 };
@@ -89,6 +93,8 @@ let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
 let session: ViewerSession | null = null;
 let viewing = -1;
+// Frees the preview on the stage: a font, a model, a transfer under way.
+let stopPreview: (() => void) | null = null;
 
 const copyTo = async (button: HTMLButtonElement, text: string): Promise<void> => {
 	const label = button.querySelector('span');
@@ -156,9 +162,16 @@ const reportForm = (item: ViewerItem): HTMLFormElement => {
 	return form;
 };
 
-const renderStage = (item: ViewerItem): void => {
+const clearStage = (): void => {
+	stopPreview?.();
+	stopPreview = null;
 	stage.replaceChildren();
+};
+
+const renderStage = (item: ViewerItem): void => {
+	clearStage();
 	const kind = kindOf(item);
+	const doc = kind == 'file' ? docKindOf(item.mime, item.ext) : null;
 	if (kind == 'image') {
 		const img = el('img');
 		img.alt = '';
@@ -176,6 +189,10 @@ const renderStage = (item: ViewerItem): void => {
 		audio.src = item.url;
 		audio.controls = true;
 		stage.append(audio);
+	} else if (doc) {
+		const host = el('div', 'nc-fp');
+		stage.append(host);
+		stopPreview = mountPreview(host, item.url, doc);
 	} else {
 		const none = el('div', 'nc-view-noview');
 		none.append(el('strong', '', '.' + (item.ext || 'file')), el('span', '', 'No preview for this type. Download it to open it.'));
@@ -209,7 +226,7 @@ const renderWhat = (item: ViewerItem): void => {
 	facts.append(
 		fact('Uploaded', uploaded),
 		fact('Type', item.mime || (item.ext ? '.' + item.ext : '')),
-		fact('Dimensions', item.dim && item.dim != '0x0' ? item.dim.replace('x', ' × ') + ' px' : ''),
+		fact('Dimensions', hasDim(item) ? item.dim.replace('x', ' × ') + ' px' : ''),
 		fact('Size', item.size ? `${formatSize(item.size)} (${item.size.toLocaleString('en')} bytes)` : ''),
 	);
 	if (item.sha256) {
@@ -351,7 +368,7 @@ const build = (): void => {
 	prev.addEventListener('click', () => step(-1));
 	next.addEventListener('click', () => step(1));
 	close.addEventListener('click', () => dialog?.close());
-	dialog.addEventListener('close', () => { stage.replaceChildren(); viewing = -1; });
+	dialog.addEventListener('close', () => { clearStage(); viewing = -1; });
 	// A click on the backdrop (the dialog box itself, outside its content) closes.
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {

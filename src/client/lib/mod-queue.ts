@@ -92,8 +92,15 @@ const fileUrl = (row: ModRow): string => `/api/v2/media/${encodeURIComponent(row
 /**
  * What a file can be shown as.
  * @param mimetype - Its declared type.
+ * @param filename - Its name: old files were stored without a type, and the extension says it.
  */
-const kindOf = (mimetype: string): ModKind => {
+const kindOf = (mimetype: string, filename: string = ''): ModKind => {
+	if (mimetype == '') {
+		const ext = filename.split('.').pop()?.toLowerCase() || '';
+		if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].includes(ext)) return 'image';
+		if (['mp4', 'mov', 'webm'].includes(ext)) return 'video';
+		if (['mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(ext)) return 'audio';
+	}
 	if (mimetype.startsWith('image/')) return 'image';
 	if (mimetype.startsWith('video/')) return 'video';
 	if (mimetype.startsWith('audio/')) return 'audio';

@@ -378,6 +378,8 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "mediafiles.status, " +
                         "mediafiles.dimensions, " +
                         "ROUND(mediafiles.filesize / 1024 / 1024, 2) as 'filesize', " +
+                        // filesize is in MB here; the v8 dashboard shows the exact size.
+                        "mediafiles.filesize as 'filebytes', " +
                         "DATE_FORMAT(mediafiles.date, '%Y-%m-%d %H:%i') as date, " +
                         "mediafiles.comments",
     "lightning":        "lightning.id, " +
