@@ -28,3 +28,10 @@
 .nc-foot-ver { font-family: var(--font-mono); font-size: var(--text-xs); }
 .nc-foot-lic { margin-left: auto; font-size: var(--text-sm); }
 .nc-foot-sep { opacity: 0.5; }
+@media (max-width: 480px) {
+	/* The links on one line, the version under them. */
+	.nc-foot-inner { padding-inline: var(--space-4); gap: 0 var(--space-3); }
+	.nc-foot-inner a:first-of-type { margin-left: calc(-1 * var(--space-1)); }
+	.nc-foot-sep { display: none; }
+	.nc-foot-ver { order: 1; flex-basis: 100%; }
+}

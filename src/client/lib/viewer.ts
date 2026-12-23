@@ -205,12 +205,12 @@ const renderWhat = (item: ViewerItem): void => {
 	what.replaceChildren();
 	what.append(el('p', 'nc-view-summary', summary(item)));
 	const facts = el('dl', 'nc-view-facts');
-	const uploaded = item.created ? `${new Date(item.created * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' })} · ${relative(item.created)}` : '';
+	const uploaded = item.created ? `${new Date(item.created * 1000).toLocaleDateString('en-GB', { dateStyle: 'medium' })} · ${relative(item.created)}` : '';
 	facts.append(
 		fact('Uploaded', uploaded),
 		fact('Type', item.mime || (item.ext ? '.' + item.ext : '')),
 		fact('Dimensions', item.dim && item.dim != '0x0' ? item.dim.replace('x', ' × ') + ' px' : ''),
-		fact('Size', item.size ? `${formatSize(item.size)} (${item.size.toLocaleString()} bytes)` : ''),
+		fact('Size', item.size ? `${formatSize(item.size)} (${item.size.toLocaleString('en')} bytes)` : ''),
 	);
 	if (item.sha256) {
 		const hash = el('code', 'nc-view-hash', item.sha256);
@@ -305,7 +305,7 @@ const show = (index: number): void => {
 	const done = session.exhausted ? session.exhausted() : true;
 
 	renderStage(item);
-	position.textContent = `${(index + 1).toLocaleString()} / ${items.length.toLocaleString()}${done ? '' : '+'}`;
+	position.textContent = `${(index + 1).toLocaleString('en')} / ${items.length.toLocaleString('en')}${done ? '' : '+'}`;
 	renderWho(item);
 	renderWhat(item);
 	renderAct(item);

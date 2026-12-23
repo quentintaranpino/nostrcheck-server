@@ -2,7 +2,7 @@
    the sign-in and register pages and anything else with a form. */
 .nc-field { display: grid; gap: var(--space-1); margin: 0 0 var(--space-4); min-width: 0; }
 .nc-field > label, .nc-field-label { font-size: var(--text-sm); font-weight: 600; }
-.nc-field-label .nc-field-opt { font-weight: 400; color: var(--ink-muted); }
+.nc-field-opt { font-weight: 400; color: var(--ink-muted); }
 .nc-input {
 	width: 100%;
 	min-height: 44px;

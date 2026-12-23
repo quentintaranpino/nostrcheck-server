@@ -46,6 +46,11 @@ h2 { font-size: var(--text-xl); font-weight: 650; }
 h3 { font-size: var(--text-lg); line-height: var(--leading-snug); }
 h4 { font-size: var(--text-base); line-height: var(--leading-snug); }
 
+/* Links in running text: ink with a quiet rule. Without this a page that
+   forgets to style one shows the browser's blue. */
+a { color: var(--ink); text-decoration-color: var(--border); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+
 code, kbd, .nc-mono { font-family: var(--font-mono); }
 
 [hidden] { display: none !important; }

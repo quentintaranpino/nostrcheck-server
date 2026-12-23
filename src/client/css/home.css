@@ -176,10 +176,12 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-mesh-unit { color: var(--ink-muted); }
 
 @media (max-width: 760px) {
-	/* The mesh goes under the copy; slice keeps the key end of it. */
-	.nc-hero { grid-template-rows: auto 22rem auto; grid-template-areas: "copy" "ground" "legend"; }
+	/* The mesh goes under the copy, drawn whole around the key. */
+	.nc-hero { grid-template-rows: auto 18rem auto; grid-template-areas: "copy" "ground" "legend"; }
 	.nc-mesh-hub text, .nc-mesh-key text { font-size: 28px; }
-	.nc-mesh-types text, .nc-mesh-hub .nc-mesh-hub-protos { font-size: 22px; }
+	.nc-mesh-types text { font-size: 22px; }
+	/* Too long for this width, and the legend below says the same. */
+	.nc-mesh-hub .nc-mesh-hub-protos { display: none; }
 	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
 	/* No bleed on a phone; behaviors/mesh.ts centres the view on the key. */
 	.nc-mesh-bleed { left: 0; right: 0; }
@@ -193,8 +195,8 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-recent { padding-top: var(--space-8); }
 .nc-notes { padding-top: var(--space-6); }
 .nc-note-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); column-gap: var(--space-6); }
-.nc-note { padding: var(--space-3) var(--space-2); margin: 0 calc(-1 * var(--space-2)); border-top: 1px solid var(--border-subtle); min-width: 0; cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }
-.nc-note:hover { background: var(--surface); }
+.nc-note { padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); min-width: 0; cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }
+.nc-note:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
 .nc-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-note-author { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 16rem; }
 .nc-note-author [data-field="name"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -301,6 +303,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-newcomers h2 { margin: 0 0 var(--space-3); }
 
 @media (max-width: 640px) {
+	.nc-claim-form .nc-button { flex: 1 1 100%; }
 	/* The ledger stacks: name and copy on one line, the address under it. */
 	.nc-ledger thead { display: none; }
 	.nc-ledger, .nc-ledger tbody { display: block; }

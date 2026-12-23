@@ -220,6 +220,17 @@ html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; trans
 	.nc-nav-icon, .nc-nav-burger summary { min-width: 44px; min-height: 44px; }
 	.nc-nav { height: 60px; }
 	.nc-nav-logo { height: 34px; max-width: 160px; }
+	/* The tab bar has the search. */
+	.nc-nav-search { display: none; }
+	.nc-nav-actions { gap: var(--space-1); }
+}
+/* Same side padding as main. */
+@media (max-width: 480px) {
+	.nc-nav-inner { padding-inline: var(--space-4); gap: var(--space-3); }
+}
+/* No room for the logo, the menu and Register: it stays in the menu. */
+@media (max-width: 340px) {
+	.nc-nav-cta { display: none; }
 }
 
 /* Signed-in avatar (layout/avatar.ejs): picture or initial, in the top bar and the tab bar. */

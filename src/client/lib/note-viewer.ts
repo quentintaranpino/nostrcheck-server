@@ -101,7 +101,7 @@ const show = (index: number): void => {
 	const tags = tagsOf(item);
 	const hashtags = [...new Set(tags.filter(t => t[0] == 't' && t[1]).map(t => '#' + t[1]))];
 	const replyTo = tags.find(t => t[0] == 'e' && t[3] == 'reply') || tags.filter(t => t[0] == 'e').pop();
-	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
+	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
 	const list = el('dl', 'nc-view-facts');
 	list.append(fact('Published', published), fact('Kind', item.kind != undefined ? `${KINDS[item.kind] || 'Event'} (${item.kind})` : ''));
 	if (hashtags.length) list.append(fact('Hashtags', hashtags.join(' ')));

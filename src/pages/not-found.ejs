@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+	<%- include('./layout/head', { styles: ['lost.css'] }); %>
+<%
+	// Rendered by loadNotFoundPage (controllers/frontend.ts). lostName: a profile
+	// nobody has here; without it, a page that doesn't exist.
+	const lostName = locals.lostName || '';
+	const has = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+-%>
+	<body>
+		<%- include('./layout/nav', { active: '', width: 'wide' }); %>
+		<main id="main" class="nc-main nc-lost" data-width="wide">
+			<div class="nc-lost-robot"><%- robot(lostName || request.path) %></div>
+			<% if (lostName) { -%>
+			<h1>Nobody here by that name</h1>
+			<p><code><%= lostName %></code> has no account on <%= locals.siteName %>.</p>
+			<% } else { -%>
+			<h1>This page doesn't exist</h1>
+			<p>There is nothing at <code><%= request.path %></code>. The link may be old or mistyped.</p>
+			<% } -%>
+			<div class="nc-lost-actions">
+				<% if (has('register')) { %><a class="nc-button nc-button-primary" href="/directory">Search the directory</a><% } %>
+				<a class="nc-button" href="/">Go to the home page</a>
+			</div>
+		</main>
+		<%- include('./layout/foot', { width: 'wide' }); %>
+	</body>
+</html>

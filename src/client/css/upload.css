@@ -80,6 +80,12 @@
 }
 .nc-up-zone:hover .nc-up-zone-mark, .nc-up-drop[data-over] .nc-up-zone-mark { transform: translateY(-3px); }
 .nc-up-zone-title { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 650; }
+.nc-up-zone-title [data-touch] { display: none; }
+/* Nothing to drag on a phone. */
+@media (hover: none), (max-width: 760px) {
+	.nc-up-zone-title [data-mouse] { display: none; }
+	.nc-up-zone-title [data-touch] { display: inline; }
+}
 .nc-up-zone-sub { color: var(--ink-muted); }
 .nc-up-zone-pick { margin-top: var(--space-3); pointer-events: none; }
 
@@ -161,11 +167,17 @@
 
 @media (max-width: 760px) {
 	.nc-up-col-size, .nc-up-size { display: none; }
-	.nc-up-zone { min-height: 10rem; }
 }
 
 @media (max-width: 860px) {
 	.nc-up { padding-top: var(--space-5); }
 	.nc-up-hero { grid-template-columns: 1fr; gap: var(--space-5); }
-	.nc-up-zone { min-height: 14rem; }
+	.nc-up-zone { min-height: 14rem; padding-block: var(--space-5); }
+	/* Choosing the files comes before the small print. */
+	.nc-up-copy { display: contents; }
+	.nc-up-lede { margin-bottom: 0; }
+	.nc-up-facts { order: 1; }
+	/* With files chosen, the list goes right under the button. */
+	.nc-up-hero:has(+ .nc-up-queue:not([hidden])) { margin-bottom: var(--space-5); }
+	.nc-up-hero:has(+ .nc-up-queue:not([hidden])) .nc-up-facts { display: none; }
 }

@@ -3,6 +3,7 @@ import express from "express";
 import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 import { robot } from "./lib/frontend/robot.js";
+import { moduleWords } from "./lib/frontend/modules.js";
 import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
@@ -24,6 +25,7 @@ app.locals.cache = false;
 app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
 app.locals.robot = robot;
+app.locals.moduleWords = moduleWords;
 
 // Requests still waiting for an answer and the age of the oldest, for the memstats line.
 export const openRequests = new Map<object, number>();

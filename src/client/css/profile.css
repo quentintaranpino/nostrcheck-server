@@ -116,13 +116,12 @@
 /* ── Notes ─────────────────────────────────────────────────── */
 .nc-pf-notes { list-style: none; margin: 0; padding: 0; max-width: 44rem; }
 .nc-pf-note {
-	padding: var(--space-4) var(--space-3);
-	margin: 0 calc(-1 * var(--space-3));
+	padding: var(--space-4) 0;
 	border-bottom: 1px solid var(--border-subtle);
 	cursor: pointer;
 	transition: background var(--dur-fast) var(--ease-out);
 }
-.nc-pf-note:hover { background: var(--surface); }
+.nc-pf-note:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
 .nc-pf-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-pf-note-text {
 	display: -webkit-box;

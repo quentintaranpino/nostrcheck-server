@@ -22,6 +22,6 @@ const fileSize = (bytes: number): string => {
 
 const fileDim = (dim: string): string => /^\d+x\d+$/.test(dim) && dim != '0x0' ? dim.replace('x', '×') : '';
 
-const fileDate = (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
+const fileDate = (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '';
 
 export { fileKind, fileSize, fileDim, fileDate };

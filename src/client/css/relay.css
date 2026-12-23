@@ -1,21 +1,27 @@
 /* Relay page: the relay's numbers, its address, and the public notes it holds.
    Loaded only by /relay. Everything sits on the relay line. */
-.nc-relay-head {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: end;
-	gap: var(--space-6);
-	margin-bottom: var(--space-5);
-}
+.nc-relay-head { margin-bottom: var(--space-6); }
 .nc-relay-head h1 { margin: 0 0 var(--space-2); }
-.nc-relay-lede { margin: 0 0 var(--space-2); color: var(--ink-muted); line-height: var(--leading-normal); max-width: 52ch; }
-.nc-relay-facts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-relay-lede { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); max-width: 52ch; }
+.nc-relay-lede + .nc-relay-lede { margin-top: var(--space-2); }
+
+/* The notes on the left; the relay itself (address, rules, numbers) beside
+   them, in view while the list scrolls. */
+.nc-relay-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 44rem) minmax(15.5rem, 1fr);
+	gap: clamp(var(--space-6), 5vw, var(--space-8));
+	align-items: start;
+}
+.nc-relay-side { grid-column: 2; grid-row: 1; position: sticky; top: calc(68px + var(--space-5)); display: grid; gap: var(--space-5); }
+.nc-relay-facts { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-relay-facts li { padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
 
 /* ── Counters ──────────────────────────────────────────────── */
 .nc-relay-kpis {
 	display: grid;
-	grid-template-columns: auto auto;
-	column-gap: var(--space-6);
+	grid-template-columns: minmax(0, 1fr) auto;
+	column-gap: var(--space-4);
 	row-gap: var(--space-2);
 	margin: 0;
 }
@@ -30,7 +36,6 @@
 	font-variant-numeric: tabular-nums;
 	transition: color var(--dur-base) var(--ease-out);
 }
-.nc-relay-kpi:first-child dd { font-size: var(--text-3xl); }
 .nc-relay-kpi dd[data-bumped] { color: var(--line-relay); }
 .nc-relay-live {
 	grid-column: 1 / -1;
@@ -52,32 +57,31 @@
 
 /* ── Address ───────────────────────────────────────────────── */
 .nc-relay-connect {
-	display: flex;
-	flex-wrap: wrap;
+	display: grid;
 	align-items: center;
 	gap: var(--space-3);
-	padding: var(--space-3) var(--space-4);
-	margin-bottom: var(--space-7);
+	padding: var(--space-4);
+	background: var(--surface);
 	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius-md);
 }
-.nc-relay-connect-label { font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-relay-url { flex: 1 1 14rem; min-width: 0; font-size: var(--text-base); overflow-wrap: anywhere; }
+.nc-relay-connect-label { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-relay-url { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* ── Feed ──────────────────────────────────────────────────── */
-.nc-relay-feed { max-width: 44rem; }
+.nc-relay-feed { grid-column: 1; grid-row: 1; min-width: 0; }
 .nc-relay-feed h2 { margin: 0 0 var(--space-3); padding-bottom: var(--space-3); border-bottom: 3px solid var(--line-relay); }
 .nc-feed { list-style: none; margin: 0; padding: 0; }
 .nc-feed-note {
 	display: grid;
 	grid-template-columns: 36px minmax(0, 1fr);
 	gap: var(--space-3);
-	padding: var(--space-4) var(--space-2);
+	padding: var(--space-4) 0;
 	border-bottom: 1px solid var(--border-subtle);
 	cursor: pointer;
 	transition: background var(--dur-fast) var(--ease-out);
 }
-.nc-feed-note:hover { background: var(--surface); }
+.nc-feed-note:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
 .nc-feed-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-feed-avatar {
 	display: inline-grid;
@@ -113,8 +117,16 @@
 .nc-feed-status, .nc-feed-empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
 
 @media (max-width: 760px) {
-	.nc-relay-head { grid-template-columns: 1fr; align-items: start; gap: var(--space-4); }
-	.nc-relay-kpi:first-child dd { font-size: var(--text-2xl); }
-	.nc-feed-note { grid-template-columns: 28px minmax(0, 1fr); padding-inline: 0; }
+	.nc-feed-note { grid-template-columns: 28px minmax(0, 1fr); }
 	.nc-feed-avatar { width: 28px; height: 28px; }
+}
+
+@media (max-width: 920px) {
+	/* One column: the address and the numbers, then the notes. */
+	.nc-relay-head { margin-bottom: var(--space-5); }
+	.nc-relay-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+	.nc-relay-side { position: static; grid-column: 1; }
+	.nc-relay-feed { grid-row: 2; }
+	.nc-relay-connect { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); }
+	.nc-relay-url { font-size: var(--text-base); }
 }

@@ -1,0 +1,7 @@
+/* Not found (not-found.ejs). Each lost address draws its own robot. */
+.nc-lost { display: grid; align-content: center; justify-items: start; gap: var(--space-4); }
+.nc-lost-robot { width: 112px; height: 112px; border-radius: 50%; overflow: hidden; }
+.nc-lost h1 { margin: 0; }
+.nc-lost p { margin: 0; max-width: 52ch; color: var(--ink-muted); font-size: var(--text-lg); line-height: var(--leading-normal); overflow-wrap: anywhere; }
+.nc-lost code { color: var(--ink); font-size: 0.9em; }
+.nc-lost-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }

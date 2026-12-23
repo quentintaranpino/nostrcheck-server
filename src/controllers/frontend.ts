@@ -304,7 +304,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     // No match → don't propagate undefined to hextoNpub / dbMultiSelect downstream.
     if (!identifier) {
         logger.debug(`loadProfilePage - No user found for ${req.params.param1 || req.session.identifier}`, "|", getClientInfo(req).ip);
-        return res.status(404).send("User not found");
+        return loadNotFoundPage(req, res, String(req.params.param1 || ""));
     }
 
     // User metadata
@@ -356,6 +356,21 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
 
 
     return res.render("profile.ejs", {request: req});
+};
+
+/**
+ * The 404 for people: a page nobody serves, or a profile nobody has.
+ * @param lostName - The name that was looked up, for a profile.
+ */
+const loadNotFoundPage = (req: Request, res: Response, lostName: string = ""): void => {
+    res.locals.activeModules = getModules(req.hostname, true);
+    res.locals.version = getConfig(req.hostname, ["version"]);
+    res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
+    res.locals.title = `Not found — ${res.locals.siteName}`;
+    res.locals.noindex = true;
+    res.locals.lostName = lostName.slice(0, 100);
+    res.status(404).render("not-found.ejs", { request: req });
 };
 
 const loadMdPage = async (req: Request, res: Response, mdFileName : string, version:string): Promise<Response | void> => {
@@ -1440,7 +1455,8 @@ registerGauge("home.inflight", () => homeFeedInflight.size);
 
 export {loadDashboardPage, 
         loadSettingsPage, 
-        loadMdPage, 
+        loadMdPage,
+        loadNotFoundPage,
         loadGalleryPage,
         loadDocsPage, 
         loadRegisterPage,

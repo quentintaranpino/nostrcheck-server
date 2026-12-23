@@ -147,7 +147,7 @@ const initUpload = (): void => {
 		if (item.price == 'checking') price.textContent = 'Checking…';
 		else if (item.price == 'free') price.textContent = 'Free';
 		else if (item.price == 'paid') price.textContent = `${item.sats.toLocaleString('en')} sats, paid`;
-		else if (item.price == 'failed') price.textContent = item.reason ? 'Refused' : 'Failed';
+		else if (item.price == 'failed') price.textContent = !window.nostr ? 'Not signed' : item.reason ? 'Refused' : 'Failed';
 		else {
 			price.textContent = `${item.sats.toLocaleString('en')} sats`;
 			const pay = el('button', 'nc-button nc-button-small', 'Pay');

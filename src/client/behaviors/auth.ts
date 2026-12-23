@@ -191,7 +191,7 @@ const initRegister = (root: HTMLElement): void => {
 			const data = await response.json();
 			if (ticket != pending) return;
 			const price = Number(data?.price);
-			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString()} sats` : '';
+			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString('en')} sats` : '';
 			if (data.available === true) setHint(`${name}@${domain()} is available${cost}`, 'ok');
 			else if (data.reason) setHint(String(data.reason), 'warn');
 			else setHint(`${name}@${domain()} is taken`, 'bad');
@@ -249,7 +249,7 @@ const initRegister = (root: HTMLElement): void => {
 		if (!payStep) return;
 		payStep.hidden = false;
 		const satsLabel = payStep.querySelector<HTMLElement>('[data-reg-sats]');
-		if (satsLabel) satsLabel.textContent = sats.toLocaleString();
+		if (satsLabel) satsLabel.textContent = sats.toLocaleString('en');
 		const wallet = payStep.querySelector<HTMLAnchorElement>('[data-reg-wallet]');
 		if (wallet) wallet.href = `lightning:${invoice}`;
 		payStep.querySelector('[data-reg-copy]')?.addEventListener('click', () => navigator.clipboard?.writeText(invoice).catch(() => undefined));

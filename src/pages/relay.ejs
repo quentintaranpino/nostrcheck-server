@@ -14,49 +14,52 @@
 		<main id="main" class="nc-main nc-relay" data-width="wide" data-relay>
 
 			<header class="nc-relay-head">
-				<div class="nc-relay-intro">
-					<h1><%= locals.pageTitle || 'Relay' %></h1>
-					<p class="nc-relay-lede"><%= locals.pageSubtitle || 'Public notes from the people who write here.' %></p>
-					<% if (locals.intro && locals.intro.trim()) { %><p class="nc-relay-lede"><%= locals.intro %></p><% } %>
-					<p class="nc-relay-facts">
-						<span><%= locals.relayAuthRequired ? 'Sign-in required to write' : 'Open to read and write' %></span>
-						<% if (nips) { %><span aria-hidden="true">·</span><span><%= nips %> NIPs supported</span><% } %>
-					</p>
-				</div>
-
-				<dl class="nc-relay-kpis" aria-live="polite">
-					<div class="nc-relay-kpi">
-						<dt>Events stored</dt>
-						<dd data-relay-kpi="total"><%= fmt(locals.relayTotalEvents) %></dd>
-					</div>
-					<div class="nc-relay-kpi">
-						<dt>Last hour</dt>
-						<dd data-relay-kpi="recent"><%= fmt(locals.relayRecentEvents) %></dd>
-					</div>
-					<p class="nc-relay-live"><span class="nc-relay-dot" aria-hidden="true"></span>Live, refreshed every 15 s</p>
-				</dl>
+				<h1><%= locals.pageTitle || 'Relay' %></h1>
+				<p class="nc-relay-lede"><%= locals.pageSubtitle || 'Public notes from the people who write here.' %></p>
+				<% if (locals.intro && locals.intro.trim()) { %><p class="nc-relay-lede"><%= locals.intro %></p><% } %>
 			</header>
 
-			<% if (locals.relayUrl) { -%>
-			<div class="nc-relay-connect">
-				<span class="nc-relay-connect-label">Connect</span>
-				<code class="nc-relay-url"><%= locals.relayUrl %></code>
-				<button type="button" class="nc-button nc-button-small" data-copy="<%= locals.relayUrl %>" aria-label="Copy the relay address">Copy</button>
-			</div>
-			<% } -%>
+			<div class="nc-relay-layout">
+				<aside class="nc-relay-side" aria-label="About this relay">
+					<% if (locals.relayUrl) { -%>
+					<div class="nc-relay-connect">
+						<span class="nc-relay-connect-label">Add it to your client</span>
+						<code class="nc-relay-url"><%= locals.relayUrl %></code>
+						<button type="button" class="nc-button nc-button-small" data-copy="<%= locals.relayUrl %>" aria-label="Copy the relay address">Copy</button>
+					</div>
+					<% } -%>
 
-			<section class="nc-relay-feed" aria-labelledby="feed-title">
-				<h2 id="feed-title">Latest notes</h2>
-				<% if (notes.length) { -%>
-				<ol class="nc-feed" data-note-group data-relay-feed>
-					<% for (const note of notes) { %><%- include('./components/relay-note', { note }) %><% } %>
-				</ol>
-				<div class="nc-feed-sentinel" data-relay-sentinel aria-hidden="true"></div>
-				<p class="nc-feed-status" data-relay-status aria-live="polite"></p>
-				<% } else { -%>
-				<p class="nc-feed-empty">No public notes on this relay yet.</p>
-				<% } -%>
-			</section>
+					<dl class="nc-relay-kpis" aria-live="polite">
+						<div class="nc-relay-kpi">
+							<dt>Events stored</dt>
+							<dd data-relay-kpi="total"><%= fmt(locals.relayTotalEvents) %></dd>
+						</div>
+						<div class="nc-relay-kpi">
+							<dt>Last hour</dt>
+							<dd data-relay-kpi="recent"><%= fmt(locals.relayRecentEvents) %></dd>
+						</div>
+						<p class="nc-relay-live"><span class="nc-relay-dot" aria-hidden="true"></span>Live, refreshed every 15 s</p>
+					</dl>
+
+					<ul class="nc-relay-facts">
+						<li><%= locals.relayAuthRequired ? 'Sign-in required to write' : 'Open to read and write' %></li>
+						<% if (nips) { %><li><a href="/documentation#nips"><%= nips %> NIPs supported</a></li><% } %>
+					</ul>
+				</aside>
+
+				<section class="nc-relay-feed" aria-labelledby="feed-title">
+					<h2 id="feed-title">Latest notes</h2>
+					<% if (notes.length) { -%>
+					<ol class="nc-feed" data-note-group data-relay-feed>
+						<% for (const note of notes) { %><%- include('./components/relay-note', { note }) %><% } %>
+					</ol>
+					<div class="nc-feed-sentinel" data-relay-sentinel aria-hidden="true"></div>
+					<p class="nc-feed-status" data-relay-status aria-live="polite"></p>
+					<% } else { -%>
+					<p class="nc-feed-empty">No public notes on this relay yet.</p>
+					<% } -%>
+				</section>
+			</div>
 
 		</main>
 		<%- include('./layout/foot', { width: 'wide' }); %>

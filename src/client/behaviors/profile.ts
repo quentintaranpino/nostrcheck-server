@@ -116,7 +116,7 @@ const initProfile = (): void => {
 	const loadFollowing = async (): Promise<void> => {
 		const count = await countFollowing(readRelays(), pubkey);
 		const target = $('[data-pf-following]');
-		if (target) target.textContent = (count || 0).toLocaleString();
+		if (target) target.textContent = (count || 0).toLocaleString('en');
 	};
 
 	// No relay answered: the figure goes away rather than say zero.
@@ -124,7 +124,7 @@ const initProfile = (): void => {
 		const target = $('[data-pf-followers]');
 		if (!target) return;
 		if (count == null) target.parentElement?.remove();
-		else target.textContent = count.toLocaleString();
+		else target.textContent = count.toLocaleString('en');
 	});
 
 	// The author's relay list, once: the relay count in the header and the notes' sources.
@@ -195,7 +195,7 @@ const initProfile = (): void => {
 			if (media) li.append(media);
 			fillMentions(li);
 			const meta = el('p', 'nc-pf-note-meta');
-			const time = el('time', '', new Date(event.created_at * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+			const time = el('time', '', new Date(event.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
 			time.dateTime = new Date(event.created_at * 1000).toISOString();
 			meta.append(time);
 			if (event.tags.some(t => t[0] == 'e')) meta.append(el('span', '', 'Reply'));

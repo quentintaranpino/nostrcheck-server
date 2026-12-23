@@ -18,8 +18,10 @@
 
 			<section class="nc-up-hero" aria-labelledby="up-title">
 				<div class="nc-up-copy">
-					<h1 id="up-title">Your files, <span class="nc-up-accent">on Nostr</span>.</h1>
-					<p class="nc-up-lede">Upload once and use the link in any Nostr client. Each file is signed with your key and served from <strong><%= host %></strong>.</p>
+					<div>
+						<h1 id="up-title">Your files, <span class="nc-up-accent">on Nostr</span>.</h1>
+						<p class="nc-up-lede">Upload once and use the link in any Nostr client. Each file is signed with your key and served from <strong><%= host %></strong>.</p>
+					</div>
 					<dl class="nc-up-facts">
 						<div><dt>Signed by</dt><dd>Your key, through a browser extension</dd></div>
 						<div><dt>Served from</dt><dd class="nc-mono"><%= up.cdn || host %></dd></div>
@@ -33,7 +35,7 @@
 					<input id="up-files" class="nc-up-input" type="file" multiple data-up-input>
 					<label for="up-files" class="nc-up-zone">
 						<span class="nc-up-zone-mark" aria-hidden="true"><svg class="nc-icon"><use href="<%= icons %>#upload"/></svg></span>
-						<span class="nc-up-zone-title">Drop files to upload</span>
+						<span class="nc-up-zone-title"><span data-mouse>Drop files to upload</span><span data-touch>Upload files</span></span>
 						<span class="nc-up-zone-sub">Images, video, audio and documents</span>
 						<span class="nc-button nc-button-primary nc-up-zone-pick">Choose files</span>
 					</label>

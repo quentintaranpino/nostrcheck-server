@@ -273,7 +273,7 @@ const initAccount = (): void => {
 		const target = $(selector);
 		if (!target) return;
 		if (count == null) target.parentElement?.remove();
-		else target.textContent = count.toLocaleString();
+		else target.textContent = count.toLocaleString('en');
 	};
 	countFollowers(pubkey, count => showCount('[data-acct-followers]', count));
 	countFollowing(readRelays(), pubkey).then(count => showCount('[data-acct-following]', count));

@@ -78,7 +78,7 @@
 }
 
 /* ── Endpoints ─────────────────────────────────────────────── */
-.nc-docs-eps { display: grid; gap: var(--space-4); }
+.nc-docs-eps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .nc-docs-ep {
 	padding: var(--space-4) var(--space-5) var(--space-5);
 	border: 1px solid var(--border-subtle);
@@ -191,14 +191,13 @@
 	grid-template-columns: 4.75rem minmax(0, 1fr);
 	gap: var(--space-3);
 	align-items: baseline;
-	padding: var(--space-2) var(--space-2);
-	margin: 0 calc(-1 * var(--space-2));
+	padding: var(--space-2) 0;
 	border-bottom: 1px solid var(--border-subtle);
 	color: var(--ink);
 	text-decoration: none;
 	transition: background var(--dur-fast) var(--ease-out);
 }
-.nc-docs-specs a:hover { background: var(--surface); }
+.nc-docs-specs a:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
 .nc-docs-specs a:hover .nc-docs-spec-desc { color: var(--ink); }
 .nc-docs-spec-id { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--line, var(--ink)); white-space: nowrap; }
 .nc-docs-spec-desc { font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-snug); }
@@ -214,7 +213,7 @@
 @media (max-width: 900px) {
 	.nc-docs { padding-top: var(--space-5); }
 	.nc-docs-head { margin-bottom: var(--space-5); }
-	.nc-docs-layout { grid-template-columns: 1fr; gap: var(--space-5); }
+	.nc-docs-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
 	/* The contents fold into one line above the reference. */
 	.nc-docs-toc { position: static; padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 	.nc-docs-toc summary { margin: 0; pointer-events: auto; cursor: pointer; display: flex; justify-content: space-between; }
@@ -222,6 +221,8 @@
 	.nc-docs-toc details[open] summary { margin-bottom: var(--space-3); }
 	.nc-docs-toc details[open] summary::after { content: "−"; }
 	.nc-docs-ep { padding: var(--space-4); }
+	/* Wrapped, or the text scrolls under its own Copy button. */
+	.nc-docs-code pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 	/* Modules stack: name and methods on one line, path and text under. */
 	.nc-docs-modules thead { display: none; }
 	.nc-docs-modules, .nc-docs-modules tbody { display: block; }

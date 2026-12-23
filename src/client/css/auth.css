@@ -75,4 +75,5 @@
 	.nc-auth-points { display: none; }
 	.nc-auth-lede { margin-bottom: 0; }
 	.nc-auth-panel { padding: var(--space-5) var(--space-4); }
+	.nc-auth-panel .nc-segmented button { flex: 1 1 auto; padding-inline: var(--space-1); white-space: nowrap; }
 }

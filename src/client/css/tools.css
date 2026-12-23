@@ -36,7 +36,7 @@
 	transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .nc-ws-tab:hover { background: var(--surface); color: var(--ink); }
-.nc-ws-tab[aria-current="true"] { background: var(--surface-raised); color: var(--ink); }
+.nc-ws-tab[aria-current="true"] { background: var(--surface); color: var(--ink); }
 .nc-ws-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nc-ws-tab-name { font-weight: 600; font-size: var(--text-sm); }
 .nc-ws-tab-hint {
@@ -73,10 +73,12 @@
 
 
 @media (max-width: 800px) {
-	.nc-ws { grid-template-columns: 1fr; gap: var(--space-5); }
-	/* Rail becomes a row of tabs; the number hints go, there's no keyboard. */
-	.nc-ws-rail ul { flex-direction: row; overflow-x: auto; gap: var(--space-2); padding-bottom: var(--space-2); }
-	.nc-ws-tab { width: auto; white-space: nowrap; border: 1px solid var(--border); }
+	.nc-ws { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+	/* The rail becomes a block of four, all in view; the number hints go,
+	   there's no keyboard. */
+	.nc-ws-rail ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+	.nc-ws-tab { height: 100%; min-height: 44px; align-items: center; border: 1px solid var(--border-subtle); }
+	.nc-ws-tab[aria-current="true"] { border-color: var(--ink); }
 	.nc-ws-tab-hint, .nc-ws-tab-key { display: none; }
 }
 

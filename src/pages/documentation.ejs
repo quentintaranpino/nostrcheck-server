@@ -115,7 +115,7 @@
 									<td class="nc-docs-mod-name"><a href="<%= WIKI %>/API-Documentation#<%= anchor %>" target="_blank" rel="noopener"><%= mod.name %><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#external"/></svg></a></td>
 									<td><code><%= mod.path %></code></td>
 									<td class="nc-docs-methods"><% for (const m of (mod.methods || [])) { %><span class="nc-docs-method" data-tone="<%= methodTone(m) %>"><%= m %></span><% } %></td>
-									<td class="nc-docs-mod-desc"><%= mod.description %></td>
+									<td class="nc-docs-mod-desc"><%= moduleWords[mod.name]?.[1] || mod.description %></td>
 								</tr>
 								<% } -%>
 							</tbody>

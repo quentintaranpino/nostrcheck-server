@@ -63,7 +63,7 @@ const analyse = (raw: string): Result => {
 		state: 'checked',
 		checks,
 		kind: Number(ev.kind),
-		created: Number.isFinite(ts) ? new Date(ts * 1000).toLocaleString() : String(ev.created_at),
+		created: Number.isFinite(ts) ? new Date(ts * 1000).toLocaleString('en-GB') : String(ev.created_at),
 		npub,
 	};
 };

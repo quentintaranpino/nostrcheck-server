@@ -25,4 +25,5 @@
 .nc-npub[data-copied] .nc-icon { color: var(--accent); }
 .nc-npub:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) { .nc-npub-start, .nc-npub-end { width: 11ch; } }
+@media (max-width: 360px) { .nc-npub-start, .nc-npub-end { width: 9ch; } }
 @media (prefers-reduced-motion: reduce) { .nc-npub { transition: none; } }

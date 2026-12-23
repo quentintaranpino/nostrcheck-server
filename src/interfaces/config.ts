@@ -69,7 +69,7 @@ const defaultConfig = {
 				"enabled": true,
 				"path": "/lightningaddress",
 				"methods": ["GET","PUT", "DELETE"],
-				"description": "This module handles ightning redirections for a nostraddress."
+				"description": "This module handles lightning redirections for a nostraddress."
 			},
 			"verify" :{
 				"name": "verify",

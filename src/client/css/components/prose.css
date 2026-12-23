@@ -5,8 +5,6 @@
 	/* Prose wants a narrower measure than a form does: ~68ch keeps lines
 	   inside the comfortable 65-75 range at this size. */
 	max-width: 68ch;
-	/* narrower than main, so centre it or the block reads off-axis */
-	margin-inline: auto;
 	color: var(--ink);
 	font-size: var(--text-base);
 	line-height: var(--leading-relaxed);

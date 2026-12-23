@@ -14,7 +14,9 @@ import { loadPluginsEndpoint } from "./plugins.route.js";
 import { loadRelayRoutes } from "./relay.route.js";
 import { loadUserEndpoint } from "./user.route.js";
 import { Server } from "http";
-import { getModules } from "../lib/config/core.js";
+import { getModules, isModuleEnabled } from "../lib/config/core.js";
+import { limiter } from "../lib/security/core.js";
+import { loadNotFoundPage } from "../controllers/frontend.js";
 
 // Load API modules
 const loadAPI = async (app: Application, version:string, httpServer: Server): Promise<boolean> => {
@@ -72,6 +74,16 @@ const loadAPI = async (app: Application, version:string, httpServer: Server): Pr
 const loadAPIs = async (app: Application, httpServer: Server) => {
 	await loadAPI(app, "v1", httpServer);
 	await loadAPI(app, "v2", httpServer);
+
+	// Nothing answered. A person on the site gets a page; clients, the API and
+	// the cdn. and relay. hosts keep the plain 404.
+	app.get("*", (req, _res, next) => {
+		const person = (req.headers.accept || "").includes("text/html")
+			&& !/^\/(api|static|\.well-known)(\/|$)/.test(req.path)
+			&& !/^(cdn|relay)\./.test(req.hostname)
+			&& isModuleEnabled("frontend", req.hostname);
+		next(person ? undefined : "route");
+	}, limiter(), (req, res) => { loadNotFoundPage(req, res); });
 }
 
 export { loadAPIs };
