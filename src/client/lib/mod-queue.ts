@@ -86,6 +86,9 @@ const toRow = (raw: Record<string, unknown>): ModRow => {
 	};
 };
 
+/** Where the admin reads a file from, also when it is hidden or banned. */
+const fileUrl = (row: ModRow): string => `/api/v2/media/${encodeURIComponent(row.pubkey)}/${encodeURIComponent(row.filename)}`;
+
 /**
  * What a file can be shown as.
  * @param mimetype - Its declared type.
@@ -233,5 +236,5 @@ const counterParts = (status: ModStatus, pending: ModPending | null, total: numb
 	return parts;
 };
 
-export { toRow, kindOf, matchesStatus, isPending, isVisual, isRetryable, applyField, previousOf, undoSteps, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export { fileUrl, toRow, kindOf, matchesStatus, isPending, isVisual, isRetryable, applyField, previousOf, undoSteps, trackPending, spentLabel, monthRange, queryOf, counterParts };
 export type { ModStatus, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModPending, ModNotification };

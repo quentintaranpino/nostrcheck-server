@@ -5,12 +5,12 @@
 	// of its data. Rendered by loadDashboardPage (controllers/frontend.ts). What a
 	// page holds (table, figures, charts) comes from lib/frontend/dashboard.ts as
 	// dashboardProps and is drawn by the "dashboard" island (src/client/islands/dashboard).
-	// The moderation queue is its own island and sheet: only its page pays for them.
+	// The moderation queue is its own island; its sheet also dresses the file viewer of the files table.
 	const table = locals.dashboardProps?.table || null;
 	const moderation = locals.dashboardProps?.moderation == true;
 	const islandProps = JSON.stringify(locals.dashboardProps || {});
 -%>
-<%- include('./layout/head', { styles: moderation ? ['admin.css', 'dashboard.css', 'moderation.css'] : ['admin.css', 'dashboard.css'], islands: [moderation ? 'moderation' : 'dashboard'] }) %>
+<%- include('./layout/head', { styles: moderation || table?.slug == 'files' ? ['admin.css', 'dashboard.css', 'moderation.css'] : ['admin.css', 'dashboard.css'], islands: [moderation ? 'moderation' : 'dashboard'] }) %>
 <body>
 	<%- include('./layout/admin-nav', {
 		area: 'dashboard',

@@ -10,6 +10,7 @@ import { AskDialog } from './AskDialog.js';
 import type { Category } from './AskDialog.js';
 import { Cell } from './Cell.js';
 import { EditDialog } from './EditDialog.js';
+import { FileViewer } from './FileViewer.js';
 import { Trend } from './Trend.js';
 
 type DataTableProps = { table: DashTable; categories: Category[] };
@@ -95,6 +96,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const [shown, setShown] = useState<string[]>(() => readColumns(table));
 	const [search, setSearch] = useState(query.search);
 	const [open, setOpen] = useState<Open>(null);
+	const [viewing, setViewing] = useState<Row | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [dialogError, setDialogError] = useState('');
 	const [notice, setNotice] = useState<Notice | null>(null);
@@ -102,8 +104,8 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const root = useRef<HTMLDivElement>(null);
 	const menu = useRef<HTMLDetailsElement>(null);
 	const request = useRef(0);
-	const live = useRef({ query, open });
-	live.current = { query, open };
+	const live = useRef({ query, open, viewing });
+	live.current = { query, open, viewing };
 
 	const actions = actionsFor(table.actions);
 	const canAdd = table.actions.includes('add');
@@ -150,7 +152,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	useEffect(() => {
 		if (!root.current) return;
 		// Not while a dialog is open: the rows under it would move.
-		return pollVisible(root.current, table.poll, async () => { if (live.current.open == null) await load(true); });
+		return pollVisible(root.current, table.poll, async () => { if (live.current.open == null && live.current.viewing == null) await load(true); });
 	}, []);
 
 	// A native <details> doesn't close by itself: a click outside or Escape does it.
@@ -250,6 +252,13 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			return;
 		}
 		finish({ ok: true, message: row == null ? `The ${table.object} was added.` : `The ${named([row], table)} was saved.` });
+	};
+
+	const closeViewer = (): void => {
+		const id = text(viewing?.id);
+		setViewing(null);
+		requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-file="${id}"]`)?.focus());
+		load(true).catch(() => undefined);
 	};
 
 	const deleteObject: ActionSpec = {
@@ -384,7 +393,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 									</td>
 									{columns.map(column => (
 										<td key={column.field} data-narrow={column.narrow ? '' : undefined} data-kind={column.kind}>
-											<Cell column={column} row={row} objects={objects} onDeleteObject={target => start(deleteObject, [target])} />
+											<Cell column={column} row={row} objects={objects} onDeleteObject={target => start(deleteObject, [target])} onOpenFile={target => { setNotice(null); setViewing(target); }} />
 										</td>
 									))}
 									<td class="nc-dt-more"><button type="button" class="nc-linkbutton" aria-expanded={isOpen} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button></td>
@@ -433,6 +442,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 			{table.chart && <Trend module={table.module} chart={table.chart} />}
 
+			{viewing && page && <FileViewer table={table} categories={categories} rows={rows} query={query} total={page.total} start={viewing} onClose={closeViewer} />}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 			{open?.kind == 'edit' && <EditDialog table={table} row={open.row} busy={busy} error={dialogError} onSave={changes => save(open.row, changes)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 		</div>

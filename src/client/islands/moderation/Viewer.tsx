@@ -1,8 +1,8 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { bytes } from '../../lib/dash-format.js';
-import { kindOf } from '../../lib/mod-queue.js';
+import { fileUrl, kindOf } from '../../lib/mod-queue.js';
 import type { ModField, ModRow } from '../../lib/mod-queue.js';
-import { fileUrl } from './Tile.js';
 
 type ViewerProps = {
 	row: ModRow;
@@ -20,6 +20,8 @@ type ViewerProps = {
 	onBan: () => void;
 	onRecategorize: () => void;
 	onClose: () => void;
+	// What the page that opens it adds under the state of the file.
+	children?: ComponentChildren;
 };
 
 // Shown as text, never as a page: a file of the queue can hold anything.
@@ -71,7 +73,7 @@ const Preview = ({ row }: { row: ModRow }) => {
  * One file at a time, with the keyboard: arrows step through the queue, Space
  * marks checked, N NSFW, V visibility, A active, B bans. A native <dialog>.
  */
-const Viewer = ({ row, position, first, last, busy, notice, paused, onStep, onToggle, onBan, onRecategorize, onClose }: ViewerProps) => {
+const Viewer = ({ row, position, first, last, busy, notice, paused, onStep, onToggle, onBan, onRecategorize, onClose, children }: ViewerProps) => {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const live = useRef({ paused, busy, onStep, onToggle, onBan });
 	live.current = { paused, busy, onStep, onToggle, onBan };
@@ -125,6 +127,7 @@ const Viewer = ({ row, position, first, last, busy, notice, paused, onStep, onTo
 						: <button type="button" class="nc-button nc-button-small nc-button-danger" disabled={busy} title="Asks for the category and a reason" onClick={onBan}>Ban<kbd>B</kbd></button>}
 				</div>
 				<p class="nc-dash-hint" role="status" data-state={notice ? (notice.ok ? 'ok' : 'bad') : ''}>{notice ? notice.message : row.banned == 1 ? `Banned${row.bancategory != '' ? ` · ${row.bancategory}` : ''}` : ''}</p>
+				{children}
 				<dl class="nc-mod-facts">
 					<dt>Uploader</dt><dd>{row.username != '' && <span>{row.username}</span>}<code>{row.pubkey}</code></dd>
 					<dt>Hash</dt><dd><code>{row.original_hash || '—'}</code></dd>

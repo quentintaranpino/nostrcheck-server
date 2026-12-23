@@ -3,7 +3,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
 import { bytes } from '../../lib/dash-format.js';
-import { isRetryable, kindOf } from '../../lib/mod-queue.js';
+import { fileUrl, isRetryable, kindOf } from '../../lib/mod-queue.js';
 import type { ModRow } from '../../lib/mod-queue.js';
 import type { Videos } from './videos.js';
 
@@ -21,8 +21,6 @@ type TileProps = {
 	videos: Videos;
 	on: (id: number, act: TileAct, event: MouseEvent) => void;
 };
-
-const fileUrl = (row: ModRow): string => `/api/v2/media/${encodeURIComponent(row.pubkey)}/${encodeURIComponent(row.filename)}`;
 
 /** The state of a file in one word, for the frame of its tile. */
 const stateOf = (row: ModRow): string => row.banned == 1 ? 'banned' : row.nsfw == 1 ? 'nsfw' : row.checked == 1 ? 'checked' : 'pending';
@@ -148,5 +146,5 @@ const Tile: FunctionComponent<TileProps> = function (this: { shouldComponentUpda
 	return h(TileView, props);
 };
 
-export { Tile, fileUrl, BIG_BYTES };
+export { Tile, BIG_BYTES };
 export type { TileAct };

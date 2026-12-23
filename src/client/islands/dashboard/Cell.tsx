@@ -9,6 +9,8 @@ type CellProps = {
 	// Banned table: whether each ban's file is still on storage, by ban id.
 	objects: Record<string, boolean> | null;
 	onDeleteObject: (row: Row) => void;
+	// Files table: opens the file in the viewer.
+	onOpenFile: (row: Row) => void;
 };
 
 const BAN_TYPES: Record<string, string> = { mediafiles: 'Media file', registered: 'User', pubkeys: 'Pubkey', ips: 'IP address', events: 'Event' };
@@ -23,7 +25,7 @@ const tag = (word: string, tone: string = '', title: string = ''): ComponentChil
  * One cell of a dashboard table. A state is written as a word; a long key is
  * shortened with the whole value in its title.
  */
-const Cell = ({ column, row, objects, onDeleteObject }: CellProps) => {
+const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) => {
 	const raw = row[column.field];
 	// Stored as the rest of the tag, ["spam"]: only the word matters.
 	if (column.field == 'report_type_extra') return <span>{text(raw).replace(/[[\]"]/g, '').replace(/,/g, ', ')}</span>;
@@ -46,7 +48,7 @@ const Cell = ({ column, row, objects, onDeleteObject }: CellProps) => {
 			return <a class="nc-dt-key" href={`/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;
 		case 'file':
 			if (value == '' || !value.includes('.') || !row.pubkey) return <span class="nc-dt-key" title={value}>{shorten(value, 10, 10)}</span>;
-			return <a class="nc-dt-key" href={`/api/v2/media/${encodeURIComponent(text(row.pubkey))}/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value, 10, 10)}</a>;
+			return <a class="nc-dt-key" href={`/api/v2/media/${encodeURIComponent(text(row.pubkey))}/${encodeURIComponent(value)}`} data-file={text(row.id)} title={value} onClick={e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); onOpenFile(row); }}>{shorten(value, 10, 10)}</a>;
 		case 'mono':
 			return <span class="nc-dt-key" title={value.length > 17 ? value : ''}>{shorten(value)}</span>;
 		case 'long':
