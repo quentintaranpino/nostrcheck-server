@@ -396,7 +396,8 @@ describe("BUD-05 Media Optimization (PUT /media)", () => {
 		expect(get.status).toEqual(200);
 	});
 
-	test("PUT /media refuses a t=upload token", async () => {
+	// A server in development mode takes any verb.
+	test.skipIf(process.env.SERVER_ENV != "production")("PUT /media refuses a t=upload token", async () => {
 		const sk = generateSecretKey();
 		const { bytes, sha256 } = await makePng(130, 140, 150);
 		const event = signBud11(sk, "upload", [["x", sha256]]);

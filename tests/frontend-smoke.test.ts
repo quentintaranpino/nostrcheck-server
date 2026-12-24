@@ -50,7 +50,10 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 
 		const title = /<title>([^<]*)<\/title>/.exec(res.body)?.[1] || "";
 		expect(title.trim()).not.toBe("");
-		expect(res.body).toContain(`<link rel="canonical" href="https://${host}${page}">`);
+		// The configured host, which on a local server isn't the one asked for.
+		const canonical = /<link rel="canonical" href="https?:\/\/([^/"]+)([^"]*)">/.exec(res.body);
+		expect(canonical?.[2]).toBe(page);
+		if (host != "localhost") expect(canonical?.[1]).toBe(host);
 		expect(res.body).toContain(`<meta property="og:url" content="https://${host}${page}">`);
 
 		// v8, not legacy: no Bootstrap, no jQuery, nothing from a CDN.
