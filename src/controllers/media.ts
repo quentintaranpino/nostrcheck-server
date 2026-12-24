@@ -864,6 +864,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 	if (processFile){
 
+		// From here a poll of the status answers "processing", also while the job waits in the queue.
+		await dbUpdate("mediafiles", {"status": "processing", "percentage": "0"}, ["id"], [filedata.fileid]);
+
 		const t: MediaJob = {req, filedata};
 		const mediaQueue = getMediaQueue(filedata);
 		logger.info(`uploadMedia - ${mediaQueue.length() + 1} items in media processing queue`);
@@ -878,7 +881,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 				// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
 				logger.error(`uploadMedia - Error processing Blossom upload: ${err}`, "|", reqInfo.ip);
 				await dropTmpFiles();
-				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id"], [filedata.fileid]);
+				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id", "status"], [filedata.fileid, "error"]);
 				const result: ResultMessagev2 = { status: MediaStatus[1], message: "Media could not be processed" };
 				res.setHeader("X-Reason", "Media could not be processed");
 				return res.status(422).send(result);
@@ -888,7 +891,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			filedata.processing_url = filedata.no_transform == true ? "" : `${getMediaUrl("NIP96", req.hostname)}/${filedata.fileid}`;
 			res.status(202);
 			mediaQueue.push(t).catch((err) => {
-				logger.error(`uploadMedia - Error pushing file to queue`, err);
+				logger.error(`uploadMedia - Error processing upload: ${err}`, "|", reqInfo.ip);
 			});
 		}
 	}
@@ -1465,8 +1468,9 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 	};
 
 	let response = 201;
-	if (filedata.status == "failed") {
-		filedata.description = "It was a problem processing this file";
+	const hasFailed = ["failed", "error", "hidden"].includes(filedata.status);
+	if (hasFailed) {
+		filedata.description = "The file could not be processed";
 		res.setHeader("X-Reason", "File processing error");
 		response = 404;
 	}
@@ -1480,7 +1484,8 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 	//v0 and v1 compatibility
 	if(version != "v2"){return res.status(response).send(await prepareLegacMediaEvent(filedata))}
 
-	if (filedata.status == "failed") {return res.status(response).send({"result": false, "description" : "The requested file was not found"})}
+	// NIP-96: "error" while polling means the processing failed.
+	if (hasFailed) {return res.status(response).send({status: MediaStatus[1], message: filedata.description} as ResultMessagev2)}
 
 	if (filedata.status == "processing" || filedata.status == "pending") {
 		const processingStatus = await dbSelect("SELECT percentage FROM mediafiles WHERE id = ?", "percentage", [id.toString()]);

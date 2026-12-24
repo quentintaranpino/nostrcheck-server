@@ -12,7 +12,7 @@ import crypto from "crypto";
 import { getClientInfo } from "./security/ips.js";
 import path from "path";
 import sharp from "sharp";
-import { saveFile } from "./storage/core.js";
+import { getLocalFilePath, saveFile } from "./storage/core.js";
 import { deleteLocalFile } from "./storage/local.js";
 import { moderateFile } from "./moderation/core.js";
 import { getHostInfo } from "./utils.js";
@@ -22,22 +22,48 @@ const prepareFile = async (t: MediaJob): Promise<void> =>{
 
 	logger.info(`prepareFile - Processing file, queue size = ${getMediaQueue(t.filedata).length() +1}`);
 
-	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an error.
-	if (!Array.isArray(t.req.files) || t.req.files.length == 0) {
-		logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);
-		throw new Error("File is empty");
-	}
-	if (!t.req.files[0]) {logger.error(`prepareFile - Error, file is empty | ${getClientInfo(t.req).ip}`);throw new Error("File is empty");}
-	if (!t.req.files[0].mimetype) {logger.error(`prepareFile - Error, file mimetype is empty | ${getClientInfo(t.req).ip}`);throw new Error("File mimetype is empty");}
-	if (!t.filedata.media_type) {logger.error(`prepareFile - Error, file type is empty | ${getClientInfo(t.req).ip}`);throw new Error("File type is empty");}
-	if (!t.filedata.pubkey) {logger.error(`prepareFile - Error, file pubkey is empty | ${getClientInfo(t.req).ip}`);throw new Error("File pubkey is empty");}
+	// Every failure rejects the job, so a caller awaiting the queue (Blossom) can answer with an
+	// error, and marks the row, so one polling its status (NIP-96) is told.
+	try {
+		const file = Array.isArray(t.req.files) ? t.req.files[0] : undefined;
+		if (!file) throw new Error("File is empty");
+		if (!t.filedata.media_type) throw new Error("File type is empty");
+		if (!t.filedata.pubkey) throw new Error("File pubkey is empty");
 
-	logger.info(`prepareFile - Processing file ${t.req.files[0].originalname} | ${getClientInfo(t.req).ip}`);
-	if (await processFile(t.req.files[0], t.filedata, 0) == false) {
-		throw new Error("Media could not be processed");
+		logger.info(`prepareFile - Processing file ${file.originalname} | ${getClientInfo(t.req).ip}`);
+		if (await processFile(file, t.filedata, 0) == false) throw new Error("Media could not be processed");
+	} catch (error) {
+		logger.error(`prepareFile - ${error} | ${t.filedata.filename} | ${getClientInfo(t.req).ip}`);
+		await failUpload(t.filedata);
+		throw error;
 	}
 
 }
+
+/**
+ * Leaves an upload that could not be processed as failed: its row stops being listed and
+ * counted, and the temp files go. Never throws.
+ */
+const failUpload = async (filedata: FileData): Promise<void> => {
+
+	for (const tmp of [filedata.conversionInputPath, filedata.conversionOutputPath]) {
+		if (tmp != "" && fs.existsSync(tmp)) await deleteLocalFile(tmp);
+	}
+
+	const [row] = await dbMultiSelect(["active", "hash", "localPath"], "mediafiles", "id = ?", [filedata.fileid], true);
+	if (!row) return;
+
+	// The same file sent twice at once: the other upload stored it, so the row is good.
+	const storedPath = row.hash ? getLocalFilePath(row.localPath, filedata.filename) : "";
+	if (storedPath != "" && fs.existsSync(storedPath)) {
+		await dbUpdate("mediafiles", { status: "success" }, ["id"], [filedata.fileid]);
+		return;
+	}
+
+	// Hidden by moderation while it was processed: "error" would let the same bytes in again.
+	await dbUpdate("mediafiles", row.active == "1" ? { status: "error", active: "0" } : { status: "hidden" }, ["id"], [filedata.fileid]);
+};
+
 // One lane per kind of work, so an image doesn't wait for somebody else's video.
 // Untouched files only get stored; a video takes the machine for itself.
 const storeQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 4);
@@ -63,10 +89,17 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 
 	logger.debug(`processFile - Processing file: ${inputFile.originalname}, using temporary paths: ${options.conversionInputPath}, ${options.conversionOutputPath}`);
 
-	const result = new Promise(async(resolve, reject) => {
+	// The executor is async: without this catch an error thrown in it never settles the
+	// promise, and the queue lane waits for it for ever.
+	const result = new Promise((resolve, reject) => { (async () => {
 
 		const processing = await dbUpdate('mediafiles',{'status':'processing'}, ['id'], [options.fileid]);
-		if (!processing) logger.error(`processFile - Could not update table mediafiles, id: ${options.fileid}, status: processing`);
+		if (!processing) {
+			// Deleted while it waited in the queue: nothing to convert.
+			logger.warn(`processFile - No row to process, upload dropped | id: ${options.fileid}`);
+			reject("The upload was deleted");
+			return;
+		}
 
 		if (options.no_transform == true) {
 			logger.debug(`processFile - no_transform flag detected, skipping file conversion`);
@@ -89,8 +122,6 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 		if (options.originalmime.startsWith("image")) {
 
 			if (await initImageConversionEngine(options) == false) {
-				await deleteLocalFile(options.conversionInputPath);
-				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
 				reject("Error converting image");
 				return;
 			}
@@ -100,7 +131,6 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 				return;
 			}
 			else{
-				await deleteLocalFile(options.conversionInputPath);
 				reject("Error finalizing file processing");
 				return;
 			}
@@ -127,11 +157,6 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 
 				if (retry > 5){
 					logger.error(`processFile - Error converting file after 5 retries: ${inputFile.originalname}`);
-					const errorstate =  await dbUpdate('mediafiles',{'status':'error'},['id'], [options.fileid]);
-					if (!errorstate) {
-						logger.error(`processFile - Could not update table mediafiles, id: ${options.fileid}, status: error`);
-					}
-					await deleteLocalFile(options.conversionInputPath);
 					reject(err);
 					return;
 				}
@@ -166,7 +191,10 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 			.run();
 		}
 	
-	});
+	})().catch((error) => {
+		logger.error(`processFile - Error processing file: ${options.filename}: ${error}`);
+		reject(error);
+	}); });
 
 	return result.then(() => true).catch(() => false);
 	
@@ -568,19 +596,15 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 		const servedPath = filedata.no_transform == true ? filedata.conversionInputPath : filedata.conversionOutputPath;
 		if (!fs.existsSync(servedPath)) {
 			logger.error(`finalizeFileProcessing - Processed file is missing, upload failed: ${servedPath}`);
-			await dbUpdate('mediafiles', {'status': 'error'}, ['id'], [filedata.fileid]);
 			return false;
 		}
-		await dbUpdate('mediafiles',{'percentage':'100'},['id'], [filedata.fileid]);
 		// active and visibility stay as they are: the file may have been hidden while it was processed.
 		// Mirror final values on filedata so awaiting callers (BUD-05 sync) read them.
 		const finalHash = filedata.no_transform == true ? filedata.originalhash : await generatefileHashfromfile(filedata.conversionOutputPath);
 		filedata.hash = finalHash;
-		await dbUpdate('mediafiles', {'hash': finalHash}, ['id'], [filedata.fileid]);
-		await dbUpdate('mediafiles',{'status':'success'},['id'], [filedata.fileid]);
 		const finalSize = getFileSize(filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath, filedata);
+		if (finalHash == "" || finalSize == 0) return false;
 		filedata.filesize = finalSize;
-		await dbUpdate('mediafiles', {'filesize': finalSize}, ['id'], [filedata.fileid]);
 		// The size that counts is the one of the file we serve, not the one we asked for.
 		if (filedata.no_transform == false && filedata.originalmime.startsWith("video")) {
 			const realDimensions = await getMediaDimensions(filedata.conversionOutputPath, filedata);
@@ -592,19 +616,17 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 				logger.warn(`finalizeFileProcessing - Could not read the dimensions of the converted file: ${filedata.filename}`);
 			}
 		}
-		await dbUpdate('mediafiles',{'dimensions':filedata.newFileDimensions},['id'], [filedata.fileid]);
 		// Mime of the served bytes (converted_mime when transformed). Read by descriptors.
 		filedata.mimetype = filedata.no_transform == true
 			? filedata.originalmime
 			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
-		if (filedata.no_transform == false) await dbUpdate('mediafiles',{'mimetype': filedata.mimetype},['id'], [filedata.fileid]);
+		if (!await dbUpdate('mediafiles', {'hash': finalHash, 'filesize': finalSize, 'dimensions': filedata.newFileDimensions, 'mimetype': filedata.mimetype, 'percentage': '100'}, ['id'], [filedata.fileid])) return false;
 		if (!await saveFile(filedata, servedPath)) {
 			logger.error(`finalizeFileProcessing - Could not store the file, upload failed: ${filedata.filename}`);
-			await dbUpdate('mediafiles', {'active': '0', 'status': 'error'}, ['id'], [filedata.fileid]);
-			if (filedata.no_transform == false) await deleteLocalFile(filedata.conversionOutputPath);
-			await deleteLocalFile(filedata.conversionInputPath);
 			return false;
 		}
+		// Last: whoever polls the status finds the file there.
+		await dbUpdate('mediafiles',{'status':'success'},['id'], [filedata.fileid]);
 
 		if (filedata.no_transform == false) { await deleteLocalFile(filedata.conversionOutputPath);}
 		await deleteLocalFile(filedata.conversionInputPath);
