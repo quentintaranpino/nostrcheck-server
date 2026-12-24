@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
+import { useDialog } from '../../lib/admin-hooks.js';
 import type { Ask, Given } from './actions.js';
 
 type Category = { name: string; tone: string; description: string };
@@ -16,16 +17,12 @@ type AskDialogProps = {
 /**
  * The question before an action that can't be taken back, or that needs
  * something typed: a ban's category, a report's reference, an amount.
- * A native <dialog>, so focus and Escape come from the browser.
+ * A native <dialog>. It opens on the first thing to answer; a plain question opens on Cancel.
  */
 const AskDialog = ({ ask, categories, busy, error, onConfirm, onCancel }: AskDialogProps) => {
-	const dialog = useRef<HTMLDialogElement>(null);
+	const dialog = useDialog();
 	const [input, setInput] = useState(ask.input?.value || '');
 	const [category, setCategory] = useState('');
-
-	useEffect(() => {
-		if (dialog.current && !dialog.current.open) dialog.current.showModal();
-	}, []);
 
 	const missing = ask.categories && category == ''
 		? 'Pick a category'
@@ -51,9 +48,9 @@ const AskDialog = ({ ask, categories, busy, error, onConfirm, onCancel }: AskDia
 					{ask.categories && (
 						<fieldset class="nc-dash-cats">
 							<legend>Category</legend>
-							{categories.map(item => (
+							{categories.map((item, index) => (
 								<label key={item.name} data-tone={item.tone}>
-									<input type="radio" name="dash-category" value={item.name} checked={category == item.name} onChange={() => setCategory(item.name)} />
+									<input type="radio" name="dash-category" value={item.name} checked={category == item.name} data-autofocus={index == 0 ? '' : undefined} onChange={() => setCategory(item.name)} />
 									<span><strong>{item.name}</strong>{item.description}</span>
 								</label>
 							))}
@@ -62,12 +59,12 @@ const AskDialog = ({ ask, categories, busy, error, onConfirm, onCancel }: AskDia
 					{ask.input && (
 						<div class="nc-field">
 							<label for="dash-ask-input">{ask.input.label}{!ask.input.required && <span class="nc-field-opt"> (optional)</span>}</label>
-							<input class="nc-input" id="dash-ask-input" type="text" inputMode={ask.input.numeric ? 'numeric' : undefined} value={input} placeholder={ask.input.placeholder} autocomplete="off" onInput={e => setInput(e.currentTarget.value)} />
+							<input class="nc-input" id="dash-ask-input" type="text" data-autofocus={ask.categories ? undefined : ''} inputMode={ask.input.numeric ? 'numeric' : undefined} value={input} placeholder={ask.input.placeholder} autocomplete="off" onInput={e => setInput(e.currentTarget.value)} />
 						</div>
 					)}
 					<p class="nc-dash-hint" role="status" data-state={error != '' ? 'bad' : ''}>{error != '' ? error : missing}</p>
 					<div class="nc-dash-dialog-actions">
-						<button type="button" class="nc-button nc-button-small" disabled={busy} onClick={onCancel}>Cancel</button>
+						<button type="button" class="nc-button nc-button-small" data-autofocus={ask.categories || ask.input ? undefined : ''} disabled={busy} onClick={onCancel}>Cancel</button>
 						<button type="submit" class={`nc-button nc-button-small ${ask.danger ? 'nc-button-danger' : 'nc-button-primary'}`} disabled={busy || missing != ''}>{busy ? 'Working…' : ask.confirm}</button>
 					</div>
 				</div>

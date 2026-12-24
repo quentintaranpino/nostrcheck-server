@@ -5,6 +5,8 @@
  */
 
 type ModStatus = 'pending' | 'checked' | 'safe' | 'nsfw' | 'active' | 'inactive' | 'banned' | 'all';
+type ModFacet = 'active' | 'checked' | 'nsfw' | 'banned';
+type ModSort = 'newest' | 'oldest' | 'largest';
 type ModField = 'checked' | 'nsfw' | 'active' | 'visibility' | 'banned';
 type ModKind = 'image' | 'video' | 'audio' | 'other';
 
@@ -35,8 +37,12 @@ interface ModRow {
 	notification: ModNotification | null;
 }
 
+// The four conditions of a filter, all of them at once: "1" yes, "0" no, "" any.
+type ModFacets = Record<ModFacet, string>;
+
 interface ModFilters {
-	status: ModStatus;
+	facets: ModFacets;
+	sort: ModSort;
 	// "visual", "image/*", an exact type, or "" for every type.
 	mimetype: string;
 	category: string;
@@ -49,12 +55,48 @@ interface ModFilters {
 // What a row held before an action, by field: what undo writes back.
 type ModPrevious = Partial<Record<ModField, number>>;
 
-interface ModPending {
-	total: number;
-	visual: number;
-}
-
 const on = (value: unknown): boolean => Number(value) == 1;
+
+const FACETS: ModFacet[] = ['active', 'checked', 'nsfw', 'banned'];
+const SORTS: ModSort[] = ['newest', 'oldest', 'largest'];
+
+// What each named filter stands for. Mirrors mediaModerationStatusFacets (interfaces/admin.ts).
+const PRESETS: Record<ModStatus, ModFacets> = {
+	pending: { active: '1', checked: '0', nsfw: '', banned: '0' },
+	checked: { active: '', checked: '1', nsfw: '', banned: '' },
+	safe: { active: '', checked: '1', nsfw: '0', banned: '' },
+	nsfw: { active: '', checked: '', nsfw: '1', banned: '' },
+	active: { active: '1', checked: '', nsfw: '', banned: '' },
+	inactive: { active: '0', checked: '', nsfw: '', banned: '' },
+	banned: { active: '', checked: '', nsfw: '', banned: '1' },
+	all: { active: '', checked: '', nsfw: '', banned: '' },
+};
+
+/**
+ * The named filter a set of conditions spells.
+ * @param facets - The conditions.
+ * @returns Its name, or "" for a combination without one.
+ */
+const presetOf = (facets: ModFacets): ModStatus | '' => {
+	return (Object.keys(PRESETS) as ModStatus[]).find(name => FACETS.every(key => PRESETS[name][key] == facets[key])) || '';
+};
+
+/**
+ * The filters kept from the last visit. Reads what this page and the one before it stored.
+ * @param stored - The stored JSON, or null.
+ * @returns The filters to start with; anything it can't read falls back to the pending queue.
+ */
+const startFilters = (stored: string | null): ModFilters => {
+	const filters: ModFilters = { facets: { ...PRESETS.pending }, sort: 'newest', mimetype: 'visual', category: '', pubkey: '', since: '', until: '' };
+	try {
+		const kept = JSON.parse(stored || '{}') || {};
+		if (typeof kept.status == 'string' && Object.keys(PRESETS).includes(kept.status)) filters.facets = { ...PRESETS[kept.status as ModStatus] };
+		if (kept.facets && FACETS.every(key => ['', '0', '1'].includes(kept.facets[key]))) filters.facets = Object.fromEntries(FACETS.map(key => [key, kept.facets[key]])) as ModFacets;
+		if (SORTS.includes(kept.sort)) filters.sort = kept.sort;
+		if (typeof kept.mimetype == 'string') filters.mimetype = kept.mimetype;
+	} catch { /* what was stored is not ours */ }
+	return filters;
+};
 
 /**
  * Reads a row of /admin/mediamoderation into its typed form.
@@ -89,6 +131,9 @@ const toRow = (raw: Record<string, unknown>): ModRow => {
 /** Where the admin reads a file from, also when it is hidden or banned. */
 const fileUrl = (row: ModRow): string => `/api/v2/media/${encodeURIComponent(row.pubkey)}/${encodeURIComponent(row.filename)}`;
 
+/** Where the admin plays a video from: a fragmented MP4 comes repackaged so every browser shows it, the rest redirects to fileUrl. */
+const videoUrl = (row: ModRow): string => `/api/v2/admin/mediapreview/${encodeURIComponent(row.pubkey)}/${encodeURIComponent(row.filename)}`;
+
 /**
  * What a file can be shown as.
  * @param mimetype - Its declared type.
@@ -108,27 +153,16 @@ const kindOf = (mimetype: string, filename: string = ''): ModKind => {
 };
 
 /**
- * Whether a row belongs to a bucket. A banned file is no longer pending, and
- * "checked" still holds the NSFW ones.
+ * Whether a row meets every condition of the filter.
  * @param row - The file.
- * @param status - The bucket of the filter.
+ * @param facets - The conditions.
  */
-const matchesStatus = (row: ModRow, status: ModStatus): boolean => {
-	if (status == 'pending') return !on(row.checked) && !on(row.banned);
-	if (status == 'checked') return on(row.checked);
-	if (status == 'safe') return on(row.checked) && !on(row.nsfw);
-	if (status == 'nsfw') return on(row.nsfw);
-	if (status == 'active') return on(row.active);
-	if (status == 'inactive') return !on(row.active);
-	if (status == 'banned') return on(row.banned);
-	return true;
+const matchesFacets = (row: ModRow, facets: ModFacets): boolean => {
+	return FACETS.every(key => facets[key] == '' || on(row[key]) == (facets[key] == '1'));
 };
 
-/** Whether the file still waits for review, whatever the filter says. */
-const isPending = (row: ModRow): boolean => !on(row.checked) && !on(row.banned);
-
-/** Whether there is something to look at. */
-const isVisual = (row: ModRow): boolean => kindOf(row.mimetype) == 'image' || kindOf(row.mimetype) == 'video';
+/** Whether the file still waits for review, whatever the filter says. Nobody is served an inactive file, so it doesn't wait. */
+const isPending = (row: ModRow): boolean => matchesFacets(row, PRESETS.pending);
 
 /** Whether its notification can be queued again: known, not sent, and with a record to requeue. */
 const isRetryable = (row: ModRow): boolean => row.notification != null && row.notification.status != 'sent' && row.notification.id > 0;
@@ -166,15 +200,31 @@ const undoSteps = (previous: ModPrevious): [ModField, number][] => {
 };
 
 /**
+ * The writes that undo a batch, grouped so many files take a few requests.
+ * @param batch - What each file held before, by id.
+ * @returns The writes in the order of undoSteps, each with the files it goes to.
+ */
+const undoBatches = (batch: Map<number, ModPrevious>): { field: ModField; value: number; ids: number[] }[] => {
+	const out: { field: ModField; value: number; ids: number[] }[] = [];
+	for (const [id, previous] of batch) {
+		for (const [field, value] of undoSteps(previous)) {
+			const group = out.find(item => item.field == field && item.value == value);
+			if (group) group.ids.push(id); else out.push({ field, value, ids: [id] });
+		}
+	}
+	const order = undoSteps({ nsfw: 0, banned: 0, active: 0, visibility: 0, checked: 0 }).map(step => step[0]);
+	return out.sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field));
+};
+
+/**
  * The server-wide pending count after a row changed.
  * @param pending - The count before, null when it was never read.
  * @param before - The row before the action.
  * @param after - The row after it.
  */
-const trackPending = (pending: ModPending | null, before: ModRow, after: ModRow): ModPending | null => {
+const trackPending = (pending: number | null, before: ModRow, after: ModRow): number | null => {
 	if (pending == null || isPending(before) == isPending(after)) return pending;
-	const delta = isPending(after) ? 1 : -1;
-	return { total: Math.max(0, pending.total + delta), visual: isVisual(after) ? Math.max(0, pending.visual + delta) : pending.visual };
+	return Math.max(0, pending + (isPending(after) ? 1 : -1));
 };
 
 /**
@@ -211,9 +261,11 @@ const monthRange = (from: string, to: string): { since: string; until: string } 
  * @param extra - cursor and limit of a page, or count and facets of the metadata call.
  */
 const queryOf = (filters: ModFilters, extra: Record<string, string>): string => {
-	const params = new URLSearchParams({ status: filters.status, ...extra });
+	// The four conditions always travel: their presence tells the server it is not the old status= call.
+	const params = new URLSearchParams({ ...filters.facets, ...extra });
+	if (filters.sort != 'newest') params.set('sort', filters.sort);
 	if (filters.mimetype != '') params.set('mimetype', filters.mimetype);
-	if (filters.status == 'banned' && filters.category != '') params.set('category', filters.category);
+	if (filters.facets.banned == '1' && filters.category != '') params.set('category', filters.category);
 	if (filters.pubkey != '') params.set('pubkey', filters.pubkey);
 	if (filters.since != '') params.set('since', filters.since);
 	if (filters.until != '') params.set('until', filters.until);
@@ -221,27 +273,22 @@ const queryOf = (filters: ModFilters, extra: Record<string, string>): string => 
 };
 
 /**
- * The parts of the counter line.
- * @param status - Bucket of the filter.
+ * The parts of the counter line, the filter on screen first.
+ * @param preset - Named filter, "" for a combination of conditions.
  * @param pending - Pending files on the whole server, null when unknown.
  * @param total - Files in the filter, null when unknown.
  * @param loaded - Files on the grid still to work on.
  * @param done - Files processed in this session and still on the grid.
  */
-const counterParts = (status: ModStatus, pending: ModPending | null, total: number | null, loaded: number, done: number): string[] => {
+const counterParts = (preset: ModStatus | '', pending: number | null, total: number | null, loaded: number, done: number): string[] => {
 	const count = (value: number): string => value.toLocaleString('en');
 	const parts: string[] = [];
-	if (pending != null) {
-		parts.push(`${count(pending.total)} pending on the server`);
-		if (pending.visual > 0 && pending.visual < pending.total) parts.push(`${count(pending.visual)} of them image or video`);
-		if (total != null && total != pending.total) parts.push(`${count(total)} in this filter`);
-	} else if (total != null) {
-		parts.push(`${count(total)} ${status == 'all' ? 'files' : status}`);
-	}
+	if (total != null) parts.push(preset == '' ? `${count(total)} in this filter` : `${count(total)} ${preset == 'all' ? (total == 1 ? 'file' : 'files') : preset == 'nsfw' ? 'NSFW' : preset}`);
 	parts.push(`${count(loaded)} loaded`);
 	if (done > 0) parts.push(`${count(done)} done here`);
+	if (pending != null && !(preset == 'pending' && total == pending)) parts.push(`${count(pending)} pending on the server`);
 	return parts;
 };
 
-export { fileUrl, toRow, kindOf, matchesStatus, isPending, isVisual, isRetryable, applyField, previousOf, undoSteps, trackPending, spentLabel, monthRange, queryOf, counterParts };
-export type { ModStatus, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModPending, ModNotification };
+export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export type { ModStatus, ModFacet, ModFacets, ModSort, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModNotification };

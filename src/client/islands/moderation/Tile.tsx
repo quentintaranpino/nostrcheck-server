@@ -3,8 +3,9 @@ import type { ComponentChildren, FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
 import { bytes } from '../../lib/dash-format.js';
-import { fileUrl, isRetryable, kindOf } from '../../lib/mod-queue.js';
+import { fileUrl, isRetryable, kindOf, videoUrl } from '../../lib/mod-queue.js';
 import type { ModRow } from '../../lib/mod-queue.js';
+import { usePreparing } from './preparing.js';
 import type { Videos } from './videos.js';
 
 // A video above this is not streamed in the grid: it opens in the viewer.
@@ -52,6 +53,8 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 	const video = useRef<HTMLVideoElement>(null);
 	const [loaded, setLoaded] = useState(false);
 	const [broken, setBroken] = useState(false);
+	const [waiting, setWaiting] = useState(false);
+	const preparing = usePreparing(waiting && !loaded && !broken);
 
 	useEffect(() => {
 		if (!canvas.current || row.blurhash == '') return;
@@ -86,10 +89,14 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 		if (broken) return <Fallback row={row} note="not a playable video" />;
 		if (row.filesize > BIG_BYTES) return <Fallback row={row} note="too big for the grid"><button type="button" class="nc-button nc-button-small" onClick={e => on(row.id, 'open', e)}>Play in the viewer</button></Fallback>;
 		return (
-			<video class="nc-mod-media" data-loaded={loaded ? '' : undefined} ref={video} muted loop playsInline preload="metadata" data-src={fileUrl(row)} data-filesize={String(row.filesize)}
-				onLoadedData={() => setLoaded(true)}
-				onLoadedMetadata={e => { e.currentTarget.playbackRate = videos.speed(); }}
-				onError={e => { const code = e.currentTarget.error?.code; if ((code == 3 || code == 4) && e.currentTarget.getAttribute('src')) setBroken(true); }}></video>
+			<>
+				<video class="nc-mod-media" data-loaded={loaded ? '' : undefined} ref={video} muted loop playsInline preload="metadata" data-src={videoUrl(row)} data-filesize={String(row.filesize)}
+					onLoadStart={() => setWaiting(true)} onEmptied={() => setWaiting(false)}
+					onLoadedData={() => setLoaded(true)}
+					onLoadedMetadata={e => { e.currentTarget.playbackRate = videos.speed(); }}
+					onError={e => { const code = e.currentTarget.error?.code; if ((code == 3 || code == 4) && e.currentTarget.getAttribute('src')) setBroken(true); }}></video>
+				{preparing && <span class="nc-mod-preparing">Preparing the video…</span>}
+			</>
 		);
 	}
 	if (kind == 'audio') return <Fallback row={row}>{!spent && <audio controls preload="none" src={fileUrl(row)}></audio>}</Fallback>;
@@ -133,7 +140,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 					<button type="button" disabled={busy || row.banned == 1} data-tone="danger" title="Ban the file" onClick={act('ban')}>Ban</button>
 					<button type="button" disabled={busy} data-tone="danger" title="Delete the file and its record for good. Cannot be undone." onClick={act('delete')}>Delete</button>
 					{isRetryable(row) && <button type="button" disabled={busy} title={row.notification?.lasterror ? `Queue the notification again (${row.notification.attempts} attempt(s), last error: ${row.notification.lasterror})` : 'Queue the notification again'} onClick={act('retry')}>Retry notice</button>}
-					<button type="button" title="Open the file in the viewer: moderate and step through with the keyboard" onClick={act('open')}>Open</button>
+					<button type="button" data-open title="Open the file in the viewer: moderate and step through with the keyboard" onClick={act('open')}>Open</button>
 				</div>
 			)}
 		</li>

@@ -10,6 +10,8 @@
 .nc-mod-panel { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 .nc-mod-panel[hidden] { display: none; }
 .nc-mod-filters + .nc-mod-bulk { margin-top: var(--space-3); }
+.nc-mod-field-error { font-size: var(--text-xs); color: var(--danger); }
+.nc-mod-field-error:empty { display: none; }
 
 .nc-mod-filters .nc-mod-opt { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; font-size: var(--text-sm); color: var(--ink); }
 .nc-mod-filters .nc-mod-opt .nc-input { min-width: 0; }
@@ -32,6 +34,7 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 .nc-mod-grid[data-blur] .nc-mod-tile:is([data-state="pending"], [data-state="banned"]):not(:hover) .nc-mod-media { filter: blur(24px); }
 /* Banned stays visible so a false positive shows at a glance; CSAM keeps a fixed cover. */
 .nc-mod-tile[data-cover] .nc-mod-media { filter: blur(24px) brightness(0.35) !important; }
+.nc-mod-preparing { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 2px var(--space-2); border-radius: 2px; background: oklch(0.16 0 0 / 0.82); color: oklch(0.97 0 0); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
 
 .nc-mod-fallback { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3) 3.5rem; text-align: center; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
 .nc-mod-fallback strong { color: var(--ink); font-weight: 600; }
@@ -66,8 +69,13 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 /* The viewer: the file on the left, what can be done to it on the right. */
 .nc-mod-viewer { width: min(96vw, 100rem); max-width: none; height: 92vh; max-height: none; overflow: hidden; }
 .nc-mod-viewer[open] { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; }
-.nc-mod-stage { display: grid; place-items: center; min-height: 0; overflow: hidden; background: var(--surface); }
+.nc-mod-stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; background: var(--surface); }
 .nc-mod-stage :is(img, video) { max-width: 100%; max-height: 92vh; object-fit: contain; }
+/* Kept out of sight until asked for. */
+.nc-mod-covered { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; }
+.nc-mod-covered > * { grid-area: 1 / 1; }
+.nc-mod-covered img { filter: blur(40px) brightness(0.5); }
+.nc-mod-covered .nc-button { position: relative; background: var(--surface-raised); }
 .nc-mod-stage audio { width: min(32rem, 90%); }
 .nc-mod-stage .nc-mod-fallback { position: static; padding: var(--space-5); }
 .nc-mod-side { display: grid; align-content: start; gap: var(--space-3); padding: var(--space-4); overflow-y: auto; border-left: 1px solid var(--border-subtle); }
@@ -94,11 +102,20 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 	.nc-mod-stage :is(img, video) { max-height: 55dvh; }
 	.nc-mod-side { max-height: 45dvh; border-left: 0; border-top: 1px solid var(--border-subtle); }
 	/* Two controls per line, so the first file is on the first screen. */
-	.nc-mod-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2) var(--space-3); }
+	.nc-mod-filters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
+	.nc-mod-filters > * { grid-column: span 3; }
+	/* The order and the two buttons share the second line. */
+	.nc-mod-filters > :is(.nc-mod-order, .nc-button) { grid-column: span 2; }
+	.nc-mod-filters > .nc-button { align-self: end; padding-inline: var(--space-1); }
 	.nc-mod-filters .nc-input, .nc-mod-filters .nc-button { width: 100%; max-width: none; min-width: 0; min-height: 44px; }
 	.nc-mod-filters .nc-mod-opt { min-height: 44px; }
-	.nc-mod-counter { grid-column: 1 / -1; margin-left: 0; }
-	.nc-mod-acts button { min-height: 36px; }
+	.nc-mod-filters > .nc-mod-counter { grid-column: 1 / -1; margin-left: 0; }
+	.nc-mod-acts button { min-height: 44px; }
+	.nc-mod-check { width: 28px; height: 28px; }
+	.nc-mod-marks { left: 3rem; }
+	.nc-mod-viewer .nc-button { min-height: 44px; }
+	/* No keyboard to use them with. */
+	.nc-mod-viewer kbd { display: none; }
 	.nc-mod-datemark { display: none; }
 }
 

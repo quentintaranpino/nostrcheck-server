@@ -19,7 +19,7 @@
 	padding: var(--space-4) var(--space-5);
 	border-bottom: 1px solid var(--border-subtle);
 }
-.nc-dialog-head h2 { margin: 0; font-size: var(--text-lg); }
+.nc-dialog-head h2 { margin: 0; min-width: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
 .nc-dialog-body {
 	padding: var(--space-4) var(--space-5) var(--space-5);
 	font-size: var(--text-sm);

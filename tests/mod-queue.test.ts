@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { applyField, counterParts, isRetryable, kindOf, matchesStatus, monthRange, previousOf, queryOf, spentLabel, toRow, trackPending, undoSteps } from "../src/client/lib/mod-queue.js";
-import type { ModFilters } from "../src/client/lib/mod-queue.js";
+import { applyField, counterParts, isRetryable, kindOf, matchesFacets, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
+import { mediaModerationStatusFacets } from "../src/interfaces/admin.js";
+import type { ModFilters, ModStatus } from "../src/client/lib/mod-queue.js";
 
 // The rules of the moderation queue (src/client/lib/mod-queue.ts). No server needed.
 
@@ -38,6 +39,30 @@ describe("mod-queue: rows", () => {
 
 describe("mod-queue: buckets", () => {
 
+	const matchesStatus = (row: ReturnType<typeof file>, status: ModStatus) => matchesFacets(row, PRESETS[status]);
+
+	it("the named filters are the ones of the server", () => {
+		expect(PRESETS).toEqual(mediaModerationStatusFacets);
+		expect(presetOf({ active: "1", checked: "0", nsfw: "", banned: "0" })).toBe("pending");
+		expect(presetOf({ active: "0", checked: "0", nsfw: "", banned: "0" })).toBe("");
+	});
+
+	it("combines conditions", () => {
+		const facets = { active: "0", checked: "", nsfw: "0", banned: "0" };
+		expect(matchesFacets(file({ active: 0 }), facets)).toBe(true);
+		expect(matchesFacets(file({ active: 0, nsfw: 1 }), facets)).toBe(false);
+		expect(matchesFacets(file(), facets)).toBe(false);
+	});
+
+	it("starts with what the last visit left, in the shape of this page or the one before", () => {
+		expect(startFilters(null)).toMatchObject({ facets: PRESETS.pending, sort: "newest", mimetype: "visual" });
+		expect(startFilters('{"status":"banned","mimetype":""}')).toMatchObject({ facets: PRESETS.banned, mimetype: "" });
+		expect(startFilters('{"facets":{"active":"0","checked":"","nsfw":"","banned":""},"sort":"oldest"}')).toMatchObject({ facets: PRESETS.inactive, sort: "oldest" });
+		expect(startFilters('{"facets":{"active":"x"},"sort":"random"}')).toMatchObject({ facets: PRESETS.pending, sort: "newest" });
+		expect(startFilters("not json").facets).toEqual(PRESETS.pending);
+		expect(startFilters("null").facets).toEqual(PRESETS.pending);
+	});
+
 	it("matches the buckets of mediaModerationWhere", () => {
 		const pending = file();
 		const checked = file({ checked: 1 });
@@ -48,6 +73,8 @@ describe("mod-queue: buckets", () => {
 		expect(matchesStatus(checked, "pending")).toBe(false);
 		// A banned file is no longer pending, even unchecked.
 		expect(matchesStatus(banned, "pending")).toBe(false);
+		// Nor an inactive one: nobody is served it.
+		expect(matchesStatus(off, "pending")).toBe(false);
 		// "checked" still holds the NSFW ones; "safe" does not.
 		expect(matchesStatus(nsfw, "checked")).toBe(true);
 		expect(matchesStatus(nsfw, "safe")).toBe(false);
@@ -84,6 +111,17 @@ describe("mod-queue: actions and undo", () => {
 		expect(undoSteps({})).toEqual([]);
 	});
 
+	it("undoes a batch in a few requests, each file to what it held", () => {
+		const batch = new Map([[1, { nsfw: 0, checked: 0 }], [2, { nsfw: 0, checked: 1 }], [3, { active: 1 }]]);
+		expect(undoBatches(batch)).toEqual([
+			{ field: "nsfw", value: 0, ids: [1, 2] },
+			{ field: "active", value: 1, ids: [3] },
+			{ field: "checked", value: 0, ids: [1] },
+			{ field: "checked", value: 1, ids: [2] },
+		]);
+		expect(undoBatches(new Map())).toEqual([]);
+	});
+
 	it("says what was done, in either direction", () => {
 		expect(spentLabel("checked", 1)).toBe("marked checked");
 		expect(spentLabel("checked", 0)).toBe("back to pending");
@@ -95,22 +133,20 @@ describe("mod-queue: actions and undo", () => {
 	});
 
 	it("follows the pending count of the server", () => {
-		const pending = { total: 10, visual: 8 };
 		const row = file();
-		expect(trackPending(pending, row, applyField(row, "checked", 1))).toEqual({ total: 9, visual: 7 });
-		expect(trackPending(pending, row, applyField(row, "banned", 1))).toEqual({ total: 9, visual: 7 });
-		expect(trackPending(pending, row, applyField(row, "active", 0))).toBe(pending);
-		const text = file({ mimetype: "text/plain" });
-		expect(trackPending(pending, text, applyField(text, "checked", 1))).toEqual({ total: 9, visual: 8 });
-		expect(trackPending(pending, applyField(row, "checked", 1), row)).toEqual({ total: 11, visual: 9 });
-		expect(trackPending({ total: 0, visual: 0 }, row, applyField(row, "checked", 1))).toEqual({ total: 0, visual: 0 });
+		expect(trackPending(10, row, applyField(row, "checked", 1))).toBe(9);
+		expect(trackPending(10, row, applyField(row, "banned", 1))).toBe(9);
+		expect(trackPending(10, row, applyField(row, "active", 0))).toBe(9);
+		expect(trackPending(10, row, applyField(row, "visibility", 0))).toBe(10);
+		expect(trackPending(10, applyField(row, "checked", 1), row)).toBe(11);
+		expect(trackPending(0, row, applyField(row, "checked", 1))).toBe(0);
 		expect(trackPending(null, row, applyField(row, "checked", 1))).toBeNull();
 	});
 });
 
 describe("mod-queue: filters and counters", () => {
 
-	const filters: ModFilters = { status: "pending", mimetype: "visual", category: "CSAM", pubkey: "", since: "", until: "" };
+	const filters: ModFilters = { facets: PRESETS.pending, sort: "newest", mimetype: "visual", category: "CSAM", pubkey: "", since: "", until: "" };
 
 	it("one month box is that month, two are a range in either order", () => {
 		expect(monthRange("", "")).toEqual({ since: "", until: "" });
@@ -121,15 +157,21 @@ describe("mod-queue: filters and counters", () => {
 	});
 
 	it("builds the query of the endpoint; the category only counts for banned files", () => {
-		expect(queryOf(filters, { limit: "60" })).toBe("status=pending&limit=60&mimetype=visual");
-		expect(queryOf({ ...filters, status: "banned", mimetype: "", pubkey: "ab", since: "2026-01-01", until: "2026-01-31" }, { limit: "60", cursor: "900" })).toBe("status=banned&limit=60&cursor=900&category=CSAM&pubkey=ab&since=2026-01-01&until=2026-01-31");
+		expect(queryOf(filters, { limit: "60" })).toBe("active=1&checked=0&nsfw=&banned=0&limit=60&mimetype=visual");
+		expect(queryOf({ ...filters, facets: PRESETS.banned, sort: "largest", mimetype: "", pubkey: "ab", since: "2026-01-01", until: "2026-01-31" }, { limit: "60", cursor: "900", cursorsize: "12" }))
+			.toBe("active=&checked=&nsfw=&banned=1&limit=60&cursor=900&cursorsize=12&sort=largest&category=CSAM&pubkey=ab&since=2026-01-01&until=2026-01-31");
+	});
+
+	it("plays videos from the admin preview", () => {
+		expect(videoUrl(file({ filename: "a b.mp4" }))).toBe("/api/v2/admin/mediapreview/ab/a%20b.mp4");
 	});
 
 	it("writes the counter line", () => {
-		expect(counterParts("pending", { total: 1200, visual: 900 }, 900, 60, 0)).toEqual(["1,200 pending on the server", "900 of them image or video", "900 in this filter", "60 loaded"]);
-		expect(counterParts("pending", { total: 50, visual: 50 }, 50, 48, 2)).toEqual(["50 pending on the server", "48 loaded", "2 done here"]);
+		expect(counterParts("pending", 1200, 900, 60, 0)).toEqual(["900 pending", "60 loaded", "1,200 pending on the server"]);
+		expect(counterParts("pending", 50, 50, 48, 2)).toEqual(["50 pending", "48 loaded", "2 done here"]);
+		expect(counterParts("", 50, 7, 7, 0)).toEqual(["7 in this filter", "7 loaded", "50 pending on the server"]);
 		expect(counterParts("banned", null, 7, 7, 0)).toEqual(["7 banned", "7 loaded"]);
-		expect(counterParts("all", null, 7, 7, 0)).toEqual(["7 files", "7 loaded"]);
+		expect(counterParts("all", null, 1, 1, 0)).toEqual(["1 file", "1 loaded"]);
 		expect(counterParts("all", null, null, 0, 0)).toEqual(["0 loaded"]);
 	});
 });
