@@ -91,10 +91,8 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
 
 // The same rule for the LMDB store reader, which applies it in its worker: who is reading,
 // the bans, and the deletions that have not reached the store yet.
-const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions => {
-  const bans = getRelayBans();
-  return { visibility: true, authed: [...(authSessions.get(socket) || [])], hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...eventStore.pendingDelete.keys()] };
-};
+const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions =>
+  ({ visibility: true, authed: [...(authSessions.get(socket) || [])], ...getRelayBans() });
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
 // auth_required; so do REQs that only ask for the membership list or roles, so a client can see
@@ -830,6 +828,9 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
 
   // The LMDB store takes it as it is, before the content is compressed for the chunks. When
   // it is the one serving, the OK waits until the event is in it.
+  // Removed a moment ago (an admin, an older version) and sent again: accepted, so shown.
+  unhideRelayEvents([event.id], true);
+
   const servedFromStore = isServingFromStore();
   if (replaced && !replaced.isPending && !servedFromStore && !await dbUpdate("events", {"active": "0"}, ["event_id"], [replaced.event.id])) {
     logger.debug(`handleEvent - Failed to delete replaceable event: ${replaced.event.id}`);
@@ -1383,7 +1384,9 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    if (!isCurrent()) return;
    const withArchive = storeAnswer ?? await addArchivedEvents(storedFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = storeAnswer ?? addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
-   const eventsList = stored.events.filter(event => canReadEvent(socket, event));
+   // Expired events stay in memory until the next flush, and in the workers' cache for a while.
+   const now = Math.floor(Date.now() / 1000);
+   const eventsList = stored.events.filter(event => canReadEvent(socket, event) && !isExpiredEvent(event, now));
 
    // LMDB shadow: the store hides what canReadEvent hides, and is told when this answer
    // lost events to that after the limit, which the store does before it.

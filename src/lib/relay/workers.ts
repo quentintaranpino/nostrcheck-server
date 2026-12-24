@@ -5,7 +5,7 @@ import path from "path";
 
 import { logger } from "../logger.js";
 import { CHUNK_SIZE, eventStore, MetadataEvent, PendingGetEventsTask, RelayJob, SharedChunk, StoredEventsResult } from "../../interfaces/relay.js";
-import { deleteEvents, getMemoryHorizon, getStoredEventIds, storeEvents } from "./database.js";
+import { deleteEvents, deletePendingRowsDB, getMemoryHorizon, getStoredEventIds, storeEvents } from "./database.js";
 import { decodeChunk, dynamicTimeout, encodeChunk, getEventById, updateChunk } from "./utils.js";
 
 // Workers
@@ -455,6 +455,8 @@ const drainRelay = async (): Promise<number> => {
     await keepUnsaved(events, await storeEvents(events), true);
   }
   await persistArchivedEvents();
+  // unpersistEvents waits for the load: without this, what was deleted meanwhile came back.
+  if (!eventStore.relayEventsLoaded && eventStore.pendingDelete.size > 0) await deletePendingRowsDB();
   await unpersistEvents();
   await retryUnsaved();
   return unsaved.size + eventStore.pending.size;
