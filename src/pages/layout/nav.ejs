@@ -3,7 +3,7 @@
 	                            width  - 'default' | 'wide' | 'bleed', same as <main>
 -%>
 <%
-	// Gated by the same modules the legacy navbar checks.
+	// Each link needs its module.
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const loggedIn = !!(request.session && request.session.identifier);
 	const isAdmin = loggedIn && request.session.allowed == true;

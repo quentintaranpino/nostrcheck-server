@@ -72,8 +72,6 @@ type DashMetricSource =
 
 interface DashMetric {
 	key: string;
-	// Id of the card that showed it in the old dashboard (components/dashcards.ejs). None for figures the old one never had.
-	card?: string;
 	label: string;
 	unit?: string;
 	// A fixed line under the figure, for what the number does not cover.
@@ -382,8 +380,7 @@ const count = (module: string, field: string, every: number, action: string = "c
 };
 
 /**
- * Every figure of the dashboard, grouped as the overview shows them. One per
- * card of the old dashboard; check:dashboard compares the two.
+ * Every figure of the dashboard, grouped as the overview shows them.
  * @param modules - Names of the active modules of the host.
  * @param memoryDays - relay.memoryDays: how many days of events the relay keeps in memory, 0 for all.
  * @returns The groups whose module is active.
@@ -395,23 +392,23 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 	const groups: DashMetricGroup[] = [
 		{
 			label: "Server", module: "", metrics: [
-				{ key: "uptime", card: "serverUptime", label: "Uptime", source: { from: "status", field: "uptime" } },
-				{ key: "ram", card: "serverRam", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
-				{ key: "cpu", card: "serverCPU", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
+				{ key: "uptime", label: "Uptime", source: { from: "status", field: "uptime" } },
+				{ key: "ram", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
+				{ key: "cpu", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
 				{ key: "errors", label: "Errors, 24 h", section: "logs", source: insight("errors24h") },
 				{ key: "restarts", label: "Restarts", source: insight("restarts7d") },
 			],
 		},
 		{
 			label: "People", module: "nostraddress", metrics: [
-				{ key: "users", card: "registeredCount", label: "Users", section: "users", source: count("nostraddress", "checked", 12) },
-				{ key: "domains", card: "domainsCount", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
+				{ key: "users", label: "Users", section: "users", source: count("nostraddress", "checked", 12) },
+				{ key: "domains", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
 			],
 		},
 		{
 			label: "Media", module: "media", metrics: [
-				{ key: "files", card: "mediaCount", label: "Files", section: "files", source: count("media", "checked", 12) },
-				{ key: "queue", card: "moderationQueue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
+				{ key: "files", label: "Files", section: "files", source: count("media", "checked", 12) },
+				{ key: "queue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
 				{ key: "uploads", label: "Uploads, 24 h", section: "files", source: insight("uploads24h") },
 				{ key: "top-uploader", label: "Top uploader, 24 h", unit: "files", source: insight("topUploader") },
 			],
@@ -438,29 +435,29 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 		}] : []),
 		{
 			label: "Payments", module: "payments", metrics: [
-				{ key: "transactions", card: "paymentsCount", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
-				{ key: "unpaid", card: "unpaidTransactionsBalance", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
-				{ key: "balance", card: "serverBalance", label: "Server balance", unit: "sats", also: ["payments"], source: count("payments", "", 12, "serverBalance", "total") },
+				{ key: "transactions", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
+				{ key: "unpaid", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
+				{ key: "balance", label: "Server balance", unit: "sats", also: ["payments"], source: count("payments", "", 12, "serverBalance", "total") },
 			],
 		},
 		{
 			label: "Relay", module: "relay", metrics: [
-				{ key: "events", card: "relayEventsDB", label: "Events", section: "relay", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
-				{ key: "connections", card: "relayWebsocketConnections", label: "Connections", section: "connections", also: ["relay"], source: { from: "relay", field: "websocketConnections" } },
-				{ key: "workers", card: "relayworkerCount", label: "Workers", also: ["relay"], source: { from: "relay", field: "workerCount" } },
+				{ key: "events", label: "Events", section: "relay", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
+				{ key: "connections", label: "Connections", section: "connections", also: ["relay"], source: { from: "relay", field: "websocketConnections" } },
+				{ key: "workers", label: "Workers", also: ["relay"], source: { from: "relay", field: "workerCount" } },
 				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
 				// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
-				{ key: "memory", card: "relayMemoryUsage", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["relay"], source: { from: "relay", field: "usedMemory" } },
-				{ key: "queue-events", card: "relayQueueLength", label: "Queue, events", also: ["relay"], source: { from: "relay", field: "queueLength" } },
-				{ key: "queue-heavy", card: "relayQueueHeavyLength", label: "Queue, heavy", also: ["relay"], source: { from: "relay", field: "heavyTasksLength" } },
-				{ key: "queue-light", card: "relayQueueLightLength", label: "Queue, light", also: ["relay"], source: { from: "relay", field: "lightTasksLength" } },
-				{ key: "pending", card: "relayPendingEvents", label: "Pending writes", also: ["relay"], source: { from: "relay", field: "pendingEvents" } },
-				{ key: "pending-delete", card: "relayPendingDeleteEvents", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
+				{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["relay"], source: { from: "relay", field: "usedMemory" } },
+				{ key: "queue-events", label: "Queue, events", also: ["relay"], source: { from: "relay", field: "queueLength" } },
+				{ key: "queue-heavy", label: "Queue, heavy", also: ["relay"], source: { from: "relay", field: "heavyTasksLength" } },
+				{ key: "queue-light", label: "Queue, light", also: ["relay"], source: { from: "relay", field: "lightTasksLength" } },
+				{ key: "pending", label: "Pending writes", also: ["relay"], source: { from: "relay", field: "pendingEvents" } },
+				{ key: "pending-delete", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
 			],
 		},
 		{
 			label: "Lightning", module: "lightning", metrics: [
-				{ key: "lightning", card: "lightningCount", label: "Redirects", section: "lightning", source: count("lightning", "id", 12, "count", "total") },
+				{ key: "lightning", label: "Redirects", section: "lightning", source: count("lightning", "id", 12, "count", "total") },
 			],
 		},
 	];

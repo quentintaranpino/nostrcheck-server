@@ -6,7 +6,6 @@
 	// the work: hashes each file, asks the server what it costs (HEAD, Blossom
 	// auth), takes a Lightning payment when one is due, then uploads over NIP-96
 	// (resize on) or Blossom PUT (resize off), signed with the browser extension.
-	// The legacy components/uploader.ejs stays for the settings pages.
 	const loggedIn = !!(request.session && request.session.identifier);
 	const up = locals.upload || {};
 	const host = locals.siteName || locals.serverHost;

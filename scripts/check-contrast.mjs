@@ -10,9 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKENS = path.join(root, 'src/client/css/tokens.css');
 const THEME_LIB = path.join(root, 'dist/lib/frontend/theme.js');
-const APPEARANCE = path.join(root, 'dist/interfaces/appearance.js');
 // Files that carry the theme-color literals, which must mirror --bg.
-const THEME_COLOR_FILES = ['src/pages/layout/head.ejs', 'src/client/behaviors/theme.ts'];
+const THEME_COLOR_FILES = [['src/pages/layout/head.ejs', 'src/lib/frontend/csp.ts'], ['src/client/behaviors/theme.ts']];
 
 // [foreground, background, minimum]. 4.5 = body text (1.4.3), 3 = large text,
 // UI component boundaries and meaningful graphics (1.4.11).
@@ -51,7 +50,7 @@ const PAIRS = [
 ];
 
 // Each theme is one declaration block: `:root {…}` is dark, the
-// `[data-bs-theme="light"]` block overrides it. Light inherits anything it
+// `[data-theme="light"]` block overrides it. Light inherits anything it
 // doesn't redeclare, so it is resolved on top of dark.
 const block = (css, selector) => {
 	const start = css.indexOf(selector);
@@ -70,16 +69,15 @@ const block = (css, selector) => {
  */
 const checkContrast = async ({ verbose = false } = {}) => {
 
-	if (!existsSync(THEME_LIB) || !existsSync(APPEARANCE)) {
+	if (!existsSync(THEME_LIB)) {
 		console.error('check-contrast - dist/lib/frontend/theme.js not found. Run tsc first (npm run build does).');
 		return false;
 	}
 	const lib = await import(pathToFileURL(THEME_LIB).href);
-	const { dynamicbackgroundThemes } = await import(pathToFileURL(APPEARANCE).href);
 	const css = readFileSync(TOKENS, 'utf8');
 
 	const dark = block(css, ':root');
-	const light = { ...dark, ...block(css, 'html[data-bs-theme="light"]') };
+	const light = { ...dark, ...block(css, 'html[data-theme="light"]') };
 	const themes = { dark, light };
 	const failures = [];
 	let checked = 0;
@@ -114,11 +112,10 @@ const checkContrast = async ({ verbose = false } = {}) => {
 	for (let hue = 0; hue < 360; hue += 10) run(`hue ${hue}`, hue, null, PAIRS);
 	run(`hue ${dark['--hue']} (default)`, Number(dark['--hue']), null, PAIRS);
 
-	// 2. The accent the server derives, for the built-in themes and a sweep of
+	// 2. The accent the server derives, for a few usual colours and a sweep of
 	//    whatever an operator could type into the colour field.
 	const accentPairs = PAIRS.filter(p => p[0].startsWith('--accent') || p[1].startsWith('--accent'));
-	const colours = Object.values(dynamicbackgroundThemes).map(t => t.color1).filter(Boolean);
-	colours.push('#000000', '#ffffff', '#808080', '#a575ff', 'not-a-colour');
+	const colours = ['#9795f0', '#c880b3', '#007bff', '#0d0606', '#ff4e50', '#95c7f0', '#9bbd3d', '#74c200', '#000000', '#ffffff', '#808080', '#a575ff', 'not-a-colour'];
 	for (let h = 0; h < 360; h += 15) {
 		for (const [l, c] of [[0.3, 0.1], [0.55, 0.2], [0.7, 0.15], [0.9, 0.08], [0.97, 0.03]]) colours.push(lib.rgbToHex(lib.oklchToRgb(l, c, h)));
 	}
@@ -142,8 +139,9 @@ const checkContrast = async ({ verbose = false } = {}) => {
 	if (Number(dark['--hue']) != lib.DEFAULT_HUE) failures.push(`theme.ts DEFAULT_HUE is ${lib.DEFAULT_HUE} but tokens.css --hue is ${dark['--hue']}`);
 
 	// 4. The theme-color meta is a literal; it has drifted from --bg before.
-	for (const file of THEME_COLOR_FILES) {
-		const literals = [...readFileSync(path.join(root, file), 'utf8').matchAll(/#[0-9a-f]{6}\b/gi)].map(m => m[0].toLowerCase());
+	for (const files of THEME_COLOR_FILES) {
+		const file = files.join(' + ');
+		const literals = [...files.map(f => readFileSync(path.join(root, f), 'utf8')).join('\n').matchAll(/#[0-9a-f]{6}\b/gi)].map(m => m[0].toLowerCase());
 		for (const name of ['dark', 'light']) {
 			const expected = lib.rgbToHex(resolve(themes[name], '--bg', Number(dark['--hue'])));
 			checked++;

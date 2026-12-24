@@ -6,7 +6,6 @@ import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
-import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
@@ -91,14 +90,14 @@ const getRelayUrl = (hostname: string): string => {
 };
 
 /**
- * Renders the dashboard: its overview, one of its tables, or the legacy single page.
+ * Renders the dashboard: its overview or one of its tables.
  * @param req - The request object.
  * @param res - The response object.
  * @param version - API version, for the log line.
- * @param section - "" for the overview, the slug of a table (see lib/frontend/dashboard.ts) or "legacy" for the old page.
+ * @param section - "" for the overview, or the slug of a table (see lib/frontend/dashboard.ts).
  * @returns Promise resolving once the page is sent.
  */
-const loadDashboardPage = async (req: Request, res: Response, version:string, section: string = "legacy"): Promise<Response | void> => {
+const loadDashboardPage = async (req: Request, res: Response, version:string, section: string = ""): Promise<Response | void> => {
 
     // Check if current module is enabled
 	if (!isModuleEnabled("frontend", req.hostname)) {
@@ -131,8 +130,6 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
-    if (section == "legacy") return res.render("dashboard-legacy.ejs", {request: req});
-
     // The v8 admin shell: the overview, or one table per URL. A table whose
     // module is off doesn't exist on this host.
     const modules = activeModules.map(mod => mod.name);
@@ -150,14 +147,14 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
 };
 
 /**
- * Renders a section of the settings area, or the legacy single-page settings.
+ * Renders a section of the settings area.
  * @param req - The request object. `?domain=` picks the tenant whose overrides are edited.
  * @param res - The response object.
  * @param version - API version, for the log line.
- * @param section - Slug of the section (see lib/frontend/admin.ts), or "legacy" for the old page.
+ * @param section - Slug of the section (see lib/frontend/admin.ts).
  * @returns Promise resolving once the page is sent.
  */
-const loadSettingsPage = async (req: Request, res: Response, version: string, section: string = "legacy"): Promise<Response | void> => {
+const loadSettingsPage = async (req: Request, res: Response, version: string, section: string): Promise<Response | void> => {
 
 	if (!isModuleEnabled("frontend", req.hostname)) {
         logger.info("Attempt to access a non-active module:", "frontend", "|", "IP:", getClientInfo(req).ip);
@@ -228,15 +225,11 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
     // Tells a field with its own value from one that only happens to differ, or to match.
     res.locals.hasOverride = (name: string): boolean => domain != null && hasTenantOverride(domain, name.split("."));
     res.locals.domainsList = getTenants().map((tenant) => tenant.domain);
-    res.locals.settingsLookAndFeelThemes = dynamicbackgroundThemes;
-    res.locals.settingsLookAndFeelParticles = particles;
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
   
-    if (section == "legacy") return res.render("settings-legacy.ejs", { request: req });
-
     // The v8 admin shell: one section per URL
     res.locals.settingsSection = getSettingsSection(section);
     res.locals.adminNav = settingsNav(section, res.locals.availableModules, domain);
@@ -1335,39 +1328,15 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
     logger.debug(`loadTheme - GET /api/resource/${req.params.filename}`, "|", getClientInfo(req).ip);
 
     const tenant = getConfig("", ["multiTenancy"]) ? req.hostname : "";
-    const theme = getConfig(tenant, ["appearance", "dynamicbackground"]) || dynamicbackgroundThemes["default"];
-
-    const css = `
-        :root {
-            --primary-color: ${theme.color1};
-            --secondary-color: ${theme.color2};
-            --tertiary-color: ${theme.color3};
-            --primary-color-percent: ${theme.color1Percent};
-            --secondary-color-percent: ${theme.color2Percent};
-            --tertiary-color-percent: ${theme.color3Percent};
-            --gradient-orientation: ${theme.orientation};
-            --particles: ${theme.particles};
-        }
-
-        .background-theme {
-            background-image: -webkit-linear-gradient(var(--gradient-orientation), var(--primary-color) var(--primary-color-percent), var(--secondary-color) var(--secondary-color-percent), var(--tertiary-color) var(--tertiary-color-percent));
-            background-image: linear-gradient(var(--gradient-orientation), var(--primary-color) var(--primary-color-percent), var(--secondary-color) var(--secondary-color-percent), var(--tertiary-color) var(--tertiary-color-percent));
-            background-repeat: no-repeat;
-            background-size: cover;
-            background-attachment: fixed;
-            particles: var(--particles);
-        }
-    `;
-
     // v8 tokens: the tenant's hue and a contrast-safe accent, from appearance.accentColor.
-    // Empty keeps the nostrcheck purple: the legacy gradient colour used to set it and turned it blue.
+    // Empty keeps the nostrcheck purple.
     const tokens = themeTokensCss(String(getConfig(tenant, ["appearance", "accentColor"]) || ""));
 
     res.setHeader("Content-Type", "text/css");
     // Cacheable: it only changes when an admin edits appearance settings.
     // Express's auto-ETag turns revalidations into cheap 304s after max-age.
     res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
-    res.send(css + tokens);
+    res.send(tokens);
 };
 
 // Public profiles of the addresses on this domain, newest first, banned keys left

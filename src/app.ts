@@ -4,6 +4,7 @@ import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 import { robot } from "./lib/frontend/robot.js";
 import { moduleWords } from "./lib/frontend/modules.js";
+import { pagePolicy, themeScript } from "./lib/frontend/csp.js";
 import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
@@ -26,6 +27,15 @@ app.locals.asset = asset;
 app.locals.islandAssets = islandAssets;
 app.locals.robot = robot;
 app.locals.moduleWords = moduleWords;
+app.locals.themeScript = themeScript;
+
+// Every page goes out with its policy. Here and not in helmet: files, the API
+// and the relay answer other sites and set their own.
+const render = app.response.render;
+app.response.render = function (this: express.Response, ...args: unknown[]) {
+	this.setHeader("Content-Security-Policy", pagePolicy(this.req.secure));
+	return (render as (...a: unknown[]) => void).apply(this, args);
+} as typeof app.response.render;
 
 // Requests still waiting for an answer and the age of the oldest, for the memstats line.
 export const openRequests = new Map<object, number>();
@@ -45,7 +55,6 @@ app.use(assetsRoute, (_req, res) => { res.status(404).end(); });
 // asked the disk for a file of that name under pages/, a trip through the libuv
 // pool that stalls with it. It also handed out the .ejs templates as files.
 app.use('/static', express.static('./src/pages/static'));
-app.use('/static/js/modules/nostr-tools/', express.static('./node_modules/nostr-tools'));
 // Same-site navigations keep the full referrer (the login page uses it to send
 // people back where they were); other sites only get the origin.
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: "strict-origin-when-cross-origin" } }));

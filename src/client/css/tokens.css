@@ -1,9 +1,7 @@
-/* nostrcheck v8 design tokens. Variables only: safe to load on any page,
-   legacy ones included.
-   Dark is the base; [data-bs-theme="light"] overrides it, the same attribute
-   the legacy pages use, so the saved preference carries across both.
+/* nostrcheck v8 design tokens. Variables only.
+   Dark is the base; [data-theme="light"] overrides it.
    --hue and --accent are the two knobs a tenant moves: /static/css/theme.css
-   overrides them from appearance.dynamicbackground.color1.
+   overrides them from appearance.accentColor.
    Every pair here is gated by scripts/check-contrast.mjs, for every hue. */
 :root {
 	/* tenant knobs (defaults = nostrcheck purple) */
@@ -98,7 +96,7 @@
 /* Light: the neutrals stay tinted toward the tenant hue. The accent goes
    darker than its dark-mode twin because the primary button paints --bg over
    it, and near-white needs a dark enough field. */
-html[data-bs-theme="light"] {
+html[data-theme="light"] {
 	--accent: oklch(0.5 0.21 296.8);
 	--bg: oklch(0.99 0.004 var(--hue));
 	--surface: oklch(0.95 0.008 var(--hue));

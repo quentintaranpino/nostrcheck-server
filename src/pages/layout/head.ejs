@@ -1,5 +1,5 @@
 <%#
-	v8 layout, <head>. A page is either on this layout or on partials/head, never both.
+	v8 layout, <head>. Every page uses it.
 	Optional params: styles  - extra entry sheets, e.g. ['tools.css']
 	                 islands - islands the page mounts, to preload their chunks
 -%>
@@ -54,19 +54,8 @@
 	<meta name="apple-mobile-web-app-status-bar-style" content="default">
 	<!-- These two hex values mirror --bg per theme; the build fails if they drift. -->
 	<meta name="theme-color" content="#0f0e11">
-	<!-- Before any stylesheet: same localStorage key and attribute as the legacy
-	     pages, so moving between both never flashes the wrong theme. -->
-	<script>
-		(function () {
-			var dark = true;
-			try {
-				var saved = localStorage.getItem('theme');
-				dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-			} catch (e) { /* private mode: follow the default */ }
-			document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-			if (!dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#fcfbfe');
-		})();
-	</script>
+	<!-- Before any stylesheet, so the saved theme never flashes. The policy allows this one script by its hash. -->
+	<script><%- themeScript %></script>
 
 	<title><%= pageTitle %></title>
 	<meta name="description" content="<%= pageDescription %>">

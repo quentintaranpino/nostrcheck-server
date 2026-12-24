@@ -1,5 +1,5 @@
 /**
- * Upload page (/media). Same protocol as the legacy components/uploader.ejs:
+ * Upload page (/media). How a file goes up:
  *  1. each file is hashed (sha256) as it is added;
  *  2. HEAD /api/v2/media/upload with a Blossom (kind 24242) authorization says
  *     whether the server takes it and what it costs: 2xx free, 402 with an

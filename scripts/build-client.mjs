@@ -19,7 +19,7 @@ const watch = process.argv.includes('--watch');
 
 // Entry points. The key the server asks for is the file name with the output
 // extension: asset('base.js'), asset('site.css').
-const ENTRIES = ['base.ts', 'css/site.css', 'css/tokens.css', 'css/tools.css', 'css/home.css', 'css/directory.css', 'css/gallery.css', 'css/relay.css', 'css/upload.css', 'css/profile.css', 'css/account.css', 'css/auth.css', 'css/docs.css', 'css/lost.css', 'css/admin.css', 'css/dashboard.css', 'css/moderation.css'];
+const ENTRIES = ['base.ts', 'css/site.css', 'css/tools.css', 'css/home.css', 'css/directory.css', 'css/gallery.css', 'css/relay.css', 'css/upload.css', 'css/profile.css', 'css/account.css', 'css/auth.css', 'css/docs.css', 'css/lost.css', 'css/admin.css', 'css/dashboard.css', 'css/moderation.css'];
 // Copied as they are, with a content hash.
 const STATIC = ['icons.svg'];
 
@@ -88,8 +88,7 @@ const checkBudgets = (metafile, baseFile) => {
 	line('css  site', siteBytes, BUDGET.css);
 	for (const [file, info] of cssFiles) {
 		const name = path.basename(info.entryPoint, '.css');
-		// tokens.css is already inside site.css; it ships alone only to legacy pages
-		if (name == 'site' || name == 'tokens') continue;
+		if (name == 'site') continue;
 		line(`css  site + ${name}`, siteBytes + gz(file), BUDGET.css);
 	}
 

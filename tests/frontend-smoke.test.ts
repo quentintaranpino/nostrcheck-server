@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { describe, it, expect } from "vitest";
 import http from "http";
 
@@ -56,7 +57,12 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 		if (host != "localhost") expect(canonical?.[1]).toBe(host);
 		expect(/<meta property="og:url" content="https?:\/\/[^/"]+([^"]*)">/.exec(res.body)?.[1]).toBe(page);
 
-		// v8, not legacy: no Bootstrap, no jQuery, nothing from a CDN.
+		// Our own files only, and a policy that holds the browser to it.
+		const policy = String(res.headers["content-security-policy"]);
+		expect(policy).toMatch(/script-src 'self' 'sha256-[\w+/=]+'(;|$)/);
+		const inline = [...res.body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => createHash("sha256").update(m[1]).digest("base64"));
+		for (const hash of inline) expect(policy).toContain(hash);
+		expect(res.body).not.toMatch(/\son(click|load|error|change|submit)=/);
 		const urls = fetchedUrls(res.body);
 		expect(urls.length).toBeGreaterThan(0);
 		expect(urls.filter(u => !u.startsWith("/") || u.startsWith("//"))).toEqual([]);
@@ -81,7 +87,7 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 		const res = await get("/static/css/theme.css", host);
 		expect(res.status).toBe(200);
 		expect(res.body).toMatch(/:root \{ --hue: [\d.]+; --accent: #[0-9a-f]{6}; \}/);
-		expect(res.body).toMatch(/html\[data-bs-theme="light"\] \{ --accent: #[0-9a-f]{6}; \}/);
+		expect(res.body).toMatch(/html\[data-theme="light"\] \{ --accent: #[0-9a-f]{6}; \}/);
 	}, 20000);
 
 	it("/converter moved to /tools for good", async () => {

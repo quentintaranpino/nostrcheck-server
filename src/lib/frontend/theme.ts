@@ -154,7 +154,7 @@ const deriveAccent = (theme: ThemeName, hue: number, base: Oklch): string => {
  * the tenant's hue and chroma, and its lightness is moved until it passes the
  * same contrast pairs the build checks, so no tenant colour can end up
  * unreadable in either theme.
- * @param color1 - appearance.dynamicbackground.color1, a hex colour.
+ * @param color1 - appearance.accentColor, a hex colour.
  * @returns The hue and one accent per theme as #rrggbb.
  */
 const deriveThemeTokens = (color1: string): ThemeTokens => {
@@ -179,14 +179,14 @@ const deriveThemeTokens = (color1: string): ThemeTokens => {
 };
 
 /**
- * The block /static/css/theme.css appends for the v8 tokens.
- * @param color1 - appearance.dynamicbackground.color1, a hex colour.
+ * What /static/css/theme.css serves.
+ * @param color1 - appearance.accentColor, a hex colour.
  * @returns CSS overriding --hue and --accent for both themes.
  */
 const themeTokensCss = (color1: string): string => {
 	const t = deriveThemeTokens(color1);
 	return `:root { --hue: ${t.hue}; --accent: ${t.accentDark}; }\n`
-		+ `html[data-bs-theme="light"] { --accent: ${t.accentLight}; }\n`;
+		+ `html[data-theme="light"] { --accent: ${t.accentLight}; }\n`;
 };
 
 export {

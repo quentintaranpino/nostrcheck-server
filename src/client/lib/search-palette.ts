@@ -1,7 +1,6 @@
 /**
- * Site search palette: Ctrl/Cmd+K, "/" or the search icon. Same backend as the
- * legacy navbar box (/api/v2/search: users, public media, notes), shown in a
- * native <dialog>.
+ * Site search palette: Ctrl/Cmd+K, "/" or the search icon. Asks
+ * /api/v2/search (users, public media, notes) and shows it in a native <dialog>.
  *  - people go to their profile,
  *  - files open in the shared media viewer,
  *  - notes open in the shared note viewer (lib/note-viewer.ts).

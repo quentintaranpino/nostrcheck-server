@@ -359,18 +359,8 @@ const defaultConfig = {
 	"appearance": {
 		"siteName": "",
 		// Emphasis colour of the v8 pages (links, buttons, the current tab). Empty is the
-		// nostrcheck purple; the old background gradient no longer sets it.
+		// nostrcheck purple.
 		"accentColor": "",
-		"dynamicbackground": {
-			"orientation": "to top left",
-			"color1": "#007BFF",
-			"color2": "#FF66B2",
-			"color3": "#FF9933",
-			"color1Percent": "0%",
-			"color2Percent": "55%",
-			"color3Percent": "90%",
-			"particles": "astral",
-		},
 		"pages": {
 			"home":     { 	"title": "{server.host}",
 							"description": "",

@@ -1,7 +1,6 @@
 /**
- * Public gallery. Same engine as the legacy component (virtual scroll, keyset
- * cursor, blurhash placeholders, one shared video observer) with the v8 skin
- * and a native <dialog> viewer instead of the Bootstrap media modal.
+ * Public gallery. Virtual scroll, keyset cursor, blurhash placeholders, one
+ * shared video observer and a native <dialog> viewer.
  *
  * Only ~60 tiles live in the DOM at any time: the wrapper takes the full
  * virtual height and the grid inside is translated to the rows around the

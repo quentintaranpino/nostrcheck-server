@@ -62,7 +62,7 @@ const initNav = (): void => {
 	}
 
 	// The endpoint kills the session, but the cached profile lives in
-	// localStorage. Drop it too or the legacy pages keep the old avatar.
+	// localStorage. Drop it too.
 	for (const link of document.querySelectorAll('[data-logout]')) {
 		link.addEventListener('click', () => {
 			try { localStorage.removeItem('profileData'); } catch { /* private mode */ }

@@ -59,8 +59,8 @@
 .nc-nav-brand { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--ink); font-weight: 600; text-decoration: none; }
 .nc-nav-logo { display: block; height: 40px; width: auto; max-width: 220px; object-fit: contain; object-position: left center; }
 .nc-nav-logo-dark { display: none; }
-html[data-bs-theme="dark"] .nc-nav-logo-light { display: none; }
-html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
+html[data-theme="dark"] .nc-nav-logo-light { display: none; }
+html[data-theme="dark"] .nc-nav-logo-dark { display: block; }
 
 /* Icon buttons in the bar: theme toggle, account, burger. */
 .nc-nav-icon {
@@ -83,8 +83,8 @@ html[data-bs-theme="dark"] .nc-nav-logo-dark { display: block; }
 [data-theme-toggle] { display: inline-grid; }
 [data-theme-toggle] > .nc-icon { grid-area: 1 / 1; transition: transform 360ms var(--ease-out), opacity 200ms var(--ease-out); }
 [data-theme-toggle] .nc-icon-moon,
-html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-sun { opacity: 0; transform: rotate(-90deg) scale(0.5); }
-html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transform: none; }
+html[data-theme="dark"] [data-theme-toggle] .nc-icon-sun { opacity: 0; transform: rotate(-90deg) scale(0.5); }
+html[data-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { [data-theme-toggle] > .nc-icon { transition: none; } }
 
 /* Each module link carries its service line: the 3px rule under the bar on

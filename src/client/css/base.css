@@ -1,5 +1,4 @@
-/* Reset and element styles. Only for pages on the v8 layout: a legacy page
-   that loaded this would have Bootstrap's own element styles fought over. */
+/* Reset and element styles. */
 *, *::before, *::after { box-sizing: border-box; }
 
 /* Reserve the scrollbar always. Without this a short page and a long one
@@ -11,7 +10,7 @@ html { scrollbar-gutter: stable; }
    and ranges, scrollbars. color-scheme lets form controls and scrollbars
    pick the right base for the theme. */
 html { color-scheme: dark; accent-color: var(--accent); scrollbar-color: var(--border) var(--bg); }
-html[data-bs-theme="light"] { color-scheme: light; }
+html[data-theme="light"] { color-scheme: light; }
 ::selection { background: color-mix(in oklch, var(--accent) 35%, transparent); color: var(--ink); }
 input, textarea { caret-color: var(--accent); }
 option { background: var(--surface-raised); color: var(--ink); }

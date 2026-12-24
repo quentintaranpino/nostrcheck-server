@@ -1,7 +1,5 @@
 /**
- * Sign-in and register pages ([data-auth="login" | "register"]). Same server
- * endpoints and payloads as the legacy loginform/registerform components;
- * errors and confirmations show inline in [data-auth-msg] instead of modals.
+ * Sign-in and register pages ([data-auth="login" | "register"]). Errors and confirmations show inline in [data-auth-msg] instead of modals.
  */
 
 import { drawInvoice } from '../lib/qr.js';
@@ -72,8 +70,7 @@ const initLogin = (root: HTMLElement): void => {
 	const msg = root.querySelector<HTMLElement>('[data-auth-msg]');
 	const say = (text: string, state = 'bad'): void => { if (msg) { msg.textContent = text; msg.dataset.state = state; } };
 	const remember = (): boolean => !!root.querySelector<HTMLInputElement>('[data-auth-remember]')?.checked;
-	// The legacy form posted to "login" relative to the page, so the NIP-98
-	// "u" tag and the endpoint stay the same path.
+	// The form posts to the path of the page, which is also the NIP-98 "u" tag.
 	const endpoint = location.pathname.replace(/\/$/, '');
 	const done = (): void => { location.href = afterLoginPage(); };
 

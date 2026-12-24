@@ -144,7 +144,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		res.redirect(301, "/tools");
 	});
 
-	// Dashboard: the overview, then one table per URL. /dashboard/legacy is the old single page.
+	// Dashboard: the overview, then one table per URL.
 	app.get([`/api/${version}/dashboard`, `/dashboard`, `/dashboard/:section`], limiter(), async (req, res) => {
 		if (req.session.identifier == null){
 			res.redirect(loginThenBack(req));
@@ -164,7 +164,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 			res.redirect("/api/v2/");
 		}else{
 			const section = req.params.section || "";
-			if (section != "legacy" && getSettingsSection(section) == null) {
+			if (getSettingsSection(section) == null) {
 				const domain = typeof req.query.domain === "string" && req.query.domain != "" ? `?domain=${encodeURIComponent(req.query.domain)}` : "";
 				return res.redirect(`/settings/${defaultSettingsSection}${domain}`);
 			}
