@@ -197,7 +197,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// BUD-13: PUT /<sha256> uploads and POST /<sha256> mirrors, both bound to the hash in the path.
 	const pathHash = mode === "blossom" && typeof req.params?.id === "string" ? req.params.id.toLowerCase() : "";
 	const isPathMirror = pathHash != "" && req.method === "POST";
-	const isMirror = req.originalUrl.endsWith('/mirror') || isPathMirror;
+	// By route, not by the text of the URL: `/upload/` and `/mirror/` are the same endpoints.
+	const uploadEndpoint = pathHash != "" ? "upload" : getUploadEndpoint(req.method, req.path);
+	const isMirror = uploadEndpoint == "mirror" || isPathMirror;
 	if (pathHash != "" && !isPathMirror && req.query.url !== undefined) {
 		res.setHeader("X-Reason", "url query parameter not allowed on PUT /<sha256>");
 		return res.status(400).send({status: MediaStatus[1], message: "url query parameter not allowed on PUT /<sha256>"});
@@ -238,8 +240,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Check if authorization header is valid. The Blossom `t` tag must be the verb
 	// of the endpoint (BUD-11 table): `media` for PUT /media, `upload` for every
 	// other upload, PUT /mirror included (BUD11.ts maps the mirror endpoint to it).
-	const authEndpoint = pathHash != "" ? "upload" : getUploadEndpoint(req.method, req.path);
-	const eventHeader = await parseAuthHeader(req, authEndpoint, false, false, false);
+	const eventHeader = await parseAuthHeader(req, uploadEndpoint, false, false, false);
 	if (eventHeader.status != "success") {
 		if(version != "v2"){return res.status(401).send({"result": false, "description" : eventHeader.message});}
 		// A valid signature from a pubkey this server refuses (banned, ...) is policy: 403.
@@ -285,7 +286,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	logger.debug(`uploadMedia - pubkey: ${pubkey} | `, reqInfo.ip);
 
 	// getUploadType. If not defined, default is "media"
-	const uploadType : string = pubkey != getConfig(req.hostname, ["server", "pubkey"]) ? await getUploadType(req) : "media";
+	// Avatars and banners are NIP-96 only: their hash isn't the one of the bytes, Blossom needs that.
+	const uploadType : string = mode != "blossom" && pubkey != getConfig(req.hostname, ["server", "pubkey"]) ? getUploadType(req) : "media";
 	logger.debug(`uploadMedia - uploadtype: ${uploadType} | `, reqInfo.ip);
 
 	// Uploaded file
@@ -474,7 +476,11 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	filedata.no_transform = getConfig(req.hostname, ["media", "transform", "enabled"]) == false
 	? true
 	: parseBoolean(req.body?.no_transform);
-	
+
+	// BUD-02 /upload and BUD-04 /mirror MUST not modify the blob: only PUT /media converts.
+	if (mode === "blossom" && uploadEndpoint != "media") filedata.no_transform = true;
+	if (!filedata.originalmime.startsWith("image") && !filedata.originalmime.startsWith("video")) filedata.no_transform = true;
+
 	// Not accepting "avatar" or "banner" uploads with no_transform option
 	if (filedata.media_type != "media" && filedata.no_transform == true){
 		logger.warn(`uploadMedia - 400 Bad request - no_transform not allowed for this media type`, "|", reqInfo.ip);
@@ -486,15 +492,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		return res.status(400).send(result);
 	}
 
-	// BUD-02 /upload and BUD-04 /mirror MUST not modify the blob.
-	const url = req.originalUrl || '';
-	if (/\/upload(\?|$)/.test(url) || /\/mirror(\?|$)/.test(url) || pathHash != "") {
-		filedata.no_transform = true;
-	}
-	if (!filedata.originalmime.toString().startsWith("image") && !filedata.originalmime.toString().startsWith("video")) filedata.no_transform = true;
 
 	// Uploaded file SHA256 hash and filename
-	filedata.originalhash = await generatefileHashfrombuffer(file, filedata.media_type);
+	filedata.originalhash = filedata.media_type == "media" && file === rawFile && rawBodyHash != "" ? rawBodyHash : await generatefileHashfrombuffer(file, filedata.media_type);
 	filedata.hash = filedata.originalhash; // At this point, hash is the same as original hash
 	filedata.filename = `${filedata.originalhash}.${filedata.no_transform ? await getExtension(filedata.originalmime) : await getExtension(filedata.originalmime,true)}`;
 

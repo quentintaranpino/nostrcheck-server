@@ -262,7 +262,10 @@ const getUploadType = (req : Request): string  => {
 	if (req.body?.uploadtype != undefined && req.body?.uploadtype != "") {uploadtype = req.body.uploadtype;}
 
 	//Check if media_type is valid
-	!UploadTypes.includes(uploadtype)? logger.debug(`getUploadType - Incorrect uploadtype or not present: ${uploadtype} setting "media" | ${getClientInfo(req).ip}`) : null;
+	if (!UploadTypes.includes(uploadtype)) {
+		logger.debug(`getUploadType - Incorrect uploadtype or not present: ${uploadtype} setting "media" | ${getClientInfo(req).ip}`);
+		return "media";
+	}
 	return uploadtype;
 
 }
@@ -385,12 +388,14 @@ const GetFileTags = async (fileid: string): Promise<string[]> => {
 const standardMediaConversion = (filedata : FileData , file:Express.Multer.File) :void  => {
 
 	// Video or image conversion options
-	if (file.mimetype.toString().startsWith("video")) {
+	// By the detected type: a raw PUT often says application/octet-stream, or nothing.
+	const mime = filedata.originalmime || String(file.mimetype || "");
+	if (mime.startsWith("video")) {
 		filedata.width = getConfig(filedata.tenant, ["media", "transform", "media", "video", "width"]);
 		filedata.height = getConfig(filedata.tenant, ["media", "transform", "media", "video", "height"]);
 		filedata.outputoptions = '-preset veryfast';
 	}
-	if (file.mimetype.toString().startsWith("image")) {
+	if (mime.startsWith("image")) {
 		filedata.width = getConfig(filedata.tenant, ["media", "transform", "media", "image", "width"]);
 		filedata.height = getConfig(filedata.tenant, ["media", "transform", "media", "image", "height"]);
 	}

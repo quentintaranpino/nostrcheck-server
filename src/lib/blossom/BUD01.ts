@@ -98,11 +98,12 @@ const blossomMethods = (req: Request, res: Response, next: NextFunction): void =
  * `/upload`, `/api/vN/media/upload` and `/<sha256>` included, is `upload`.
  *
  * @param method - The request method.
- * @param path - The request path, without query string.
+ * @param path - The request path, without query string. Any case and with or without
+ * trailing slash, as Express routes it.
  * @returns upload, media or mirror.
  */
 const getUploadEndpoint = (method: string, path: string): "upload" | "media" | "mirror" => {
-	const target = (path || "").replace(/\/+$/, "");
+	const target = (path || "").replace(/\/+$/, "").toLowerCase();
 	if (/\/mirror$/.test(target)) return "mirror";
 	// /api/vN/media/media is cdn.<domain>/media after the nginx rewrite.
 	if ((method == "PUT" || method == "HEAD") && /^((\/api\/v\d+)?\/media|\/api\/v\d+\/media\/media)$/.test(target)) return "media";
