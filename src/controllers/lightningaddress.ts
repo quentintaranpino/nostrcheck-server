@@ -10,7 +10,7 @@ import { PoolConnection} from "mysql2/promise";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
-import { clearLightningCache, lightningCacheKey } from "../lib/lightning.js";
+import { clearLightningCache, isLightningAddress, lightningCacheKey } from "../lib/lightning.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -93,7 +93,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 			"lightningaddress", 
 			[name, servername]) as string;
 
-		if  (lightningAddress == "" || lightningAddress == undefined) {
+		if  (!isLightningAddress(lightningAddress || "")) {
 			logger.debug(`redirectlightningddress - Lightning redirect not found for username:`, name, "|", reqInfo.ip);
 
 			const result: ResultMessagev2 = {
@@ -178,6 +178,11 @@ const updateLightningRedirect = async (req: Request, res: Response): Promise<Res
 		};
 
 		return res.status(400).send(result);
+	}
+
+	if (!isLightningAddress(lightningaddress)) {
+		logger.info(`updateLightningAddress - Invalid lightningaddress`, "|", reqInfo.ip);
+		return res.status(400).send({"status": "error", "message": "Bad request - A Lightning address looks like name@wallet.com"});
 	}
 
 	logger.info(`updateLightningAddress - Request from:`, reqInfo.ip);
