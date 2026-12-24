@@ -269,6 +269,11 @@ const isIpAllowed = async (req: Request | IncomingMessage | string, maxRequestMi
     // 15 seconds of an IP's life). The legacy lifetime counter `reqcount >
     // maxRequestMinute` was removed because reqcount is monotonic and poisons
     // any shared-egress IP (VPNs, mobile carriers, CF WARP) over time.
+    //
+    // It never runs: both dates are in milliseconds, so this asks for a hundred
+    // requests in 15 ms. Don't just change the unit. A gallery loads 60 images a
+    // page, relay messages count in the same window, a whole network can share an
+    // address, and infractions add up to a permanent ban.
     const diff = Number(lastseen) - Number(firstseen);
     if (diff < 15 && lastseen !== firstseen && Number(reqcount) > (maxRequestMinute / 3)) {
 
