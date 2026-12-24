@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.8.0.0024",
+  "version": "0.8.0.0025",
   "description": "",
   "exports": "./index.js",
   "type": "module",
@@ -64,7 +64,7 @@
     "express-rate-limit": "^7.2.0",
     "express-session": "^1.18.0",
     "fastq": "1.17.1",
-    "file-type": "19.0.0",
+    "file-type": "21.3.4",
     "fluent-ffmpeg": "^2.1.3",
     "form-data": "^4.0.0",
     "franc": "^6.2.0",
@@ -81,12 +81,12 @@
     "raw-body": "^3.0.0",
     "redis": "^4.6.14",
     "rotating-file-stream": "3.2.1",
-    "sharp": "^0.34.2-rc.0",
+    "sharp": "^0.35.6",
     "tslog": "4.9.2",
     "validator": "^13.15.35",
     "workerpool": "^9.2.0",
     "ws": "^8.18.1",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=20",

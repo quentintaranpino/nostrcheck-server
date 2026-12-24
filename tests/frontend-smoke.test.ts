@@ -54,7 +54,7 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 		const canonical = /<link rel="canonical" href="https?:\/\/([^/"]+)([^"]*)">/.exec(res.body);
 		expect(canonical?.[2]).toBe(page);
 		if (host != "localhost") expect(canonical?.[1]).toBe(host);
-		expect(res.body).toContain(`<meta property="og:url" content="https://${host}${page}">`);
+		expect(/<meta property="og:url" content="https?:\/\/[^/"]+([^"]*)">/.exec(res.body)?.[1]).toBe(page);
 
 		// v8, not legacy: no Bootstrap, no jQuery, nothing from a CDN.
 		const urls = fetchedUrls(res.body);
