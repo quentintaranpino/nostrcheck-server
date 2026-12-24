@@ -67,10 +67,10 @@ const getUserPrefs = async (req: Request, res: Response): Promise<Response> => {
     if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
     setAuthCookie(res, eventHeader.authkey);
 
-    const registered_ids = await dbMultiSelect(["id"], "registered", "hex", [eventHeader.pubkey], false);
+    const registered_ids = await dbMultiSelect(["id"], "registered", "hex = ?", [eventHeader.pubkey], false);
     if (registered_ids.length == 0) return res.status(404).json({ status: "error", message: "User not found" });
 
-    const prefs = await dbMultiSelect(["preferences"], "userprefs", "registered_id", [registered_ids[0].id], false);
+    const prefs = await dbMultiSelect(["preferences"], "userprefs", "registered_id = ?", [registered_ids[0].id], false);
     if (prefs.length == 0) return res.status(404).json({ status: "error", message: "User preferences not found" });
 
     logger.info(`getUserPrefs - User preferences retrieved successfully: ${eventHeader.pubkey}`, reqInfo.ip);
