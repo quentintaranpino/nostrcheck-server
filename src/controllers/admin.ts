@@ -26,7 +26,7 @@ setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { generateInviteCode } from "../lib/invitations.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
-import { deleteFile, getFilePath } from "../lib/storage/core.js";
+import { deleteStoredFile, getFilePath } from "../lib/storage/core.js";
 import { releaseContagion, reholdContagion } from "../lib/moderation/contagion.js";
 import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
 import { isIpAllowed } from "../lib/security/ips.js";
@@ -637,9 +637,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
         // Read now: once the row is gone its URLs can't be worked out for the purge.
         const servedRow = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "id = ?", [req.body.id]);
         if (servedRow.length > 0) deletedFile = servedRow[0];
-        let fileName = await dbMultiSelect(["filename"], "mediafiles", "id = ?", [req.body.id]);
-        fileName = await dbMultiSelect(["filename"], "mediafiles", "filename = ?", [fileName[0].filename], false);
-        if (fileName.length == 0) {
+        if (!deletedFile) {
             const result : ResultMessagev2 = {
                 status: "error",
                 message: "Failed to delete record",
@@ -648,17 +646,15 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             return res.status(400).send(result);
         }
         
-        // Only delete the file if there is only one record with the same filename
-        if (fileName.length == 1) {
-            const delFile = await deleteFile(fileName[0].filename);
-            if (!delFile) {
-                const result : ResultMessagev2 = {
-                    status: "error",
-                    message: "Failed to delete record"
-                };
-                logger.error(`deleteDBRecord - Failed to delete record`, "|", reqInfo.ip);
-                return res.status(500).send(result);
-            }
+        // The stored file goes only when no other record uses it
+        const stored = await deleteStoredFile(req.body.id, deletedFile.filename);
+        if (stored.status != "success") {
+            const result : ResultMessagev2 = {
+                status: "error",
+                message: "Failed to delete record"
+            };
+            logger.error(`deleteDBRecord - Failed to delete record, ${stored.status}`, "|", reqInfo.ip);
+            return res.status(500).send(result);
         }
     }
 

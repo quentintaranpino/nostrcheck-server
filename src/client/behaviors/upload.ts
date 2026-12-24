@@ -335,6 +335,7 @@ const initUpload = (): void => {
 						item.reason = `Processing… ${info.percentage ?? ''}`.trim();
 						paint(item);
 					} else {
+						if (info.status == 'error') throw new Error(info.message || 'The server could not process this file');
 						processing = '';
 					}
 				}

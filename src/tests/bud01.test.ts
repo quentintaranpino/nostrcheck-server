@@ -132,6 +132,15 @@ describe("BUD-11 endpoint of an upload request", () => {
 		expect(getUploadEndpoint("PUT", "/api/v2/media/mirror")).toEqual("mirror");
 	});
 
+	// PUT /media converts and /upload must not: every form Express routes has to agree.
+	test("a trailing slash or upper case is the same endpoint", () => {
+		expect(getUploadEndpoint("PUT", "/upload/")).toEqual("upload");
+		expect(getUploadEndpoint("PUT", "/api/v2/media/upload/")).toEqual("upload");
+		expect(getUploadEndpoint("PUT", "/mirror/")).toEqual("mirror");
+		expect(getUploadEndpoint("PUT", "/MIRROR")).toEqual("mirror");
+		expect(getUploadEndpoint("PUT", "/Media/")).toEqual("media");
+	});
+
 });
 
 describe("Blossom path on the cdn host", () => {

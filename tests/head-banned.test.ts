@@ -6,9 +6,9 @@ const MISSING_HASH = "0000000000000000000000000000000000000000000000000000000000
 
 describe("headMedia and bans", () => {
 
-	it("answers 403 for a banned hash even with no object on storage", async () => {
+	it("answers 451, as GET does here, for a banned hash even with no object on storage", async () => {
 		const response = await fetch(`${BASE}/api/v2/media/${BANNED_HASH}`, { method: "HEAD" });
-		expect(response.status).toBe(403);
+		expect(response.status).toBe(451);
 		expect(response.headers.get("x-reason")).toBe("File is banned");
 	}, 20000);
 
