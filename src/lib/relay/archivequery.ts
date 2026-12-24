@@ -19,6 +19,20 @@ const isTagKey = (filter: Filter, key: string): boolean =>
 const tagValues = (filter: Filter, key: string): string[] =>
   ((filter as Record<string, unknown>)[key] as unknown[]).filter(v => typeof v === "string" && v.length <= 512).slice(0, ARCHIVE_MAX_VALUES) as string[];
 
+/**
+ * Condition on eventtags for a tag name and its values. The columns ignore case (#e also
+ * matched E tags, and #t "Nostr" matched "nostr"), so the first half finds the rows through
+ * the index and the second one keeps the exact ones. The CONVERT gives the bytes the
+ * parameters have whatever the charset of the table.
+ */
+const tagCondition = (name: string, values: string[]): { where: string, params: string[] } => {
+  const marks = values.map(() => "?").join(",");
+  return {
+    where: `et.tag_name = ? AND et.tag_value IN (${marks}) AND BINARY et.tag_name = ? AND BINARY CONVERT(et.tag_value USING utf8mb4) IN (${marks})`,
+    params: [name, ...values, name, ...values],
+  };
+};
+
 interface ArchiveWhereOptions {
   // Tag key (e.g. "#t") left out of the WHERE: the caller already resolved it.
   skipTag?: string;
@@ -78,8 +92,9 @@ const buildArchiveWhere = (filter: Filter, createdBefore: number, tenantid?: num
     const values = tagValues(filter, key);
     if (values.length === 0) return null;
     if (key === options.skipTag) continue;
-    where += ` AND e.event_id IN (SELECT et.event_id FROM eventtags et WHERE et.tag_name = ? AND et.tag_value IN (${values.map(() => "?").join(",")}))`;
-    params.push(key.substring(1), ...values);
+    const condition = tagCondition(key.substring(1), values);
+    where += ` AND e.event_id IN (SELECT et.event_id FROM eventtags et WHERE ${condition.where})`;
+    params.push(...condition.params);
   }
   if (filter.since !== undefined && isU32(filter.since)) {
     where += ` AND e.created_at >= ?`;
@@ -164,7 +179,7 @@ const pickDrivingTag = (filter: Filter): DrivingTag | null => {
 
 const tagCandidatesBranch = (since: number, limit: number): string =>
   `SELECT et.event_id, et.created_at FROM eventtags et FORCE INDEX (idx_tag_created)
-   WHERE et.tag_name = ? AND et.tag_value = ? AND et.created_at <= ?${since > 0 ? " AND et.created_at >= ?" : ""}
+   WHERE et.tag_name = ? AND et.tag_value = ? AND BINARY et.tag_name = ? AND BINARY CONVERT(et.tag_value USING utf8mb4) = ? AND et.created_at <= ?${since > 0 ? " AND et.created_at >= ?" : ""}
    ORDER BY et.created_at DESC LIMIT ${Number(limit)}`;
 
 /**
@@ -180,7 +195,7 @@ const tagCandidatesBranch = (since: number, limit: number): string =>
 const buildTagCandidatesQuery = (tag: DrivingTag, since: number, until: number, limit: number, maxStatementSeconds: number): { query: string, params: (string | number)[] } => {
   const params: (string | number)[] = [];
   for (const value of tag.values) {
-    params.push(tag.name, value, until);
+    params.push(tag.name, value, tag.name, value, until);
     if (since > 0) params.push(since);
   }
   const prefix = `SET STATEMENT max_statement_time = ${Number(maxStatementSeconds)} FOR `;
@@ -197,13 +212,14 @@ const buildTagCandidatesQuery = (tag: DrivingTag, since: number, until: number, 
  * until cut the tag rows read. `where` is the rest of the filter over `events e`.
  */
 const buildTagIdsQuery = (tag: DrivingTag, since: number, until: number, where: string, limit: number, maxStatementSeconds: number): { query: string, params: (string | number)[] } => {
-  const params: (string | number)[] = [tag.name, ...tag.values, until];
+  const condition = tagCondition(tag.name, tag.values);
+  const params: (string | number)[] = [...condition.params, until];
   if (since > 0) params.push(since);
   const query = `SET STATEMENT max_statement_time = ${Number(maxStatementSeconds)} FOR
     SELECT DISTINCT e.event_id, e.pubkey, e.created_at
     FROM eventtags et FORCE INDEX (idx_tag_created)
     STRAIGHT_JOIN events e ON e.event_id = et.event_id
-    WHERE et.tag_name = ? AND et.tag_value IN (${tag.values.map(() => "?").join(",")})
+    WHERE ${condition.where}
     AND et.created_at <= ?${since > 0 ? " AND et.created_at >= ?" : ""}
     AND e.active = '1' AND e.kind NOT IN (4, 14, 1059) ${where}
     LIMIT ${Number(limit)}`;

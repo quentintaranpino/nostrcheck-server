@@ -5,6 +5,7 @@
 // a status and the caller logs it.
 
 import fs from "fs";
+import nodePath from "path";
 import { open } from "lmdb";
 
 import { StoreDB, StoreEnv, StoreOpenResult } from "../../../interfaces/relaystore.js";
@@ -23,6 +24,17 @@ const META_COUNT = "count";
 const META_SCOPES = "scopes";
 // Set by the import when everything MySQL had is in the store.
 const IMPORT_DONE_MARK = "import:done";
+const IMPORT_CURSOR_PREFIX = "import:cursor:";
+// Set when MySQL took events or deletions the store did not get: what it holds can't be
+// trusted, and the next import starts from an empty store. The value is the reason.
+const GAP_MARK = "import:gap";
+// When the store was last known to follow the relay, in seconds.
+const META_FOLLOWED = "followed";
+// Rows flushed this long after that may still be the relay's own: it is written once a minute.
+const FOLLOWED_GRACE_SECONDS = 120;
+// Note left next to the store by a process that runs without it (relay.storage = "mysql", or
+// it can't be opened). Whoever opens it for writing turns it into a gap.
+const BEHIND_FILE = "left-behind";
 
 const stores: Map<string, StoreEnv> = new Map();
 
@@ -87,6 +99,19 @@ const openStore = (path: string, options: { readOnly?: boolean, pageSize?: numbe
 		}
 	} catch (error) {
 		return { status: "error", message: `can't read the schema of ${path}: ${error}`, store: null };
+	}
+
+	if (!readOnly) {
+		try {
+			const note = nodePath.join(path, BEHIND_FILE);
+			if (fs.existsSync(note)) {
+				setStoreGap(store, fs.readFileSync(note, "utf8").trim() || "the relay ran without the store");
+				fs.unlinkSync(note);
+			}
+		} catch (error) {
+			store.root.close();
+			return { status: "error", message: `can't read the notes of ${path}: ${error}`, store: null };
+		}
 	}
 
 	stores.set(path, store);
@@ -160,4 +185,59 @@ const setStoreMark = async (store: StoreEnv, name: string, value: string): Promi
 	}
 };
 
-export { STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };
+/**
+ * Records that the store missed something. The import is no longer done and has to start over.
+ */
+const setStoreGap = (store: StoreEnv, reason: string): void => {
+	store.root.transactionSync(() => {
+		store.meta.put(metaKey(GAP_MARK), Buffer.from(reason, "utf8"));
+		store.meta.remove(metaKey(IMPORT_DONE_MARK));
+	});
+};
+
+/**
+ * Whether the store has everything MySQL has: imported, and nothing missed since.
+ */
+const isStoreWhole = (store: StoreEnv): boolean =>
+	getStoreMark(store, IMPORT_DONE_MARK) != null && getStoreMark(store, GAP_MARK) == null;
+
+/**
+ * Leaves a note for the next process that opens the store: this one runs without it. Does
+ * nothing when there is no store at that path. The store itself is not opened.
+ * @param path - Directory of the environment.
+ * @param reason - Why, for the log of whoever finds it.
+ * @returns Whether a note was written: false without a store, or with a note already there.
+ */
+const leaveStoreBehind = (path: string, reason: string): boolean => {
+	if (!fs.existsSync(nodePath.join(path, "data.mdb"))) return false;
+	const note = nodePath.join(path, BEHIND_FILE);
+	if (fs.existsSync(note)) return false;
+	fs.writeFileSync(note, `${reason} (${new Date().toISOString()})`);
+	return true;
+};
+
+/**
+ * Takes back the note of leaveStoreBehind: what was missing is in the store.
+ */
+const catchUpStore = (path: string): void => fs.rmSync(nodePath.join(path, BEHIND_FILE), { force: true });
+
+const getFollowed = (store: StoreEnv): number => readCounter(store, META_FOLLOWED);
+
+const setFollowed = async (store: StoreEnv, seconds: number): Promise<void> => {
+	const value = Buffer.allocUnsafe(6);
+	value.writeUIntBE(seconds, 0, 6);
+	await store.meta.put(metaKey(META_FOLLOWED), value);
+};
+
+/**
+ * Empties the store for a new import, gap mark included. seq goes on from where it was.
+ */
+const wipeStore = (store: StoreEnv): void => {
+	store.root.transactionSync(() => {
+		for (const db of [store.ev, store.id, store.ca, store.kc, store.pkc, store.tg, store.ad, store.ex, store.del, store.van]) db.clearSync();
+		const names = Array.from(store.meta.getKeys({})).map(key => key.toString("utf8"));
+		for (const name of names) if (name != META_SCHEMA && name != META_SEQ) store.meta.remove(metaKey(name));
+	});
+};
+
+export { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, setStoreGap, isStoreWhole, leaveStoreBehind, catchUpStore, getFollowed, setFollowed, wipeStore, STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };

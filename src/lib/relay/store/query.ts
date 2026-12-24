@@ -271,6 +271,11 @@ const isVisible = (ctx: QueryContext, event: Event): boolean => {
 	return event.tags.some(tag => tag[0] == "p" && authed.includes(tag[1]));
 };
 
+// A reader who has not authenticated gets no private kind: known from the index entry,
+// without opening the event.
+const isAlwaysPrivate = (ctx: QueryContext, kind: number): boolean =>
+	ctx.options.visibility == true && PRIVATE_KINDS.has(kind) && !(ctx.options.authed && ctx.options.authed.length > 0);
+
 /**
  * Runs one filter: merges the cursors of its plan newest first and keeps what matches, up
  * to the limit. Events that share the created_at of the last one are all read before the
@@ -328,6 +333,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 			if (iv != null) {
 				if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
 				if (kindSet != null && !kindSet.has(iv.kind)) continue;
+				if (isAlwaysPrivate(ctx, iv.kind)) continue;
 			}
 
 			const record = store.ev.get(seqKey(seq));
@@ -431,6 +437,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 			if (iv != null) {
 				if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
 				if (!kindSet.has(iv.kind)) continue;
+				if (isAlwaysPrivate(ctx, iv.kind)) continue;
 			}
 			scanned++;
 

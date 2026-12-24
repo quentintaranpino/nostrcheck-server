@@ -193,7 +193,7 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 
 	// NIP-09
 	let deleted = 0;
-	if (event.kind == 5) deleted = applyDeletion(store, event, scope, options.enforce);
+	if (event.kind == 5) deleted = applyDeletion(store, event, scope, options.enforce || options.carryOut == true);
 
 	// NIP-62: nothing of this pubkey up to the request is taken back. Removing what is
 	// already stored is purgeVanished, in batches outside this transaction.

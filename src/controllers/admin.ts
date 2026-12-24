@@ -35,6 +35,7 @@ import { checkCloudflarePurge } from "../lib/security/cfpurge.js";
 import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
+import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
 import { getConfig, getTenants, isConfigList, isModuleEnabled, removeTenantOverride, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
@@ -348,6 +349,8 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             });
         }
 
+        if (table === "events" && req.body.field === "active") await applyEventsActive([Number(req.body.id)], Number(req.body.value) == 1);
+
         if (table === "mediafiles" && singleEventType !== "") await followContagion([Number(req.body.id)], req.body.field, req.body.value, req.hostname);
 
         // Create redis key if necessary
@@ -659,6 +662,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     }
 
     // Special case for relay events, must be deleted from the relay sharedDB
+    let deletedEventId = "";
     if (table == "events") {
         const eventData = await dbMultiSelect(["event_id"], "events", "id = ?", [req.body.id]);
         if (eventData.length == 0) {
@@ -670,6 +674,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             return res.status(400).send(result);
         }
         const eventId = eventData[0].event_id;
+        deletedEventId = eventId;
         const indexEntry = eventStore.eventIndex.get(eventId);
         if (indexEntry) {
             if (indexEntry) {
@@ -725,6 +730,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     const deletedRecord = await dbDelete(table, ['id'], [req.body.id]);
     if(deletedRecord){
 
+        if (deletedEventId != "") await forgetEvent(deletedEventId);
         if (deletedFile) void purgeServedFiles([deletedFile]);
 
         // A deletion is the one change nobody can reconstruct from the data
@@ -2003,6 +2009,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
 
         // One UPDATE and one audit INSERT for the batch, not a pair per row.
         const updated = new Set(await dbUpdateByIds(table, { [field]: value }, ids));
+        if (table === "events" && field === "active") await applyEventsActive([...updated], Number(value) == 1);
         const events : AuditEvent[] = [];
 
         for (const id of ids) {

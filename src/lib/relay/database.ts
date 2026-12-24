@@ -14,6 +14,7 @@ import { cacheVanishLookup, getCachedVanish, getLocalVanish } from "./vanish.js"
 import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, archiveUntil, buildArchiveWhere, buildTagCandidatesQuery, buildTagIdsQuery, getArchiveHint, isHex64, isTagKey, isTagWalkDone, isU32, pickDrivingTag, tagWalkLimit } from "./archivequery.js";
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
 import { registerGauge } from "../diagnostics.js";
+import { hideRelayEvents, unhideRelayEvents } from "./bans.js";
 import { shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
 
 // Length of eventtags.tag_value; longer values go whole to eventtags.full_value.
@@ -66,6 +67,26 @@ const getReplaceableIds = (pubkey: string, kind: number, d: string = ""): string
   return Array.from(ids);
 };
 
+const LOAD_ATTEMPTS = 10;
+const LOAD_RETRY_MS = 5000;
+
+/**
+ * One page of the boot load, newest first. A failed query is tried again for a few minutes:
+ * taken for the end of the data, it left the relay without everything older.
+ * @returns The events, empty at the end of the data, or null when the DB keeps failing.
+ */
+const readLoadPage = async (lastCreatedAt: number | null, lastId: string | null, retryMs: number = LOAD_RETRY_MS): Promise<MetadataEvent[] | null> => {
+  for (let attempt = 1; attempt <= LOAD_ATTEMPTS; attempt++) {
+    try {
+      return await getEventsDB(lastCreatedAt, lastId, CHUNK_SIZE, eventStore.memoryHorizon);
+    } catch (error) {
+      logger.error(`readLoadPage - Error reading events (attempt ${attempt} of ${LOAD_ATTEMPTS}): ${error}`);
+      if (attempt < LOAD_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, retryMs * attempt));
+    }
+  }
+  return null;
+};
+
 const initEvents = async (): Promise<boolean> => {
   if (!isModuleEnabled("relay", "")) return false;
   if (eventStore.sharedDBChunks && eventStore.sharedDBChunks.length > 0) return false;
@@ -82,6 +103,15 @@ const initEvents = async (): Promise<boolean> => {
   eventStore.memoryHorizon = getMemoryHorizon();
 
   let offset = 0;
+  let lastCreatedAt: number | null = null;
+
+  // The load can't go on: what was not read stays in the DB, behind a horizon placed right
+  // after it, so those events are answered from there like the ones past relay.memoryDays.
+  const stopLoad = (reason: string): void => {
+    eventStore.memoryHorizon = Math.max(eventStore.memoryHorizon, (lastCreatedAt ?? Math.floor(Date.now() / 1000)) + 1);
+    eventStore.relayEventsLoaded = true;
+    logger.error(`initEvents - Stopped with ${eventIndex.size} events loaded, older than ${eventStore.memoryHorizon} are read from the DB: ${reason}`);
+  };
 
   (async function loadBatch() {
     // Timing of the load, logged at the end: where a slow boot spends its time
@@ -89,13 +119,16 @@ const initEvents = async (): Promise<boolean> => {
     const started = Date.now();
     let dbMs = 0, encodeMs = 0, indexMs = 0, maxHoldMs = 0;
     try {
-      let lastCreatedAt: number | null = null;
       let lastId: string | null = null;
       while (true) {
         logger.debug(`initEvents - Loaded ${eventIndex.size} events from DB (offset: ${offset})`);
         let t = Date.now();
-        const loadedEvents = await getEventsDB(lastCreatedAt, lastId, CHUNK_SIZE, eventStore.memoryHorizon);
+        const loadedEvents = await readLoadPage(lastCreatedAt, lastId);
         dbMs += Date.now() - t;
+        if (loadedEvents === null) {
+          stopLoad("the DB keeps failing");
+          break;
+        }
         if (loadedEvents.length === 0 ) {
           eventStore.relayEventsLoaded = true;
           logger.warn(`initEvents - Loaded ${eventIndex.size} events in ${eventStore.sharedDBChunks.length} chunks in ${Math.round((Date.now() - started) / 1000)}s | db ${Math.round(dbMs / 1000)}s, encode ${Math.round(encodeMs / 1000)}s, index ${Math.round(indexMs / 1000)}s, longest hold ${maxHoldMs}ms`);
@@ -166,7 +199,7 @@ const initEvents = async (): Promise<boolean> => {
         }
       }
     } catch (error) {
-      logger.error(`initEvents - Error loading events: ${error}`);
+      stopLoad(String(error));
     }
   })().catch(err => logger.error("initEvents background load error:", err));
 
@@ -198,7 +231,7 @@ const getEventsDB = async (lastCreatedAt: number | null, lastEventId: string | n
     cursorParams.push(minCreatedAt);
   }
 
-  return selectEventsDB(cursorWhere, cursorParams, safeLimit);
+  return selectEventsDB(cursorWhere, cursorParams, safeLimit, 0, { throwOnError: true });
 };
 
 /**
@@ -480,6 +513,36 @@ const withArchiveSlots = async <T>(client: string, waitMs: number, busy: T, fn: 
   }
 };
 
+const EXPIRED_BATCH = 1000;
+const EXPIRED_BUDGET_MS = 2000;
+
+/**
+ * Leaves out the events past their NIP-40 expiration: the ones older than the memory horizon
+ * stay active in the DB. Reads the expiration tags of the ids found, in batches. Best effort:
+ * out of time or on an error, what was not looked at stays in.
+ */
+const dropExpiredDB = async <T extends { id: string }>(pool: Pool, records: T[], limit: number): Promise<T[]> => {
+  // Cut at the limit: the caller tells by the number of rows that there are more.
+  if (records.length >= limit) return records;
+  const now = Math.floor(Date.now() / 1000);
+  const deadline = Date.now() + EXPIRED_BUDGET_MS;
+  const expired = new Set<string>();
+  try {
+    for (let i = 0; i < records.length && Date.now() < deadline; i += EXPIRED_BATCH) {
+      const [rows] = await pool.query(`SET STATEMENT max_statement_time = ${EXPIRED_BUDGET_MS / 1000} FOR
+        SELECT event_id, tag_value FROM eventtags WHERE event_id IN (?) AND tag_name = 'expiration' AND BINARY tag_name = 'expiration' ORDER BY position DESC`,
+        [records.slice(i, i + EXPIRED_BATCH).map(record => record.id)]);
+      // The first tag of an event is the one that counts, and it comes last.
+      for (const row of rows as { event_id: string, tag_value: string }[]) {
+        if (Number(row.tag_value) < now) expired.add(row.event_id); else expired.delete(row.event_id);
+      }
+    }
+  } catch (error) {
+    logger.debug(`dropExpiredDB - Error reading the expiration of ${records.length} events: ${error}`);
+  }
+  return expired.size > 0 ? records.filter(record => !expired.has(record.id)) : records;
+};
+
 /**
  * NIP-77: (created_at, id) of the stored events matching a filter, created before createdBefore.
  * No ORDER BY, so MySQL stops at limit rows; the caller treats limit rows as "too many".
@@ -502,7 +565,7 @@ const getArchivedIdsDB = async (filter: Filter, createdBefore: number, limit: nu
         const tagQuery = buildTagIdsQuery(tag, since, archiveUntil(filter, createdBefore), tagClause.where, limit, NEG_STATEMENT_SECONDS);
         try {
           const [rows] = await pool.execute(tagQuery.query, [...tagQuery.params, ...tagClause.params]);
-          return toRecords(rows);
+          return await dropExpiredDB(pool, toRecords(rows), limit);
         } catch (error) {
           if ((error as { errno?: number })?.errno !== ER_KEY_DOES_NOT_EXIST) throw error;
           suspendTagCreated(String(error));
@@ -515,7 +578,7 @@ const getArchivedIdsDB = async (filter: Filter, createdBefore: number, limit: nu
           WHERE e.active = '1' AND e.kind NOT IN (4, 14, 1059) ${clause.where}
           LIMIT ${Number(limit)}`;
         const [rows] = await pool.execute(query, clause.params);
-        return toRecords(rows);
+        return await dropExpiredDB(pool, toRecords(rows), limit);
       });
     } catch (error) {
       logger.debug(`getArchivedIdsDB - Error reading event ids: ${error}`);
@@ -543,6 +606,23 @@ const isEventStoredDB = async (id: string): Promise<boolean> => {
   if (!isHex64(id)) return false;
   const result = await dbSimpleSelect("events", "SELECT 1 AS found FROM events WHERE event_id = ? LIMIT 1", "", [id]);
   return !!result;
+};
+
+/**
+ * Whether the DB took any event between two times, by received_at. Tells an LMDB store that
+ * stopped following the relay from one that is up to date.
+ * @returns null when the DB couldn't answer.
+ */
+const hasEventsReceivedDB = async (from: number, to: number): Promise<boolean | null> => {
+  if (from >= to) return false;
+  try {
+    const pool = await connect("hasEventsReceivedDB", "relay");
+    const [rows] = await pool.execute("SELECT id FROM events WHERE received_at > ? AND received_at < ? LIMIT 1", [from, to]);
+    return (rows as unknown[]).length > 0;
+  } catch (error) {
+    logger.error(`hasEventsReceivedDB - Error reading the newest events: ${error}`);
+    return null;
+  }
 };
 
 /**
@@ -580,6 +660,8 @@ const deactivateSupersededDB = async (event: MetadataEvent, tenantid?: number): 
   }
 };
 
+// Longer than the filter cache of the workers (120 s) plus rebuilding the chunks.
+const REMOVED_HIDE_MS = 10 * 60 * 1000;
 const DELETION_STATEMENT_SECONDS = 1;
 const ADDRESS_DELETE_MAX = 500;
 
@@ -634,6 +716,23 @@ const deleteEventRowsDB = async (pool: Pool, ids: string[]): Promise<number> => 
 };
 
 /**
+ * Removes from the DB the rows of events deleted while the store was still loading, in
+ * batches. Their entry in pendingDelete stays: they may be in memory too.
+ * @returns The number of events deleted.
+ */
+const deletePendingRowsDB = async (): Promise<number> => {
+  const ids = Array.from(eventStore.pendingDelete.keys());
+  let deleted = 0;
+  try {
+    const pool = await connect("deletePendingRowsDB", "relay");
+    for (let i = 0; i < ids.length; i += ADDRESS_DELETE_MAX) deleted += await deleteEventRowsDB(pool, ids.slice(i, i + ADDRESS_DELETE_MAX));
+  } catch (error) {
+    logger.error(`deletePendingRowsDB - Error deleting ${ids.length} events after ${deleted}: ${error}`);
+  }
+  return deleted;
+};
+
+/**
  * NIP-09 deletion by address (`a` tag): removes from the DB every stored version of a
  * replaceable or addressable event up to the deletion's created_at, superseded ones included.
  * Walks the author's events of that kind (idx_pubkey_kind_created) and reads their d tag.
@@ -655,7 +754,7 @@ const deleteAddressDB = async (address: EventAddress, until: number, tenantid?: 
     let ids: string[];
     if (isAddressable(address.kind)) {
       const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${ARCHIVE_STATEMENT_SECONDS} FOR
-        SELECT e.event_id, (SELECT t.tag_value FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'd' ORDER BY t.position LIMIT 1) AS d
+        SELECT e.event_id, (SELECT t.tag_value FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'd' AND BINARY t.tag_name = 'd' ORDER BY t.position LIMIT 1) AS d
         FROM events e WHERE ${where}
         HAVING COALESCE(d, '') = ?
         LIMIT ${ADDRESS_DELETE_MAX}`, [...params, address.d]);
@@ -702,7 +801,7 @@ const getGiftWrapIdsDB = async (pubkey: string, until: number, tenantid?: number
     const [rows] = await pool.execute(
       `SET STATEMENT max_statement_time = ${VANISH_STATEMENT_SECONDS} FOR
        SELECT e.event_id FROM eventtags t JOIN events e ON e.event_id = t.event_id
-       WHERE t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere}`, params);
+       WHERE t.tag_name = 'p' AND BINARY t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere}`, params);
     return new Set((rows as { event_id: string }[]).map(r => r.event_id));
   } catch (error) {
     logger.error(`getGiftWrapIdsDB - Error reading the gift wraps of ${pubkey}: ${error}`);
@@ -724,7 +823,7 @@ const vanishPubkeyDB = async (pubkey: string, until: number, tenantid?: number):
       // Gift wraps to the pubkey: walks its p tags, which can be many for a well known account.
       `SET STATEMENT max_statement_time = ${VANISH_STATEMENT_SECONDS} FOR
        SELECT e.event_id FROM eventtags t JOIN events e ON e.event_id = t.event_id
-       WHERE t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere} LIMIT ${VANISH_BATCH}`,
+       WHERE t.tag_name = 'p' AND BINARY t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere} LIMIT ${VANISH_BATCH}`,
     ];
 
     for (const select of selects) {
@@ -816,7 +915,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
 
     // LMDB store: events that reach MySQL without going through handleEvent (BUD-09
     // reports, NIP-86). The ones handleEvent already wrote are duplicates there.
-    shadowPutEvents(eventsToStore);
+    shadowPutEvents(eventsToStore, undefined, true);
 
 
     const now = Math.floor(Date.now() / 1000);
@@ -952,10 +1051,52 @@ const deleteEvents = async (eventsInput: MetadataEvent | MetadataEvent[], delete
     // dropping it would make REQs by that author skip memory entirely.
     eventStore.globalExpirable.delete(event.id);
   }
+  // The chunk still has them until it is rebuilt, and so may the workers' filter cache.
+  hideRelayEvents(eventsToProcess.map(event => event.id), REMOVED_HIDE_MS);
 
   shadowDeleteEvents(eventsToProcess.map(event => event.id));
 
   return affectedCount;
+};
+
+/**
+ * Follows a change of the `active` flag made by an admin on the events table: an inactive
+ * event is no longer served, from memory or from the LMDB store, and an active one is again.
+ * @param rowIds - events.id of the rows changed.
+ * @param active - The new value.
+ */
+const applyEventsActive = async (rowIds: number[], active: boolean): Promise<void> => {
+  if (rowIds.length === 0) return;
+  try {
+    const pool = await connect("applyEventsActive", "relay");
+    const [rows] = await pool.query("SELECT event_id FROM events WHERE id IN (?)", [rowIds]);
+    const ids = (rows as { event_id: string }[]).map(row => row.event_id);
+    if (!active) {
+      hideRelayEvents(ids);
+      shadowDeleteEvents(ids);
+      return;
+    }
+    unhideRelayEvents(ids);
+    for (let i = 0; i < ids.length; i += ARCHIVE_MAX_VALUES) await shadowPutEvents(await getEventsByIdDB(ids.slice(i, i + ARCHIVE_MAX_VALUES)), undefined, true);
+  } catch (error) {
+    logger.error(`applyEventsActive - Error following ${rowIds.length} events: ${error}`);
+  }
+};
+
+/**
+ * An admin deleted the row of an event: its tags, its metadata and its copy in the LMDB store
+ * go too, whether or not it was in memory.
+ */
+const forgetEvent = async (id: string): Promise<void> => {
+  hideRelayEvents([id], REMOVED_HIDE_MS);
+  eventStore.pending.delete(id);
+  eventStore.pendingArchive.delete(id);
+  try {
+    await deleteEventRowsDB(await connect("forgetEvent", "relay"), [id]);
+  } catch (error) {
+    logger.error(`forgetEvent - Error deleting what is left of ${id}: ${error}`);
+    shadowDeleteEvents([id]);
+  }
 };
 
 // Sizes logged by lib/diagnostics.ts, to see what grows.
@@ -970,4 +1111,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };
+export { applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

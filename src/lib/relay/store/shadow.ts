@@ -19,8 +19,8 @@ import { getConfig, getTenants, isModuleEnabled } from "../../config/core.js";
 import { registerGauge } from "../../diagnostics.js";
 import { MetadataEvent, StoredEventsResult } from "../../../interfaces/relay.js";
 import { RelayStorage, StoreEnv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
-import { IMPORT_DONE_MARK, closeStore, getStoreCount, getStoreMark, openStore } from "./env.js";
-import { deleteStoredEvents, putEvents, sweepExpired } from "./write.js";
+import { FOLLOWED_GRACE_SECONDS, GAP_MARK, catchUpStore, closeStore, getFollowed, getStoreCount, getStoreMark, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap } from "./env.js";
+import { deleteStoredEvents, purgeVanished, putEvents, sweepExpired } from "./write.js";
 import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
 const STORAGE_MODES: RelayStorage[] = ["mysql", "shadow", "lmdb", "lmdb-only"];
@@ -34,6 +34,8 @@ const LATENCY_SAMPLES = 2000;
 const STATS_LOG_MS = 10 * 60 * 1000;
 const FREE_SPACE_CHECK_MS = 60 * 1000;
 const FILTER_SAMPLE_MAX_BYTES = 50 * 1024 * 1024;
+// Events MySQL has and the store could not take, waiting to be tried again.
+const MISSED_MAX = 5000;
 
 let store: StoreEnv | null = null;
 let queryPool: workerpool.Pool | null = null;
@@ -67,20 +69,73 @@ const getStorePath = (): string => path.resolve(String(getConfig(null, ["relay",
  */
 const getRelayStore = (): StoreEnv | null => store;
 
+// The relay goes on without the store: whoever opens it later has to know it is out of date.
+const leaveBehind = (reason: string): void => {
+	try {
+		if (leaveStoreBehind(getStorePath(), reason)) logger.warn(`leaveBehind - The LMDB store does not follow the relay (${reason}), opened like this it will need a new import`);
+	} catch (error) {
+		logger.error(`leaveBehind - Error leaving a note in the LMDB store: ${error}`);
+	}
+};
+
+const markStoreGap = (reason: string): void => {
+	if (store == null) return;
+	try {
+		if (getStoreMark(store, GAP_MARK) != null) return;
+		setStoreGap(store, reason);
+		logger.error(`markStoreGap - The LMDB store is out of date (${reason}), it is not served. Import again: node scripts/relay-lmdb-import.mjs`);
+	} catch (error) {
+		logger.error(`markStoreGap - Error marking the LMDB store as out of date: ${error}`);
+		leaveBehind(reason);
+	}
+};
+
+// Tells whether MySQL took events between two times (seconds), null when it can't be known.
+type ReceivedBetween = (from: number, to: number) => Promise<boolean | null>;
+
+// Until this is true nothing is served from the store: MySQL may have moved on without it
+// (an older version, a period with relay.storage = "mysql").
+let followChecked = false;
+const checkFollowed = async (receivedBetween: ReceivedBetween, startedAt: number): Promise<void> => {
+	if (store == null) return;
+	try {
+		if (isStoreWhole(store)) {
+			const followed = getFollowed(store);
+			const missed = followed == 0 ? true : await receivedBetween(followed + FOLLOWED_GRACE_SECONDS, startedAt);
+			if (missed == null) {
+				setTimeout(() => checkFollowed(receivedBetween, startedAt), 30 * 1000).unref();
+				return;
+			}
+			if (missed) markStoreGap(followed == 0 ? "no record of when it last followed the relay" : `MySQL took events after ${new Date(followed * 1000).toISOString()} without it`);
+		}
+		followChecked = true;
+		if (store != null) await setFollowed(store, Math.floor(Date.now() / 1000));
+	} catch (error) {
+		logger.error(`checkFollowed - Error checking the LMDB store: ${error}`);
+		setTimeout(() => checkFollowed(receivedBetween, startedAt), 30 * 1000).unref();
+	}
+};
+
 /**
- * Opens the LMDB store for writing and starts the reader worker. Does nothing with
- * relay.storage = "mysql". A store that fails to open only costs the shadow: the relay
- * goes on as before.
+ * Opens the LMDB store for writing and starts the reader worker. With relay.storage = "mysql"
+ * it only leaves a note next to a store that already exists: from here on it is out of date.
+ * A store that fails to open only costs the shadow: the relay goes on as before.
+ * @param receivedBetween - Asks MySQL whether it took events the store may not have.
  * @returns Whether the store is open.
  */
-const initRelayStore = (): boolean => {
+const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): boolean => {
 
 	if (store != null) return true;
-	if (getRelayStorage() == "mysql" || !isModuleEnabled("relay", "")) return false;
+	if (!isModuleEnabled("relay", "")) return false;
+	if (getRelayStorage() == "mysql") {
+		leaveBehind("relay.storage was mysql");
+		return false;
+	}
 
 	const opened = openStore(getStorePath(), { pageSize: Number(getConfig(null, ["relay", "lmdb", "pageSize"])) || undefined });
 	if (opened.store == null) {
 		logger.error(`initRelayStore - Can't open the LMDB store, the relay goes on without it: ${opened.message}`);
+		leaveBehind("the store could not be opened");
 		return false;
 	}
 	store = opened.store;
@@ -102,6 +157,17 @@ const initRelayStore = (): boolean => {
 		else if (removed > 0) logger.debug(`initRelayStore - Removed ${removed} expired events from the LMDB store`);
 	}, 60 * 1000).unref();
 
+	setInterval(async () => {
+		if (store == null || !followChecked) return;
+		try {
+			await retryMissed();
+			if (store != null) await setFollowed(store, Math.floor(Date.now() / 1000));
+		} catch (error) {
+			logger.error(`initRelayStore - Error writing to the LMDB store: ${error}`);
+		}
+	}, 60 * 1000).unref();
+	checkFollowed(receivedBetween, Math.floor(Date.now() / 1000));
+
 	setInterval(logShadowStats, STATS_LOG_MS).unref();
 
 	// Sizes logged by lib/diagnostics.ts. Registered here so the default storage adds none.
@@ -114,7 +180,7 @@ const initRelayStore = (): boolean => {
 	registerGauge("relay.store.unexplained", () => counters.unexplained);
 	registerGauge("relay.store.skippedBusy", () => counters.skippedBusy);
 
-	logger.info(`initRelayStore - LMDB store open at ${store.path} (${getRelayStorage()}), ${getStoreCount(store)} events, import ${isImportDone() ? "done" : "pending"}`);
+	logger.info(`initRelayStore - LMDB store open at ${store.path} (${getRelayStorage()}), ${getStoreCount(store)} events, import ${isStoreWhole(store) ? "done" : `pending${getStoreMark(store, GAP_MARK) != null ? `, out of date: ${getStoreMark(store, GAP_MARK)}` : ""}`}`);
 	return true;
 };
 
@@ -124,27 +190,29 @@ const initRelayStore = (): boolean => {
 const closeRelayStore = async (): Promise<void> => {
 	try {
 		if (queryPool != null) await queryPool.terminate(true);
-		if (store != null) await closeStore(store);
+		if (store != null) {
+			await retryMissed();
+			if (followChecked) await setFollowed(store, Math.floor(Date.now() / 1000));
+			await closeStore(store);
+		}
 	} catch (error) {
 		logger.error(`closeRelayStore - Error closing the LMDB store: ${error}`);
 	}
 	queryPool = null;
 	store = null;
+	followChecked = false;
 };
 
-// The store is only comparable once the import has brought in what MySQL already had.
-let importDone = false;
-let importChecked = 0;
+// The store is only comparable once the import has brought in what MySQL already had. Read
+// every time (two lookups in a tiny table): another process may be importing again.
 const isImportDone = (): boolean => {
-	if (importDone || store == null) return importDone;
-	if (Date.now() - importChecked < 60 * 1000) return false;
-	importChecked = Date.now();
+	if (store == null || !followChecked) return false;
 	try {
-		importDone = getStoreMark(store, IMPORT_DONE_MARK) != null;
+		return isStoreWhole(store);
 	} catch (error) {
 		logger.error(`isImportDone - Error reading the import mark: ${error}`);
+		return false;
 	}
-	return importDone;
 };
 
 // LMDB has no quota: below relay.lmdb.minFreeMB the store stops taking events instead of
@@ -185,17 +253,48 @@ const getTenantScope = (tenantid: number): number => {
 const isServingFromStore = (): boolean =>
 	store != null && queryPool != null && ["lmdb", "lmdb-only"].includes(getRelayStorage()) && isImportDone();
 
+// Events MySQL keeps and the store could not take (disk low, a failed transaction). They are
+// tried again every minute; the note stays while there are any, in case the process dies.
+const missed: Map<string, MetadataEvent> = new Map();
+const keepMissed = (events: MetadataEvent[]): void => {
+	if (missed.size == 0) leaveBehind("events waiting to be written to it");
+	for (const event of events) missed.set(event.id, event);
+	if (missed.size <= MISSED_MAX) return;
+	missed.clear();
+	markStoreGap("too many events could not be written to it");
+};
+
+const retryMissed = async (): Promise<void> => {
+	if (store == null || missed.size == 0 || !hasFreeSpace()) return;
+	const events = Array.from(missed.values());
+	missed.clear();
+	if (!await shadowPutEvents(events, undefined, true)) return;
+	if (missed.size == 0) catchUpStore(store.path);
+};
+
 /**
  * Writes to the LMDB store the events the relay has accepted. Never throws: in shadow mode
  * nobody waits for it.
  * @param events - Accepted events, content not compressed.
  * @param scope - Scope they were received in. Left out, each event takes its tenant's.
+ * @param stored - MySQL has them already, whatever happens here. They may have been deleted
+ * since they were accepted, so the store checks its tombstones.
  * @returns False when the store is open and could not take some event.
  */
-const shadowPutEvents = async (events: MetadataEvent[], scope?: number): Promise<boolean> => {
+const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: boolean = false): Promise<boolean> => {
 
 	if (store == null || events.length == 0) return true;
-	if (!hasFreeSpace()) return false;
+
+	// Not taken: refused to the client when the store is the one serving, unless MySQL has it.
+	const notTaken = (lost: MetadataEvent[]): void => {
+		if (stored || !isServingFromStore()) keepMissed(lost);
+	};
+
+	// Deletions free space, they go through even with the disk low.
+	if (!hasFreeSpace() && events.some(event => event.kind != 5 && event.kind != 62)) {
+		notTaken(events);
+		return false;
+	}
 
 	const target = store;
 
@@ -208,8 +307,10 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number): Promise
 	}
 
 	const written = await Promise.all([...byScope].map(([eventScope, group]) =>
-		putEvents(target, group, { scope: eventScope, enforce: false }).then(results => {
+		putEvents(target, group, { scope: eventScope, enforce: stored, carryOut: true }).then(results => {
 			let ok = true;
+			// Nothing of the group was written. A single event refused is one the store can't encode.
+			if (results.some(result => result.message.startsWith("transaction failed"))) notTaken(group);
 			results.forEach((result, index) => {
 				if (result.status != "success") {
 					ok = false;
@@ -231,6 +332,7 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number): Promise
 		}).catch(error => {
 			counters.putErrors++;
 			logger.error(`shadowPutEvents - Error storing ${group.length} events: ${error}`);
+			notTaken(group);
 			return false;
 		})));
 	return written.every(ok => ok);
@@ -244,12 +346,32 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number): Promise
 const shadowDeleteEvents = (ids: string[]): void => {
 
 	if (store == null || ids.length == 0) return;
+	if (missed.size > 0) ids.forEach(id => missed.delete(id));
 
 	deleteStoredEvents(store, ids).then(deleted => {
-		if (deleted < 0) logger.error(`shadowDeleteEvents - Error deleting ${ids.length} events`);
+		if (deleted < 0) markStoreGap("a deletion failed");
 		else counters.deletes += deleted;
 	}).catch(error => {
 		logger.error(`shadowDeleteEvents - Error deleting ${ids.length} events: ${error}`);
+	});
+};
+
+/**
+ * NIP-62: removes from the LMDB store what a pubkey left behind, without waiting for MySQL.
+ * Returns at once.
+ * @param pubkey - The pubkey that asked to vanish.
+ * @param until - created_at of the request.
+ * @param scope - Scope it was received in.
+ */
+const shadowVanishPubkey = (pubkey: string, until: number, scope: number): void => {
+
+	if (store == null) return;
+
+	purgeVanished(store, scope, pubkey, until).then(removed => {
+		if (removed < 0) markStoreGap("a request to vanish failed");
+		else counters.deletes += removed;
+	}).catch(error => {
+		logger.error(`shadowVanishPubkey - Error removing the events of ${pubkey}: ${error}`);
 	});
 };
 
@@ -468,4 +590,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

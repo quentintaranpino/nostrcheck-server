@@ -17,7 +17,7 @@ vi.mock("../src/lib/config/core.js", () => ({
 	isModuleEnabled: () => true,
 }));
 
-import { IMPORT_DONE_MARK, getStoreCount, openStore, setStoreMark } from "../src/lib/relay/store/env.js";
+import { IMPORT_DONE_MARK, getStoreCount, openStore, setFollowed, setStoreMark } from "../src/lib/relay/store/env.js";
 import { closeRelayStore, getRelayStorage, getRelayStore, getShadowStats, getTenantScope, initRelayStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents } from "../src/lib/relay/store/shadow.js";
 import { makeEvent } from "./relay-store-helpers.js";
 
@@ -62,8 +62,9 @@ describe("relay.storage", () => {
 	});
 
 	it("follows writes and deletions in shadow mode", async () => {
-		// The import mark is read when the store opens: leave it there first, as an imported store has it.
+		// As the import leaves it: whole, and following the relay since now.
 		await setStoreMark(openStore(dir).store!, IMPORT_DONE_MARK, "test");
+		await setFollowed(openStore(dir).store!, Math.floor(Date.now() / 1000));
 
 		settings["relay.storage"] = "shadow";
 		expect(initRelayStore()).toBe(true);

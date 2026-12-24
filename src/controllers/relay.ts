@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 
 import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandContent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
-import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
+import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
 import { isEventValid } from "../lib/nostr/core.js";
 import { logger } from "../lib/logger.js";
@@ -20,16 +20,16 @@ import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
-import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
+import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
 import { handleCount } from "./nip45.js";
-import { MEMBERSHIP_LIST_KIND, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
 import { AuthEvent } from "../interfaces/nostr.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
-import { initRelayStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowPutEvents } from "../lib/relay/store/shadow.js";
+import { initRelayStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
@@ -42,11 +42,37 @@ await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
 // LMDB store (relay.storage): written next to the current engine; in "lmdb" mode it answers the clients.
-initRelayStore();
+initRelayStore(hasEventsReceivedDB);
 // NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).
 const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
 const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
 const isAuthedAs = (socket: WebSocket, pubkey: string): boolean => authSessions.get(socket)?.has(pubkey) == true;
+
+// Membership is checked on AUTH, and it can end while the connection is open: on relays for
+// members only, a connection without one left is closed. Relays open to everyone cost no query.
+const authedSockets: Set<ExtendedWebSocket> = new Set();
+const MEMBERS_CHECK_MS = 30 * 1000;
+const closeFormerMembers = async (): Promise<void> => {
+  const byPubkey = new Map<string, ExtendedWebSocket[]>();
+  for (const socket of authedSockets) {
+    if (socket.readyState !== WebSocket.OPEN) {
+      authedSockets.delete(socket);
+      continue;
+    }
+    if (getConfig(socket.reqInfo.domain, ["relay", "limitation", "auth_required"]) !== true) continue;
+    for (const pubkey of authSessions.get(socket) ?? []) byPubkey.set(pubkey, [...(byPubkey.get(pubkey) ?? []), socket]);
+  }
+  const former = await getFormerMembers([...byPubkey.keys()]);
+  for (const pubkey of former ?? []) {
+    for (const socket of byPubkey.get(pubkey) ?? []) {
+      authSessions.get(socket)?.delete(pubkey);
+      if (isAuthed(socket)) continue;
+      logger.debug(`closeFormerMembers - ${pubkey} is not a member any more, closing its connection | IP:`, socket.reqInfo.ip);
+      removeAllSubscriptions(socket, 1008);
+    }
+  }
+};
+setInterval(() => { closeFormerMembers().catch(error => logger.error(`closeFormerMembers - Error: ${error}`)); }, MEMBERS_CHECK_MS).unref();
 
 // NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one) are
 // only served to the parties of the message, once they have authenticated (NIP-42).
@@ -65,10 +91,8 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
 
 // The same rule for the LMDB store reader, which applies it in its worker: who is reading,
 // the bans, and the deletions that have not reached the store yet.
-const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions => {
-  const bans = getRelayBans();
-  return { visibility: true, authed: [...(authSessions.get(socket) || [])], hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...eventStore.pendingDelete.keys()] };
-};
+const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions =>
+  ({ visibility: true, authed: [...(authSessions.get(socket) || [])], ...getRelayBans() });
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
 // auth_required; so do REQs that only ask for the membership list or roles, so a client can see
@@ -529,8 +553,25 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     return;
   }
 
+  // Too many events waiting to be stored: refused before it replaces
+  // or deletes anything.
+  // Pending lives in RAM until the next flush: past the cap the DB is not keeping up, and
+  // taking more only widens what a restart would lose.
+  if (isArchived && eventStore.pendingArchive.size >= MAX_PENDING_ARCHIVE) {
+    logger.debug(`handleEvent - Too many old events waiting to be stored: ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: too many old events, try again later"]);
+    return;
+  }
+  if (!isArchived && eventStore.pending.size >= MAX_PENDING) {
+    logger.warn(`handleEvent - Too many events waiting to be stored (${eventStore.pending.size}): ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
+    return;
+  }
+
   // Replaceable and addressable events. Addressables (30000-39999) are keyed by their d tag
   // too; they used to be stored side by side, so every version stayed active.
+  // The version this event replaces: it stays until this one is accepted.
+  let replaced: { event: MetadataEvent, isPending: boolean } | null = null;
   const dTag = isAddressable(event.kind) ? getDTag(event.tags) : "";
   if (isReplaceable(event.kind) || isAddressable(event.kind)) {
     // Newest stored version in memory. Outside isolated mode any tenant's version counts;
@@ -568,22 +609,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       else if (oldEvent) {
         if (event.created_at > oldEvent.created_at ||
             (event.created_at === oldEvent.created_at && event.id < oldEvent.id)) {
-          if (pendingOld) {
-            // A flush may be writing it right now: pendingDelete removes it afterwards.
-            eventStore.pending.delete(oldEvent.id);
-            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
-            eventStore.eventIndex.delete(oldEvent.id);
-          } else {
-            const deleteResult = await dbUpdate("events", {"active": "0"}, ["event_id"], [oldEvent.id]);
-            if (!deleteResult) {
-              logger.debug(`handleEvent - Failed to delete replaceable event: ${oldEvent.id}`);
-              await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
-              await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
-              return;
-            }
-            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
-            eventStore.eventIndex.delete(oldEvent.id);
-          }
+          replaced = { event: oldEvent, isPending: pendingOld !== undefined };
         } else {
           logger.debug(`handleEvent - Rejected replaceable event: ${event.id}`);
           await socketSafeSend(socket, ["OK", event.id, false, "duplicate: a newer version of this event is already stored"]);
@@ -614,6 +640,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   }
 
   let returnMessage = "";
+  let deletedIds: string[] = [];
 
   // Event kind 5 (NIP-09) Event deletion
   if (event.kind === 5) {
@@ -676,6 +703,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     eventsToDelete.forEach(e => {
       eventStore.pendingDelete.set(e.id, e);
     });
+    deletedIds = eventsToDelete.map(e => e.id);
 
     rememberDeletion(event);
 
@@ -789,20 +817,6 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     }
   }
 
-  // Too many events waiting to be stored: refused before anyone hears about this one.
-  // Pending lives in RAM until the next flush: past the cap the DB is not keeping up, and
-  // taking more only widens what a restart would lose.
-  if (isArchived && eventStore.pendingArchive.size >= MAX_PENDING_ARCHIVE) {
-    logger.debug(`handleEvent - Too many old events waiting to be stored: ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: too many old events, try again later"]);
-    return;
-  }
-  if (!isArchived && eventStore.pending.size >= MAX_PENDING) {
-    logger.warn(`handleEvent - Too many events waiting to be stored (${eventStore.pending.size}): ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
-    return;
-  }
-
   // Notify all clients about the new event, once it is accepted.
   const liveEvent = { ...event };
   const broadcast = (): void => subscriptions.forEach((clientSubs, ws) => {
@@ -810,19 +824,44 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     clientSubs.forEach(listener => listener(liveEvent));
   });
 
-  // Replaced versions past the memory horizon are only in the DB.
-  if (isReplaceable(event.kind) && eventStore.memoryHorizon > 0) {
-    await deactivateSupersededDB(event, isIsolated ? event.tenantid : undefined);
-  }
-
   event = await fillEventMetadata(event);
 
   // The LMDB store takes it as it is, before the content is compressed for the chunks. When
   // it is the one serving, the OK waits until the event is in it.
+  // Removed a moment ago (an admin, an older version) and sent again: accepted, so shown.
+  unhideRelayEvents([event.id], true);
+
+  const servedFromStore = isServingFromStore();
+  if (replaced && !replaced.isPending && !servedFromStore && !await dbUpdate("events", {"active": "0"}, ["event_id"], [replaced.event.id])) {
+    logger.debug(`handleEvent - Failed to delete replaceable event: ${replaced.event.id}`);
+    await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
+    await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
+    return;
+  }
   const written = shadowPutEvents([event], isIsolated ? event.tenantid : 0);
-  if (isServingFromStore() && !await written) {
+  if (servedFromStore && !await written) {
     await socketSafeSend(socket, ["OK", event.id, false, "error: could not store the event, try again later"]);
     return;
+  }
+
+  // The store removes the author's own targets by itself; gift wraps deleted by their
+  // recipient and events of other tenants go here. No wait for the flush.
+  if (deletedIds.length > 0) shadowDeleteEvents(deletedIds);
+  if (event.kind === 62) shadowVanishPubkey(event.pubkey, event.created_at, isIsolated ? event.tenantid : 0);
+
+  // Accepted: only now the version it replaces goes.
+  if (replaced) {
+    const old = replaced.event;
+    // The store already replaced it; if this fails, pendingDelete removes the row later.
+    if (servedFromStore && !replaced.isPending) await dbUpdate("events", {"active": "0"}, ["event_id"], [old.id]);
+    // A flush may be writing it right now: pendingDelete removes it afterwards.
+    eventStore.pending.delete(old.id);
+    eventStore.pendingDelete.set(old.id, old);
+    eventStore.eventIndex.delete(old.id);
+  }
+  // Replaced versions past the memory horizon are only in the DB.
+  if (isReplaceable(event.kind) && eventStore.memoryHorizon > 0) {
+    await deactivateSupersededDB(event, isIsolated ? event.tenantid : undefined);
   }
 
   // Old events stay out of memory; persistArchivedEvents writes them to the DB in batches.
@@ -1345,7 +1384,9 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    if (!isCurrent()) return;
    const withArchive = storeAnswer ?? await addArchivedEvents(storedFilters, memory, maxLimit, tenantFilter, socket.reqInfo.ip);
    const stored = storeAnswer ?? addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
-   const eventsList = stored.events.filter(event => canReadEvent(socket, event));
+   // Expired events stay in memory until the next flush, and in the workers' cache for a while.
+   const now = Math.floor(Date.now() / 1000);
+   const eventsList = stored.events.filter(event => canReadEvent(socket, event) && !isExpiredEvent(event, now));
 
    // LMDB shadow: the store hides what canReadEvent hides, and is told when this answer
    // lost events to that after the limit, which the store does before it.
@@ -1374,7 +1415,8 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    if (hintable && eventsList.length > maxLimit) eoseHint = "more";
 
     if (type === "COUNT") {
-      await socketSafeSend(socket, ["COUNT", subId, { count: eventsList.length }]);
+      // Cut at the limit, there are more than these.
+      await socketSafeSend(socket, ["COUNT", subId, stored.more ? { count: eventsList.length, approximate: true } : { count: eventsList.length }]);
       return;
     }
 
@@ -1505,6 +1547,7 @@ const handleAuthMessage = async (socket: ExtendedWebSocket, message: ["AUTH", Au
   }
   pubkeys.add(authData.pubkey);
   authSessions.set(socket, pubkeys);
+  authedSockets.add(socket);
   socket.reqInfo.pubkey = authData.pubkey;
 
   await socketSafeSend(socket, ["OK", authData.id, true, ""]);

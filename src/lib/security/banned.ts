@@ -8,6 +8,7 @@ import { deleteFile } from "../storage/core.js";
 import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
 import { getPurgeDomains } from "./cfpurge.js";
 import { purgeServedFiles } from "../servecache.js";
+import { setRelayEventBan, setRelayPubkeyBan } from "../relay/bans.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -123,6 +124,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             switch (originTable) {
                 case "registered":
                 case "pubkeys": {
+                    setRelayPubkeyBan(result[0].hex, true);
                     // Unregistered pubkeys share the registered key: every pubkey check reads it.
                     const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.set(redisKeyHex, JSON.stringify("1"), { EX: BAN_KEY_TTL });
@@ -160,6 +162,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "events": {
+                    setRelayEventBan(result[0].event_id, true);
                     const redisKeyEvent = `banned:${originTable}:${result[0].event_id}`;
                     await redisCore.set(redisKeyEvent, JSON.stringify("1"), { EX: BAN_KEY_TTL });
                     break;
@@ -171,6 +174,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
             switch (originTable) {
                 case "registered":
                 case "pubkeys": {
+                    setRelayPubkeyBan(result[0].hex, false);
                     const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.del(redisKeyHex);
                     break;
@@ -194,6 +198,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "events": {
+                    setRelayEventBan(result[0].event_id, false);
                     const redisKeyEvent = `banned:${originTable}:${result[0].event_id}`;
                     await redisCore.del(redisKeyEvent);
                     break;
