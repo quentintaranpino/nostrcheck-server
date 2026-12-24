@@ -1,12 +1,11 @@
 /**
- * Your account (/account). The server renders the addresses, storage and
- * balance; this adds:
+ * Your account (/account, /account/addresses, /account/profile). The server
+ * renders the addresses, storage and balance; this adds what each page has of:
  *   - the plan band: adding funds over Lightning (amount, invoice, paid) and
  *     paying extra storage from the balance, both behind a button press;
  *   - the name and picture from the key's Nostr profile (kind 0);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
- *   - when "Your Nostr profile" is opened, the kind 0 editor and the relay
- *     list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
+ *   - the kind 0 editor and the relay list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
  *     browser extension or an nsec typed in the page.
  */
 import { drawInvoice } from '../lib/qr.js';
@@ -251,7 +250,7 @@ const initAccount = (): void => {
 		const cached = JSON.parse(localStorage.getItem('profileData') || 'null');
 		if (cached && typeof cached == 'object' && cached.pubkey == pubkey) showProfile(cached);
 	} catch { /* no cache */ }
-	newest(readRelays(), 0, pubkey).then(event => {
+	if ($('[data-acct-avatar]')) newest(readRelays(), 0, pubkey).then(event => {
 		if (!event) return;
 		try {
 			const profile = JSON.parse(event.content);
@@ -267,8 +266,10 @@ const initAccount = (): void => {
 		if (count == null) target.parentElement?.remove();
 		else target.textContent = count.toLocaleString('en');
 	};
-	countFollowers(pubkey, count => showCount('[data-acct-followers]', count));
-	countFollowing(readRelays(), pubkey).then(count => showCount('[data-acct-following]', count));
+	if ($('[data-acct-followers]')) {
+		countFollowers(pubkey, count => showCount('[data-acct-followers]', count));
+		countFollowing(readRelays(), pubkey).then(count => showCount('[data-acct-following]', count));
+	}
 
 	// ── Lightning forwarding (server side, no signing) ─────────────────
 	const lnForm = $<HTMLFormElement>('[data-acct-ln-form]');
@@ -323,17 +324,13 @@ const initAccount = (): void => {
 	const plan = $('[data-acct-plan]');
 	if (plan) mountPlan(plan);
 
-	// ── Your Nostr profile: loaded the first time it is opened ─────────
-	const nostr = $<HTMLDetailsElement>('[data-acct-nostr]');
+	// ── Your Nostr profile (/account/profile) ──────────────────────────
 	const nsecRow = $('[data-acct-nsec-row]');
 	const nsecInput = $<HTMLInputElement>('#acct-nsec');
 	const signerState = $('[data-acct-signer]');
 	const needKey = (): void => { if (nsecRow) { nsecRow.hidden = false; nsecInput?.focus(); } };
 	const nsec = (): string => nsecInput?.value || '';
-	let started = false;
 	const start = async (): Promise<void> => {
-		if (started) return;
-		started = true;
 		// Extensions inject window.nostr a moment after load: give them that moment.
 		window.setTimeout(() => {
 			if (!signerState) return;
@@ -356,8 +353,9 @@ const initAccount = (): void => {
 		relays?.addEventListener('toggle', () => { if (relays.open) startRelays(); });
 		if (relays?.open) startRelays();
 	};
-	nostr?.addEventListener('toggle', () => { if (nostr.open) { start(); history.replaceState(null, '', '#nostr'); } else history.replaceState(null, '', location.pathname); });
-	if (nostr && location.hash == '#nostr') { nostr.open = true; start(); }
+	if ($('[data-acct-nostr]')) start();
+	// Where the profile used to be.
+	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };
 
 export { initAccount };

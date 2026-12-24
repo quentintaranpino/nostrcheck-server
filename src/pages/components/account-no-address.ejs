@@ -1,0 +1,5 @@
+<%# A signed-in key without an address here. Overview and Addresses. -%>
+<div class="nc-acct-empty">
+	<p>No address on this key yet. An address like <span class="nc-mono">you@<%= locals.serverHost %></span> lets Nostr clients show who you are and lets people pay you over Lightning.</p>
+	<% if ((locals.activeModules || []).some(mod => mod.name == 'register')) { %><a class="nc-button nc-button-primary" href="/register">Get an address</a><% } %>
+</div>

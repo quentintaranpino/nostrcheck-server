@@ -10,14 +10,16 @@ import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
 import { checkTransaction, formatAccountNumber, getBalance } from "../lib/payments/core.js";
 import { Transaction } from "../interfaces/payments.js";
-import { AccountAddress, AccountSummary } from "../interfaces/account.js";
+import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
+import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 
 /**
- * The signed-in account: /account (addresses, Lightning, storage, balance and
- * the Nostr profile) and /account/files (the file manager), plus the JSON
- * they call. Everything is scoped to the signed-in key; nothing here reads
+ * The signed-in account: /account (what to put in the apps, storage, balance,
+ * the last files), /account/files (the file manager), /account/stats,
+ * /account/addresses (with Lightning) and /account/profile (the Nostr
+ * profile), plus the JSON they call. Everything is scoped to the signed-in key; nothing here reads
  * another account.
  */
 
@@ -75,11 +77,69 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 	};
 };
 
+// How the key's files split by kind.
+const accountKinds = async (pubkey: string): Promise<AccountKind[]> => {
+	const rows = await dbMultiSelect(
+		[`CASE WHEN ${FILE_TYPES.image} THEN 'image' WHEN ${FILE_TYPES.video} THEN 'video' WHEN ${FILE_TYPES.audio} THEN 'audio' ELSE 'other' END AS kind`, "COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"],
+		"mediafiles", "pubkey = ? AND active = '1' GROUP BY kind", [pubkey], false);
+	return fillKinds(rows.map(row => ({ kind: String(row.kind), files: Number(row.files), bytes: Number(row.bytes) })));
+};
+
+// A few of the key's own files, ready for the shared viewer.
+const accountFiles = async (pubkey: string, host: string, order: string, limit: number): Promise<AccountFile[]> => {
+	const rows = await dbMultiSelect(
+		["filename", "mimetype", "original_hash", "filesize", "dimensions", "date"],
+		"mediafiles", `pubkey = ? AND active = '1' AND original_hash IS NOT NULL ORDER BY ${order} LIMIT ${limit}`, [pubkey], false);
+	return rows.map(row => ({
+		url: getFileUrl(String(row.filename), undefined, host),
+		filename: String(row.filename),
+		mimetype: String(row.mimetype || ""),
+		ext: String(row.filename).split(".").pop()?.toLowerCase() || "",
+		hash: String(row.original_hash),
+		dimensions: String(row.dimensions || ""),
+		pubkey,
+		filesize: Number(row.filesize) || 0,
+		created: row.date ? Math.floor(new Date(row.date).getTime() / 1000) : 0,
+	}));
+};
+
+// Counting reads every event of the key, tens of thousands for some: kept ten minutes.
+const EVENTS_CACHE_MS = 10 * 60 * 1000;
+const eventsCache = new Map<string, { at: number; value: NonNullable<AccountStats["events"]> }>();
+const accountEvents = async (pubkey: string): Promise<NonNullable<AccountStats["events"]>> => {
+	const hit = eventsCache.get(pubkey);
+	if (hit && Date.now() - hit.at < EVENTS_CACHE_MS) return hit.value;
+	const rows = await dbMultiSelect(["kind", "COUNT(*) AS total"], "events", "pubkey = ? AND active = '1' GROUP BY kind", [pubkey], false);
+	const of = (...kinds: number[]): number => rows.filter(row => kinds.includes(Number(row.kind))).reduce((sum, row) => sum + Number(row.total), 0);
+	const total = rows.reduce((sum, row) => sum + Number(row.total), 0);
+	const [notes, reactions, reposts] = [of(1), of(7), of(6, 16)];
+	const value = { notes, reactions, reposts, other: total - notes - reactions - reposts, total };
+	if (eventsCache.size > 1000) eventsCache.clear();
+	eventsCache.set(pubkey, { at: Date.now(), value });
+	return value;
+};
+
+const accountStats = async (pubkey: string, host: string, range: Range): Promise<AccountStats> => {
+	const now = new Date();
+	const stats: AccountStats = { uploads: [], largest: [], events: null };
+	if (isModuleEnabled("media", host)) {
+		const rows = await dbMultiSelect(
+			["DATE_FORMAT(date, '%Y-%m-%d') AS day", "COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"],
+			"mediafiles", "pubkey = ? AND active = '1' AND date >= ? GROUP BY day", [pubkey, dayKey(rangeStarts(range, now)[0])], false);
+		stats.uploads = uploadsByRange(rows.map(row => ({ day: String(row.day), files: Number(row.files), bytes: Number(row.bytes) })), range, now);
+		stats.largest = await accountFiles(pubkey, host, "filesize DESC, id DESC", 5);
+	}
+	if (isModuleEnabled("relay", host)) {
+		stats.events = await accountEvents(pubkey);
+	}
+	return stats;
+};
+
 /**
- * Renders /account or /account/files for the signed-in key. Signed out, it
+ * Renders a page of the account area for the signed-in key. Signed out, it
  * sends the visitor to the login page, which brings them back here.
  */
-const loadAccountPage = async (req: Request, res: Response, view: "account" | "files"): Promise<Response | void> => {
+const loadAccountPage = async (req: Request, res: Response, view: AccountView): Promise<Response | void> => {
 
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
@@ -100,13 +160,34 @@ const loadAccountPage = async (req: Request, res: Response, view: "account" | "f
 	res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
 	if (getConfig(null, ["environment"]) == "development") res.locals.serverRelay = `ws://${req.get("host")}/relay`;
 	res.locals.siteName = siteName;
-	res.locals.title = `${view == "files" ? "Your files" : "Your account"} — ${siteName}`;
+	res.locals.title = `${ACCOUNT_VIEWS.find(v => v.key == view)?.title} — ${siteName}`;
 	res.locals.description = "Your addresses, files and balance on this server.";
 	res.locals.noindex = true;
 	res.locals.account = await accountSummary(pubkey, req.hostname);
+	res.locals.accountNav = accountNav(view, res.locals.activeModules.map((mod: { name: string }) => mod.name));
+	res.locals.fmt = accountFormat;
+
+	const media = isModuleEnabled("media", req.hostname);
+	if (view == "overview") {
+		res.locals.kinds = media ? await accountKinds(pubkey) : [];
+		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 12) : [];
+		res.locals.connect = {
+			blossom: media ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "",
+			relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
+		};
+	}
+	if (view == "stats") {
+		const range = readRange(req.query.range);
+		const stats = await accountStats(pubkey, req.hostname, range);
+		res.locals.kinds = media ? await accountKinds(pubkey) : [];
+		res.locals.stats = stats;
+		res.locals.range = range;
+		res.locals.ranges = RANGES;
+		res.locals.chartTop = chartTop(Math.max(0, ...stats.uploads.map(bar => bar.files)));
+	}
 
 	setAuthCookie(res, req.cookies.authkey);
-	return res.render(view == "files" ? "account-files.ejs" : "account.ejs", { request: req });
+	return res.render(view == "overview" ? "account.ejs" : `account-${view}.ejs`, { request: req });
 };
 
 // The signed-in key from the auth cookie (or a NIP-98 header), or null after answering 401.

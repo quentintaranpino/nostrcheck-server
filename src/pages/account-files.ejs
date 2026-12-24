@@ -8,22 +8,15 @@
 	const acct = locals.account || {};
 	const storage = acct.storage || { bytes: 0, files: 0 };
 	const icons = asset('icons.svg');
-	const bytes = (n) => {
-		n = Number(n || 0);
-		if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
-		if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
-		if (n >= 1024) return Math.round(n / 1024) + ' KB';
-		return n + ' B';
-	};
+	const { bytes } = locals.fmt;
+
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
 	<body>
-		<%- include('./layout/nav', { active: 'account', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-acct nc-af" data-width="wide" data-account-files data-pubkey="<%= acct.pubkey %>">
+		<%- include('./layout/account-nav', { cls: 'nc-af', attrs: { 'data-account-files': '' } }); %>
 
 			<header class="nc-af-head">
 				<div>
-					<a class="nc-af-back" href="/account"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-left"/></svg>Your account</a>
 					<h1>Your files</h1>
 					<p class="nc-af-sum" data-af-sum><%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %> · <%= bytes(storage.bytes) %></p>
 				</div>
@@ -84,7 +77,6 @@
 					</form>
 				</div>
 			</dialog>
-		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/account-foot'); %>
 	</body>
 </html>

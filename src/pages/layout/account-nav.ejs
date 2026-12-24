@@ -1,0 +1,26 @@
+<%#
+	Account area, opening half: the bar of the site, the side menu and <main>.
+	account-foot closes them. Every page of /account uses it.
+	Params: cls   - extra classes of <main>
+	        attrs - extra data attributes of <main>: { 'data-account-files': '' }
+-%>
+<%- include('./nav', { active: 'account', width: 'wide' }); %>
+<%
+	const acctNow = locals.account || {};
+	const acctRelay = (locals.activeModules || []).some(mod => mod.name == 'relay');
+	const mainAttrs = {
+		'data-pubkey': acctNow.pubkey,
+		'data-addresses': JSON.stringify((acctNow.addresses || []).map(a => a.username + '@' + a.domain)),
+		'data-server-relay': acctRelay ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '',
+		...(locals.attrs || {}),
+	};
+-%>
+<div class="nc-acs">
+	<nav class="nc-acs-side" aria-label="Your account">
+		<ul>
+			<% for (const item of locals.accountNav) { -%>
+			<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= item.icon %>"/></svg><%= item.label %></a></li>
+			<% } -%>
+		</ul>
+	</nav>
+	<main id="main" class="nc-acs-main nc-acct<%= locals.cls ? ' ' + locals.cls : '' %>"<% for (const name of Object.keys(mainAttrs)) { %> <%= name %>="<%= mainAttrs[name] %>"<% } %>>

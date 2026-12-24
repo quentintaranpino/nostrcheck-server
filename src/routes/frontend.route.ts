@@ -174,8 +174,8 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	});
 
 	// Your account: addresses, Lightning, storage, balance, Nostr profile; and your files
-	app.get([`/account`], limiter(), (req, res) => { loadAccountPage(req, res, "account"); });
-	app.get([`/account/files`], limiter(), (req, res) => { loadAccountPage(req, res, "files"); });
+	app.get("/account", limiter(), (req, res) => { loadAccountPage(req, res, "overview"); });
+	for (const view of ["files", "stats", "addresses", "profile"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
 	app.get(`/api/${version}/account`, limiter(), getAccount);
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);

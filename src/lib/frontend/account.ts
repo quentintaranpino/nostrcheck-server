@@ -1,0 +1,109 @@
+import { AccountKind, AccountUploads } from "../../interfaces/account.js";
+
+// What the account pages share: their side menu, how they write sizes and
+// sums, and the figures of Statistics. No database here, so it can be tested.
+
+const GB = 1024 * 1024 * 1024;
+
+const ACCOUNT_VIEWS = [
+	{ key: "overview", label: "Overview", href: "/account", icon: "gauge", title: "Your account", module: "" },
+	{ key: "files", label: "Files", href: "/account/files", icon: "image", title: "Your files", module: "media" },
+	{ key: "stats", label: "Statistics", href: "/account/stats", icon: "chart", title: "Statistics", module: "" },
+	{ key: "addresses", label: "Addresses", href: "/account/addresses", icon: "at", title: "Your addresses", module: "" },
+	{ key: "profile", label: "Profile", href: "/account/profile", icon: "user", title: "Your Nostr profile", module: "" },
+] as const;
+
+type AccountView = typeof ACCOUNT_VIEWS[number]["key"];
+
+/**
+ * The side menu of the account area.
+ * @param current - The page being shown.
+ * @param modules - Names of the active modules of the host.
+ */
+const accountNav = (current: AccountView, modules: string[]) =>
+	ACCOUNT_VIEWS.filter(view => view.module == "" || modules.includes(view.module)).map(view => ({ ...view, current: view.key == current }));
+
+const formatBytes = (value: number): string => {
+	const n = Number(value) || 0;
+	if (n >= GB) return `${(n / GB).toFixed(2)} GB`;
+	if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
+	if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+	return `${n} B`;
+};
+
+/** Formatters the templates use, as `fmt`. */
+const accountFormat = {
+	bytes: formatBytes,
+	// Quota sizes are whole GB most of the time: "5 GB", not "5.00 GB".
+	size: (n: number): string => n % GB == 0 ? `${n / GB} GB` : formatBytes(n),
+	sats: (n: number): string => `${Number(n || 0).toLocaleString("en")} sats`,
+	count: (n: number): string => Number(n || 0).toLocaleString("en"),
+	day: (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" }) : "",
+};
+
+const KINDS = [
+	{ key: "image", label: "Images" },
+	{ key: "video", label: "Videos" },
+	{ key: "audio", label: "Audio" },
+	{ key: "other", label: "Other" },
+];
+
+/** The four kinds in a fixed order, the missing ones at zero. */
+const fillKinds = (rows: { kind: string; files: number; bytes: number }[]): AccountKind[] =>
+	KINDS.map(kind => {
+		const row = rows.find(r => r.kind == kind.key);
+		return { ...kind, files: Number(row?.files) || 0, bytes: Number(row?.bytes) || 0 };
+	});
+
+type Range = "30d" | "12w" | "12m";
+const RANGES: { key: Range; label: string; every: string }[] = [
+	{ key: "30d", label: "30 days", every: "day" },
+	{ key: "12w", label: "12 weeks", every: "week" },
+	{ key: "12m", label: "12 months", every: "month" },
+];
+const readRange = (value: unknown): Range => RANGES.find(range => range.key == value)?.key || "30d";
+
+const dayKey = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+// The first day of every bar, oldest first. Weeks end today, months are calendar months.
+const rangeStarts = (range: Range, now: Date): Date[] => {
+	const day = (back: number): Date => new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+	if (range == "30d") return Array.from({ length: 30 }, (_, i) => day(29 - i));
+	if (range == "12w") return Array.from({ length: 12 }, (_, i) => day((11 - i) * 7 + 6));
+	return Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 11 + i, 1));
+};
+
+/**
+ * Uploads per day, week or month, with the empty ones in between.
+ * @param rows - One per day with uploads: day as YYYY-MM-DD.
+ */
+const uploadsByRange = (rows: { day: string; files: number; bytes: number }[], range: Range, now: Date): AccountUploads[] => {
+	const starts = rangeStarts(range, now);
+	const keys = starts.map(dayKey);
+	const months = range == "12m";
+	const bars: AccountUploads[] = starts.map(start => ({
+		label: start.toLocaleDateString("en", months ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" }),
+		short: start.toLocaleDateString("en", months ? { month: "short" } : { month: "short", day: "numeric" }),
+		files: 0,
+		bytes: 0,
+	}));
+	for (const row of rows) {
+		// The last bar that starts on or before that day; ISO days compare as text.
+		let at = -1;
+		for (let i = 0; i < keys.length && keys[i] <= row.day; i++) at = i;
+		if (at == -1) continue;
+		bars[at].files += Number(row.files) || 0;
+		bars[at].bytes += Number(row.bytes) || 0;
+	}
+	return bars;
+};
+
+/** A round, even number at or above the tallest bar, so the scale and its half read well. */
+const chartTop = (max: number): number => {
+	if (max <= 4) return 4;
+	const step = 10 ** Math.floor(Math.log10(max));
+	return [1, 2, 4, 6, 8, 10, 20].map(n => n * step).find(n => n >= max && n % 2 == 0) || max;
+};
+
+export { ACCOUNT_VIEWS, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange };
+export type { AccountView, Range };

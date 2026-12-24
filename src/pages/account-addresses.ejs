@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account/addresses: the key's addresses on every domain of this server and
+	// where the sats sent to them go. behaviors/account.ts runs the form.
+	const acct = locals.account || {};
+	const addresses = Array.isArray(acct.addresses) ? acct.addresses : [];
+	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const { sats, day } = locals.fmt;
+	const lightningOn = acct.lightning && acct.lightning.enabled && addresses.length > 0;
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/account-nav', { attrs: { 'data-account': '' } }); %>
+
+			<section class="nc-acct-first" aria-labelledby="acct-addresses">
+				<div class="nc-acct-head">
+					<h1 id="acct-addresses">Your addresses</h1>
+					<% if (addresses.length && hasModule('register')) { %><a class="nc-acct-more" href="/register">Register another</a><% } %>
+				</div>
+				<% if (addresses.length) { -%>
+				<ul class="nc-acct-addrs">
+					<% for (const a of addresses) { const full = a.username + '@' + a.domain; -%>
+					<li class="nc-acct-addr">
+						<div class="nc-acct-addr-main">
+							<span class="nc-acct-addr-name"><%= full %></span>
+							<span class="nc-acct-addr-meta">
+								<span class="nc-acct-tag" data-state="<%= a.active ? 'ok' : 'wait' %>"><%= a.active ? 'Active' : 'Pending' %></span>
+								<% if (a.current) { %><span class="nc-acct-tag">This site</span><% } %>
+								<% if (a.registered) { %><span>Since <time datetime="<%= new Date(a.registered * 1000).toISOString() %>"><%= day(a.registered) %></time></span><% } %>
+								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"<% if (a.balance < 0) { %> data-state="owed"<% } %>><%= a.balance < 0 ? sats(-a.balance) + ' owed' : sats(a.balance) %></span><% } %>
+							</span>
+						</div>
+						<button type="button" class="nc-button nc-button-small" data-copy="<%= full %>" aria-label="Copy <%= full %>">Copy</button>
+					</li>
+					<% } -%>
+				</ul>
+				<% if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is paid or confirmed. Until then clients can't verify it.</p><% } %>
+				<% } else { -%>
+				<%- include('./components/account-no-address'); %>
+				<% } -%>
+			</section>
+
+			<% if (lightningOn) { -%>
+			<section class="nc-acct-section" aria-labelledby="acct-lightning" data-acct-lightning>
+				<div class="nc-acct-head"><h2 id="acct-lightning">Lightning payments</h2></div>
+				<p class="nc-acct-lede">Sats sent to <strong><%= addresses.length == 1 ? addresses[0].username + '@' + addresses[0].domain : 'any of your addresses' %></strong> are forwarded to your own Lightning address. Saved on this server; nothing is published to Nostr.</p>
+				<form class="nc-acct-ln" data-acct-ln-form novalidate>
+					<label class="nc-field-label" for="acct-ln">Forward to</label>
+					<div class="nc-acct-ln-row">
+						<input id="acct-ln" class="nc-input nc-mono" name="lightning" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder="you@walletofsatoshi.com" value="<%= acct.lightning.redirect %>" data-saved="<%= acct.lightning.redirect %>">
+						<button type="submit" class="nc-button nc-button-primary" data-acct-ln-save>Save</button>
+						<button type="button" class="nc-button" data-acct-ln-remove<% if (!acct.lightning.redirect) { %> hidden<% } %>>Stop forwarding</button>
+					</div>
+					<p class="nc-field-hint" data-acct-ln-state aria-live="polite"><%= acct.lightning.redirect ? 'Forwarding is on.' : 'Forwarding is off: payments to your address here have nowhere to go.' %></p>
+				</form>
+			</section>
+			<% } -%>
+		<%- include('./layout/account-foot'); %>
+	</body>
+</html>

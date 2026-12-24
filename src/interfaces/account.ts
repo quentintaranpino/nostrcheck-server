@@ -26,4 +26,20 @@ interface AccountSummary {
 	capabilities: AccountCapabilities;
 }
 
-export { AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };
+// Files of one kind: image, video, audio or other.
+interface AccountKind { key: string; label: string; files: number; bytes: number }
+
+// One bar of the uploads chart.
+interface AccountUploads { label: string; short: string; files: number; bytes: number }
+
+// A file as components/recent-files and the shared viewer need it.
+interface AccountFile { url: string; filename: string; mimetype: string; ext: string; hash: string; dimensions: string; pubkey: string; filesize: number; created: number }
+
+interface AccountStats {
+	uploads: AccountUploads[];
+	largest: AccountFile[];
+	// Events of the key this relay keeps, by kind; null when the relay is off.
+	events: { notes: number; reactions: number; reposts: number; other: number; total: number } | null;
+}
+
+export { AccountKind, AccountUploads, AccountFile, AccountStats, AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };

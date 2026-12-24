@@ -1,10 +1,116 @@
-/* Your account (/account) and your files (/account/files): what this server
-   holds for the signed-in key. A working page, so plain sections on hairline
+/* The account area (/account and its pages): what this server holds for the
+   signed-in key. A working page, so plain sections on hairline
    rules, not cards; the numbers in tabular figures; one primary action per
-   section. Loaded by account.ejs and account-files.ejs. */
+   section. Loaded by every account page. */
 @import "./components/relay-list.css";
 
-.nc-acct { padding-top: var(--space-6); }
+
+/* ── The area: a side menu and the page, on the column of the site ── */
+.nc-acs { flex: 1; display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-7); align-items: start; width: 100%; max-width: 68rem; margin-inline: auto; padding: var(--space-6) var(--space-5) var(--space-8); }
+.nc-acs-side { position: sticky; top: calc(68px + var(--space-5)); }
+.nc-acs-side ul { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.nc-acs-side a { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
+.nc-acs-side .nc-icon { flex: none; font-size: 1.125rem; }
+.nc-acs-side a:hover { color: var(--ink); background: var(--surface); }
+.nc-acs-side a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
+.nc-acs-side a[aria-current="page"] .nc-icon { color: var(--accent); }
+.nc-acs-side a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-acs-main { min-width: 0; }
+/* On a phone the menu is a row to swipe, under the bar. */
+@media (max-width: 920px) {
+	.nc-acs { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: 0 var(--space-4) var(--space-7); }
+	.nc-acs-side { position: static; margin-inline: calc(-1 * var(--space-4)); border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
+	.nc-acs-side::-webkit-scrollbar { display: none; }
+	.nc-acs-side ul { display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
+	.nc-acs-side a { min-height: 48px; padding-inline: 10px; border-radius: 0; }
+	.nc-acs-side a:focus-visible { outline-offset: -3px; }
+	.nc-acs-side a[aria-current="page"] { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+	.nc-acs-side .nc-icon { display: none; }
+}
+.nc-acct-top { margin-bottom: var(--space-5); }
+.nc-acct-top h1, .nc-acct-head h1 { margin: 0; }
+.nc-acct-top .nc-acct-lede { margin: var(--space-2) 0 0; }
+.nc-acct-first { padding-bottom: var(--space-6); }
+
+/* ── What to paste in a Nostr app ──────────────────────────── */
+.nc-acct-connect { margin-bottom: var(--space-6); }
+.nc-acct-connect h2 { margin: 0 0 var(--space-3); }
+.nc-acct-connect dl { margin: 0; border-top: 1px solid var(--border-subtle); }
+.nc-acct-connect dl > div { display: grid; grid-template-columns: 12rem minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
+.nc-acct-connect dt { font-weight: 600; }
+.nc-acct-connect dt span { margin-left: var(--space-1); font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-acct-connect dd { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; min-width: 0; }
+.nc-acct-connect code { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; user-select: all; }
+@media (max-width: 760px) { .nc-acct-connect dl > div { grid-template-columns: minmax(0, 1fr); } }
+
+/* ── The files of the band, by type ────────────────────────── */
+.nc-acct-kinds { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
+.nc-acct-kinds li + li { border-left: 1px solid var(--border-subtle); }
+.nc-acct-kinds a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-3) var(--space-5); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; transition: background var(--dur-fast) var(--ease-out); }
+.nc-acct-kinds a:hover { background: var(--surface-raised); }
+.nc-acct-kinds strong { color: var(--ink); font-size: var(--text-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+	.nc-acct-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.nc-acct-kinds a { padding-inline: var(--space-4); }
+	.nc-acct-kinds li:nth-child(3) { border-left: 0; }
+	.nc-acct-kinds li:nth-child(n+3) { border-top: 1px solid var(--border-subtle); }
+}
+
+/* ── Statistics ────────────────────────────────────────────── */
+.nc-acs-range a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
+.nc-acs-range a:hover { color: var(--ink); }
+.nc-acs-range a[aria-current] { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--border-subtle); }
+.nc-acs-chart { --plot: 200px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); margin: var(--space-5) 0 var(--space-6); }
+.nc-acs-scale { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: var(--plot); min-width: 2ch; font-size: var(--text-xs); line-height: 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-acs-plot { display: flex; height: var(--plot); border-bottom: 1px solid var(--border); background: linear-gradient(var(--border-subtle), var(--border-subtle)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--border-subtle), var(--border-subtle)) 0 50% / 100% 1px no-repeat; }
+.nc-acs-bar { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; padding-inline: 2px; }
+.nc-acs-bar i { display: block; width: 100%; max-width: 2.5rem; margin-inline: auto; height: var(--h, 0); border-radius: 2px 2px 0 0; background: color-mix(in oklch, var(--accent) 72%, var(--bg)); }
+.nc-acs-bar[style] i { min-height: 2px; }
+.nc-acs-bar:hover i { background: var(--accent); }
+.nc-acs-tip { position: absolute; left: 50%; bottom: calc(100% + var(--space-1)); z-index: 1; display: grid; padding: var(--space-1) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-menu); color: var(--ink-muted); font-size: var(--text-xs); line-height: var(--leading-snug); white-space: nowrap; font-variant-numeric: tabular-nums; visibility: hidden; pointer-events: none; transform: translateX(-50%); }
+.nc-acs-tip b { color: var(--ink); font-weight: 600; }
+.nc-acs-bar:hover .nc-acs-tip { visibility: visible; }
+.nc-acs-bar:nth-child(-n+3) .nc-acs-tip { left: 0; transform: none; }
+.nc-acs-bar:nth-last-child(-n+3) .nc-acs-tip { left: auto; right: 0; transform: none; }
+.nc-acs-label { position: absolute; top: calc(100% + var(--space-2)); right: 50%; transform: translateX(50%); font-size: var(--text-xs); color: var(--ink-muted); white-space: nowrap; }
+.nc-acs-bar:last-child .nc-acs-label { right: 0; transform: none; }
+.nc-acs-bar:first-child .nc-acs-label { right: auto; left: 0; transform: none; }
+
+.nc-acs-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.nc-acs-table :is(th, td) { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); text-align: right; font-weight: 400; }
+.nc-acs-table :is(th, td):first-child { text-align: left; }
+.nc-acs-table :is(th, td):last-child { padding-right: 0; }
+.nc-acs-table > :last-child > tr:last-child > * { border-bottom: 0; }
+.nc-acs-table thead th { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-acs-table tbody th, .nc-acs-table tfoot :is(th, td) { font-weight: 600; }
+.nc-acs-table a { color: var(--ink); text-decoration-color: var(--border); text-underline-offset: 4px; }
+.nc-acs-table a:hover { text-decoration-color: var(--ink); }
+.nc-acs-table .nc-acs-share { width: 42%; padding-left: var(--space-5); }
+.nc-acs-meter { display: inline-block; width: calc(100% - 3.5rem); height: 8px; border-radius: 2px; background: color-mix(in oklch, var(--ink) 10%, transparent); overflow: hidden; }
+.nc-acs-meter i { display: block; height: 100%; background: var(--accent); }
+.nc-acs-pct { display: inline-block; width: 3.5rem; color: var(--ink-muted); }
+
+.nc-acs-largest { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-subtle); }
+.nc-acs-largest a { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; }
+.nc-acs-largest li:last-child a { border-bottom: 0; }
+.nc-acs-largest a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.nc-acs-thumb { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface); color: var(--ink); font-size: var(--text-xs); font-weight: 600; }
+.nc-acs-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.nc-acs-what { display: grid; min-width: 0; }
+.nc-acs-what b { color: var(--ink); font-size: var(--text-base); font-weight: 600; }
+.nc-acs-size { margin-left: auto; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+	.nc-acs-table .nc-acs-share { display: none; }
+	.nc-acs-table :is(th, td):nth-last-child(2) { padding-right: 0; }
+	.nc-acs-table :is(th, td):first-child { padding-right: var(--space-3); }
+	.nc-acct-head:has(.nc-acs-range) { flex-wrap: wrap; }
+	.nc-acs-range { width: 100%; }
+	.nc-acs-range a { flex: 1; justify-content: center; min-height: 44px; }
+	.nc-acs-chart { --plot: 170px; }
+	/* Half the dates fit. */
+	.nc-acs-label { font-size: 0; }
+	.nc-acs-bar:is(:first-child, :last-child) .nc-acs-label { font-size: var(--text-xs); }
+}
 .nc-acct :is(a, button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Body copy breaks without a lone last word. */
 .nc-acct :is(.nc-acct-lede, .nc-acct-note, .nc-acct-warn, .nc-acct-empty p, .nc-af-empty p, .nc-dialog-body p, .nc-field-hint) { text-wrap: pretty; }
@@ -19,11 +125,6 @@
 .nc-acct-stats { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-acct-stats strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* ── Below the band: addresses on the left, Lightning on the right ── */
-.nc-acct-grid { display: grid; gap: 0 var(--space-7); }
-@media (min-width: 900px) {
-	.nc-acct-grid-two { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-}
 .nc-acct-section { padding: var(--space-5) 0 var(--space-6); border-top: 1px solid var(--border-subtle); }
 .nc-acct-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
 .nc-acct-head h2 { margin: 0; }
@@ -34,6 +135,10 @@
 .nc-acct-note:empty { display: none; }
 .nc-acct-num { font-variant-numeric: tabular-nums; }
 .nc-acct-num[data-state="owed"] { color: var(--danger); }
+
+/* The line above is already there: the frame of the band, the last row of a list. */
+.nc-acct-plan + .nc-acct-section { padding-top: 0; border-top: 0; }
+.nc-acct-addrs li:last-child { border-bottom: 0; }
 
 /* ── Addresses ─────────────────────────────────────────────── */
 .nc-acct-addrs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-subtle); }
@@ -177,23 +282,20 @@
 	.nc-acct-meter span { transition: none; }
 }
 
-/* ── Your Nostr profile: folded away, it's the rare job ───────── */
-.nc-acct-nostr { margin-top: var(--space-2); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
-.nc-acct-nostr > summary, .nc-acct-adv > summary {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
+/* ── Your Nostr profile ────────────────────────────────────── */
+.nc-acct-adv > summary {
+	display: flex;
 	align-items: center;
-	gap: var(--space-1) var(--space-4);
-	padding: var(--space-5) 0;
+	justify-content: space-between;
+	gap: var(--space-4);
+	min-height: 44px;
 	cursor: pointer;
 	list-style: none;
 }
-.nc-acct-nostr > summary::-webkit-details-marker, .nc-acct-adv > summary::-webkit-details-marker { display: none; }
+.nc-acct-adv > summary::-webkit-details-marker { display: none; }
 /* A drawn chevron that turns when the section opens. */
-.nc-acct-nostr > summary::after, .nc-acct-adv > summary::after {
+.nc-acct-adv > summary::after {
 	content: "";
-	grid-column: 2;
-	grid-row: 1 / span 2;
 	width: 8px;
 	height: 8px;
 	margin-right: var(--space-2);
@@ -202,11 +304,8 @@
 	transform: rotate(45deg);
 	transition: transform var(--dur-base) var(--ease-out);
 }
-.nc-acct-nostr[open] > summary::after, .nc-acct-adv[open] > summary::after { transform: rotate(-135deg); }
-.nc-acct-nostr > summary:hover::after, .nc-acct-adv > summary:hover::after { border-color: var(--ink); }
-.nc-acct-nostr-title { font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-xl); font-weight: 650; letter-spacing: var(--tracking-display); }
-.nc-acct-nostr-sub { grid-column: 1; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-acct-nostr-body { padding-bottom: var(--space-6); }
+.nc-acct-adv[open] > summary::after { transform: rotate(-135deg); }
+.nc-acct-adv > summary:hover::after { border-color: var(--ink); }
 .nc-acct-warn {
 	max-width: 62ch;
 	margin: 0 0 var(--space-4);
@@ -237,8 +336,6 @@
 
 /* ── Your files (/account/files) ───────────────────────────── */
 .nc-af-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-5); }
-.nc-af-back { display: inline-flex; min-height: 44px; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); text-decoration: none; }
-.nc-af-back:hover { color: var(--ink); }
 .nc-af-head h1 { margin: 0; }
 .nc-af-sum { margin: var(--space-2) 0 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
