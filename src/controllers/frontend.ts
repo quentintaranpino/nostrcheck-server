@@ -4,7 +4,7 @@ import { logger } from "../lib/logger.js";
 import { execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
-import { countPubkeyFiles, generateSitemap, getLegalText, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
+import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { dynamicbackgroundThemes, particles} from "../interfaces/appearance.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
@@ -12,6 +12,7 @@ import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
+import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
 import path from "path";
@@ -408,15 +409,8 @@ const loadMdPage = async (req: Request, res: Response, mdFileName : string, vers
     try{
         mdFile = fs.readFileSync(getConfig(req.hostname, ["server", mdFileName])).toString();
 
-        // Standard replacements
-        mdFile = mdFile.replace(/SERVERHOST/g, getConfig(req.hostname, ["server", "host"]));
-        mdFile = mdFile.replace(/SERVERCONTACT/g, getConfig(req.hostname, ["server", "pubkey"]));
-
-        // Legal replacements
-        mdFile = mdFile.replace(/LEGALINFO/g, getLegalText(req.hostname));
-        mdFile = mdFile.replace(/SERVERCOUNTRY/g, getConfig(req.hostname, ["server", "legal", "country"]));
-        mdFile = mdFile.replace(/SERVERJURISDICTION/g, getConfig(req.hostname, ["server", "legal", "jurisdiction"]));
-        mdFile = mdFile.replace(/SERVEREMAIL/g, getConfig(req.hostname, ["server", "legal", "email"]));
+        // Host, contact and legal details
+        mdFile = fillLegalText(mdFile, getConfig(req.hostname, ["server", "host"]), getConfig(req.hostname, ["server", "pubkey"]), getConfig(req.hostname, ["server", "legal"]));
 
         mdFile = markdownToHtml(mdFile);
         
