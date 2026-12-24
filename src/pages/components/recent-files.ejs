@@ -8,7 +8,7 @@
 	const ratio = (dim) => { const [w, h] = String(dim || '').split('x').map(Number); return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.5, w / h)).toFixed(3) : ''; };
 -%>
 <ul class="nc-files" data-viewer-group>
-	<% for (const m of files.slice(0, 16)) {
+	<% for (const m of files.slice(0, 24)) {
 		const mime = m.mimetype || ''; const ext = m.ext || '';
 		const isImg = ['webp','gif','jpg','jpeg','png','avif'].includes(ext) || mime.startsWith('image/');
 		const isVid = ['mp4','mov','webm'].includes(ext) || mime.startsWith('video/');

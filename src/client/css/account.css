@@ -5,9 +5,10 @@
 @import "./components/relay-list.css";
 
 
-/* ── The area: a side menu and the page, on the column of the site ── */
-.nc-acs { flex: 1; display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-7); align-items: start; width: 100%; max-width: 68rem; margin-inline: auto; padding: var(--space-6) var(--space-5) var(--space-8); }
-.nc-acs-side { position: sticky; top: calc(68px + var(--space-5)); }
+/* ── The area: a side menu and the page, on the whole window ── */
+.nc-acs { flex: 1; display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; width: 100%; }
+.nc-acs-side { align-self: stretch; padding: var(--space-5) var(--space-3); border-right: 1px solid var(--border-subtle); }
+.nc-acs-side ul { position: sticky; top: calc(68px + var(--space-5)); }
 .nc-acs-side ul { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
 .nc-acs-side a { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 .nc-acs-side .nc-icon { flex: none; font-size: 1.125rem; }
@@ -15,13 +16,14 @@
 .nc-acs-side a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
 .nc-acs-side a[aria-current="page"] .nc-icon { color: var(--accent); }
 .nc-acs-side a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.nc-acs-main { min-width: 0; }
+.nc-acs-main { container: acct / inline-size; min-width: 0; padding: var(--space-6) var(--space-6) var(--space-8); }
 /* On a phone the menu is a row to swipe, under the bar. */
 @media (max-width: 920px) {
 	.nc-acs { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: 0 var(--space-4) var(--space-7); }
-	.nc-acs-side { position: static; margin-inline: calc(-1 * var(--space-4)); border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
+	.nc-acs-main { padding: 0; }
+	.nc-acs-side { min-width: 0; margin-inline: calc(-1 * var(--space-4)); padding: 0; border-right: 0; border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
 	.nc-acs-side::-webkit-scrollbar { display: none; }
-	.nc-acs-side ul { display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
+	.nc-acs-side ul { position: static; display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
 	.nc-acs-side a { min-height: 48px; padding-inline: 10px; border-radius: 0; }
 	.nc-acs-side a:focus-visible { outline-offset: -3px; }
 	.nc-acs-side a[aria-current="page"] { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
@@ -31,6 +33,18 @@
 .nc-acct-top h1, .nc-acct-head h1 { margin: 0; }
 .nc-acct-top .nc-acct-lede { margin: var(--space-2) 0 0; }
 .nc-acct-first { padding-bottom: var(--space-6); }
+/* Room to spare: blocks go side by side instead of growing long lines. */
+@container acct (min-width: 62rem) {
+	.nc-acct-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--space-6); align-items: center; margin-bottom: var(--space-6); }
+	.nc-acct-intro > * { margin-bottom: 0; }
+	.nc-acct-intro > :only-child { grid-column: 1 / -1; }
+	.nc-acs-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-7); align-items: start; }
+	.nc-acs-cols > :only-child { grid-column: 1 / -1; }
+	.nc-acs-chart { --plot: 280px; }
+}
+@container acct (min-width: 84rem) {
+	.nc-acs-cols:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 /* ── What to paste in a Nostr app ──────────────────────────── */
 .nc-acct-connect { margin-bottom: var(--space-6); }
@@ -319,6 +333,14 @@
 .nc-acct-signer { margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-acct-signer:empty { display: none; }
 .nc-acct-form { display: grid; max-width: 44rem; }
+[data-acct-nsec-row] { max-width: 44rem; }
+@container acct (min-width: 62rem) {
+	.nc-acct-form { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
+	.nc-acct-form > * { grid-column: 1 / -1; }
+	/* Picture and banner share a row. */
+	.nc-acct-form > .nc-field:has(.nc-acct-input-row) { grid-column: auto; }
+	.nc-acct-form, [data-acct-nsec-row] { max-width: 76rem; }
+}
 .nc-acct-form-grid { display: grid; align-items: start; gap: 0 var(--space-4); }
 @media (min-width: 700px) {
 	.nc-acct-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

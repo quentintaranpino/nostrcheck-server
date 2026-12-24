@@ -39,6 +39,10 @@
 				<div class="nc-sr"><table><caption>Uploads per <%= every %></caption><thead><tr><th scope="col">From</th><th scope="col">Files</th><th scope="col">Size</th></tr></thead><tbody><% for (const bar of uploads) { %><tr><th scope="row"><%= bar.label %></th><td><%= bar.files %></td><td><%= bytes(bar.bytes) %></td></tr><% } %></tbody></table></div>
 			</section>
 
+			<% } -%>
+
+			<div class="nc-acs-cols">
+			<% if (hasModule('media')) { -%>
 			<section class="nc-acct-section" aria-labelledby="acs-kinds">
 				<div class="nc-acct-head"><h2 id="acs-kinds">What takes your space</h2></div>
 				<% if (keptFiles) { -%>
@@ -89,6 +93,7 @@
 				<% } -%>
 			</section>
 			<% } -%>
+			</div>
 		<%- include('./layout/account-foot'); %>
 	</body>
 </html>

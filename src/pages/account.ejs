@@ -53,6 +53,7 @@
 	<body>
 		<%- include('./layout/account-nav', { attrs: { 'data-account': '', 'data-npub': npub } }); %>
 
+			<div class="nc-acct-intro">
 			<header class="nc-acct-id">
 				<span class="nc-person-avatar nc-acct-avatar" data-acct-avatar aria-hidden="true">
 					<%- robot(acct.pubkey) %>
@@ -79,6 +80,8 @@
 				</dl>
 			</section>
 			<% } -%>
+
+			</div>
 
 			<% if (showStorage || showBalance) { -%>
 			<section class="nc-acct-plan" aria-label="Storage and balance" data-acct-plan<% if (plan) { %> data-tone="<%= plan.tone %>" data-due="<%= quota.due %>"<% if (plan.canPay) { %> data-can-pay<% } %><% } %>>
