@@ -172,8 +172,11 @@ describe("The untouched file and its converted version", () => {
 		await put(A, "/upload", bytes);
 		const stored = path.join(h.dir, h.rows[0].localPath, h.rows[0].filename);
 		fs.writeFileSync(stored, "other bytes");
+		await get(`/${hash}.webp`);
 		expect((await put(B, "/upload", bytes)).statusCode).toBe(201);
 		expect(h.rows[1].filename).toBe(`${hash}.o.webp`);
+		await new Promise(resolve => setTimeout(resolve, 10));
+		expect(sha((await get(`/${hash}.webp`)).bytes)).toBe(hash);
 		expect(sha((await get(`/${hash}`)).bytes)).toBe(hash);
 	});
 });

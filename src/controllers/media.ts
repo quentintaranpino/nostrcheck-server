@@ -616,6 +616,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	let countsForQuota = true;
 	// Inactive row an earlier failed upload of this file left.
 	let failedRow = "";
+	// Row of this hash whose stored file has other bytes.
+	let brokenRow = "";
 	// 201 only when the bytes are new to the server (BUD-02 / BUD-13), whoever uploaded them before.
 	let isNewBlob = true;
 	// Stored file of another uploader this upload is recorded against (server-wide dedup).
@@ -671,6 +673,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 				// The row says these bytes, the disk has others: a converted version stored
 				// first under the same name (before pickStoredName). This upload gets its own row and name.
 				logger.warn(`uploadMedia - Stored file is not the one its row describes, processing as new file: ${dbFile.filename}`, "|", reqInfo.ip);
+				brokenRow = dbFile.id;
 				dbFile = null;
 			} else {
 				isNewBlob = false;
@@ -957,7 +960,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 
 		// While only a converted version existed, the hash of the upload led to it. Now it has
 		// its own bytes, and the copies of the other cached under that hash have to go.
-		const replaced = filedata.no_transform ? sameFiles.filter(f => f.original_hash == filedata.originalhash && f.hash && f.hash != filedata.originalhash) : [];
+		const replaced = filedata.no_transform ? sameFiles.filter(f => f.id == brokenRow || (f.original_hash == filedata.originalhash && f.hash && f.hash != filedata.originalhash)) : [];
 		const dropReplaced = () => {
 			if (replaced.length > 0) void purgeServedFiles([...replaced, { filename: filedata.filename, hash: filedata.originalhash, original_hash: filedata.originalhash, pubkey: pubkey, mimetype: filedata.originalmime }]);
 		};
