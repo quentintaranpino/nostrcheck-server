@@ -1,0 +1,17 @@
+<%#
+	Bars over time of the account's Statistics, with its table for screen readers.
+	Locals: bars (AccountUploads), top (chartTop), caption, columns, cells(bar) - what
+	each bar says, the first one is also its height label.
+-%>
+<%
+	const step = Math.ceil(bars.length / 6);
+	const height = (n) => top > 0 ? Math.round(n / top * 1000) / 10 : 0;
+	const count = (n) => Number(n || 0).toLocaleString('en');
+-%>
+<div class="nc-acs-chart" aria-hidden="true">
+	<div class="nc-acs-scale"><span><%= count(top) %></span><span><%= count(top / 2) %></span><span>0</span></div>
+	<div class="nc-acs-plot">
+		<% bars.forEach((bar, i) => { const back = bars.length - 1 - i; %><div class="nc-acs-bar"<% if (bar.files) { %> style="--h: <%= height(bar.files) %>%"<% } %>><i></i><span class="nc-acs-tip"><b><%= bar.label %></b><%= bar.files ? cells(bar).join(', ') : cells(bar)[0] %></span><% if (back % step == 0 || i == 0) { %><span class="nc-acs-label"><%= bar.short %></span><% } %></div><% }) %>
+	</div>
+</div>
+<div class="nc-sr"><table><caption><%= caption %></caption><thead><tr><th scope="col">From</th><% for (const name of columns) { %><th scope="col"><%= name %></th><% } %></tr></thead><tbody><% for (const bar of bars) { %><tr><th scope="row"><%= bar.label %></th><% for (const cell of cells(bar)) { %><td><%= cell %></td><% } %></tr><% } %></tbody></table></div>

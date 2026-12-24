@@ -40,10 +40,10 @@
 	.nc-acct-intro > :only-child { grid-column: 1 / -1; }
 	.nc-acs-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-7); align-items: start; }
 	.nc-acs-cols > :only-child { grid-column: 1 / -1; }
-	.nc-acs-chart { --plot: 280px; }
 }
 @container acct (min-width: 84rem) {
-	.nc-acs-cols:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	/* Three in a row; four stay two by two. */
+	.nc-acs-cols:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 /* ── What to paste in a Nostr app ──────────────────────────── */
@@ -74,7 +74,12 @@
 .nc-acs-range a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; }
 .nc-acs-range a:hover { color: var(--ink); }
 .nc-acs-range a[aria-current] { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--border-subtle); }
-.nc-acs-chart { --plot: 200px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); margin: var(--space-5) 0 var(--space-6); }
+.nc-acs-top { align-items: center; margin-bottom: var(--space-5); }
+.nc-acs-charts { display: grid; gap: var(--space-6) var(--space-7); padding-bottom: var(--space-6); }
+.nc-acs-charts > section { min-width: 0; }
+@container acct (min-width: 62rem) { .nc-acs-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.nc-acs-charts h2 { margin: 0 0 var(--space-3); }
+.nc-acs-chart { --plot: 220px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-3); margin: var(--space-5) 0 calc(var(--space-6) + var(--space-1)); }
 .nc-acs-scale { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: var(--plot); min-width: 2ch; font-size: var(--text-xs); line-height: 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .nc-acs-plot { display: flex; height: var(--plot); border-bottom: 1px solid var(--border); background: linear-gradient(var(--border-subtle), var(--border-subtle)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--border-subtle), var(--border-subtle)) 0 50% / 100% 1px no-repeat; }
 .nc-acs-bar { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; padding-inline: 2px; }

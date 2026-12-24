@@ -736,6 +736,30 @@ const storageQuotaTableFields: StorageQuotaTableStructure = {
 	},
 };
 
+interface MediaDownloadsTableStructure extends RowDataPacket {
+	id: string;
+	hash: string;
+	day: string;
+	downloads: string;
+	_indexes?: string[];
+}
+
+// Downloads of a file (hash of the served bytes) per day, for the uploader's statistics;
+// after three months, per month on its first day (lib/downloads.ts).
+const mediaDownloadsTableFields: MediaDownloadsTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	hash: "binary(32) NOT NULL",
+	day: "date NOT NULL",
+	downloads: "int(11) unsigned NOT NULL DEFAULT 0",
+	_indexes: [
+		"UNIQUE INDEX idx_hash_day (hash, day)",
+		"INDEX idx_day (day)",
+	],
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 //If you add a new field that is substituting an old one, add it here
 const newFieldcompatibility = [
 	{ newfield: 'newFieldname', oldField: 'oldFiedName' },
@@ -757,6 +781,7 @@ const newFieldcompatibility = [
 	{"pubkeys": pubkeysTableFields},
 	{"jobstate": jobStateTableFields},
 	{"storagequota": storageQuotaTableFields},
+	{"mediadownloads": mediaDownloadsTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},
 	{"userprefs": userPreferencesTableFields},

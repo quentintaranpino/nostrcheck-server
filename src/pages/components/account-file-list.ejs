@@ -1,0 +1,13 @@
+<%#
+	A few of the key's files as rows that open in the viewer.
+	Locals: files (AccountFile), figure(file) - what the row says on the right.
+-%>
+<ol class="nc-acs-largest" data-viewer-group>
+	<% for (const m of files) { -%>
+	<li><a href="<%= m.url %>" data-viewer-item data-mime="<%= m.mimetype %>" data-hash="<%= m.hash %>" data-dim="<%= m.dimensions %>" data-pubkey="<%= m.pubkey %>" data-size="<%= m.filesize %>" data-created="<%= m.created %>">
+		<span class="nc-acs-thumb"><% if (m.mimetype.startsWith('image/')) { %><img src="<%= m.url %>?w=200" alt="" loading="lazy" decoding="async"><% } else { %><%= m.ext.toUpperCase().slice(0, 4) %><% } %></span>
+		<span class="nc-acs-what"><b><%= (m.mimetype.split('/')[1] || m.ext || 'file').toUpperCase() %><% if (/^[1-9]\d*x[1-9]\d*$/.test(m.dimensions)) { %> · <%= m.dimensions.replace('x', '×') %><% } %></b><%= locals.fmt.day(m.created) %></span>
+		<span class="nc-acs-size"><%= figure(m) %></span>
+	</a></li>
+	<% } -%>
+</ol>

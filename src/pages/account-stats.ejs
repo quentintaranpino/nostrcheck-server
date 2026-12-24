@@ -5,40 +5,46 @@
 	// by the server; the period is in the URL.
 	const { bytes, count, day } = locals.fmt;
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
-	const { uploads, largest, events } = locals.stats;
+	const { uploads, largest, downloads, mostDownloaded, events } = locals.stats;
 	const every = locals.ranges.find(r => r.key == locals.range).every;
-	const top = locals.chartTop;
 	const total = uploads.reduce((sum, bar) => sum + bar.files, 0);
 	const added = uploads.reduce((sum, bar) => sum + bar.bytes, 0);
 	const kept = locals.kinds.reduce((sum, kind) => sum + kind.bytes, 0);
 	const keptFiles = locals.kinds.reduce((sum, kind) => sum + kind.files, 0);
 	const share = (part, all) => all > 0 ? Math.round(part / all * 1000) / 10 : 0;
 	const files = (n) => count(n) + (n == 1 ? ' file' : ' files');
-	const step = Math.ceil(uploads.length / 6);
+	const times = (n) => count(n) + (n == 1 ? ' download' : ' downloads');
+	const asked = downloads.reduce((sum, bar) => sum + bar.files, 0);
+	// Counting started with 0.8.0: say so while the period reaches further back.
+	const since = locals.stats.downloadsSince;
+	const sinceNote = since && since > locals.rangeStart ? 'counted since ' + day(new Date(since + 'T12:00:00').getTime() / 1000) : '';
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
 	<body>
 		<%- include('./layout/account-nav'); %>
-			<header class="nc-acct-top"><h1>Statistics</h1></header>
+			<header class="nc-acct-head nc-acs-top">
+				<h1>Statistics</h1>
+				<% if (hasModule('media')) { -%>
+				<nav class="nc-segmented nc-acs-range" aria-label="Period">
+					<% for (const option of locals.ranges) { %><a href="/account/stats?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
+				</nav>
+				<% } -%>
+			</header>
 
 			<% if (hasModule('media')) { -%>
-			<section class="nc-acct-first" aria-labelledby="acs-uploads">
-				<div class="nc-acct-head">
-					<h2 id="acs-uploads">Uploads per <%= every %></h2>
-					<nav class="nc-segmented nc-acs-range" aria-label="Period">
-						<% for (const option of locals.ranges) { %><a href="/account/stats?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
-					</nav>
-				</div>
-				<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= files(total) %></span><span class="nc-acct-usage-of"><%= bytes(added) %> added</span></p>
-				<div class="nc-acs-chart" aria-hidden="true">
-					<div class="nc-acs-scale"><span><%= count(top) %></span><span><%= count(top / 2) %></span><span>0</span></div>
-					<div class="nc-acs-plot">
-						<% uploads.forEach((bar, i) => { const back = uploads.length - 1 - i; %><div class="nc-acs-bar"<% if (bar.files) { %> style="--h: <%= share(bar.files, top) %>%"<% } %>><i></i><span class="nc-acs-tip"><b><%= bar.label %></b><%= files(bar.files) %><% if (bar.files) { %>, <%= bytes(bar.bytes) %><% } %></span><% if (back % step == 0 || i == 0) { %><span class="nc-acs-label"><%= bar.short %></span><% } %></div><% }) %>
-					</div>
-				</div>
-				<div class="nc-sr"><table><caption>Uploads per <%= every %></caption><thead><tr><th scope="col">From</th><th scope="col">Files</th><th scope="col">Size</th></tr></thead><tbody><% for (const bar of uploads) { %><tr><th scope="row"><%= bar.label %></th><td><%= bar.files %></td><td><%= bytes(bar.bytes) %></td></tr><% } %></tbody></table></div>
+			<div class="nc-acs-charts">
+			<section aria-labelledby="acs-downloads">
+				<h2 id="acs-downloads">Downloads per <%= every %></h2>
+				<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= times(asked) %></span><% if (sinceNote) { %><span class="nc-acct-usage-of"><%= sinceNote %></span><% } %></p>
+				<%- include('./components/account-chart', { bars: downloads, top: locals.topOf(downloads), caption: 'Downloads per ' + every, columns: ['Downloads'], cells: (bar) => [times(bar.files)] }); %>
+				<p class="nc-acct-note">Your files opened from apps, links and other sites. Thumbnails and this site's own pages don't count, and we don't keep who downloads.<% if (locals.behindCdn) { %> Copies served by Cloudflare don't reach this server, so the real number is higher.<% } %></p>
 			</section>
-
+			<section aria-labelledby="acs-uploads">
+				<h2 id="acs-uploads">Uploads per <%= every %></h2>
+				<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= files(total) %></span><span class="nc-acct-usage-of"><%= bytes(added) %> added</span></p>
+				<%- include('./components/account-chart', { bars: uploads, top: locals.topOf(uploads), caption: 'Uploads per ' + every, columns: ['Files', 'Size'], cells: (bar) => [files(bar.files), bytes(bar.bytes)] }); %>
+			</section>
+			</div>
 			<% } -%>
 
 			<div class="nc-acs-cols">
@@ -60,18 +66,17 @@
 				<% } -%>
 			</section>
 
+			<% if (mostDownloaded.length) { -%>
+			<section class="nc-acct-section" aria-labelledby="acs-asked">
+				<div class="nc-acct-head"><h2 id="acs-asked">Most downloaded</h2></div>
+				<%- include('./components/account-file-list', { files: mostDownloaded, figure: (m) => times(m.downloads) }); %>
+			</section>
+			<% } -%>
+
 			<% if (largest.length > 1) { -%>
 			<section class="nc-acct-section" aria-labelledby="acs-largest">
 				<div class="nc-acct-head"><h2 id="acs-largest">Largest files</h2><a class="nc-acct-more" href="/account/files?sort=size">All by size</a></div>
-				<ol class="nc-acs-largest" data-viewer-group>
-					<% for (const m of largest) { -%>
-					<li><a href="<%= m.url %>" data-viewer-item data-mime="<%= m.mimetype %>" data-hash="<%= m.hash %>" data-dim="<%= m.dimensions %>" data-pubkey="<%= m.pubkey %>" data-size="<%= m.filesize %>" data-created="<%= m.created %>">
-						<span class="nc-acs-thumb"><% if (m.mimetype.startsWith('image/')) { %><img src="<%= m.url %>?w=200" alt="" loading="lazy" decoding="async"><% } else { %><%= m.ext.toUpperCase().slice(0, 4) %><% } %></span>
-						<span class="nc-acs-what"><b><%= (m.mimetype.split('/')[1] || m.ext || 'file').toUpperCase() %><% if (/^[1-9]\d*x[1-9]\d*$/.test(m.dimensions)) { %> · <%= m.dimensions.replace('x', '×') %><% } %></b><%= day(m.created) %></span>
-						<span class="nc-acs-size"><%= bytes(m.filesize) %></span>
-					</a></li>
-					<% } -%>
-				</ol>
+				<%- include('./components/account-file-list', { files: largest, figure: (m) => bytes(m.filesize) }); %>
 			</section>
 			<% } -%>
 			<% } -%>

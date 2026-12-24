@@ -26,6 +26,10 @@ const startServer = async () => {
     const { initSession } = await import("./lib/session.js");
     await initSession(app);
 
+    // Downloads per file, for the uploaders' statistics.
+    const { startDownloads, flushDownloads } = await import("./lib/downloads.js");
+    startDownloads();
+
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");
     migrateDBLocalpath().catch(error => console.error("migrateDBLocalpath - Error:", error));
@@ -60,6 +64,7 @@ const startServer = async () => {
             if (left > 0) console.error(`stop - ${left} relay events could not be stored`);
             const { closeRelayStore } = await import("./lib/relay/store/shadow.js");
             await closeRelayStore();
+            await flushDownloads();
         } catch (error) {
             console.error("stop - Error:", error);
         }

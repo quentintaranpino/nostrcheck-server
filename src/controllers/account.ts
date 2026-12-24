@@ -86,16 +86,18 @@ const accountKinds = async (pubkey: string): Promise<AccountKind[]> => {
 };
 
 // A few of the key's own files, ready for the shared viewer.
-const accountFiles = async (pubkey: string, host: string, order: string, limit: number): Promise<AccountFile[]> => {
+const accountFiles = async (pubkey: string, host: string, order: string, limit: number, servedHashes: string[] = []): Promise<(AccountFile & { served: string })[]> => {
+	const only = servedHashes.length ? `AND hash IN (${servedHashes.map(() => "?").join(", ")}) ` : "";
 	const rows = await dbMultiSelect(
-		["filename", "mimetype", "original_hash", "filesize", "dimensions", "date"],
-		"mediafiles", `pubkey = ? AND active = '1' AND original_hash IS NOT NULL ORDER BY ${order} LIMIT ${limit}`, [pubkey], false);
+		["filename", "mimetype", "original_hash", "hash", "filesize", "dimensions", "date"],
+		"mediafiles", `pubkey = ? AND active = '1' AND original_hash IS NOT NULL ${only}ORDER BY ${order} LIMIT ${limit}`, [pubkey, ...servedHashes], false);
 	return rows.map(row => ({
 		url: getFileUrl(String(row.filename), undefined, host),
 		filename: String(row.filename),
 		mimetype: String(row.mimetype || ""),
 		ext: String(row.filename).split(".").pop()?.toLowerCase() || "",
 		hash: String(row.original_hash),
+		served: String(row.hash || ""),
 		dimensions: String(row.dimensions || ""),
 		pubkey,
 		filesize: Number(row.filesize) || 0,
@@ -119,15 +121,45 @@ const accountEvents = async (pubkey: string): Promise<NonNullable<AccountStats["
 	return value;
 };
 
+// Downloads of the key's files in a period: the bars and the files most asked for.
+// A file others uploaded too counts for each of them. Kept ten minutes, like the events.
+type Downloads = Pick<AccountStats, "downloads" | "mostDownloaded" | "downloadsSince">;
+const downloadsCache = new Map<string, { at: number; value: Downloads }>();
+const accountDownloads = async (pubkey: string, host: string, range: Range, now: Date): Promise<Downloads> => {
+	const key = `${pubkey} ${range} ${host}`;
+	const hit = downloadsCache.get(key);
+	if (hit && Date.now() - hit.at < EVENTS_CACHE_MS) return hit.value;
+	const from = "(SELECT DISTINCT UNHEX(hash) AS hash FROM mediafiles WHERE pubkey = ? AND active = '1' AND hash IS NOT NULL) f JOIN mediadownloads d ON d.hash = f.hash";
+	const values = [pubkey, dayKey(rangeStarts(range, now)[0])];
+	const [days, top, first] = await Promise.all([
+		dbMultiSelect(["DATE_FORMAT(d.day, '%Y-%m-%d') AS on_day", "SUM(d.downloads) AS total"], from, "d.day >= ? GROUP BY on_day", values, false),
+		dbMultiSelect(["LOWER(HEX(d.hash)) AS hash", "SUM(d.downloads) AS total"], from, "d.day >= ? GROUP BY d.hash ORDER BY total DESC LIMIT 5", values, false),
+		dbMultiSelect(["DATE_FORMAT(MIN(day), '%Y-%m-%d') AS since"], "mediadownloads", "1 = 1", [], true),
+	]);
+	const files = top.length ? await accountFiles(pubkey, host, "id DESC", 50, top.map(row => String(row.hash))) : [];
+	const value: Downloads = {
+		downloads: uploadsByRange(days.map(row => ({ day: String(row.on_day), files: Number(row.total), bytes: 0 })), range, now),
+		mostDownloaded: top.flatMap(row => {
+			const file = files.find(f => f.served == row.hash);
+			return file ? [{ ...file, downloads: Number(row.total) }] : [];
+		}),
+		downloadsSince: String(first[0]?.since || ""),
+	};
+	if (downloadsCache.size > 1000) downloadsCache.clear();
+	downloadsCache.set(key, { at: Date.now(), value });
+	return value;
+};
+
 const accountStats = async (pubkey: string, host: string, range: Range): Promise<AccountStats> => {
 	const now = new Date();
-	const stats: AccountStats = { uploads: [], largest: [], events: null };
+	const stats: AccountStats = { uploads: [], largest: [], downloads: [], mostDownloaded: [], downloadsSince: "", events: null };
 	if (isModuleEnabled("media", host)) {
 		const rows = await dbMultiSelect(
 			["DATE_FORMAT(date, '%Y-%m-%d') AS day", "COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"],
 			"mediafiles", "pubkey = ? AND active = '1' AND date >= ? GROUP BY day", [pubkey, dayKey(rangeStarts(range, now)[0])], false);
 		stats.uploads = uploadsByRange(rows.map(row => ({ day: String(row.day), files: Number(row.files), bytes: Number(row.bytes) })), range, now);
 		stats.largest = await accountFiles(pubkey, host, "filesize DESC, id DESC", 5);
+		Object.assign(stats, await accountDownloads(pubkey, host, range, now));
 	}
 	if (isModuleEnabled("relay", host)) {
 		stats.events = await accountEvents(pubkey);
@@ -182,8 +214,11 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.stats = stats;
 		res.locals.range = range;
+		res.locals.rangeStart = dayKey(rangeStarts(range, new Date())[0]);
 		res.locals.ranges = RANGES;
-		res.locals.chartTop = chartTop(Math.max(0, ...stats.uploads.map(bar => bar.files)));
+		res.locals.topOf = (bars: { files: number }[]): number => chartTop(Math.max(0, ...bars.map(bar => bar.files)));
+		// Cloudflare in front answers part of the downloads without asking us.
+		res.locals.behindCdn = !!req.headers["cf-ray"];
 	}
 
 	setAuthCookie(res, req.cookies.authkey);

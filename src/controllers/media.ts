@@ -41,6 +41,7 @@ import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { isCloudflarePurgeReady } from "../lib/security/cfpurge.js";
 import { cdnCacheValue, isPurgedForm, purgedNames, purgeServedFiles } from "../lib/servecache.js";
+import { countDownload } from "../lib/downloads.js";
 import { checkUploadQuota, reserveUploadQuota, UNSTORED_STATUS } from "../lib/quota.js";
 
 const redisCore = await initRedis(0, false);
@@ -2154,6 +2155,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 		// A banned, inactive or unpaid file only reaches an admin. Never let a shared cache keep it.
 		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
+		if (!adminOnly && fileSize > 0) countDownload(req, servedHash);
 		return serveFile(req, res, fileName, fileSize, fileType, reqInfo.ip, adminOnly);
 
 	} else if (mediaLocation == "remote") {
@@ -2221,6 +2223,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 			res.setHeader("CDN-Cache-Control", cdnCacheControl(req, res));
 		}
 		if (servedHash != "") res.setHeader("ETag", `"${servedHash}"`);
+		if (!adminOnly) countDownload(req, servedHash);
 		res.status(200);
 		// pipeline listens for errors on both ends: a storage read that fails mid-way cuts
 		// this response instead of raising an uncaught 'error' that takes the process down.

@@ -29,7 +29,7 @@ interface AccountSummary {
 // Files of one kind: image, video, audio or other.
 interface AccountKind { key: string; label: string; files: number; bytes: number }
 
-// One bar of the uploads chart.
+// One bar of a chart: uploads, or downloads (files is the count then, bytes 0).
 interface AccountUploads { label: string; short: string; files: number; bytes: number }
 
 // A file as components/recent-files and the shared viewer need it.
@@ -38,6 +38,10 @@ interface AccountFile { url: string; filename: string; mimetype: string; ext: st
 interface AccountStats {
 	uploads: AccountUploads[];
 	largest: AccountFile[];
+	downloads: AccountUploads[];
+	mostDownloaded: (AccountFile & { downloads: number })[];
+	// First day with downloads on this server (YYYY-MM-DD), empty when there are none yet.
+	downloadsSince: string;
 	// Events of the key this relay keeps, by kind; null when the relay is off.
 	events: { notes: number; reactions: number; reposts: number; other: number; total: number } | null;
 }
