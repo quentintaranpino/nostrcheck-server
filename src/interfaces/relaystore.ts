@@ -66,6 +66,9 @@ interface StorePutOptions {
 	// is refused (a duplicate, an older replaceable). true: tombstones, requests to vanish and
 	// expiration are checked too, and deletions are carried out.
 	enforce: boolean;
+	// A kind 5 removes its author's own events from the store in the same transaction, even
+	// with enforce off.
+	carryOut?: boolean;
 	receivedAt?: number;
 	checked?: boolean;
 	now?: number;

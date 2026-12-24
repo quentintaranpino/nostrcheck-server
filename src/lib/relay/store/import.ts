@@ -15,7 +15,7 @@ import { connect } from "../../database/core.js";
 import { logger } from "../../logger.js";
 import { MetadataEvent } from "../../../interfaces/relay.js";
 import { StoreEnv } from "../../../interfaces/relaystore.js";
-import { IMPORT_DONE_MARK, getStoreMark, setStoreMark } from "./env.js";
+import { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, IMPORT_DONE_MARK, getFollowed, getStoreMark, setFollowed, setStoreMark, wipeStore } from "./env.js";
 import { putEvents } from "./write.js";
 
 type ImportPass = "vanish" | "deletions" | "events";
@@ -56,7 +56,7 @@ interface ImportResult {
 
 const IMPORT_STATEMENT_SECONDS = 30;
 
-const cursorMark = (pass: ImportPass): string => `import:cursor:${pass}`;
+const cursorMark = (pass: ImportPass): string => `${IMPORT_CURSOR_PREFIX}${pass}`;
 
 /**
  * Checks a row against its id and repairs what the tags table loses: a tag stored without a
@@ -173,10 +173,19 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 	const batchSize = options.batchSize || 5000;
 	const skip = (reason: string) => { result.skipped[reason] = (result.skipped[reason] || 0) + 1; };
 
+	// The store missed events or deletions. Reading again only adds what is missing, it can't
+	// tell what was deleted meanwhile: start from an empty store.
+	const gap = getStoreMark(store, GAP_MARK);
+	if (gap != null) {
+		logger.warn(`importEvents - The store is out of date (${gap}), emptying it to import everything again`);
+		wipeStore(store);
+	}
+
 	if (!options.restart && getStoreMark(store, IMPORT_DONE_MARK) != null) {
 		return { ...result, message: `already imported on ${getStoreMark(store, IMPORT_DONE_MARK)}` };
 	}
 
+	let lastRead = Math.floor(Date.now() / 1000);
 	for (const pass of IMPORT_PASSES) {
 
 		let cursor = options.restart ? "" : getStoreMark(store, cursorMark(pass)) || "";
@@ -184,6 +193,7 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 		logger.info(`importEvents - Pass ${pass} from ${cursor || "the start"}`);
 
 		while (true) {
+			lastRead = Math.floor(Date.now() / 1000);
 			const batch = await source(pass, cursor, batchSize);
 			if (batch == null) return { ...result, status: "error", message: `reading ${pass} failed after ${cursor || "the start"}` };
 
@@ -221,6 +231,14 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 			if (options.pauseMs) await new Promise(resolve => setTimeout(resolve, options.pauseMs));
 		}
 	}
+
+	if (getStoreMark(store, GAP_MARK) != null) {
+		return { ...result, status: "error", message: `the relay could not follow the import (${getStoreMark(store, GAP_MARK)}), run it again` };
+	}
+	// Whole up to the last read. A relay in shadow mode moves this forward by itself; without
+	// one, whatever MySQL takes from here on is missing (see checkFollowed in shadow.ts).
+	const followed = lastRead - FOLLOWED_GRACE_SECONDS;
+	if (getFollowed(store) < followed) await setFollowed(store, followed);
 
 	if (!await setStoreMark(store, IMPORT_DONE_MARK, new Date().toISOString())) {
 		return { ...result, status: "error", message: "saving the import mark failed" };

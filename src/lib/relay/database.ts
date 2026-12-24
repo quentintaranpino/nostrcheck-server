@@ -546,6 +546,23 @@ const isEventStoredDB = async (id: string): Promise<boolean> => {
 };
 
 /**
+ * Whether the DB took any event between two times, by received_at. Tells an LMDB store that
+ * stopped following the relay from one that is up to date.
+ * @returns null when the DB couldn't answer.
+ */
+const hasEventsReceivedDB = async (from: number, to: number): Promise<boolean | null> => {
+  if (from >= to) return false;
+  try {
+    const pool = await connect("hasEventsReceivedDB", "relay");
+    const [rows] = await pool.execute("SELECT id FROM events WHERE received_at > ? AND received_at < ? LIMIT 1", [from, to]);
+    return (rows as unknown[]).length > 0;
+  } catch (error) {
+    logger.error(`hasEventsReceivedDB - Error reading the newest events: ${error}`);
+    return null;
+  }
+};
+
+/**
  * Newest created_at stored for a replaceable pubkey + kind, or null if there is none.
  */
 const getNewestReplaceableDB = async (pubkey: string, kind: number, tenantid?: number): Promise<number | null> => {
@@ -816,7 +833,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
 
     // LMDB store: events that reach MySQL without going through handleEvent (BUD-09
     // reports, NIP-86). The ones handleEvent already wrote are duplicates there.
-    shadowPutEvents(eventsToStore);
+    shadowPutEvents(eventsToStore, undefined, true);
 
 
     const now = Math.floor(Date.now() / 1000);
@@ -970,4 +987,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };
+export { getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

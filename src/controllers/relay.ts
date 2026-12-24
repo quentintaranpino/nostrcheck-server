@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 
 import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandContent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
-import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
+import { ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, isEventStoredDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
 import { isEventValid } from "../lib/nostr/core.js";
 import { logger } from "../lib/logger.js";
@@ -29,7 +29,7 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
-import { initRelayStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowPutEvents } from "../lib/relay/store/shadow.js";
+import { initRelayStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
@@ -42,7 +42,7 @@ await initEvents();
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
 // LMDB store (relay.storage): written next to the current engine; in "lmdb" mode it answers the clients.
-initRelayStore();
+initRelayStore(hasEventsReceivedDB);
 // NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).
 const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
 const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
@@ -616,6 +616,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
   }
 
   let returnMessage = "";
+  let deletedIds: string[] = [];
 
   // Event kind 5 (NIP-09) Event deletion
   if (event.kind === 5) {
@@ -678,6 +679,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     eventsToDelete.forEach(e => {
       eventStore.pendingDelete.set(e.id, e);
     });
+    deletedIds = eventsToDelete.map(e => e.id);
 
     rememberDeletion(event);
 
@@ -814,6 +816,11 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     await socketSafeSend(socket, ["OK", event.id, false, "error: could not store the event, try again later"]);
     return;
   }
+
+  // The store removes the author's own targets by itself; gift wraps deleted by their
+  // recipient and events of other tenants go here. No wait for the flush.
+  if (deletedIds.length > 0) shadowDeleteEvents(deletedIds);
+  if (event.kind === 62) shadowVanishPubkey(event.pubkey, event.created_at, isIsolated ? event.tenantid : 0);
 
   // Accepted: only now the version it replaces goes.
   if (replaced) {
