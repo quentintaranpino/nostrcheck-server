@@ -43,8 +43,8 @@ RUN python3 -m venv "$VENV_DIR" && \
 COPY --from=build /usr/src/app/node_modules ./node_modules
 COPY --from=build /usr/src/app/dist ./dist
 COPY . .
-RUN mkdir -p files config logs tmp models resources plugins src/pages/static/resources/tenants && \
-    chown -R node:node files config logs tmp models resources plugins src/pages/static/resources/tenants && \
+RUN mkdir -p files config logs tmp models resources plugins data/relay-lmdb src/pages/static/resources/tenants && \
+    chown -R node:node files config logs tmp models resources plugins data src/pages/static/resources/tenants && \
     chown node:node . && \
     chmod 755 scripts/docker-entrypoint.sh
 
