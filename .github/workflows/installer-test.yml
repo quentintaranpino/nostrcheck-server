@@ -2,7 +2,7 @@ name: Installer test
 
 on:
   push:
-    branches: [main, 0.7.1]
+    branches: [main, '0.*']
     paths:
       - 'scripts/install.sh'
       - 'scripts/update.sh'

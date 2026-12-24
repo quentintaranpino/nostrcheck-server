@@ -1,0 +1,59 @@
+name: Tests
+
+# Types, the client build and the tests that need no running server.
+
+on:
+  push:
+    branches: [main, '0.*']
+  pull_request:
+    branches: [main, '0.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Types, client build and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # 22 for node:sqlite, which the payment tests run on.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # tsc for the server and the client, then the client bundles with their
+      # contrast check and size budgets.
+      - name: Types and client build
+        run: npm run build
+
+      # These talk to a server on localhost:3000, or to Redis and the database. A
+      # new test runs here unless it is added to the list.
+      - name: Unit tests
+        env:
+          SUPPRESS_NO_CONFIG_WARNING: "1"
+          NEED_SERVER: |
+            src/tests/api.test.ts
+            src/tests/nostraddress.test.ts
+            src/tests/register.test.ts
+            src/tests/relay.test.ts
+            src/tests/upload-blossom.test.ts
+            src/tests/upload-nip96.test.ts
+            tests/banned-delete.test.ts
+            tests/frontend-smoke.test.ts
+            tests/head-banned.test.ts
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(ls src/tests/*.test.ts tests/*.test.ts | grep -vxF "$(printf '%s' "$NEED_SERVER" | sed '/^$/d')")
+          printf '%s\n' "${files[@]}"
+          npx vitest run "${files[@]}"
