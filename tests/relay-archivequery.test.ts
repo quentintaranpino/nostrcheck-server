@@ -29,10 +29,12 @@ describe("archive WHERE", () => {
 		const filter: Filter = { kinds: [1], "#t": ["nostr", "bitcoin"], "#p": [pk] };
 		const full = buildArchiveWhere(filter, 5000);
 		expect(full?.where).toContain("et.tag_name = ? AND et.tag_value IN (?,?)");
-		expect(full?.params).toEqual([1, "t", "nostr", "bitcoin", "p", pk, 4999]);
+		expect(full?.params).toEqual([1, "t", "nostr", "bitcoin", "t", "nostr", "bitcoin", "p", pk, "p", pk, 4999]);
+		// The columns ignore case and Nostr tags don't: #e is not #E, "Nostr" is not "nostr".
+		expect(full?.where.match(/BINARY et\.tag_name = \? AND BINARY CONVERT\(et\.tag_value USING utf8mb4\) IN/g)?.length).toBe(2);
 		const skipped = buildArchiveWhere(filter, 5000, undefined, { skipTag: "#p", eventIds: [id, id2] });
 		expect(skipped?.where.startsWith(" AND e.event_id IN (?,?) AND e.kind IN (?)")).toBe(true);
-		expect(skipped?.params).toEqual([id, id2, 1, "t", "nostr", "bitcoin", 4999]);
+		expect(skipped?.params).toEqual([id, id2, 1, "t", "nostr", "bitcoin", "t", "nostr", "bitcoin", 4999]);
 		expect(placeholders(skipped!.where)).toBe(skipped!.params.length);
 	});
 	it("takes every event id it is given, past the cap on filter lists", () => {
@@ -97,14 +99,15 @@ describe("tag filters through idx_tag_created", () => {
 		expect(q.query).toContain("ORDER BY et.created_at DESC LIMIT 200");
 		expect(q.query).not.toContain("UNION");
 		expect(q.query).not.toContain("et.created_at >= ?");
-		expect(q.params).toEqual(["t", "nostr", 4999]);
+		expect(q.query).toContain("AND BINARY et.tag_name = ? AND BINARY CONVERT(et.tag_value USING utf8mb4) = ?");
+		expect(q.params).toEqual(["t", "nostr", "t", "nostr", 4999]);
 	});
 	it("reads each value on its own branch and merges them", () => {
 		const q = buildTagCandidatesQuery({ key: "#t", name: "t", values: ["nostr", "bitcoin"] }, 100, 4999, 200, 3);
 		expect(q.query.match(/UNION ALL/g)?.length).toBe(1);
 		expect(q.query.match(/FORCE INDEX \(idx_tag_created\)/g)?.length).toBe(2);
 		expect(q.query.trim().endsWith("c ORDER BY c.created_at DESC LIMIT 200")).toBe(true);
-		expect(q.params).toEqual(["t", "nostr", 4999, 100, "t", "bitcoin", 4999, 100]);
+		expect(q.params).toEqual(["t", "nostr", "t", "nostr", 4999, 100, "t", "bitcoin", "t", "bitcoin", 4999, 100]);
 		expect(placeholders(q.query)).toBe(q.params.length);
 	});
 	it("builds the id query for NIP-77 with the tag rows first", () => {
@@ -117,7 +120,7 @@ describe("tag filters through idx_tag_created", () => {
 		expect(q.query).toContain("e.kind NOT IN (4, 14, 1059)");
 		expect(q.query).not.toContain("SELECT et.event_id FROM eventtags");
 		expect(q.query.trim().endsWith("LIMIT 1001")).toBe(true);
-		expect([...q.params, ...clause.params]).toEqual(["t", "nostr", "bitcoin", 4999, 100, 1, 100, 4999, 2]);
+		expect([...q.params, ...clause.params]).toEqual(["t", "nostr", "bitcoin", "t", "nostr", "bitcoin", 4999, 100, 1, 100, 4999, 2]);
 		expect(placeholders(q.query)).toBe(q.params.length + clause.params.length);
 	});
 	it("asks for more tag rows on each round, up to the cap", () => {
