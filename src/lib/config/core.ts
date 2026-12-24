@@ -82,6 +82,16 @@ const deepMerge = (base: any, override: any): any => {
   return result;
 };
 
+// The id of a domain, or of the one it is a subdomain of: cdn. and relay. are
+// the same server and follow the settings of their domain.
+const resolveDomainId = (tenant: string | null): string | null => {
+  let name = tenant ? tenant.toLowerCase() : "";
+  while (name.split(".").length > 2 && !configStore.domainMap.domainToId[name]) {
+    name = name.split(".").slice(1).join(".");
+  }
+  return configStore.domainMap.domainToId[name] || null;
+};
+
 /**
  * * Get a configuration value for a specific tenant or globally.
  * * @param {string | null} tenant - The tenant (domain) for which to get the configuration. If null, gets the global configuration.
@@ -91,17 +101,7 @@ const deepMerge = (base: any, override: any): any => {
 const getConfig = (tenant: string | null, keyPath: string[]): any => {
 
   const multiTenancy = configStore.global?.multiTenancy;
-  let normalizedTenant: string | null = tenant ? tenant.toLowerCase() : null;
-  if (normalizedTenant) {
-    while (
-      normalizedTenant.split(".").length > 2 &&
-      !configStore.domainMap.domainToId[normalizedTenant]
-    ) {
-      normalizedTenant = normalizedTenant.split(".").slice(1).join(".");
-    }
-  }
-
-  const domainId = normalizedTenant ? configStore.domainMap.domainToId[normalizedTenant] : null;
+  const domainId = resolveDomainId(tenant);
 
   let globalValue = configStore.global;
   for (const key of keyPath) {
@@ -160,17 +160,29 @@ const isConfigList = (keyPath: string[]): boolean => {
 
 /**
  * * Set a configuration value for a specific tenant or globally.
- * * @param {string} domain - The domain for which to set the configuration. If null, sets the global configuration.
+ * * @param {string} tenant - The domain for which to set the configuration. If empty, sets the global configuration.
  * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
  * * @param {string | boolean | number | object | undefined} newValue - The new value to set for the configuration key.
  * * @returns {Promise<boolean>} - Returns true if the configuration was successfully set, false otherwise.
  * */
 const setConfig = async (tenant: string, keyPath: string[], newValue: string | boolean | number | object | undefined): Promise<boolean> => {
 
-  const domainId = tenant ? configStore.domainMap.domainToId[tenant] : null;
-
   if (!keyPath || keyPath.length === 0) {
     return false;
+  }
+
+  let domainId = tenant ? configStore.domainMap.domainToId[tenant] : null;
+
+  // A domain named but not loaded was added after the start. If it isn't a domain of
+  // this server either, nothing is saved: its value would become everybody's.
+  if (tenant && !domainId) {
+    const { loadTenants } = await import("./tenant.js");
+    await loadTenants();
+    domainId = configStore.domainMap.domainToId[tenant];
+    if (!domainId) {
+      console.error("Config not saved, unknown domain:", tenant);
+      return false;
+    }
   }
 
   // A known domain with no overrides yet gets its own object. Falling through to global
@@ -281,7 +293,7 @@ const removeTenantOverride = async (tenant: string, keyPath: string[]): Promise<
 
 const getModules = (domain: string | null = null, onlyActive : boolean): Module[] => {
 
-  const domainId = domain ? configStore.domainMap.domainToId[domain] : null;
+  const domainId = resolveDomainId(domain);
 
   const globalModules = configStore.global?.server?.availableModules || {};
   const tenantModules = domainId ? configStore.tenants?.[domainId]?.server?.availableModules || {} : {};
