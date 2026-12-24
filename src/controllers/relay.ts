@@ -20,10 +20,10 @@ import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
-import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
+import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
 import { handleCount } from "./nip45.js";
-import { MEMBERSHIP_LIST_KIND, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
 import { AuthEvent } from "../interfaces/nostr.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
@@ -47,6 +47,32 @@ initRelayStore(hasEventsReceivedDB);
 const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
 const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
 const isAuthedAs = (socket: WebSocket, pubkey: string): boolean => authSessions.get(socket)?.has(pubkey) == true;
+
+// Membership is checked on AUTH, and it can end while the connection is open: on relays for
+// members only, a connection without one left is closed. Relays open to everyone cost no query.
+const authedSockets: Set<ExtendedWebSocket> = new Set();
+const MEMBERS_CHECK_MS = 30 * 1000;
+const closeFormerMembers = async (): Promise<void> => {
+  const byPubkey = new Map<string, ExtendedWebSocket[]>();
+  for (const socket of authedSockets) {
+    if (socket.readyState !== WebSocket.OPEN) {
+      authedSockets.delete(socket);
+      continue;
+    }
+    if (getConfig(socket.reqInfo.domain, ["relay", "limitation", "auth_required"]) !== true) continue;
+    for (const pubkey of authSessions.get(socket) ?? []) byPubkey.set(pubkey, [...(byPubkey.get(pubkey) ?? []), socket]);
+  }
+  const former = await getFormerMembers([...byPubkey.keys()]);
+  for (const pubkey of former ?? []) {
+    for (const socket of byPubkey.get(pubkey) ?? []) {
+      authSessions.get(socket)?.delete(pubkey);
+      if (isAuthed(socket)) continue;
+      logger.debug(`closeFormerMembers - ${pubkey} is not a member any more, closing its connection | IP:`, socket.reqInfo.ip);
+      removeAllSubscriptions(socket, 1008);
+    }
+  }
+};
+setInterval(() => { closeFormerMembers().catch(error => logger.error(`closeFormerMembers - Error: ${error}`)); }, MEMBERS_CHECK_MS).unref();
 
 // NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one) are
 // only served to the parties of the message, once they have authenticated (NIP-42).
@@ -1517,6 +1543,7 @@ const handleAuthMessage = async (socket: ExtendedWebSocket, message: ["AUTH", Au
   }
   pubkeys.add(authData.pubkey);
   authSessions.set(socket, pubkeys);
+  authedSockets.add(socket);
   socket.reqInfo.pubkey = authData.pubkey;
 
   await socketSafeSend(socket, ["OK", authData.id, true, ""]);

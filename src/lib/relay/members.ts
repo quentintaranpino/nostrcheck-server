@@ -8,11 +8,14 @@
 import { Event, finalizeEvent } from "nostr-tools";
 import { hexToBytes } from "@noble/hashes/utils";
 
-import { dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
+import { RowDataPacket } from "mysql2/promise";
+
+import { connect, dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
 import { getConfig } from "../config/core.js";
 import { getNewDate } from "../utils.js";
 import { logger } from "../logger.js";
 import { registerGauge } from "../diagnostics.js";
+import { isRelayPubkeyBanned } from "./bans.js";
 
 const MEMBERSHIP_LIST_KIND = 13534;
 const MEMBERSHIP_LIST_TTL_MS = 5 * 60 * 1000;
@@ -31,6 +34,7 @@ const MEMBER_CACHE_MAX = 50000;
 const memberCache = new Map<string, { member: boolean, expires: number }>();
 
 const isRelayMember = async (hex: string): Promise<boolean> => {
+	if (isRelayPubkeyBanned(hex)) return false;
 	const cached = memberCache.get(hex);
 	if (cached && cached.expires > Date.now()) return cached.member;
 
@@ -46,6 +50,26 @@ const isRelayMember = async (hex: string): Promise<boolean> => {
 	if (memberCache.size >= MEMBER_CACHE_MAX) memberCache.clear();
 	memberCache.set(hex, { member, expires: Date.now() + MEMBER_CACHE_MS });
 	return member;
+};
+
+/**
+ * Which of these pubkeys are not members any more (left, removed, banned or no longer
+ * registered). For the connections already open; straight from the DB, in two queries.
+ * @returns The pubkeys, or null when the DB can't tell: nobody is thrown out over an error.
+ */
+const getFormerMembers = async (hexes: string[]): Promise<string[] | null> => {
+	if (hexes.length == 0) return [];
+	try {
+		const pool = await connect("getFormerMembers");
+		const [overrides] = await pool.query<RowDataPacket[]>("SELECT hex, relaymember FROM pubkeys WHERE relaymember IS NOT NULL AND hex IN (?)", [hexes]);
+		const [registered] = await pool.query<RowDataPacket[]>("SELECT DISTINCT hex FROM registered WHERE hex IN (?)", [hexes]);
+		const members = new Set<string>(registered.map(row => row.hex));
+		for (const row of overrides) if (Number(row.relaymember) == 1) members.add(row.hex); else members.delete(row.hex);
+		return hexes.filter(hex => isRelayPubkeyBanned(hex) || !members.has(hex));
+	} catch (error) {
+		logger.error(`getFormerMembers - Error reading ${hexes.length} pubkeys: ${error}`);
+		return null;
+	}
 };
 
 const isRegisteredPubkey = async (hex: string): Promise<boolean> =>
@@ -107,7 +131,7 @@ const getMembershipList = async (domain: string): Promise<Event | null> => {
 	try {
 		const registered = await dbMultiSelect(["DISTINCT r.hex AS hex"], "registered r LEFT JOIN pubkeys p ON p.hex = r.hex", "(p.relaymember IS NULL OR p.relaymember = 1)", [], false);
 		const allowed = await dbMultiSelect(["hex"], "pubkeys", "relaymember = 1", [], false);
-		const members = [...new Set([...registered, ...allowed].map(row => row.hex))].filter(hex => /^[a-f0-9]{64}$/.test(hex)).sort();
+		const members = [...new Set([...registered, ...allowed].map(row => row.hex))].filter(hex => /^[a-f0-9]{64}$/.test(hex) && !isRelayPubkeyBanned(hex)).sort();
 
 		const event = finalizeEvent({
 			kind: MEMBERSHIP_LIST_KIND,
@@ -127,4 +151,4 @@ const getMembershipList = async (domain: string): Promise<Event | null> => {
 registerGauge("relay.memberCache", () => memberCache.size);
 registerGauge("relay.membershipLists", () => membershipLists.size);
 
-export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, isRegisteredPubkey, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };
+export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, getFormerMembers, isRegisteredPubkey, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };
