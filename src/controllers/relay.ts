@@ -529,8 +529,25 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     return;
   }
 
+  // Too many events waiting to be stored: refused before it replaces
+  // or deletes anything.
+  // Pending lives in RAM until the next flush: past the cap the DB is not keeping up, and
+  // taking more only widens what a restart would lose.
+  if (isArchived && eventStore.pendingArchive.size >= MAX_PENDING_ARCHIVE) {
+    logger.debug(`handleEvent - Too many old events waiting to be stored: ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: too many old events, try again later"]);
+    return;
+  }
+  if (!isArchived && eventStore.pending.size >= MAX_PENDING) {
+    logger.warn(`handleEvent - Too many events waiting to be stored (${eventStore.pending.size}): ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
+    return;
+  }
+
   // Replaceable and addressable events. Addressables (30000-39999) are keyed by their d tag
   // too; they used to be stored side by side, so every version stayed active.
+  // The version this event replaces: it stays until this one is accepted.
+  let replaced: { event: MetadataEvent, isPending: boolean } | null = null;
   const dTag = isAddressable(event.kind) ? getDTag(event.tags) : "";
   if (isReplaceable(event.kind) || isAddressable(event.kind)) {
     // Newest stored version in memory. Outside isolated mode any tenant's version counts;
@@ -568,22 +585,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
       else if (oldEvent) {
         if (event.created_at > oldEvent.created_at ||
             (event.created_at === oldEvent.created_at && event.id < oldEvent.id)) {
-          if (pendingOld) {
-            // A flush may be writing it right now: pendingDelete removes it afterwards.
-            eventStore.pending.delete(oldEvent.id);
-            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
-            eventStore.eventIndex.delete(oldEvent.id);
-          } else {
-            const deleteResult = await dbUpdate("events", {"active": "0"}, ["event_id"], [oldEvent.id]);
-            if (!deleteResult) {
-              logger.debug(`handleEvent - Failed to delete replaceable event: ${oldEvent.id}`);
-              await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
-              await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
-              return;
-            }
-            eventStore.pendingDelete.set(oldEvent.id, oldEvent);
-            eventStore.eventIndex.delete(oldEvent.id);
-          }
+          replaced = { event: oldEvent, isPending: pendingOld !== undefined };
         } else {
           logger.debug(`handleEvent - Rejected replaceable event: ${event.id}`);
           await socketSafeSend(socket, ["OK", event.id, false, "duplicate: a newer version of this event is already stored"]);
@@ -789,20 +791,6 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     }
   }
 
-  // Too many events waiting to be stored: refused before anyone hears about this one.
-  // Pending lives in RAM until the next flush: past the cap the DB is not keeping up, and
-  // taking more only widens what a restart would lose.
-  if (isArchived && eventStore.pendingArchive.size >= MAX_PENDING_ARCHIVE) {
-    logger.debug(`handleEvent - Too many old events waiting to be stored: ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: too many old events, try again later"]);
-    return;
-  }
-  if (!isArchived && eventStore.pending.size >= MAX_PENDING) {
-    logger.warn(`handleEvent - Too many events waiting to be stored (${eventStore.pending.size}): ${event.id}`);
-    await socketSafeSend(socket, ["OK", event.id, false, "rate-limited: relay is busy, try again later"]);
-    return;
-  }
-
   // Notify all clients about the new event, once it is accepted.
   const liveEvent = { ...event };
   const broadcast = (): void => subscriptions.forEach((clientSubs, ws) => {
@@ -810,19 +798,36 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
     clientSubs.forEach(listener => listener(liveEvent));
   });
 
-  // Replaced versions past the memory horizon are only in the DB.
-  if (isReplaceable(event.kind) && eventStore.memoryHorizon > 0) {
-    await deactivateSupersededDB(event, isIsolated ? event.tenantid : undefined);
-  }
-
   event = await fillEventMetadata(event);
 
   // The LMDB store takes it as it is, before the content is compressed for the chunks. When
   // it is the one serving, the OK waits until the event is in it.
+  const servedFromStore = isServingFromStore();
+  if (replaced && !replaced.isPending && !servedFromStore && !await dbUpdate("events", {"active": "0"}, ["event_id"], [replaced.event.id])) {
+    logger.debug(`handleEvent - Failed to delete replaceable event: ${replaced.event.id}`);
+    await socketSafeSend(socket, ["NOTICE", "error: failed to delete replaceable event"]);
+    await socketSafeSend(socket, ["OK", event.id, false, "error: failed to delete replaceable event"]);
+    return;
+  }
   const written = shadowPutEvents([event], isIsolated ? event.tenantid : 0);
-  if (isServingFromStore() && !await written) {
+  if (servedFromStore && !await written) {
     await socketSafeSend(socket, ["OK", event.id, false, "error: could not store the event, try again later"]);
     return;
+  }
+
+  // Accepted: only now the version it replaces goes.
+  if (replaced) {
+    const old = replaced.event;
+    // The store already replaced it; if this fails, pendingDelete removes the row later.
+    if (servedFromStore && !replaced.isPending) await dbUpdate("events", {"active": "0"}, ["event_id"], [old.id]);
+    // A flush may be writing it right now: pendingDelete removes it afterwards.
+    eventStore.pending.delete(old.id);
+    eventStore.pendingDelete.set(old.id, old);
+    eventStore.eventIndex.delete(old.id);
+  }
+  // Replaced versions past the memory horizon are only in the DB.
+  if (isReplaceable(event.kind) && eventStore.memoryHorizon > 0) {
+    await deactivateSupersededDB(event, isIsolated ? event.tenantid : undefined);
   }
 
   // Old events stay out of memory; persistArchivedEvents writes them to the DB in batches.
