@@ -62,7 +62,7 @@ const diskInsights = async (): Promise<Insights> => {
 		const perDay = week / 7;
 		out.diskGrowth = { value: round(perDay / GB, 2), sub: "a day, average of the last 7" };
 		const days = perDay > 0 ? Math.floor(free / perDay) : null;
-		out.diskDaysLeft = days == null ? { value: "—", sub: "nothing uploaded this week" } : { value: days, sub: "at this week's pace", state: days < 30 ? "bad" : undefined };
+		out.diskDaysLeft = days == null ? { value: "—", sub: "nothing uploaded this week" } : { value: days > 5 * 365 ? "5+ years" : plural(days, "day", "days"), sub: "at this week's pace", state: days < 30 ? "bad" : undefined };
 	} catch (error) {
 		logger.warn(`diskInsights - Could not read the disk: ${error}`);
 	}

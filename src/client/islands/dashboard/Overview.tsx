@@ -11,7 +11,7 @@ type Todo = { key: string; what: string; detail: string; href: string; warning: 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
 const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean }[] = [
 	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
-	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main} days`, href: '/settings/storage' },
+	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main}`, href: '/settings/storage' },
 	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'errors'} in the log` },
 	{ key: 'restarts', say: figure => `${figure.main} restarts` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },

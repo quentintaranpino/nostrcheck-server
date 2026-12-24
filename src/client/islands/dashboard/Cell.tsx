@@ -8,9 +8,9 @@ type CellProps = {
 	row: Row;
 	// Banned table: whether each ban's file is still on storage, by ban id.
 	objects: Record<string, boolean> | null;
-	onDeleteObject: (row: Row) => void;
-	// Files table: opens the file in the viewer.
-	onOpenFile: (row: Row) => void;
+	onDeleteObject?: (row: Row) => void;
+	// Opens the file the row is about in the viewer. Without it the cell only tells its name.
+	onOpenFile?: (row: Row) => void;
 };
 
 const BAN_TYPES: Record<string, string> = { mediafiles: 'Media file', registered: 'User', pubkeys: 'Pubkey', ips: 'IP address', events: 'Event' };
@@ -20,6 +20,14 @@ const SEVERITY_TONE: Record<string, string> = { ERROR: 'danger', WARN: 'warning'
 
 const none = (title: string = ''): ComponentChildren => <span class="nc-dt-none" title={title}>—</span>;
 const tag = (word: string, tone: string = '', title: string = ''): ComponentChildren => <span class="nc-tag" data-tone={tone} title={title}>{word}</span>;
+
+/**
+ * The name of a stored file as a button that opens it in the viewer, never the raw file.
+ */
+const fileButton = (value: string, row: Row, onOpenFile?: (row: Row) => void): ComponentChildren => {
+	if (!onOpenFile) return <span class="nc-dt-key" title={value}>{shorten(value)}</span>;
+	return <button type="button" class="nc-linkbutton nc-dt-key" title={value} onClick={() => onOpenFile(row)}>{shorten(value)}</button>;
+};
 
 /**
  * One cell of a dashboard table. A state is written as a word; a long key is
@@ -47,9 +55,11 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			return <a class="nc-dt-key" href={`https://njump.me/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;
 		case 'blob':
 			if (value == '') return null;
-			return <a class="nc-dt-key" href={`/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;
+			return fileButton(value, row, row.blob_id ? onOpenFile : undefined);
+		case 'bannedkey':
+			return value == '' ? none('The record is gone') : fileButton(value, row, row.origintable == 'mediafiles' ? onOpenFile : undefined);
 		case 'file':
-			if (value == '' || !value.includes('.') || !row.pubkey) return <span class="nc-dt-key" title={value}>{shorten(value, 10, 10)}</span>;
+			if (value == '' || !value.includes('.') || !row.pubkey || !onOpenFile) return <span class="nc-dt-key" title={value}>{shorten(value, 10, 10)}</span>;
 			return <a class="nc-dt-key" href={`/api/v2/media/${encodeURIComponent(text(row.pubkey))}/${encodeURIComponent(value)}`} data-file={text(row.id)} title={value} onClick={e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); onOpenFile(row); }}>{shorten(value, 10, 10)}</a>;
 		case 'mono':
 			return <span class="nc-dt-key" title={value.length > 17 ? value : ''}>{shorten(value)}</span>;
@@ -66,7 +76,8 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 		case 'accepted':
 			return Number(raw) == 1 ? tag('accepted', 'ok', 'Uploads of this type are accepted') : tag('disabled', '', 'Uploads of this type are rejected');
 		case 'blobactive':
-			if (raw == null) return tag('not hosted', '', 'The blob is not hosted on this server');
+			if (raw == null) return tag('not hosted', '', 'This server does not have the file');
+			if (Number(row.blob_banned) == 1) return tag('banned', 'danger');
 			return <span class="nc-dt-flag" data-on={Number(raw) == 1 ? '' : undefined}>{Number(raw) == 1 ? 'active' : 'hidden'}</span>;
 		case 'category':
 			return value == '' ? none('Banned before categories existed; the comment has the original text') : tag(value, CATEGORY_TONE[value] || '');
@@ -82,7 +93,7 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			if (objects == null) return <span class="nc-dt-quiet">…</span>;
 			if (present == undefined) return none('Not a media file: there is no stored object');
 			if (!present) return <span class="nc-dt-quiet">deleted</span>;
-			return <span class="nc-dt-object">on storage <button type="button" class="nc-linkbutton" onClick={() => onDeleteObject(row)}>Delete file</button></span>;
+			return <span class="nc-dt-object">stored{onDeleteObject && <> <button type="button" class="nc-linkbutton" onClick={() => onDeleteObject(row)}>Delete file</button></>}</span>;
 		}
 		case 'auditevent':
 			return tag(value, AUDIT_INCIDENTS.includes(value) ? 'danger' : '');

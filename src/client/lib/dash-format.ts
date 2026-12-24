@@ -19,6 +19,25 @@ interface TableQuery {
 const text = (value: unknown): string => value == null ? '' : String(value);
 
 /**
+ * What tells a row from the others of its page. A report that names several
+ * files is a row per file, all with the id of the report; a connection has no
+ * id, and its place changes as others come and go.
+ * @param row - The row.
+ * @param index - Its place, when there is nothing else to tell it by.
+ */
+const rowKey = (row: Row, index: number): string => {
+	if (row.id == null) return row.ip == null ? `row-${index}` : `ip-${text(row.ip)}`;
+	return row.blob_hash == null ? text(row.id) : `${text(row.id)}:${text(row.blob_hash)}`;
+};
+
+/**
+ * Where the last page starts.
+ * @param total - Rows in all.
+ * @param limit - Rows per page.
+ */
+const lastOffset = (total: number, limit: number): number => Math.max(0, Math.ceil(total / limit) - 1) * limit;
+
+/**
  * URL of a page of rows.
  * @param module - Name /admin/moduledata knows the table by.
  * @param query - Page, order, search and filters.
@@ -173,6 +192,21 @@ const rowsToCsv = (fields: string[], rows: Row[]): string => {
 };
 
 /**
+ * A title in the middle of a sentence: "Search users", but "Search IP addresses".
+ * @param title - The title of the table.
+ */
+const inSentence = (title: string): string => /^[A-Z]{2}/.test(title) ? title : title[0].toLowerCase() + title.slice(1);
+
+/**
+ * The name of a stored field nobody gave a label to: "blob_active" is "Blob active".
+ * @param field - Name in the database.
+ */
+const fieldLabel = (field: string): string => {
+	const words = field.replace(/_/g, ' ').trim();
+	return words == '' ? field : words[0].toUpperCase() + words.slice(1);
+};
+
+/**
  * The plural of a noun the tables use: "users", "ip addresses", "audit entries".
  * @param noun - The singular.
  * @returns The plural.
@@ -237,5 +271,5 @@ const bucketSeries = (bucket: 'week' | 'month' | 'year', data: { bucket?: unknow
 	return series;
 };
 
-export { text, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, AUDIT_INCIDENTS };
+export { text, rowKey, lastOffset, inSentence, fieldLabel, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, AUDIT_INCIDENTS };
 export type { Row, TableQuery };

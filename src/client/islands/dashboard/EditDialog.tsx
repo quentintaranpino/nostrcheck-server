@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { useDialog } from '../../lib/admin-hooks.js';
 import { getJson } from '../../lib/dash-api.js';
 import { text } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
 import type { DashColumn, DashTable } from '../../../lib/frontend/dashboard.js';
+import { Cell } from './Cell.js';
 
 type EditDialogProps = {
 	table: DashTable;
@@ -41,20 +43,20 @@ const loadUsers = async (): Promise<Option[]> => {
 };
 
 /**
- * The form to add a row or to change one. Every column is listed; the ones
- * the server doesn't let change are read only. Saving sends only what changed.
+ * The form to add a row or to change one: first what can be changed, then the
+ * rest of the row to read. Saving sends only what changed.
  */
 const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogProps) => {
-	const dialog = useRef<HTMLDialogElement>(null);
+	const dialog = useDialog();
 	const adding = row == null;
-	const columns = adding ? table.columns.filter(column => column.editable) : table.columns;
-	const initial = (column: DashColumn): string => isSwitch(column) ? (Number(row?.[column.field]) == 1 ? '1' : '0') : text(row?.[column.field]);
+	const columns = table.columns.filter(column => column.editable);
+	const facts = adding ? [] : table.columns.filter(column => !column.editable && column.kind != 'object');
+	// What is added starts working: a switch left off by mistake made users that couldn't log in.
+	const initial = (column: DashColumn): string => isSwitch(column) ? (Number(adding ? column.field == 'active' : row?.[column.field]) == 1 ? '1' : '0') : text(row?.[column.field]);
 	const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(column => [column.field, initial(column)])));
 	const [options, setOptions] = useState<Record<string, Option[]>>({});
 
 	useEffect(() => {
-		if (dialog.current && !dialog.current.open) dialog.current.showModal();
-
 		// Fields that are a choice among what the server has.
 		if (table.id == 'registeredData') {
 			loadDomains()
@@ -95,7 +97,6 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 	const changes = (): Record<string, string | number> => {
 		const out: Record<string, string | number> = {};
 		for (const column of columns) {
-			if (!column.editable) continue;
 			const value = values[column.field];
 			if (isSwitch(column)) {
 				if (adding || value != initial(column)) out[column.field] = Number(value);
@@ -107,10 +108,13 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 	};
 
 	const pending = Object.keys(changes()).length;
+	// Required means required to add, and not to be emptied afterwards.
+	const missing = columns.filter(column => column.required && values[column.field].trim() == '').map(column => column.label.toLowerCase());
+	const hint = missing.length > 0 ? `Still to fill in: ${missing.join(', ')}` : pending == 0 && !adding ? 'Nothing changed yet' : '';
 
 	const submit = (e: Event): void => {
 		e.preventDefault();
-		if (!busy && pending > 0) onSave(changes());
+		if (!busy && pending > 0 && missing.length == 0) onSave(changes());
 	};
 
 	return (
@@ -121,16 +125,16 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 				</div>
 				<div class="nc-dialog-body">
 					<div class="nc-dash-form">
-						{columns.map(column => {
+						{columns.map((column, index) => {
 							const id = `dash-edit-${column.field}`;
-							const locked = !column.editable;
+							const focus = index == 0 ? '' : undefined;
 							const value = values[column.field];
 							if (isSwitch(column)) {
 								return (
 									<div class="nc-dash-form-row" key={column.field}>
 										<label for={id}>{column.label}</label>
 										<span class="nc-set-switch">
-											<input type="checkbox" role="switch" class="nc-switch" id={id} checked={value == '1'} disabled={locked} onChange={e => set(column.field, e.currentTarget.checked ? '1' : '0')} />
+											<input type="checkbox" role="switch" class="nc-switch" id={id} checked={value == '1'} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.checked ? '1' : '0')} />
 											<span class="nc-set-switch-text" aria-hidden="true" data-on="Yes" data-off="No"></span>
 										</span>
 									</div>
@@ -139,25 +143,35 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 							const choices = options[column.field];
 							return (
 								<div class="nc-dash-form-row" key={column.field}>
-									<label for={id}>{column.label}</label>
-									{choices && !locked
+									<label for={id}>{column.label}{adding && !column.required && <span class="nc-field-opt"> (optional)</span>}</label>
+									{choices
 										? (
-											<select class="nc-input nc-select" id={id} value={value} onChange={e => set(column.field, e.currentTarget.value)}>
+											<select class="nc-input nc-select" id={id} value={value} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.value)}>
 												{!choices.some(choice => choice.value == value) && <option value={value}>{value == '' ? 'Pick one' : value}</option>}
 												{choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
 											</select>
 										)
 										: isLong(column)
-											? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} readOnly={locked} onInput={e => set(column.field, e.currentTarget.value)} />
-											: <input class="nc-input" type="text" id={id} value={value} readOnly={locked} spellcheck={false} onInput={e => set(column.field, e.currentTarget.value)} />}
+											? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} data-autofocus={focus} onInput={e => set(column.field, e.currentTarget.value)} />
+											: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} onInput={e => set(column.field, e.currentTarget.value)} />}
 								</div>
 							);
 						})}
 					</div>
-					<p class="nc-dash-hint" role="status" data-state={error != '' ? 'bad' : ''}>{error != '' ? error : pending == 0 ? (adding ? 'Fill in the fields' : 'Nothing changed yet') : ''}</p>
+					{facts.length > 0 && row && (
+						<dl class="nc-dash-facts">
+							{facts.map(column => (
+								<div class="nc-dash-form-row" key={column.field}>
+									<dt>{column.label}</dt>
+									<dd>{text(row[column.field]) == '' && column.kind != 'sats' ? <span class="nc-dt-none">—</span> : <Cell column={column} row={row} objects={null} />}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					<p class="nc-dash-hint" role="status" data-state={error != '' ? 'bad' : ''}>{error != '' ? error : hint}</p>
 					<div class="nc-dash-dialog-actions">
 						<button type="button" class="nc-button nc-button-small" disabled={busy} onClick={onCancel}>Cancel</button>
-						<button type="submit" class="nc-button nc-button-small nc-button-primary" disabled={busy || pending == 0}>{busy ? 'Saving…' : adding ? `Add ${table.object}` : 'Save'}</button>
+						<button type="submit" class="nc-button nc-button-small nc-button-primary" disabled={busy || pending == 0 || missing.length > 0}>{busy ? 'Saving…' : adding ? `Add ${table.object}` : 'Save'}</button>
 					</div>
 				</div>
 			</form>

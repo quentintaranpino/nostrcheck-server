@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
-import { countOf, moduleDataUrl, plural, rowsToCsv, text } from '../../lib/dash-format.js';
+import { bytes, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, text, unixToLocal } from '../../lib/dash-format.js';
 import type { Row, TableQuery } from '../../lib/dash-format.js';
+import { useMenu } from '../../lib/admin-hooks.js';
 import { pollVisible } from '../../lib/poll.js';
 import type { DashColumn, DashFilter, DashTable } from '../../../lib/frontend/dashboard.js';
+import { ActionBar } from './ActionBar.js';
+import type { BarAction } from './ActionBar.js';
 import { actionsFor, named } from './actions.js';
 import type { ActionSpec, Ask, Given } from './actions.js';
 import { AskDialog } from './AskDialog.js';
@@ -24,7 +27,15 @@ type Open =
 const SIZES = [25, 50, 100];
 const API = '/api/v2/admin';
 
-const keyOf = (row: Row, index: number): string => row.id != null ? text(row.id) : `row-${index}`;
+// The files a report or a ban is about, as the viewer knows them. Banning is up to the page: a report is accepted.
+const STORED_FILES = { id: 'filesData', module: 'media', object: 'file', actions: [] };
+
+// A stored value in the details of a row, written as its column writes it.
+const factOf = (columns: DashColumn[], field: string, value: unknown): { label: string; value: string } => {
+	const column = columns.find(item => item.field == field);
+	const read = column?.kind == 'time' ? unixToLocal(value) : column?.kind == 'flag' ? flagWord(value) : field == 'filebytes' ? bytes(Number(value)) : text(value);
+	return { label: column ? column.label : fieldLabel(field), value: read == '' ? '—' : read };
+};
 
 // The switches a table starts with on, e.g. only the open reports.
 const defaultFilters = (filters: DashFilter[]): Record<string, string> => {
@@ -97,22 +108,25 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const [search, setSearch] = useState(query.search);
 	const [open, setOpen] = useState<Open>(null);
 	const [viewing, setViewing] = useState<Row | null>(null);
+	// The file a report or a ban is about, open in the viewer.
+	const [peek, setPeek] = useState<{ row: Row; file: Row } | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [dialogError, setDialogError] = useState('');
 	const [notice, setNotice] = useState<Notice | null>(null);
 	const [objects, setObjects] = useState<Record<string, boolean> | null>(null);
 	const root = useRef<HTMLDivElement>(null);
-	const menu = useRef<HTMLDetailsElement>(null);
+	const menu = useMenu();
+	const scroller = useRef<HTMLDivElement>(null);
 	const request = useRef(0);
-	const live = useRef({ query, open, viewing });
-	live.current = { query, open, viewing };
+	const live = useRef({ query, open, viewing, peek });
+	live.current = { query, open, viewing, peek };
 
 	const actions = actionsFor(table.actions);
 	const canAdd = table.actions.includes('add');
 	const canEdit = table.actions.includes('edit');
 	const columns = table.columns.filter(column => shown.includes(column.field));
 	const rows = page?.rows || [];
-	const picked = rows.filter((row, index) => selected.includes(keyOf(row, index)));
+	const picked = rows.filter((row, index) => selected.includes(rowKey(row, index)));
 	const filtered = query.search != '' || Object.values(query.filters).some(value => value != '');
 
 	const load = async (quiet: boolean = false): Promise<void> => {
@@ -122,10 +136,15 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			const data = await getJson<Page>(moduleDataUrl(table.module, live.current.query));
 			if (mine != request.current) return;
 			const next = { rows: Array.isArray(data.rows) ? data.rows : [], total: Number(data.total) || 0, totalNotFiltered: Number(data.totalNotFiltered) || 0 };
+			// Past the end, by a link or because the last rows were deleted: the page that is last now.
+			if (next.rows.length == 0 && next.total > 0 && live.current.query.offset > 0) {
+				setQuery(now => ({ ...now, offset: lastOffset(next.total, now.limit) }));
+				return;
+			}
 			setPage(next);
 			setFailure('');
 			// A selected row that left the page is not selected any more.
-			setSelected(current => current.filter(key => next.rows.some((row, index) => keyOf(row, index) == key)));
+			setSelected(current => current.filter(key => next.rows.some((row, index) => rowKey(row, index) == key)));
 			if (table.id == 'bannedData') loadObjects(next.rows);
 		} catch (e) {
 			if (mine != request.current) return;
@@ -152,25 +171,18 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	useEffect(() => {
 		if (!root.current) return;
 		// Not while a dialog is open: the rows under it would move.
-		return pollVisible(root.current, table.poll, async () => { if (live.current.open == null && live.current.viewing == null) await load(true); });
+		return pollVisible(root.current, table.poll, async () => { if (live.current.open == null && live.current.viewing == null && live.current.peek == null) await load(true); });
 	}, []);
 
-	// A native <details> doesn't close by itself: a click outside or Escape does it.
+	// Columns out of sight to the right: the edge of the table says so.
+	const markCut = (): void => {
+		const box = scroller.current;
+		if (box) box.toggleAttribute('data-cut', box.scrollWidth - box.clientWidth - box.scrollLeft > 4);
+	};
+	useEffect(markCut);
 	useEffect(() => {
-		const onClick = (e: MouseEvent): void => {
-			if (menu.current?.open && e.target instanceof Node && !menu.current.contains(e.target)) menu.current.open = false;
-		};
-		const onKey = (e: KeyboardEvent): void => {
-			if (e.key != 'Escape' || !menu.current?.open) return;
-			menu.current.open = false;
-			menu.current.querySelector<HTMLElement>('summary')?.focus();
-		};
-		document.addEventListener('click', onClick);
-		document.addEventListener('keydown', onKey);
-		return () => {
-			document.removeEventListener('click', onClick);
-			document.removeEventListener('keydown', onKey);
-		};
+		window.addEventListener('resize', markCut);
+		return () => window.removeEventListener('resize', markCut);
 	}, []);
 
 	// The search waits for a pause in the typing.
@@ -201,11 +213,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 	const toggle = (key: string): void => setSelected(current => current.includes(key) ? current.filter(item => item != key) : [...current, key]);
 	const allPicked = rows.length > 0 && picked.length == rows.length;
-	const toggleAll = (): void => setSelected(allPicked ? [] : rows.map(keyOf));
+	const toggleAll = (): void => setSelected(allPicked ? [] : rows.map(rowKey));
 
 	const finish = (outcome: Notice): void => {
 		setNotice(outcome);
 		setOpen(null);
+		setPeek(null);
 		setDialogError('');
 		load(true).catch(() => undefined);
 	};
@@ -215,8 +228,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		setDialogError('');
 		const outcome = await action.run(on, table, given);
 		setBusy(false);
-		// A dialog stays open on a failure, with the reason in it.
-		if (!outcome.ok && live.current.open != null) {
+		// What is left stays selected, and its dialog open with the reason: confirming again only tries those.
+		const left = outcome.left || on;
+		if (!outcome.ok && outcome.left) setSelected(rows.map((row, index) => left.includes(row) ? rowKey(row, index) : '').filter(key => key != ''));
+		const again = !outcome.ok && live.current.open != null && action.ask ? action.ask(left, table) : null;
+		if (again) {
+			setOpen({ kind: 'ask', action, rows: left, ask: again });
 			setDialogError(outcome.message);
 			load(true).catch(() => undefined);
 			return;
@@ -227,7 +244,8 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const start = (action: ActionSpec, on: Row[]): void => {
 		setNotice(null);
 		setDialogError('');
-		if (action.ask) setOpen({ kind: 'ask', action, rows: on, ask: action.ask(on, table) });
+		const ask = action.ask ? action.ask(on, table) : null;
+		if (ask) setOpen({ kind: 'ask', action, rows: on, ask });
 		else run(action, on, { input: '', category: '' });
 	};
 
@@ -261,6 +279,24 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		load(true).catch(() => undefined);
 	};
 
+	// The file of a report or of a ban, as the files table has it.
+	const openStored = async (row: Row): Promise<void> => {
+		const id = Number(row.blob_id ?? row.originid);
+		setNotice(null);
+		try {
+			const found = await getJson<{ rows?: Row[] }>(moduleDataUrl('media', { offset: 0, limit: 25, sort: '', order: 'desc', search: text(row.blob_filename || row.originkey), filters: {} }));
+			const file = (found.rows || []).find(item => Number(item.id) == id);
+			if (file) setPeek({ row, file });
+			else setNotice({ ok: false, message: 'The record of that file is gone.' });
+		} catch (e) {
+			setNotice({ ok: false, message: `The file could not be opened: ${e instanceof Error ? e.message : 'no answer'}` });
+		}
+	};
+	const closePeek = (): void => {
+		setPeek(null);
+		load(true).catch(() => undefined);
+	};
+
 	const deleteObject: ActionSpec = {
 		key: 'deleteobject', label: 'Delete file', needs: 'one', danger: true, done: 'deleted',
 		ask: () => ({ title: 'Delete the stored file', body: 'The file is removed from storage. The ban record stays.', note: 'This cannot be undone.', confirm: 'Delete the file', danger: true }),
@@ -285,6 +321,13 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		return action.blocked ? action.blocked(picked) : '';
 	};
 
+	const edit = (row: Row | null): void => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row }); };
+	const barActions: BarAction[] = [
+		...(canEdit ? [{ key: 'edit', label: 'Edit', main: true, why: picked.length == 1 ? '' : 'Works on one row at a time', run: () => edit(picked[0]) }] : []),
+		...actions.map(action => ({ key: action.key, label: action.label, danger: action.danger, main: action.main, why: usable(action), run: () => start(action, picked) })),
+	];
+	const title = inSentence(table.title);
+
 	const pages = Math.max(1, Math.ceil((page?.total || 0) / query.limit));
 	const current = Math.min(pages, query.offset / query.limit + 1);
 	const goTo = (target: number): void => setQuery(now => ({ ...now, offset: (Math.min(pages, Math.max(1, target)) - 1) * now.limit }));
@@ -303,8 +346,8 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	return (
 		<div class="nc-dt" ref={root} data-table={table.slug} data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-dt-tools">
-				<label class="nc-sr" for="dt-search">Search {table.title.toLowerCase()}</label>
-				<input class="nc-input nc-dt-search" id="dt-search" type="search" placeholder={`Search ${table.title.toLowerCase()}`} value={search} spellcheck={false} onInput={e => setSearch(e.currentTarget.value)} />
+				<label class="nc-sr" for="dt-search">Search {title}</label>
+				<input class="nc-input nc-dt-search" id="dt-search" type="search" placeholder={`Search ${title}`} value={search} spellcheck={false} onInput={e => setSearch(e.currentTarget.value)} />
 				{table.filters.map(filter => filter.options
 					? (
 						<select key={filter.field} class="nc-input nc-select nc-dt-filter" aria-label={`Filter by ${filter.label}`} value={query.filters[filter.field] || ''} onChange={e => setFilter(filter.field, e.currentTarget.value)}>
@@ -332,32 +375,21 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					</details>
 					<button type="button" class="nc-button nc-button-small" disabled={rows.length == 0} onClick={exportCsv}>Export page</button>
 					<button type="button" class="nc-button nc-button-small" disabled={loading} onClick={() => load().catch(() => undefined)}>{loading ? 'Loading…' : 'Refresh'}</button>
-					{canAdd && <button type="button" class="nc-button nc-button-small nc-button-primary" onClick={() => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row: null }); }}>Add {table.object}</button>}
+					{canAdd && <button type="button" class="nc-button nc-button-small nc-button-primary" onClick={() => edit(null)}>Add {table.object}</button>}
 				</span>
 			</div>
 
-			{(actions.length > 0 || canEdit) && (
-				<div class="nc-dt-actions">
-					{picked.length == 0 && <span class="nc-dt-count">{rows.length > 0 ? `Select ${plural(table.object)} to act on them` : ''}</span>}
-					{picked.length > 0 && (
-						<div class="nc-dt-picked" role="group" aria-label="Actions on the selected rows">
-							<span class="nc-dt-count">{picked.length} selected</span>
-							{canEdit && <button type="button" class="nc-button nc-button-small" disabled={picked.length != 1 || busy} title={picked.length == 1 ? '' : 'Works on one row at a time'} onClick={() => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row: picked[0] }); }}>Edit</button>}
-							{actions.map(action => {
-								const why = usable(action);
-								return <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={why != '' || busy} title={why} onClick={() => start(action, picked)}>{action.label}</button>;
-							})}
-							<button type="button" class="nc-linkbutton" onClick={() => setSelected([])}>Clear selection</button>
-						</div>
-					)}
-				</div>
-			)}
+			{/* One line for the actions and for what they answered: the table never moves under the pointer. */}
+			<div class="nc-dt-actions">
+				{picked.length > 0 && <ActionBar count={picked.length} label="Actions on the selected rows" actions={barActions} busy={busy} onClear={() => setSelected([])} />}
+				<p class="nc-dt-notice" role="status" tabIndex={-1} data-focus-home data-state={failure != '' ? 'bad' : notice ? (notice.ok ? 'ok' : 'bad') : ''}>
+					{failure != ''
+						? <>{failure}. <button type="button" class="nc-linkbutton" onClick={() => load().catch(() => undefined)}>Try again</button></>
+						: notice ? notice.message : picked.length == 0 && rows.length > 0 && barActions.length > 0 ? `Select ${plural(table.object)} to act on them` : ''}
+				</p>
+			</div>
 
-			<p class="nc-dash-hint nc-dt-notice" role="status" data-state={failure != '' ? 'bad' : notice ? (notice.ok ? 'ok' : 'bad') : ''}>
-				{failure != '' ? `Could not load the rows: ${failure}` : notice ? notice.message : ''}
-			</p>
-
-			<div class="nc-dt-scroll">
+			<div class="nc-dt-scroll" ref={scroller} onScroll={markCut}>
 				<table class="nc-dt-table" aria-busy={loading} data-stale={loading && page != null ? '' : undefined}>
 					<caption class="nc-sr">{table.title}</caption>
 					<thead>
@@ -379,12 +411,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 							</tr>
 						))}
 						{rows.map((row, index) => {
-							const key = keyOf(row, index);
+							const key = rowKey(row, index);
 							const isPicked = selected.includes(key);
 							const isOpen = details.includes(key);
 							const banned = Number(row.banned) == 1;
 							return [
-								<tr key={key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined}>
+								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined}>
 									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onChange={() => toggle(key)} /></td>}
 									<td class="nc-dt-id">
 										{text(row.id)}
@@ -393,16 +425,19 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 									</td>
 									{columns.map(column => (
 										<td key={column.field} data-narrow={column.narrow ? '' : undefined} data-kind={column.kind}>
-											<Cell column={column} row={row} objects={objects} onDeleteObject={target => start(deleteObject, [target])} onOpenFile={target => { setNotice(null); setViewing(target); }} />
+											<Cell column={column} row={row} objects={objects} onDeleteObject={target => start(deleteObject, [target])} onOpenFile={target => { if (table.id != 'filesData') { openStored(target); return; } setNotice(null); setViewing(target); }} />
 										</td>
 									))}
-									<td class="nc-dt-more"><button type="button" class="nc-linkbutton" aria-expanded={isOpen} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button></td>
+									<td class="nc-dt-more"><button type="button" class="nc-linkbutton" aria-expanded={isOpen} aria-label={`Details of ${table.object} ${text(row.id ?? row.ip ?? index + 1)}`} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button></td>
 								</tr>,
 								isOpen && (
-									<tr key={`${key}-detail`} class="nc-dt-detail">
+									<tr key={`${row.id == null ? index : key}-detail`} class="nc-dt-detail">
 										<td colSpan={columns.length + 3}>
 											<dl>
-												{Object.entries(row).map(([field, value]) => <div key={field}><dt>{field}</dt><dd>{text(value) == '' ? '—' : text(value)}</dd></div>)}
+												{Object.entries(row).map(([field, value]) => {
+													const fact = factOf(table.columns, field, value);
+													return <div key={field}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>;
+												})}
 											</dl>
 										</td>
 									</tr>
@@ -413,9 +448,9 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 				</table>
 				{page != null && rows.length == 0 && (
 					<p class="nc-dt-empty">
-						{filtered ? 'Nothing matches the search and the filters.' : `No ${plural(table.object)} yet.`}
+						{filtered ? 'Nothing matches the search and the filters.' : table.empty || `No ${plural(table.object)} yet.`}
 						{filtered && <> <button type="button" class="nc-linkbutton" onClick={clear}>Clear them</button></>}
-						{!filtered && canAdd && <> <button type="button" class="nc-linkbutton" onClick={() => setOpen({ kind: 'edit', row: null })}>Add the first one</button></>}
+						{!filtered && canAdd && <> <button type="button" class="nc-linkbutton" onClick={() => edit(null)}>Add the first one</button></>}
 					</p>
 				)}
 			</div>
@@ -443,6 +478,11 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			{table.chart && <Trend module={table.module} chart={table.chart} />}
 
 			{viewing && page && <FileViewer table={table} categories={categories} rows={rows} query={query} total={page.total} start={viewing} onClose={closeViewer} />}
+			{peek && (
+				<FileViewer table={STORED_FILES} categories={categories} rows={[peek.file]} query={{ ...query, offset: 0 }} total={1} start={peek.file} single
+					cover={table.id == 'bannedData' || /csam/i.test(text(peek.row.report_type_extra))} paused={open != null} onClose={closePeek}
+					extra={table.id == 'reportsData' ? actions.filter(action => action.key == 'accept' || action.key == 'dismiss').map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, [peek.row]) })) : []} />
+			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 			{open?.kind == 'edit' && <EditDialog table={table} row={open.row} busy={busy} error={dialogError} onSave={changes => save(open.row, changes)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 		</div>

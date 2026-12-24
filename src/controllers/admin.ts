@@ -1109,6 +1109,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         // hash so the admin can see which blob each row refers to.
         // dbSimpleSelect doesn't take params arrays, so search and sort have
         // to be sanitised in-place (same approach dbSelectModuleData uses).
+        // The report and the hash break ties, or a row could show up in two pages.
         const sortColumn = sort && /^[a-zA-Z0-9_.]+$/.test(sort) ? sort : "events.created_at";
         const sortOrder = order && /^(ASC|DESC)$/i.test(order) ? order : "DESC";
         const safeSearch = (search || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
@@ -1131,6 +1132,9 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             }
         }
 
+        // Files of a report that are here and still up keep it open (blobs_open).
+        const blobBanned = (hash: string): string => `EXISTS (SELECT 1 FROM mediafiles INNER JOIN banned ON banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' WHERE mediafiles.original_hash = ${hash})`;
+
         const baseFrom = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x' ${searchClause} ${extraFilterClause}`;
         const baseFromUnfiltered = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x'`;
 
@@ -1142,9 +1146,14 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
                     eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra,
                     (SELECT mediafiles.id FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_id,
                     (SELECT mediafiles.active FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_active,
-                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_filename
+                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_filename,
+                    CASE WHEN ${blobBanned("eventtags.tag_value")} THEN 1 ELSE 0 END AS blob_banned,
+                    (SELECT COUNT(DISTINCT named.tag_value) FROM eventtags named
+                        WHERE named.event_id = events.event_id AND named.tag_name = 'x'
+                        AND EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.original_hash = named.tag_value)
+                        AND NOT ${blobBanned("named.tag_value")}) AS blobs_open
              ${baseFrom}
-             ORDER BY ${sortColumn} ${sortOrder}
+             ORDER BY ${sortColumn} ${sortOrder}, events.id DESC, eventtags.tag_value ASC
              LIMIT ${Number(offset) || 0}, ${Number(limit) || 50}`
         );
 
