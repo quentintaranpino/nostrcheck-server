@@ -1412,7 +1412,8 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    if (hintable && eventsList.length > maxLimit) eoseHint = "more";
 
     if (type === "COUNT") {
-      await socketSafeSend(socket, ["COUNT", subId, { count: eventsList.length }]);
+      // Cut at the limit, there are more than these.
+      await socketSafeSend(socket, ["COUNT", subId, stored.more ? { count: eventsList.length, approximate: true } : { count: eventsList.length }]);
       return;
     }
 

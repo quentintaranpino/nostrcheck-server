@@ -480,6 +480,36 @@ const withArchiveSlots = async <T>(client: string, waitMs: number, busy: T, fn: 
   }
 };
 
+const EXPIRED_BATCH = 1000;
+const EXPIRED_BUDGET_MS = 2000;
+
+/**
+ * Leaves out the events past their NIP-40 expiration: the ones older than the memory horizon
+ * stay active in the DB. Reads the expiration tags of the ids found, in batches. Best effort:
+ * out of time or on an error, what was not looked at stays in.
+ */
+const dropExpiredDB = async <T extends { id: string }>(pool: Pool, records: T[], limit: number): Promise<T[]> => {
+  // Cut at the limit: the caller tells by the number of rows that there are more.
+  if (records.length >= limit) return records;
+  const now = Math.floor(Date.now() / 1000);
+  const deadline = Date.now() + EXPIRED_BUDGET_MS;
+  const expired = new Set<string>();
+  try {
+    for (let i = 0; i < records.length && Date.now() < deadline; i += EXPIRED_BATCH) {
+      const [rows] = await pool.query(`SET STATEMENT max_statement_time = ${EXPIRED_BUDGET_MS / 1000} FOR
+        SELECT event_id, tag_value FROM eventtags WHERE event_id IN (?) AND tag_name = 'expiration' AND BINARY tag_name = 'expiration' ORDER BY position DESC`,
+        [records.slice(i, i + EXPIRED_BATCH).map(record => record.id)]);
+      // The first tag of an event is the one that counts, and it comes last.
+      for (const row of rows as { event_id: string, tag_value: string }[]) {
+        if (Number(row.tag_value) < now) expired.add(row.event_id); else expired.delete(row.event_id);
+      }
+    }
+  } catch (error) {
+    logger.debug(`dropExpiredDB - Error reading the expiration of ${records.length} events: ${error}`);
+  }
+  return expired.size > 0 ? records.filter(record => !expired.has(record.id)) : records;
+};
+
 /**
  * NIP-77: (created_at, id) of the stored events matching a filter, created before createdBefore.
  * No ORDER BY, so MySQL stops at limit rows; the caller treats limit rows as "too many".
@@ -502,7 +532,7 @@ const getArchivedIdsDB = async (filter: Filter, createdBefore: number, limit: nu
         const tagQuery = buildTagIdsQuery(tag, since, archiveUntil(filter, createdBefore), tagClause.where, limit, NEG_STATEMENT_SECONDS);
         try {
           const [rows] = await pool.execute(tagQuery.query, [...tagQuery.params, ...tagClause.params]);
-          return toRecords(rows);
+          return await dropExpiredDB(pool, toRecords(rows), limit);
         } catch (error) {
           if ((error as { errno?: number })?.errno !== ER_KEY_DOES_NOT_EXIST) throw error;
           suspendTagCreated(String(error));
@@ -515,7 +545,7 @@ const getArchivedIdsDB = async (filter: Filter, createdBefore: number, limit: nu
           WHERE e.active = '1' AND e.kind NOT IN (4, 14, 1059) ${clause.where}
           LIMIT ${Number(limit)}`;
         const [rows] = await pool.execute(query, clause.params);
-        return toRecords(rows);
+        return await dropExpiredDB(pool, toRecords(rows), limit);
       });
     } catch (error) {
       logger.debug(`getArchivedIdsDB - Error reading event ids: ${error}`);
@@ -672,7 +702,7 @@ const deleteAddressDB = async (address: EventAddress, until: number, tenantid?: 
     let ids: string[];
     if (isAddressable(address.kind)) {
       const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${ARCHIVE_STATEMENT_SECONDS} FOR
-        SELECT e.event_id, (SELECT t.tag_value FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'd' ORDER BY t.position LIMIT 1) AS d
+        SELECT e.event_id, (SELECT t.tag_value FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'd' AND BINARY t.tag_name = 'd' ORDER BY t.position LIMIT 1) AS d
         FROM events e WHERE ${where}
         HAVING COALESCE(d, '') = ?
         LIMIT ${ADDRESS_DELETE_MAX}`, [...params, address.d]);
@@ -719,7 +749,7 @@ const getGiftWrapIdsDB = async (pubkey: string, until: number, tenantid?: number
     const [rows] = await pool.execute(
       `SET STATEMENT max_statement_time = ${VANISH_STATEMENT_SECONDS} FOR
        SELECT e.event_id FROM eventtags t JOIN events e ON e.event_id = t.event_id
-       WHERE t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere}`, params);
+       WHERE t.tag_name = 'p' AND BINARY t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere}`, params);
     return new Set((rows as { event_id: string }[]).map(r => r.event_id));
   } catch (error) {
     logger.error(`getGiftWrapIdsDB - Error reading the gift wraps of ${pubkey}: ${error}`);
@@ -741,7 +771,7 @@ const vanishPubkeyDB = async (pubkey: string, until: number, tenantid?: number):
       // Gift wraps to the pubkey: walks its p tags, which can be many for a well known account.
       `SET STATEMENT max_statement_time = ${VANISH_STATEMENT_SECONDS} FOR
        SELECT e.event_id FROM eventtags t JOIN events e ON e.event_id = t.event_id
-       WHERE t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere} LIMIT ${VANISH_BATCH}`,
+       WHERE t.tag_name = 'p' AND BINARY t.tag_name = 'p' AND t.tag_value = ? AND e.kind = 1059 AND e.created_at <= ?${tenantWhere} LIMIT ${VANISH_BATCH}`,
     ];
 
     for (const select of selects) {

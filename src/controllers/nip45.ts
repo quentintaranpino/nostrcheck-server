@@ -15,6 +15,8 @@ import { buildHll, getHllOffset } from "../lib/relay/hll.js";
 
 const COUNT_MAX_RECORDS = 100000;
 const COUNT_WAIT_MS = 3000;
+// Direct messages and gift wraps, left out of the record sets (see collectRecords).
+const PRIVATE_KINDS = [4, 14, 1059];
 const countSlots = createSlots(4);
 
 /**
@@ -32,6 +34,10 @@ const handleCount = async (socket: ExtendedWebSocket, subId: string, filters: Fi
 	// a full walk of the index, which the in-memory count already does more cheaply.
 	const selective = filters.every(f => (f.ids && f.ids.length > 0) || (f.authors && f.authors.length > 0) || Object.keys(f).some(key => key.startsWith("#")));
 	if (!selective && !isServingFromStore()) return false;
+
+	// Asked for by name: only the caller knows which ones this client may read. A client that
+	// has not authenticated never gets here with them.
+	if (filters.some(f => f.kinds?.some(kind => PRIVATE_KINDS.includes(kind)))) return false;
 
 	if (!await countSlots.acquire(COUNT_WAIT_MS)) return false;
 	const pubkeys = new Map<string, string>();
