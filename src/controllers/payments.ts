@@ -154,10 +154,10 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
     const invoice = await getInvoice(req.hostname, payment_hash[0].paymenthash);
     if (invoice.isPaid == false) {
         const paidInfo = await isInvoicePaid(req.hostname, invoice.paymentHash);
-        if (paidInfo.paiddate != "" && paidInfo.paiddate != undefined && paidInfo.preimage != "" && paidInfo.preimage != undefined) {
+        if (paidInfo.status == "paid") {
             invoice.paidDate = paidInfo.paiddate;
             invoice.preimage = paidInfo.preimage;
-            await collectInvoice(req.hostname, invoice, false, true);
+            invoice.isPaid = await collectInvoice(req.hostname, invoice);
         }
     }
 

@@ -3,7 +3,7 @@
 // https://github.com/getAlby/js-sdk/tree/master/examples/nwc
 // https://github.com/nostr-protocol/nips/blob/master/47.md
 
-import { emptyInvoice, Invoice } from "../../interfaces/payments.js";
+import { emptyInvoice, Invoice, InvoiceStatus } from "../../interfaces/payments.js";
 import { logger } from "../logger.js";
 import WebSocket from 'ws'
 import { execWithTimeout } from "../utils.js";
@@ -53,13 +53,15 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
                 continue;
             }
 
+            // Dates as dates: as UTC text the database took them for local time, and
+            // east of Greenwich an invoice was born expired.
             return {paymentRequest: response.invoice,
                     paymentHash: response.payment_hash,
-                    satoshi: response.amount,
+                    satoshi: amount, // response.amount is in millisats
                     isPaid: false,
                     preimage: "",
-                    createdDate: new Date(response.created_at * 1000).toISOString().slice(0, 19).replace('T', ' '),
-                    expiryDate: new Date(response.expires_at * 1000).toISOString().slice(0, 19).replace('T', ' '),
+                    createdDate: new Date(response.created_at * 1000),
+                    expiryDate: new Date(response.expires_at * 1000),
                     paidDate: "",
                     description: response.description,
                     transactionid: 0,
@@ -79,41 +81,39 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
 
 }
 
-const isInvoicePaidNwc = async (paymentHash: string): Promise<{ paiddate: string; preimage: string }> => {
+const isInvoicePaidNwc = async (paymentHash: string): Promise<InvoiceStatus> => {
 
-    if (paymentHash === "") return { paiddate: "", preimage: "" };
+    const unknown: InvoiceStatus = { status: "unknown", paiddate: "", preimage: "" };
+    if (paymentHash === "") return unknown;
 
-    const maxRetries = 3;
-    const emptyResponse = { paiddate: "", preimage: "" };
+    for (let retries = 2; retries >= 0; retries--) {
+        try {
 
-    const lookupWithRetry = async (retries: number): Promise<{ paiddate: string, preimage: string }> => {
-        while (retries > 0) {
-            try {
+            const nwcClient = getNwc();
+            if (!nwcClient) return unknown;
 
-                const nwcClient = getNwc();
-                if (!nwcClient) return emptyResponse;
-
-                const invoice = await nwcClient.lookupInvoice({ payment_hash: paymentHash });
-                if (invoice && invoice.preimage && invoice.preimage !== "null") {
-                    return { paiddate: invoice.settled_at.toString(), preimage: invoice.preimage };
-                }
-                return emptyResponse;
-            } catch (e: any) {
-                if (e.message && (e.message.includes("timeout") || e.message.includes("relay connection closed"))) {
-                    logger.debug(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}, retries left: ${retries - 1}`, e.message);
-                } else {
-                    logger.error(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}`, e.message);
-                    break;
-                }
+            const invoice = await nwcClient.lookupInvoice({ payment_hash: paymentHash });
+            if (!invoice) return unknown;
+            // Some wallets give the preimage of an invoice that isn't paid.
+            if (invoice.settled_at || invoice.state == "settled") {
+                const preimage = invoice.preimage && invoice.preimage !== "null" ? invoice.preimage : "";
+                return { status: "paid", paiddate: invoice.settled_at ? invoice.settled_at.toString() : "", preimage };
             }
-            retries--;
+            return { status: "unpaid", paiddate: "", preimage: "" };
+        } catch (e: any) {
+            // The wallet doesn't have it, so nobody paid it there.
+            if (e?.code == "NOT_FOUND") return { status: "unpaid", paiddate: "", preimage: "" };
+            const message = e?.message || String(e);
+            if (!message.includes("timeout") && !message.includes("relay connection closed")) {
+                logger.error(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}`, message);
+                return unknown;
+            }
+            logger.debug(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}, retries left: ${retries}`, message);
         }
-        logger.debug(`isInvoicePaidNwc - Failed to check nwc invoice status for paymentHash: ${paymentHash}`);
-        return emptyResponse;
-    };
+    }
+    logger.debug(`isInvoicePaidNwc - Failed to check nwc invoice status for paymentHash: ${paymentHash}`);
+    return unknown;
 
-    return await lookupWithRetry(maxRetries);
-    
 };
 
 export { isInvoicePaidNwc, generateNwcInvoice };

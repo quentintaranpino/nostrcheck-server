@@ -1,4 +1,4 @@
-import { ConnectionOptions, createPool, Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { ConnectionOptions, createPool, Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { logger } from "../logger.js";
 import { getConfig } from "../config/core.js";
 import { registerGauge } from "../diagnostics.js";
@@ -142,7 +142,8 @@ const dbUpdate = async (
 			}
 		}).join(' AND ');
 
-		const params = fieldKeys.map(key => fields[key]).concat(whereFieldValue);
+		// "IS NULL" and "IS NOT NULL" are written in the clause and have no placeholder.
+		const params = fieldKeys.map(key => fields[key]).concat(whereFieldValue.filter(value => value !== "IS NOT NULL" && value !== "IS NULL"));
 
 		const [result]: any[] = await pool.execute(
 		`UPDATE ${tableName} SET ${setClause} WHERE ${whereClause}`,
@@ -508,8 +509,44 @@ const dbInsertRows = async (tableName: string, fields: string[], rows: (string |
 	}
 };
 
+/**
+ * Runs several statements as one: all of them are stored or none is. Core pool only.
+ *
+ * READ COMMITTED: after waiting for a row lock, the reads see what the previous
+ * holder of the lock wrote.
+ *
+ * @param source - What it is for, for the log.
+ * @param work - Runs the statements on the connection it gets. Throwing undoes everything.
+ * @returns What `work` returned, or null if anything failed.
+ */
+const dbTransaction = async <T>(source: string, work: (conn: PoolConnection) => Promise<T>): Promise<T | null> => {
+
+	let conn: PoolConnection | undefined;
+	try {
+		const pool = await connect("dbTransaction: " + source);
+		conn = await pool.getConnection();
+		await conn.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+		await conn.beginTransaction();
+		const result = await work(conn);
+		await conn.commit();
+		conn.release();
+		return result;
+	} catch (error) {
+		logger.error(`dbTransaction - ${source} undone: ${error}`);
+		try {
+			await conn?.rollback();
+			conn?.release();
+		} catch {
+			// Never back to the pool with a transaction open.
+			conn?.destroy();
+		}
+		return null;
+	}
+};
+
 export {
 	connect, 
+	dbTransaction,
 	dbSelect,
 	dbUpdate,
 	dbDelete,

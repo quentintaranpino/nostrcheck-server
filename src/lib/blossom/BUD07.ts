@@ -47,7 +47,7 @@ const checkLightningProof = async (tenant: string, header: string | undefined, t
 
 	if (invoice.isPaid != true) {
 		invoice.preimage = preimage;
-		if (!await collectInvoice(tenant, invoice, false, true)) {
+		if (!await collectInvoice(tenant, invoice)) {
 			logger.error(`checkLightningProof - Error collecting invoice for transaction: ${transactionId}`);
 		}
 	}
