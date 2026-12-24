@@ -1171,7 +1171,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
 
     // OTC code request and return.
     if (req.params.param1 && req.params.param1.length <= 64) {
-        const OTC = await generateOTC(req.hostname, req.params.param1);
+        const OTC = await generateOTC(req.hostname, req.params.param1, reqInfo.ip);
         if (OTC == true) {
             logger.info(`frontendLogin - One-time code generated for ${req.params.param1}`, "|", getClientInfo(req).ip);
             return res.status(200).send({"status": "success", "message": "One-time code generated"});
@@ -1201,13 +1201,13 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         if (canLogin) {req.body.pubkey = loginPubkey} else {loginMessage = "Invalid username or password"}
     }
     if (req.body.otc != undefined){
-        const result = await verifyOTC(req.body.otc);
+        loginMessage = "Invalid one-time code";
+        const result = await verifyOTC(req.body.otc, req.body.otcKey, reqInfo.ip);
         if(result != ""){
             req.body.pubkey = result;
-            const row = await dbMultiSelect(["pendingotc"], "registered", "hex = ?", [req.body.pubkey], true);
-            if (row.length > 0 && row[0].pendingotc == 1) {
-                await dbUpdate("registered", {"pendingotc": 0}, ["hex"], [req.body.pubkey]);
-            }
+            // Activated by an admin before its code. A row that isn't active still has its registration to finish.
+            const row = await dbMultiSelect(["id"], "registered", "hex = ? and active = 1 and pendingotc = 1", [req.body.pubkey], true);
+            if (row.length > 0) await dbUpdate("registered", {"pendingotc": 0}, ["hex", "active"], [req.body.pubkey, 1]);
             canLogin = await isPubkeyValid(req.body.pubkey, false);
             if (!canLogin) {loginMessage = "Invalid one-time code"}
         }

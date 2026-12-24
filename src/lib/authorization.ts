@@ -17,6 +17,7 @@ import { getClientInfo } from "./security/ips.js";
 import { npubToHex } from "./nostr/NIP19.js";
 import { getConfig } from "./config/core.js";
 import { initRedis } from "./redis/client.js";
+import { PENDING_PAYMENT } from "./payments/ledger.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -124,6 +125,12 @@ const isPubkeyValid = async (pubkey: string, checkAdminPrivileges = false, check
 		logger.debug(`isPubkeyValid - Pubkey not registered: ${pubkey}`);
 		return checkRegistered? false : true
 	}
+	// A registration nobody finished is no account yet. Anyone can start one for any
+	// key, and it must not leave that key worse than a guest.
+	if (checkActive && await isRegistrationPending(pubkey)) {
+		logger.debug(`isPubkeyValid - Pubkey registration is not finished: ${pubkey}`);
+		return checkRegistered? false : true
+	}
 	if (checkActive && await isPubkeyActive(pubkey) == false) {
 		logger.debug(`isPubkeyValid - Pubkey is not active: ${pubkey}`);
 		return false;
@@ -148,6 +155,15 @@ const isPubkeyRegistered = async (pubkey: string): Promise<boolean> => {
 	return true;
 }
 
+// Rows waiting for their one-time code or their payment.
+const PENDING_ROW = "(active = 0 and (pendingotc = 1 or comments = '" + PENDING_PAYMENT + "'))";
+
+// True when every row of the key is waiting.
+const isRegistrationPending = async (pubkey: string): Promise<boolean> => {
+	const pubkeyData = await dbMultiSelect(["COUNT(*) AS total", `SUM(${PENDING_ROW}) AS pending`], "registered", "hex = ?", [pubkey], true);
+	return Number(pubkeyData[0]?.total) > 0 && Number(pubkeyData[0].total) == Number(pubkeyData[0].pending);
+}
+
 /**
  * Validates a public key by checking if it is active.
  * @param {string} pubkey - The public key to validate.
@@ -155,7 +171,7 @@ const isPubkeyRegistered = async (pubkey: string): Promise<boolean> => {
  */
 const isPubkeyActive = async (pubkey: string): Promise<boolean> => {
 	if (!pubkey) {return false}
-	const pubkeyData = await dbMultiSelect(["active"], "registered", "hex = ?", [pubkey], true);
+	const pubkeyData = await dbMultiSelect(["active"], "registered", `hex = ? and not ${PENDING_ROW}`, [pubkey], true);
 	if (pubkeyData.length == 0) {return false;}
 	if (pubkeyData[0].active == 0) {return false;}
 	return true;
@@ -313,24 +329,37 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 }
 
 
+// Wrong one-time codes a key can get in OTC_TRIES_SECONDS, however many codes it asks for.
+const OTC_MAX_TRIES = 10;
+const OTC_TRIES_SECONDS = 60 * 60;
+const OTC_SECONDS = 5 * 60;
+
 /**
-* Generates and saves a new OTC code to redis and sends it to the provided public key.
+* Generates a one-time code for a key and sends it to the key by direct message. It replaces the previous one.
 * @param {string} pubkey - The public key to which to send the OTC code.
-* @returns {Promise<string>} The newly generated OTC code, or an empty string if an error occurs or if the database update fails.
+* @param {string} ip - The address asking for it. A client that doesn't say the key with the code can only use it from there.
+* @returns {Promise<boolean>} True if the code was sent.
 */
-const generateOTC = async (tenant: string, pubkey: string) : Promise<boolean> => {
+const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Promise<boolean> => {
 
 	if (pubkey === undefined || pubkey === "") {return false;}
 	if (pubkey.startsWith("npub")) pubkey = await npubToHex(pubkey);
-	if (pubkey.length != 64) {return false;}
+	if (!/^[0-9a-f]{64}$/i.test(pubkey)) {return false;}
+	pubkey = pubkey.toLowerCase();
 
 	if (await isPubkeyRegistered(pubkey) === false) return false;
     if (await isPubkeyBanned(pubkey) === true) return false;
 
+	if (Number(await redisCore.get(`otc:tries:${pubkey}`)) >= OTC_MAX_TRIES) {
+		logger.warn(`generateOTC - Too many wrong codes, no new one for now: ${pubkey}`, "|", ip);
+		return false;
+	}
+
     const otc = crypto.randomInt(100000, 1000000).toString()
 	const hashedOTC = await hashString(otc, 'otc');
 	
-	await redisCore.set(`otc:${hashedOTC}`, JSON.stringify({ pubkey }), { EX: 300 });
+	await redisCore.set(`otc:code:${pubkey}`, hashedOTC, { EX: OTC_SECONDS });
+	if (ip) await redisCore.set(`otc:ip:${ip}`, pubkey, { EX: OTC_SECONDS });
 	const DM = await sendMessage(`Your one-time code: ${otc}`, pubkey, tenant);
 	if(!DM) return false;
 
@@ -339,20 +368,41 @@ const generateOTC = async (tenant: string, pubkey: string) : Promise<boolean> =>
 };
 
 /**
- * Verifies the OTC code of a user.
+ * Checks a one-time code against the one its key was sent. Codes were looked up on their own,
+ * so every guess was tried against all the codes waiting and nothing counted the wrong ones.
  * @param {string} otc - The one-time code to verify.
- * @returns {Promise<boolean>} A promise that resolves to a boolean indicating whether the OTC code is valid. Returns false if an error occurs.
+ * @param {string} pubkey - The key it was sent to (npub or hex). Without it, the last key asked for from the same address.
+ * @param {string} ip - The address of the request.
+ * @returns {Promise<string>} The hex pubkey the code belongs to, or an empty string if it is not valid.
  */
-const verifyOTC = async (otc: string): Promise<string> => {
+const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): Promise<string> => {
 
-    const hashedOTC = await hashString(otc, 'otc');
-    const storedData = await redisCore.get(`otc:${hashedOTC}`);
-    
-    if (!storedData) return "";
+	const code = typeof otc == "string" || typeof otc == "number" ? String(otc).trim() : "";
+	if (code == "") return "";
 
-	const { pubkey } = JSON.parse(storedData);
-    await redisCore.del(`otc:${hashedOTC}`);
-    return pubkey;
+	let key = typeof pubkey == "string" ? pubkey.trim() : "";
+	if (key.startsWith("npub")) key = await npubToHex(key);
+	if (key == "" && ip != "") key = await redisCore.get(`otc:ip:${ip}`) || "";
+	key = key.toLowerCase();
+	if (!/^[0-9a-f]{64}$/.test(key)) return "";
+
+	const storedHash = await redisCore.get(`otc:code:${key}`);
+	if (!storedHash) return "";
+
+	// Counted before looking, so guesses sent at once count too. No counter, no login.
+	const tries = await redisCore.incrementWithExpire(`otc:tries:${key}`, OTC_TRIES_SECONDS);
+	if (tries == null || tries > OTC_MAX_TRIES) {
+		logger.warn(`verifyOTC - Too many wrong codes: ${key}`, "|", ip);
+		await redisCore.del(`otc:code:${key}`);
+		return "";
+	}
+
+	if (await hashString(code, 'otc') != storedHash) return "";
+
+	// Good for one use: only one request gets to delete it.
+	if (!await redisCore.del(`otc:code:${key}`)) return "";
+	await redisCore.del(`otc:tries:${key}`);
+    return key;
 }
 
 const generateAuthToken = (identifier: string, allowed: boolean): string => {

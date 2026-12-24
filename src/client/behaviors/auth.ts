@@ -125,7 +125,7 @@ const initLogin = (root: HTMLElement): void => {
 			}
 			const code = (codeInput?.value || '').trim();
 			if (!code) { say('Paste the code from your Nostr inbox.'); return; }
-			const data = await postJson(endpoint, { otc: code, rememberMe: remember() });
+			const data = await postJson(endpoint, { otc: code, otcKey: (keyInput?.value || '').trim(), rememberMe: remember() });
 			if (data.status == 'success') done(); else say(String(data.message || 'That code did not work.'));
 		});
 	});
@@ -330,7 +330,7 @@ const initRegister = (root: HTMLElement): void => {
 	otcButton?.addEventListener('click', () => busy(otcButton, 'Checking…', async () => {
 		const otc = (root.querySelector<HTMLInputElement>('#reg-otc')?.value || '').trim();
 		if (!otc) return;
-		const data = await postJson('/api/v2/register/validate', { otc, domain: domain() });
+		const data = await postJson('/api/v2/register/validate', { otc, domain: domain(), pubkey: (keyInput?.value || '').trim() });
 		if (data.status == 'success') { if (otcStep) otcStep.hidden = true; finishIfClear(); }
 		else {
 			const box = root.querySelector<HTMLElement>('[data-reg-msg]');
