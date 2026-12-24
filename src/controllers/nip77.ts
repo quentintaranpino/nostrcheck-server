@@ -58,15 +58,10 @@ const collectRecords = async (socket: ExtendedWebSocket, filter: Filter, maxReco
 
 	const started = Date.now();
 	const isolatedId = getConfig(socket.reqInfo.domain, ["relay", "isolated"]) == true ? socket.reqInfo.domainId : undefined;
-	const getHidden = () => {
-		const bans = getRelayBans();
-		return { hiddenPubkeys: bans.hiddenPubkeys, hiddenIds: [...bans.hiddenIds, ...(eventStore.pendingDelete?.keys() ?? [])] };
-	};
-
 	// relay.storage = "lmdb". A walk cut by its time budget is no record set: the engine
 	// below decides then.
 	if (isServingFromStore() && !filter.search) {
-		const answer = await collectRelayStore(filter, maxRecords, { ...getHidden(), tenantid: isolatedId, budgetMs: NEG_BUILD_WAIT_MS });
+		const answer = await collectRelayStore(filter, maxRecords, { ...getRelayBans(), tenantid: isolatedId, budgetMs: NEG_BUILD_WAIT_MS });
 		if (answer?.status == "success" && answer.tooBig) return { error: tooBigReason(maxRecords), tooBig: true };
 		if (answer?.status == "success" && answer.complete) return { records: answer.records };
 	}
@@ -76,7 +71,7 @@ const collectRecords = async (socket: ExtendedWebSocket, filter: Filter, maxReco
 	// LMDB shadow: the same record set from the store. A "blocked:" refusal other than the
 	// cap has nothing to compare.
 	if ("records" in collected || collected.tooBig) {
-		shadowCompareRecords(filter, maxRecords, isolatedId, "records" in collected ? collected.records.map(record => record.id) : null, Date.now() - started, getHidden);
+		shadowCompareRecords(filter, maxRecords, isolatedId, "records" in collected ? collected.records.map(record => record.id) : null, Date.now() - started, getRelayBans);
 	}
 	return collected;
 };

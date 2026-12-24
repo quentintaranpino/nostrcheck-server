@@ -22,6 +22,8 @@ import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
 import { supported_nips } from "../interfaces/nostr.js";
 import { registerGauge } from "../lib/diagnostics.js";
+import { eventStore } from "../interfaces/relay.js";
+import { getBannedWhere, isRelayHidden } from "../lib/relay/bans.js";
 
 // One loader per key at a time. Stale values keep being served for staleFactor x ttl
 // while a single background refresh runs, so a slow query never blocks a request
@@ -564,7 +566,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.homeStats = stats;
     res.locals.homeMedia = recentMedia;
     res.locals.homeUsers = recentUsers;
-    res.locals.homeNotes = recentNotes;
+    res.locals.homeNotes = visibleNotes(recentNotes);
     const lightningEnabled = isModuleEnabled("payments", req.hostname);
     res.locals.homeFlags = { media: mediaEnabled, relay: relayEnabled, register: registerEnabled, lightning: lightningEnabled };
 
@@ -1028,6 +1030,17 @@ const fetchRelayStats = async (hostname: string): Promise<{total: number, recent
     });
 };
 
+// What the relay hides (bans, deletions waiting for the flush, expired events) is hidden on
+// the web too. Applied to cached lists as well, so a ban shows at once.
+const visibleNotes = (rows: any[]): any[] => {
+    const now = Math.floor(Date.now() / 1000);
+    return rows.filter(row => {
+        if (isRelayHidden({ id: row.event_id, pubkey: row.pubkey }) || eventStore.pendingDelete.has(row.event_id)) return false;
+        const expiration = /\["expiration", ?"(\d+)"/.exec(String(row.tags || ""))?.[1];
+        return expiration == undefined || Number(expiration) >= now;
+    });
+};
+
 const fetchRelayNotes = async (before: number | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
     const sinceTimestamp = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
     // Public-facing kinds with visual content: kind 1 (short notes) + kind 30023 (long-form
@@ -1035,8 +1048,9 @@ const fetchRelayNotes = async (before: number | null = null, limit: number = 30,
     // for the snippet preview).
     const safeKinds = (kinds && kinds.length > 0 ? kinds : [1]).map(n => Number(n)).filter(n => Number.isFinite(n));
     const kindsClause = safeKinds.map(() => "?").join(",");
-    let where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?`;
-    const params: (string | number)[] = ["1", ...safeKinds.map(k => String(k)), sinceTimestamp];
+    const banned = getBannedWhere();
+    let where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?${banned.where}`;
+    const params: (string | number)[] = ["1", ...safeKinds.map(k => String(k)), sinceTimestamp, ...banned.params];
     if (before != null && Number.isFinite(before) && before > 0) {
         where += " AND id < ?";
         params.push(before);
@@ -1047,7 +1061,7 @@ const fetchRelayNotes = async (before: number | null = null, limit: number = 30,
     // lets the event modal render metadata chips (hashtags, mentions, client, reply
     // context, title for kind 30023, etc.) without an extra round-trip per click.
     const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
-    return await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events", where, params, false, order);
+    return visibleNotes(await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events", where, params, false, order));
 };
 
 const getRelayStatsAPI = async (req: Request, res: Response): Promise<Response> => {
@@ -1423,6 +1437,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
     const registerEnabled = isModuleEnabled("register", req.hostname);
     const like = `%${q.replace(/[%_]/g, c => "\\" + c)}%`;
     const hostKey = req.hostname || "default";
+    const banned = getBannedWhere();
 
     // Keyed on user input: plain 30 s ttl, no stale copies that random queries would pile up
     const result = await homeFeedCache(`search:${hostKey}:${q.toLowerCase()}`, 30, async () => {
@@ -1439,15 +1454,15 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                 : Promise.resolve([]),
             relayEnabled
                 ? dbMultiSelect(["event_id", "pubkey", "created_at", "content"], "events",
-                    "active = 1 AND kind = '1' AND content LIKE ? ORDER BY id DESC LIMIT 5",
-                    [like], false)
+                    `active = 1 AND kind = '1' AND content LIKE ?${banned.where} ORDER BY id DESC LIMIT 5`,
+                    [like, ...banned.params], false)
                 : Promise.resolve([]),
         ]);
         const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
         return { users, media: mediaWithUrl, events };
     }, 1);
 
-    return res.json(result);
+    return res.json({ ...result, events: visibleNotes(result.events) });
 };
 
 // Sizes logged by lib/diagnostics.ts, to see what grows.
