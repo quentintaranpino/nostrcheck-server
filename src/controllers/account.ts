@@ -12,7 +12,7 @@ import { checkTransaction, formatAccountNumber, getBalance } from "../lib/paymen
 import { Transaction } from "../interfaces/payments.js";
 import { AccountAddress, AccountSummary } from "../interfaces/account.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
-import { getQuota, payStorageFromBalance } from "../lib/quota.js";
+import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 
 /**
  * The signed-in account: /account (addresses, Lightning, storage, balance and
@@ -56,7 +56,7 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 	addresses.sort((a, b) => Number(b.current) - Number(a.current) || a.domain.localeCompare(b.domain) || a.username.localeCompare(b.username));
 
 	const files = Number(await dbSelect("SELECT COUNT(*) AS count FROM mediafiles WHERE pubkey = ? AND active = '1'", "count", [pubkey])) || 0;
-	const bytes = Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE pubkey = ? AND active = '1'", "bytes", [pubkey])) || 0;
+	const bytes = await getUsedBytes(pubkey);
 	const quota = await getQuota(pubkey);
 
 	return {

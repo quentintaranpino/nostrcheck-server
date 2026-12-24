@@ -41,7 +41,7 @@ import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { isCloudflarePurgeReady } from "../lib/security/cfpurge.js";
 import { cdnCacheValue, isPurgedForm, purgedNames, purgeServedFiles } from "../lib/servecache.js";
-import { checkUploadQuota } from "../lib/quota.js";
+import { checkUploadQuota, reserveUploadQuota, UNSTORED_STATUS } from "../lib/quota.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -427,15 +427,6 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		return res.status(400).send(result);
 	}
 
-	// Storage quota (media.quota): checked with the received size, before anything is processed or stored.
-	const quotaRefusal = await checkUploadQuota(pubkey, file.size, req.hostname);
-	if (quotaRefusal) {
-		logger.info(`uploadMedia - 413 Storage quota exceeded | ${pubkey}`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", quotaRefusal);
-		if(version != "v2"){return res.status(413).send({"result": false, "description" : quotaRefusal});}
-		return res.status(413).send({status: MediaStatus[1], message: quotaRefusal});
-	}
-
 	// Filedata
 	const filedata: FileData = {
 		filename: "",
@@ -583,6 +574,10 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	let processFile = true;
 	let insertfiledb = true;
 	let makeBlurhash = true;
+	// A file this key already has takes no more storage: sending it again always works.
+	let countsForQuota = true;
+	// Inactive row an earlier failed upload of this file left.
+	let failedRow = "";
 	// 201 only when the bytes are new to the server (BUD-02 / BUD-13), whoever uploaded them before.
 	let isNewBlob = true;
 	// Stored file of another uploader this upload is recorded against (server-wide dedup).
@@ -598,7 +593,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	// match any row serving the same bytes; transformed ones the same conversion of the
 	// same input. The uploader's own row comes first.
 	const sameFiles = await dbMultiSelect(
-										["id", "pubkey", "hash", "original_hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid", "localPath", "active", "held", "checked"],
+										["id", "pubkey", "hash", "original_hash", "magnet", "blurhash", "filename", "mimetype", "filesize", "dimensions", "date", "transactionid", "localPath", "active", "held", "checked", "status"],
 										"mediafiles ", 
 										"(original_hash = ? or hash = ?) ORDER BY (pubkey = ?) DESC, id DESC",
 										[filedata.originalhash, filedata.originalhash, pubkey],
@@ -681,11 +676,11 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			}
 			filedata.transaction_id = dbFile.transactionid;
 			
-			// A failed upload left its row inactive: this one tries again.
-			if (isNewBlob && dbFile.active != "1") await dbUpdate("mediafiles", {"active": "1"}, ["id", "status"], [dbFile.id, "error"]);
+			if (isNewBlob && dbFile.active != "1") failedRow = dbFile.id;
 
 			processFile = isNewBlob;
 			insertfiledb = false;
+			countsForQuota = dbFile.pubkey != pubkey || UNSTORED_STATUS.includes(dbFile.status);
 			makeBlurhash = false;
 
 			// Stored by someone else: record this uploader's own row so it shows in
@@ -698,6 +693,23 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			}
 		}
 	}
+
+	// Storage quota (media.quota): with the received size, or the stored one of a shared file.
+	let releaseQuota: () => void = () => undefined;
+	if (countsForQuota) {
+		const quota = await reserveUploadQuota(pubkey, processFile ? file.size : filedata.filesize, req.hostname);
+		if (quota.refusal) {
+			logger.info(`uploadMedia - 413 Storage quota exceeded | ${pubkey}`, "|", reqInfo.ip);
+			res.setHeader("X-Reason", quota.refusal);
+			if(version != "v2"){return res.status(413).send({"result": false, "description" : quota.refusal});}
+			return res.status(413).send({status: MediaStatus[1], message: quota.refusal});
+		}
+		releaseQuota = quota.release;
+		locks.push(releaseQuota);
+	}
+
+	// This one tries again.
+	if (failedRow != "") await dbUpdate("mediafiles", {"active": "1"}, ["id", "status"], [failedRow, "error"]);
 
 	// After the dedup above, which may have switched to the stored filename. Blossom
 	// descriptors rebuild it from the final hash (prepareBlobDescriptor).
@@ -757,6 +769,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		// before anyone can fetch it: Tor stays open, instant anonymous hosting doesn't.
 		const held = (await isPubkeyRegistered(filedata.pubkey)) == false && isTorExit(String(reqInfo.ip || "").split(",")[0].trim()) ? 1 : 0;
 		if (held) logger.info(`uploadMedia - Guest upload through a Tor exit, held for review: ${filedata.originalhash}`, "|", reqInfo.ip);
+		// The room kept for this upload goes as its row starts to count, not before nor after.
+		const unlockQuota = await acquireLock(`quota:${pubkey}`);
 		const insertResult = await dbInsert(
 			"mediafiles", 
 			["pubkey", "filename", "mimetype", "original_hash", "hash", "status", "active", "visibility", "date", "ip_address", "magnet", "blurhash", "filesize", "comments", "type", "dimensions", "transactionid", "held"],
@@ -778,7 +792,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			filedata.media_type,
 			filedata.width != 0? filedata.width + "x" + filedata.height : 0,
 			filedata.transaction_id ? filedata.transaction_id : 0,
-			held]);
+			held]).finally(() => { releaseQuota(); unlockQuota(); });
 
 		filedata.fileid = insertResult.toString();
 		if (insertResult == 0) {
@@ -832,7 +846,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	}
 
 	// The row is there: deletes and other uploads of this file can go on, and the queue needs the name.
-	locks.splice(0).forEach(release => release());
+	locks.splice(0).filter(release => release != releaseQuota).forEach(release => release());
+	locks.push(releaseQuota);
 
 	// Payment engine
 	if (isModuleEnabled("payments", req.hostname)) {
@@ -894,6 +909,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		if (getConfig(req.hostname, ["payments", "allowUnpaidUploads"]) == false && transaction.isPaid == false) {
 			logger.info(`uploadMedia - 402 Payment required - Payment required`, "|", reqInfo.ip);
 			await dropTmpFiles();
+			// Nothing stored for this row yet: it doesn't count for the quota until it is.
+			if (processFile) await dbUpdate("mediafiles", {"status": "unpaid"}, ["id"], [filedata.fileid]);
 			return res.send({"status": "error", "message": "Payment required"});
 		}
 	}
@@ -909,6 +926,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 
 		// From here a poll of the status answers "processing", also while the job waits in the queue.
 		await dbUpdate("mediafiles", {"status": "processing", "percentage": "0"}, ["id"], [filedata.fileid]);
+		releaseQuota();
 
 		const t: MediaJob = {req, filedata};
 		const mediaQueue = getMediaQueue(filedata);
@@ -1505,7 +1523,8 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 		originalmime: mimetype || "",
 		mimetype: mimetype || "",
 		outputoptions: "",
-		status: status,
+		// Waiting for payment is told below, with a 402 and the invoice.
+		status: status == "unpaid" ? MediaStatus[0] : status,
 		description: "The requested file was found",
 		processing_url: "", 
 		conversionInputPath: "",
@@ -2507,7 +2526,9 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// Storage quota, so a client learns it before sending the body (BUD-06).
-	const quotaRefusal = await checkUploadQuota(eventHeader.pubkey, size, req.hostname);
+	// A file the key already has takes no more.
+	const ownFile = await dbMultiSelect(["id"], "mediafiles", `${headEndpoint == "media" ? "original_hash" : "hash"} = ? AND pubkey = ? AND active = '1' AND status NOT IN (${UNSTORED_STATUS.map(() => "?").join(", ")})`, [hash.toLowerCase(), eventHeader.pubkey, ...UNSTORED_STATUS], true);
+	const quotaRefusal = ownFile.length > 0 ? null : await checkUploadQuota(eventHeader.pubkey, size, req.hostname);
 	if (quotaRefusal) {
 		res.setHeader("X-Reason", quotaRefusal);
 		return res.status(413).send();

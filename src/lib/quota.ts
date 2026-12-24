@@ -4,6 +4,7 @@ import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { formatAccountNumber, getBalance, payFromBalance } from "./payments/core.js";
 import { initRedis } from "./redis/client.js";
 import { StorageQuota } from "../interfaces/account.js";
+import { acquireLock } from "./storage/locks.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -80,8 +81,15 @@ const localDatetime = (date: Date): string => {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 };
 
+// Status of the rows with no file behind them: a failed upload, or one waiting for its invoice.
+const UNSTORED_STATUS = ["error", "failed", "unpaid"];
+
+/**
+ * What a key uses: the size of each of its files as stored (as received until it is processed).
+ * A file several keys uploaded counts for each of them.
+ */
 const getUsedBytes = async (pubkey: string): Promise<number> =>
-	Number(await dbSelect("SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE pubkey = ? AND active = '1'", "bytes", [pubkey])) || 0;
+	Number(await dbSelect(`SELECT COALESCE(SUM(filesize), 0) AS bytes FROM mediafiles WHERE pubkey = ? AND active = '1' AND status NOT IN (${UNSTORED_STATUS.map(() => "?").join(", ")})`, "bytes", [pubkey, ...UNSTORED_STATUS])) || 0;
 
 const getPaidExtra = async (pubkey: string): Promise<PaidExtra | null> => {
 	const rows = await dbMultiSelect(["extrabytes", "paiduntil"], "storagequota", "pubkey = ?", [pubkey], true);
@@ -108,6 +116,36 @@ const formatSize = (bytes: number): string => {
 	return `${Math.round(bytes / (1024 * 1024))} MB`;
 };
 
+// Bytes let in per key that have no row yet, so uploads sent at once can't all fit in the same gap.
+const reserved = new Map<string, number>();
+
+/**
+ * checkUploadQuota that keeps the room it found until the row of the upload counts by itself.
+ * Insert the row and release holding the lock `quota:<pubkey>`, or both could count at once.
+ *
+ * @returns The refusal, or null and a release that can be called more than once.
+ */
+const reserveUploadQuota = async (pubkey: string, incoming: number, host: string): Promise<{ refusal: string | null, release: () => void }> => {
+	const unlock = await acquireLock(`quota:${pubkey}`);
+	try {
+		const refusal = await checkUploadQuota(pubkey, incoming, host);
+		if (refusal) return { refusal, release: () => undefined };
+
+		reserved.set(pubkey, (reserved.get(pubkey) || 0) + incoming);
+		let released = false;
+		const release = () => {
+			if (released) return;
+			released = true;
+			const left = (reserved.get(pubkey) || 0) - incoming;
+			if (left > 0) reserved.set(pubkey, left);
+			else reserved.delete(pubkey);
+		};
+		return { refusal: null, release };
+	} finally {
+		unlock();
+	}
+};
+
 /**
  * Whether a key may store `incoming` more bytes. Null when it may, otherwise the
  * reason for the uploader. The server's own key is never limited.
@@ -115,7 +153,7 @@ const formatSize = (bytes: number): string => {
 const checkUploadQuota = async (pubkey: string, incoming: number, host: string): Promise<string | null> => {
 	if (pubkey == getConfig(host, ["server", "pubkey"])) return null;
 	const quota = await getQuota(pubkey);
-	if (!quota || quota.used + incoming <= quota.limit) return null;
+	if (!quota || quota.used + (reserved.get(pubkey) || 0) + incoming <= quota.limit) return null;
 
 	const settings = quotaSettings();
 	logger.info(`checkUploadQuota - Refused: ${quota.used} used + ${incoming} incoming > ${quota.limit} | ${pubkey}`);
@@ -181,4 +219,4 @@ const payStorageFromBalance = async (pubkey: string, host: string, amount: numbe
 	}
 };
 
-export { GB, QuotaSettings, QuotaState, computeQuota, getQuota, checkUploadQuota, payStorageFromBalance, quotaSettings };
+export { GB, QuotaSettings, QuotaState, computeQuota, getQuota, getUsedBytes, UNSTORED_STATUS, checkUploadQuota, reserveUploadQuota, payStorageFromBalance, quotaSettings };
