@@ -23,6 +23,8 @@ import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 // Old CSAM / SERVICE_ABUSE media bans get the uploader cascade too. Ten minutes
 // in, so it doesn't compete with the relay load at startup.
 setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
+import { clearLightningCache } from "../lib/lightning.js";
+import { loadTenants } from "../lib/config/tenant.js";
 import { generateInviteCode } from "../lib/invitations.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -321,6 +323,8 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
     const singleEventType = table != "plugins" ? moderationEventType(req.body.field, req.body.value) : "";
     const singleSnapshot = singleEventType !== "" ? await readModerationSnapshot(table, [req.body.field], [Number(req.body.id)]) : {};
 
+    const lightningPubkey = table == "lightning" && req.body.field == "pubkey" ? (await dbMultiSelect(["pubkey"], table, "id = ?", [req.body.id]))[0]?.pubkey : "";
+
     let update;
     if (table == "plugins"){
         // Special case for plugins
@@ -346,6 +350,15 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 previous_value: before ? String(before[req.body.field]) : "",
                 new_value: String(req.body.value),
             });
+        }
+
+        // The domains answered for change now, not at the next start.
+        if (table === "domains") await loadTenants();
+
+        // The redirect of an address changed or switched off, and of the key it belonged to.
+        if (table === "lightning") {
+            if (req.body.field == "pubkey") await clearLightningCache(lightningPubkey);
+            await clearLightningCache((await dbMultiSelect(["pubkey"], table, "id = ?", [req.body.id]))[0]?.pubkey);
         }
 
         if (table === "mediafiles" && singleEventType !== "") await followContagion([Number(req.body.id)], req.body.field, req.body.value, req.hostname);
@@ -720,6 +733,9 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
         }
     }
 
+    // The redirect goes with the row.
+    const lightningPubkey = table == "lightning" ? (await dbMultiSelect(["pubkey"], table, "id = ?", [req.body.id]))[0]?.pubkey : "";
+
     // Unban the record if it was banned and delete it from banned redis cache.
     // Attributed too: the unban this triggers is an admin decision, not the
     // server's own.
@@ -730,6 +746,8 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     if(deletedRecord){
 
         if (deletedFile) void purgeServedFiles([deletedFile]);
+        if (table == "domains") await loadTenants();
+        if (lightningPubkey) await clearLightningCache(lightningPubkey);
 
         // A deletion is the one change nobody can reconstruct from the data
         // afterwards, so it gets the same trail as the rest. previous_value keeps
@@ -890,6 +908,8 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
         logger.error(`insertDBRecord - Failed to insert records | ${reqInfo.ip}`);
         return res.status(500).send(result);
     }
+
+    if (table == "domains") await loadTenants();
 
     // Update redis cache
     const redisTableIndex = moduleDataIndex[req.body.table];
