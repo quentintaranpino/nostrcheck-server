@@ -36,7 +36,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 		if (table == "filetypes") return [{ original_mime: "image/png", converted_mime: "image/webp", original_extension: "png", converted_extension: "webp" }];
 		if (where.startsWith("id = ?")) return h.rows.filter(r => r.id == values[0]);
 		if (where.startsWith("(filename = ?")) return h.rows.filter(r => r.filename == values[0] && r.localPath);
-		return h.rows.filter(r => r.filename == values[0]);
+		return h.rows.filter(r => r.filename == values[0]).sort((a, b) => Number(b.id == values[1]) - Number(a.id == values[1])).slice(0, 2);
 	}),
 	dbUpdate: vi.fn(async (_table: string, fields: any, keys: string[], values: any[]) => {
 		const found = h.rows.filter(r => keys.every((key, i) => String(r[key]) == String(values[i])));
@@ -54,6 +54,8 @@ vi.mock("../src/lib/database/core.js", () => ({
 import crypto from "crypto";
 import sharp from "sharp";
 import { getMediaQueue } from "../src/lib/media.js";
+import { deleteStoredFile, pickStoredName } from "../src/lib/storage/core.js";
+import { acquireLock } from "../src/lib/storage/locks.js";
 
 const HASH = "a".repeat(64);
 
@@ -106,5 +108,107 @@ describe("Failed uploads", () => {
 		const bytes = fs.readFileSync(path.join(h.dir, name));
 		expect(h.rows[0]).toMatchObject({ status: "success", active: "1", filesize: bytes.length, hash: crypto.createHash("sha256").update(bytes).digest("hex") });
 		expect(tempFiles()).toEqual([]);
+	});
+});
+
+describe("Deleting", () => {
+
+	const remove = (id: string) => deleteStoredFile(id, `${HASH}.webp`, async () => { const had = h.rows.some(r => r.id == id); h.rows = h.rows.filter(r => r.id != id); return had; });
+
+	test("a file deleted while it is processed is not stored", async () => {
+		h.rows = [row("1")];
+		const t = job("1", await png("red"));
+		h.onUpdate = fields => { if (fields.status == "processing") h.rows = []; };
+		await expect(getMediaQueue(t.filedata).push(t)).rejects.toThrow();
+		expect(storedFiles()).toEqual([]);
+		expect(tempFiles()).toEqual([]);
+		expect(h.rows).toEqual([]);
+	});
+
+	test("the file goes with its last row, never before", async () => {
+		h.rows = [row("1"), row("2")];
+		for (const id of ["1", "2"]) { const t = job(id, await png("red")); await getMediaQueue(t.filedata).push(t); }
+		expect(storedFiles().length).toBe(1);
+		expect(await remove("1")).toEqual({ status: "success", fileDeleted: false });
+		// The same delete sent twice: the row left belongs to somebody else.
+		expect(await remove("1")).toEqual({ status: "gone", fileDeleted: false });
+		expect(storedFiles().length).toBe(1);
+		expect(await remove("2")).toEqual({ status: "success", fileDeleted: true });
+		expect(storedFiles()).toEqual([]);
+	});
+
+	test("a delete waits for an upload that is taking the file", async () => {
+		h.rows = [row("1")];
+		const t = job("1", await png("red"));
+		await getMediaQueue(t.filedata).push(t);
+		const release = await acquireLock(`name:${HASH}.webp`);
+		const deleting = remove("1");
+		await new Promise(resolve => setTimeout(resolve, 20));
+		h.rows.push(row("2", { status: "success" }));
+		release();
+		expect(await deleting).toEqual({ status: "success", fileDeleted: false });
+		expect(storedFiles().length).toBe(1);
+	});
+});
+
+describe("The same upload twice at once", () => {
+
+	test("both rows describe the bytes stored", async () => {
+		h.rows = [row("1"), row("2")];
+		const first = job("1", await png("red"));
+		const second = job("2", await png("blue"));
+		await Promise.all([getMediaQueue(first.filedata).push(first), getMediaQueue(second.filedata).push(second)]);
+		const [name] = storedFiles();
+		const hash = crypto.createHash("sha256").update(fs.readFileSync(path.join(h.dir, name))).digest("hex");
+		expect(h.rows.map(r => r.hash)).toEqual([hash, hash]);
+	});
+
+	test("an untouched file is refused rather than served with other bytes", async () => {
+		h.rows = [row("1"), row("2", { hash: HASH })];
+		const converted = job("1", await png("red"));
+		await getMediaQueue(converted.filedata).push(converted);
+		const original = job("2", Buffer.from("other bytes"), { no_transform: true });
+		await expect(getMediaQueue(original.filedata).push(original)).rejects.toThrow();
+		expect(h.rows[1]).toMatchObject({ status: "error", active: "0" });
+	});
+});
+
+describe("Stored names", () => {
+
+	const NAME = `${HASH}.mp4`;
+
+	test("the first one keeps the plain name", () => {
+		expect(pickStoredName(NAME, false, -1, 100, [])).toBe(NAME);
+		expect(pickStoredName(NAME, true, -1, 100, [])).toBe(NAME);
+	});
+
+	test("the bytes on disk decide who has it", () => {
+		expect(pickStoredName(NAME, false, 100, 100, ["x"])).toBe(NAME);
+		expect(pickStoredName(NAME, true, 80, 100, [HASH])).toBe(NAME);
+		expect(pickStoredName(NAME, false, 80, 100, ["x"])).toBe(`${HASH}.o.mp4`);
+		expect(pickStoredName(NAME, true, 100, 100, [HASH])).toBe(`${HASH}.c.mp4`);
+	});
+
+	test("with nothing on disk yet, the rows do", () => {
+		expect(pickStoredName(NAME, false, -1, 100, [""])).toBe(`${HASH}.o.mp4`);
+		expect(pickStoredName(NAME, true, -1, 100, [""])).toBe(NAME);
+		expect(pickStoredName(NAME, true, -1, 100, [HASH])).toBe(`${HASH}.c.mp4`);
+		expect(pickStoredName(NAME, false, -1, 100, [HASH, null])).toBe(NAME);
+	});
+});
+
+describe("Locks", () => {
+
+	test("turns are taken in order and nothing is left behind", async () => {
+		const order: number[] = [];
+		await Promise.all([1, 2, 3].map(async n => {
+			const release = await acquireLock("k");
+			await new Promise(resolve => setTimeout(resolve, 5));
+			order.push(n);
+			release();
+			release();
+		}));
+		expect(order).toEqual([1, 2, 3]);
+		(await acquireLock("k"))();
 	});
 });

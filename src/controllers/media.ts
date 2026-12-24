@@ -17,7 +17,8 @@ import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.j
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
 import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
-import { deleteFile, getFilePath, getLocalFilePath } from "../lib/storage/core.js";
+import { deleteStoredFile, getFilePath, getLocalFilePath, getUploadName } from "../lib/storage/core.js";
+import { acquireLock } from "../lib/storage/locks.js";
 import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
@@ -77,11 +78,13 @@ const isRowUnpaid = async (row: any, tenant: string): Promise<boolean> => {
  * @param hash - The requested sha256.
  * @param fields - The mediafiles fields the caller needs.
  * @param tenant - The request hostname.
+ * @param name - The last segment of the path. <hash>.c.<ext> and <hash>.o.<ext> are stored
+ * names of their own (pickStoredName) and get that file.
  * @returns The row to answer from and its serve state, or null when no row matches.
  */
-const resolveBlob = async (hash: string, fields: string[], tenant: string): Promise<{ row: any, state: ServeState } | null> => {
+const resolveBlob = async (hash: string, fields: string[], tenant: string, name: string = ""): Promise<{ row: any, state: ServeState } | null> => {
 	const lookup = blobLookup(hash);
-	const queryFields = [...new Set([...fields, "id", "pubkey", "hash", "original_hash", "active", "held", "checked", "transactionid"])];
+	const queryFields = [...new Set([...fields, "id", "filename", "pubkey", "hash", "original_hash", "active", "held", "checked", "transactionid"])];
 	let rows = await dbMultiSelect(queryFields, "mediafiles", lookup.where, lookup.values, false, `LIMIT ${BLOB_ROWS_LIMIT}`);
 	// Uploads from before the hash columns (2023) have hash and original_hash NULL: their
 	// filename is the hash, and /<sha256>.ext 404ed for all of them.
@@ -92,8 +95,14 @@ const resolveBlob = async (hash: string, fields: string[], tenant: string): Prom
 
 	const banned = await areRowsBanned(rows, hash);
 
-	let chosen = rows[0];
-	for (const row of rows) {
+	let servable = rows;
+	if (/^[a-f0-9]{64}\.[co]\.[a-z0-9]+$/i.test(name)) {
+		const named = rows.filter(row => String(row.filename).toLowerCase() == name.toLowerCase());
+		if (named.length > 0) servable = named;
+	}
+
+	let chosen = servable[0];
+	for (const row of servable) {
 		if (row.active == "1" && !(row.held == "1" && row.checked != "1") && !(await isRowUnpaid(row, tenant))) {
 			chosen = row;
 			break;
@@ -176,6 +185,16 @@ const areRowsBanned = async (rows: any[], hash: string = ""): Promise<boolean> =
 };
 
 const uploadMedia = async (req: Request, res: Response, version: string, mode: UploadMode): Promise<Response> => {
+	// Locks taken on the way: let go before the file is processed, and on every early exit.
+	const locks: (() => void)[] = [];
+	try {
+		return await handleUpload(req, res, version, mode, locks);
+	} finally {
+		locks.forEach(release => release());
+	}
+};
+
+const handleUpload = async (req: Request, res: Response, version: string, mode: UploadMode, locks: (() => void)[]): Promise<Response> => {
 
 	// Check if the request IP is allowed (already done by ipGateMiddleware on routes that read a file body)
 	const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
@@ -569,6 +588,12 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	// Stored file of another uploader this upload is recorded against (server-wide dedup).
 	let sharedFile: any = null;
 
+	// The same upload sent twice at once takes turns from here until its row exists.
+	locks.push(await acquireLock(`hash:${filedata.originalhash}`));
+
+	// The untouched file and its converted version never share a stored name.
+	filedata.filename = await getUploadName(filedata.filename, !filedata.no_transform, file.size);
+
 	// Check if the blob is already on the server, uploaded by anyone. Untransformed uploads
 	// match any row serving the same bytes; transformed ones the same conversion of the
 	// same input. The uploader's own row comes first.
@@ -584,7 +609,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 	
 		// Rows holding these same stored bytes. The uploader's own comes first; among other
 		// uploaders' rows a servable one (active, not held for review, not waiting for payment).
-		const candidates = sameFiles.filter(f => filedata.no_transform == true ? f.hash == filedata.originalhash : f.filename == filedata.filename);
+		const candidates = sameFiles.filter(f => filedata.no_transform == true ? f.hash == filedata.originalhash : f.filename == filedata.filename && f.hash != filedata.originalhash);
 		let dbFile = candidates.find(f => f.pubkey == pubkey) || null;
 		for (const f of candidates) {
 			if (dbFile) break;
@@ -595,23 +620,28 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		// Any banned row bans the bytes, as GET does (resolveBlob). Bans go by upload hash: the
 		// converted bytes of a banned file, uploaded as a blob of their own, would otherwise come
 		// back attached to the banned file.
-		let sameBytesBanned = false;
-		for (const f of sameFiles) {
-			if (sameBytesBanned) break;
-			sameBytesBanned = (await getServeState(f)).banned;
-		}
-		if (sameBytesBanned) {
+		if (await areRowsBanned(sameFiles)) {
 			logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
 			if(version != "v2"){return res.status(403).send({"result": false, "description" : "SHA-256 hash banned"});}
 			res.setHeader("X-Reason", "SHA-256 hash banned");
 			return res.status(403).send({status: MediaStatus[1], message: "SHA-256 hash banned"});
 		}
 
-		if (dbFile && await getFilePath(dbFile.filename) == "") {
-			logger.warn(`uploadMedia - File already in database but not found on storage server, processing as new file`, "|", reqInfo.ip);
-			dbFile = dbFile.pubkey == pubkey ? dbFile : null;
-		} else if (dbFile) {
-			isNewBlob = false;
+		if (dbFile) {
+			// Until this uploader's row exists, the last owner of the file can't delete it.
+			locks.push(await acquireLock(`name:${dbFile.filename}`));
+			const storedPath = await getFilePath(dbFile.filename);
+			if (storedPath == "") {
+				logger.warn(`uploadMedia - File already in database but not found on storage server, processing as new file`, "|", reqInfo.ip);
+				dbFile = dbFile.pubkey == pubkey ? dbFile : null;
+			} else if (filedata.no_transform && !await hasSize(storedPath, file.size)) {
+				// The row says these bytes, the disk has others: a converted version stored
+				// first under the same name (before pickStoredName). This upload gets its own row and name.
+				logger.warn(`uploadMedia - Stored file is not the one its row describes, processing as new file: ${dbFile.filename}`, "|", reqInfo.ip);
+				dbFile = null;
+			} else {
+				isNewBlob = false;
+			}
 		}
 
 		if (dbFile) {
@@ -620,15 +650,17 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			if (version == "v2"){filedata.status = JSON.parse(JSON.stringify(MediaStatus[0]));}
 			filedata.fileid = dbFile.id;
 			filedata.filename = dbFile.filename;
-			filedata.hash = dbFile.hash;
+			filedata.hash = dbFile.hash || filedata.originalhash;
 			filedata.magnet = dbFile.magnet;
 			filedata.blurhash = dbFile.blurhash;
 			filedata.originalmime = dbFile.mimetype ? dbFile.mimetype : filedata.originalmime;
 			// Cached row: stored mimetype already reflects any transform.
 			filedata.mimetype = dbFile.mimetype || filedata.originalmime;
 			filedata.filesize = +dbFile.filesize;
-			filedata.width = +(dbFile.dimensions.split("x")[0]);
-			filedata.height = +(dbFile.dimensions.split("x")[1]);
+			// Old rows have no dimensions.
+			const [dbWidth, dbHeight] = String(dbFile.dimensions || "").split("x");
+			filedata.width = Number(dbWidth) || 0;
+			filedata.height = Number(dbHeight) || 0;
 			filedata.description = "File exist in database, returning existing URL";
 			filedata.date = dbFile.date? Math.floor(dbFile.date / 1000) : Math.floor(Date.now() / 1000);
 
@@ -732,7 +764,8 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			filedata.filename,
 			filedata.originalmime,
 			filedata.originalhash,
-			filedata.hash,
+			// Not known until it is converted. Never the upload hash, which other bytes have.
+			processFile && !filedata.no_transform ? "" : filedata.hash,
 			filedata.status,
 			1,
 			1,
@@ -797,6 +830,9 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			}
 		}
 	}
+
+	// The row is there: deletes and other uploads of this file can go on, and the queue needs the name.
+	locks.splice(0).forEach(release => release());
 
 	// Payment engine
 	if (isModuleEnabled("payments", req.hostname)) {
@@ -864,6 +900,13 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 	if (processFile){
 
+		// While only a converted version existed, the hash of the upload led to it. Now it has
+		// its own bytes, and the copies of the other cached under that hash have to go.
+		const replaced = filedata.no_transform ? sameFiles.filter(f => f.original_hash == filedata.originalhash && f.hash && f.hash != filedata.originalhash) : [];
+		const dropReplaced = () => {
+			if (replaced.length > 0) void purgeServedFiles([...replaced, { filename: filedata.filename, hash: filedata.originalhash, original_hash: filedata.originalhash, pubkey: pubkey, mimetype: filedata.originalmime }]);
+		};
+
 		// From here a poll of the status answers "processing", also while the job waits in the queue.
 		await dbUpdate("mediafiles", {"status": "processing", "percentage": "0"}, ["id"], [filedata.fileid]);
 
@@ -876,6 +919,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 		if (mode === "blossom") {
 			try {
 				await mediaQueue.push(t);
+				dropReplaced();
 			} catch (err) {
 				// Nothing was stored: drop what this request left behind, the row included
 				// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
@@ -890,7 +934,7 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 			filedata.description = "File enqueued for processing";
 			filedata.processing_url = filedata.no_transform == true ? "" : `${getMediaUrl("NIP96", req.hostname)}/${filedata.fileid}`;
 			res.status(202);
-			mediaQueue.push(t).catch((err) => {
+			mediaQueue.push(t).then(dropReplaced).catch((err) => {
 				logger.error(`uploadMedia - Error processing upload: ${err}`, "|", reqInfo.ip);
 			});
 		}
@@ -919,6 +963,15 @@ const uploadMedia = async (req: Request, res: Response, version: string, mode: U
 
 };
 
+// Whether a stored file has that size. Remote storage can't tell, and is taken as good.
+const hasSize = async (storedPath: string, size: number): Promise<boolean> => {
+	if (getConfig(null, ["storage", "type"]) != "local") return true;
+	return await fs.promises.stat(storedPath).then(stat => stat.size == size, () => false);
+};
+
+// Longest name served: a hash, the .c or .o of pickStoredName and an extension.
+const MAX_NAME_LENGTH = 82;
+
 const getMedia = async (req: Request, res: Response, version:string) => {
 
 	// Get media by URL
@@ -929,7 +982,7 @@ const getMedia = async (req: Request, res: Response, version:string) => {
 		// serve cache is keyed by the stored name: it never matched there. Same name as
 		// /api/vN/media/<sha256>.ext gets. The lookup is by hash either way.
 		const lastSegment = req.path.split("/").pop() || "";
-		if (!req.params.param2 && /^[a-fA-F0-9]{64}$/.test(req.params.filename) && lastSegment.length <= 70 && lastSegment.startsWith(req.params.filename + ".") && /^[a-fA-F0-9]{64}(\.[a-zA-Z0-9_]+)+$/.test(lastSegment)) {
+		if (!req.params.param2 && /^[a-fA-F0-9]{64}$/.test(req.params.filename) && lastSegment.length <= MAX_NAME_LENGTH && lastSegment.startsWith(req.params.filename + ".") && /^[a-fA-F0-9]{64}(\.[a-zA-Z0-9_]+)+$/.test(lastSegment)) {
 			req.params.filename = lastSegment;
 		}
 		return getMediabyURL(req, res);
@@ -981,7 +1034,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	res.setHeader("Content-Security-Policy", "script-src 'none'; object-src 'none';");
 
 	// Check if file exist on database
-	const blob = await resolveBlob(hash, ["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid", "localPath"], req.hostname);
+	const blob = await resolveBlob(hash, ["id", "filesize", "filename", "pubkey", "hash", "original_hash", "mimetype", "active", "held", "checked", "transactionid", "localPath"], req.hostname, req.path.split("/").pop());
 	const fileData = blob ? [blob.row] : [];
 	if (blob == null) {
 		logger.info(`headMedia - 404 Not found - file not found in database: ${hash}`, "|", reqInfo.ip);
@@ -1744,7 +1797,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		req.params.pubkey && req.params.pubkey.length > 64 || 
 		req.params.pubkey && !validator.matches(req.params.pubkey, /^[a-zA-Z0-9_]+$/) ||
 		!req.params.filename || 
-		req.params.filename.length > 70 ||
+		req.params.filename.length > MAX_NAME_LENGTH ||
 		!validator.matches(req.params.filename, /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)*$/)) {
 			logger.debug(`getMediabyURL - Bad request - ${req.url}`, "|", reqInfo.ip);
 			res.setHeader("X-Reason", "File not found");
@@ -1825,7 +1878,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		let filedata: any[] = [];
 		let blobState: ServeState | null = null;
 		if (isBlossomLookup) {
-			const blob = await resolveBlob(blossomHash, fileFields, req.hostname);
+			const blob = await resolveBlob(blossomHash, fileFields, req.hostname, requestedName);
 			if (blob) {
 				filedata = [blob.row];
 				blobState = blob.state;
@@ -1935,8 +1988,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 		// The value carries what a cached hit needs to answer without the database: the
 		// served hash (ETag), the mime type and the localPath. "0" still means inactive.
-		// Nothing waits for the write.
-		if (!adminRequest && loggedPubkey == "") {
+		// Nothing waits for the write. Only for the stored name itself: reads use the name asked
+		// for, and another file can own the stored one (<hash>.webp, untouched and converted).
+		if (!adminRequest && loggedPubkey == "" && requestedName == req.params.filename) {
 			redisCore.set(req.params.filename + "-" + req.params.pubkey, JSON.stringify({ h: servedHash, m: fileType, p: localPath }), {EX: getConfig(req.hostname, ["redis", "expireTime"])});
 		}
 
@@ -2196,18 +2250,12 @@ const deleteOwnFile = async (pubkey: string, fileRef: string, tenant: string, ip
 	}
 
 	// Several rows can share one stored file (same hash): only the last one deletes it.
-	const hashCount = await dbSelect("SELECT COUNT(*) as 'count' FROM mediafiles WHERE filename = ?", "count", [filename]);
-	if (hashCount != '1') {
-		logger.debug(`deleteOwnFile - Detected more files with same hash, skipping deletion from storage server`, pubkey, filename, "|", ip);
-	} else {
-		logger.info(`deleteOwnFile - Detected last file with same hash, deleting from storage server`, pubkey, filename, "|", ip);
-		if (!await deleteFile(filename)) {
-			logger.error(`deleteOwnFile - Error deleting file from storage server`, pubkey, filename, "|", ip);
-			return { status: "error", code: 500, message: "Error deleting file from storage server", legacy: "Error deleting file from remote server" };
-		}
+	const removed = await deleteStoredFile(fileid, filename, () => dbDelete("mediafiles", ["id", "pubkey"], [fileid, pubkey]));
+	if (removed.status == "storage") {
+		logger.error(`deleteOwnFile - Error deleting file from storage server`, pubkey, filename, "|", ip);
+		return { status: "error", code: 500, message: "Error deleting file from storage server", legacy: "Error deleting file from remote server" };
 	}
-
-	if (!await dbDelete("mediafiles", ["id", "pubkey"], [fileid, pubkey])) {
+	if (removed.status != "success") {
 		return { status: "error", code: 404, message: "Mediafile not found on database", legacy: "Mediafile  not found on database" };
 	}
 
@@ -2223,7 +2271,7 @@ const deleteOwnFile = async (pubkey: string, fileRef: string, tenant: string, ip
 		pubkey: pubkey,
 		ip: ip,
 		filehash: selectedFile[0].original_hash || "",
-		details: {filename: filename, hash: selectedFile[0].hash || "", storagedeleted: hashCount == '1'},
+		details: {filename: filename, hash: selectedFile[0].hash || "", storagedeleted: removed.fileDeleted},
 	});
 
 	// The row is gone, so it goes as it was read. Other uploaders of the same blob keep

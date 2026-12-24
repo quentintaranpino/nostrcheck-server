@@ -12,7 +12,8 @@ import crypto from "crypto";
 import { getClientInfo } from "./security/ips.js";
 import path from "path";
 import sharp from "sharp";
-import { getLocalFilePath, saveFile } from "./storage/core.js";
+import { getLocalFilePath, getStoredPath, saveFile } from "./storage/core.js";
+import { acquireLock } from "./storage/locks.js";
 import { deleteLocalFile } from "./storage/local.js";
 import { moderateFile } from "./moderation/core.js";
 import { getHostInfo } from "./utils.js";
@@ -50,12 +51,12 @@ const failUpload = async (filedata: FileData): Promise<void> => {
 		if (tmp != "" && fs.existsSync(tmp)) await deleteLocalFile(tmp);
 	}
 
-	const [row] = await dbMultiSelect(["active", "hash", "localPath"], "mediafiles", "id = ?", [filedata.fileid], true);
+	const [row] = await dbMultiSelect(["active", "hash", "filesize", "localPath"], "mediafiles", "id = ?", [filedata.fileid], true);
 	if (!row) return;
 
 	// The same file sent twice at once: the other upload stored it, so the row is good.
 	const storedPath = row.hash ? getLocalFilePath(row.localPath, filedata.filename) : "";
-	if (storedPath != "" && fs.existsSync(storedPath)) {
+	if (storedPath != "" && fs.existsSync(storedPath) && fs.statSync(storedPath).size == Number(row.filesize)) {
 		await dbUpdate("mediafiles", { status: "success" }, ["id"], [filedata.fileid]);
 		return;
 	}
@@ -590,6 +591,8 @@ const getFileSize = (path:string, options:FileData) :number => {
 
 
 const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
+	// Held until the row says success: a delete of this file waits, or goes first and then there is no row.
+	const release = await acquireLock(`name:${filedata.filename}`);
 	try{
 		// Without the bytes there is nothing to publish: a row marked success with no
 		// file behind it shows up in moderation and answers "not found".
@@ -598,16 +601,24 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 			logger.error(`finalizeFileProcessing - Processed file is missing, upload failed: ${servedPath}`);
 			return false;
 		}
+		// The same upload sent twice at once: the first one stored the file and it is never
+		// overwritten, so this row describes that one.
+		const storedPath = await getStoredPath(filedata.filename);
+		const bytesPath = storedPath != "" ? storedPath : servedPath;
+		if (filedata.no_transform == true && getFileSize(bytesPath, filedata) != getFileSize(servedPath, filedata)) {
+			logger.error(`finalizeFileProcessing - Other bytes stored under the same name, upload failed: ${filedata.filename}`);
+			return false;
+		}
 		// active and visibility stay as they are: the file may have been hidden while it was processed.
 		// Mirror final values on filedata so awaiting callers (BUD-05 sync) read them.
-		const finalHash = filedata.no_transform == true ? filedata.originalhash : await generatefileHashfromfile(filedata.conversionOutputPath);
+		const finalHash = filedata.no_transform == true ? filedata.originalhash : generatefileHashfromfile(bytesPath);
 		filedata.hash = finalHash;
-		const finalSize = getFileSize(filedata.no_transform == true ? filedata.conversionInputPath: filedata.conversionOutputPath, filedata);
+		const finalSize = getFileSize(bytesPath, filedata);
 		if (finalHash == "" || finalSize == 0) return false;
 		filedata.filesize = finalSize;
 		// The size that counts is the one of the file we serve, not the one we asked for.
 		if (filedata.no_transform == false && filedata.originalmime.startsWith("video")) {
-			const realDimensions = await getMediaDimensions(filedata.conversionOutputPath, filedata);
+			const realDimensions = await getMediaDimensions(bytesPath, filedata);
 			if (realDimensions.width != 0 && realDimensions.height != 0) {
 				filedata.width = realDimensions.width;
 				filedata.height = realDimensions.height;
@@ -620,7 +631,10 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 		filedata.mimetype = filedata.no_transform == true
 			? filedata.originalmime
 			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
-		if (!await dbUpdate('mediafiles', {'hash': finalHash, 'filesize': finalSize, 'dimensions': filedata.newFileDimensions, 'mimetype': filedata.mimetype, 'percentage': '100'}, ['id'], [filedata.fileid])) return false;
+		if (!await dbUpdate('mediafiles', {'hash': finalHash, 'filesize': finalSize, 'dimensions': filedata.newFileDimensions, 'mimetype': filedata.mimetype, 'percentage': '100'}, ['id'], [filedata.fileid])) {
+			logger.warn(`finalizeFileProcessing - The upload was deleted while it was processed, not stored: ${filedata.filename}`);
+			return false;
+		}
 		if (!await saveFile(filedata, servedPath)) {
 			logger.error(`finalizeFileProcessing - Could not store the file, upload failed: ${filedata.filename}`);
 			return false;
@@ -638,6 +652,8 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 	}catch(err){
 		logger.error(`finalizeFileProcessing - Error finalizing file processing: ${err}`);
 		return false;
+	}finally{
+		release();
 	}
 }
 
