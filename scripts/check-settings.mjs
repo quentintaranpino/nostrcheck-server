@@ -23,7 +23,14 @@ const TENANT = 'tenant.example';
 // Differences that are meant. Anything else fails.
 const EXPECTED = {
 	'appearance.pages.login.noindex': 'new: the old Login tab carried the relay switch by mistake',
+	'appearance.accentColor': 'new: the accent has its own setting',
+	'media.quota.enabled': 'new: storage quota',
+	'media.quota.anonymousGB': 'new: storage quota',
+	'media.quota.registeredGB': 'new: storage quota',
+	'media.quota.pricePerGbMonth': 'new: storage quota',
 };
+// Left out on purpose: only the pages of the old layout paint the gradient.
+const GONE = /^appearance\.dynamicbackground\./;
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const isObject = (value) => value != null && typeof value == 'object' && !Array.isArray(value);
@@ -60,6 +67,8 @@ const load = (file) => import(pathToFileURL(path.join(root, file)).href);
 const { defaultConfig } = await load('dist/interfaces/config.js');
 const { dynamicbackgroundThemes, particles } = await load('dist/interfaces/appearance.js');
 const { settingsSections } = await load('dist/lib/frontend/admin.js');
+const { moduleWords } = await load('dist/lib/frontend/modules.js');
+const { settingProblem } = await load('dist/lib/config/validate.js');
 
 // The client's own rule for what goes to the server, compiled on the spot.
 const bundled = await esbuild.build({ entryPoints: [path.join(root, 'src/client/lib/settings-values.ts')], bundle: true, format: 'esm', write: false, logLevel: 'silent' });
@@ -99,6 +108,7 @@ const localsFor = (domain) => {
 		domainConfig: pick(scoped),
 		availableModules: globalConfig.server.availableModules,
 		activeModules: [],
+		moduleWords,
 		domainsList: [TENANT],
 		settingsLookAndFeelThemes: dynamicbackgroundThemes,
 		settingsLookAndFeelParticles: particles,
@@ -192,6 +202,7 @@ for (const domain of [null, TENANT]) {
 
 	for (const [name, old] of before) {
 		const now = after.get(name);
+		if (!now && GONE.test(name)) continue;
 		if (!now) { problems.push(`[${scope}] ${name} has no control in the new pages`); continue; }
 		if (old.kind == 'file') continue;
 		if (now.kind == 'secret') {
@@ -225,7 +236,11 @@ for (const domain of [null, TENANT]) {
 		let stored = reference;
 		for (const part of parts) stored = stored?.[part];
 		if (stored === undefined) continue;
-		setKey(saved, name, wireValue(control.kind == 'checkbox' ? 'checkbox' : 'text', control.initial, control.type || ''));
+		const wire = wireValue(control.kind == 'checkbox' ? 'checkbox' : 'text', control.initial, control.type || '');
+		// Same value the server would be asked to take: it can't refuse what it already holds.
+		const refused = settingProblem(name, name.split('.').reduce((at, part) => at?.[part], globalConfig), wire);
+		if (refused != '') problems.push(`[${scope}] the server refuses the value ${name} holds: ${refused}`);
+		setKey(saved, name, wire);
 	}
 	const moved = diff(reference, saved);
 	for (const line of moved) problems.push(`[${scope}] saving without changes would rewrite ${line}`);

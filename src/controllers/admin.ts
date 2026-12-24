@@ -25,6 +25,7 @@ import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { clearLightningCache } from "../lib/lightning.js";
 import { loadTenants } from "../lib/config/tenant.js";
+import { settingProblem } from "../lib/config/validate.js";
 import { generateInviteCode } from "../lib/invitations.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -986,6 +987,12 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     // Lists (relay.tags, relay.language_tags) arrive as the text of the field.
     // Stored like that they stayed strings and the readers expected arrays.
     const newValue = isConfigList(keyPath) && typeof value == "string" ? toConfigList(value) : value;
+
+    const problem = settingProblem(name, getConfig(null, keyPath), newValue);
+    if (problem != "") {
+        logger.warn(`updateSettings - Value rejected, field:${name}`, "|", reqInfo.ip);
+        return res.status(400).send({ status: "error", message: problem });
+    }
 
     const success = await setConfig(targetDomain, keyPath, newValue);
 

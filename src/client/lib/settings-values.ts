@@ -20,6 +20,8 @@ interface Change {
 	from: string;
 	to: string;
 	secret: boolean;
+	// Why it can't be saved as it is, "" when it can.
+	problem: string;
 	// What /admin/updatesettings receives as "value". Unused for files.
 	value: string | boolean | number | string[];
 }
@@ -69,12 +71,18 @@ const displayValue = (kind: ControlKind, value: string, secret: boolean, fresh: 
 };
 
 /**
- * Position of a gradient colour as the config stores it.
- * @param position - 0 to 100.
- * @returns e.g. "55.00%".
+ * Why a control can't be saved, from what the browser found wrong with it.
+ * @param validity - The flags of the control.
+ * @param rule - What the field takes, for a pattern ("A colour like #a575ff").
+ * @param min - The smallest number it takes, "" for none.
+ * @returns The reason, "" when nothing is wrong.
  */
-const stopValue = (position: number): string => {
-	return `${Math.min(100, Math.max(0, position)).toFixed(2)}%`;
+const problemOf = (validity: { valueMissing: boolean; badInput: boolean; patternMismatch: boolean; rangeUnderflow: boolean }, rule: string, min: string): string => {
+	if (validity.badInput) return 'This has to be a number';
+	if (validity.valueMissing) return 'This can\'t be empty';
+	if (validity.rangeUnderflow) return `The smallest value is ${min}`;
+	if (validity.patternMismatch) return rule || 'This is not in the right format';
+	return '';
 };
 
 /**
@@ -86,5 +94,5 @@ const countLabel = (count: number): string => {
 	return `${count} ${count == 1 ? 'change' : 'changes'}`;
 };
 
-export { wireValue, needsReload, displayValue, stopValue, countLabel, RELOAD_ON_CHANGE };
+export { wireValue, needsReload, displayValue, problemOf, countLabel, RELOAD_ON_CHANGE };
 export type { Change, ChangeAction, ControlKind, StoredType };

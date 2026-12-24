@@ -36,8 +36,7 @@
 	description: "Browser tab and search results.",
 	value: page.title,
 	globalValue: globalPage.title,
-	placeholder: titleHints[key] || `{server.host} — ${label(key)}`,
-	required: true
+	placeholder: titleHints[key] || `{server.host} — ${label(key)}`
 }) %>
 <%- include('../field', {
 	type: "text",
@@ -46,8 +45,7 @@
 	description: "Summary shown under the title in search results.",
 	value: page.description,
 	globalValue: globalPage.description,
-	placeholder: "Self-hosted nostrcheck-server instance",
-	required: true
+	placeholder: "Self-hosted nostrcheck-server instance"
 }) %>
 <%- include('../field', {
 	type: "checkbox",

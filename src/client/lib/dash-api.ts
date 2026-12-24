@@ -9,20 +9,35 @@ interface Answer {
 	data: Record<string, unknown>;
 }
 
+const NO_CONNECTION = 'No connection to the server';
+
+/**
+ * Why a request failed, in words the admin can act on.
+ * @param status - HTTP status of the answer.
+ * @param said - What the server said, "" when it said nothing readable.
+ * @returns The reason.
+ */
+const refusal = (status: number, said: string = ''): string => {
+	if (status == 401) return 'Your session has ended. Log in again in another tab, then come back and repeat it here';
+	if (status == 429) return 'Too many requests in a minute. Wait a little and try again';
+	if (status == 502 || status == 503 || status == 504) return said || 'The server is busy or restarting. Try again in a moment';
+	return said || `The server answered with an error (${status})`;
+};
+
 /**
  * GET that answers JSON.
  * @param url - Path of the endpoint.
  * @returns The parsed body. Throws with the reason when the server refuses or answers something else.
  */
 const getJson = async <T>(url: string): Promise<T> => {
-	const response = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'include' });
-	let data: unknown = null;
+	let response: Response;
 	try {
-		data = await response.json();
+		response = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'include' });
 	} catch {
-		throw new Error(`The server answered ${response.status}`);
+		throw new Error(NO_CONNECTION);
 	}
-	if (!response.ok) throw new Error(String((data as { message?: unknown })?.message || `The server answered ${response.status}`));
+	const data = await response.json().catch(() => null) as { message?: unknown } | null;
+	if (!response.ok || data == null) throw new Error(refusal(response.ok ? 503 : response.status, data?.message ? String(data.message) : ''));
 	return data as T;
 };
 
@@ -37,11 +52,12 @@ const postJson = async (url: string, body: Record<string, unknown>): Promise<Ans
 		const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
 		const data = await response.json().catch(() => ({}));
 		const ok = response.ok && data.status == 'success';
-		return { ok, message: String(data.message ?? (ok ? '' : `The server answered ${response.status}`)), data };
+		return { ok, message: ok ? String(data.message ?? '') : refusal(response.status, data.message ? String(data.message) : ''), data };
 	} catch {
-		return { ok: false, message: 'No answer from the server', data: {} };
+		// The answer was lost, not always the request: it can have been done.
+		return { ok: false, message: 'No answer from the server. Refresh to see if it was done', data: {} };
 	}
 };
 
-export { getJson, postJson };
+export { getJson, postJson, refusal };
 export type { Answer };

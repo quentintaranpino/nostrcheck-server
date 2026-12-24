@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { countLabel, displayValue, needsReload, stopValue, wireValue } from '../src/client/lib/settings-values.js';
+import { countLabel, displayValue, needsReload, problemOf, wireValue } from '../src/client/lib/settings-values.js';
+import { settingProblem } from '../src/lib/config/validate.js';
 
 describe('wireValue', () => {
 	it('a switch goes as a boolean', () => {
@@ -53,11 +54,36 @@ describe('displayValue', () => {
 	});
 });
 
-describe('stopValue', () => {
-	it('two decimals and a percent sign, inside 0 to 100', () => {
-		expect(stopValue(55)).toBe('55.00%');
-		expect(stopValue(-3)).toBe('0.00%');
-		expect(stopValue(140)).toBe('100.00%');
+describe('problemOf', () => {
+	const fine = { valueMissing: false, badInput: false, patternMismatch: false, rangeUnderflow: false };
+	it('says what is wrong, or nothing', () => {
+		expect(problemOf(fine, '', '')).toBe('');
+		expect(problemOf({ ...fine, valueMissing: true }, '', '0')).toBe("This can't be empty");
+		// Letters in a number field are missing and bad at once: the useful one goes first.
+		expect(problemOf({ ...fine, valueMissing: true, badInput: true }, '', '0')).toBe('This has to be a number');
+		expect(problemOf({ ...fine, rangeUnderflow: true }, '', '1')).toBe('The smallest value is 1');
+		expect(problemOf({ ...fine, patternMismatch: true }, 'A hex color', '')).toBe('A hex color');
+	});
+});
+
+describe('settingProblem, on the server', () => {
+	it('a number stays a number, also when it comes as text', () => {
+		expect(settingProblem('a.b', 60, 30)).toBe('');
+		expect(settingProblem('a.b', 60, '30')).toBe('');
+		expect(settingProblem('a.b', 60, '')).not.toBe('');
+		expect(settingProblem('a.b', 60, 'many')).not.toBe('');
+		expect(settingProblem('a.b', 60, null)).not.toBe('');
+	});
+	it('a switch stays a switch, and the rest is not judged', () => {
+		expect(settingProblem('a.b', true, false)).toBe('');
+		expect(settingProblem('a.b', true, 'yes')).not.toBe('');
+		expect(settingProblem('a.b', 'text', '')).toBe('');
+		expect(settingProblem('a.b', undefined, 'x')).toBe('');
+	});
+	it('the accent is a hex color or nothing', () => {
+		expect(settingProblem('appearance.accentColor', '', '#a575ff')).toBe('');
+		expect(settingProblem('appearance.accentColor', '', '')).toBe('');
+		expect(settingProblem('appearance.accentColor', '', 'red')).not.toBe('');
 	});
 });
 
