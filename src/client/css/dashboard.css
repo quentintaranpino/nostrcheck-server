@@ -66,19 +66,28 @@ a.nc-ov-figure:hover dt { color: var(--ink); text-decoration-color: var(--ink); 
 .nc-dt-columns { position: relative; }
 .nc-dt-columns summary { list-style: none; }
 .nc-dt-columns summary::-webkit-details-marker { display: none; }
-.nc-dt-columns-list { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-dropdown); display: grid; gap: var(--space-2); min-width: 13rem; max-height: 22rem; overflow-y: auto; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); }
+.nc-dt-columns-list { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: var(--z-dropdown); display: grid; gap: var(--space-2); min-width: 13rem; max-width: calc(100vw - 2 * var(--space-4)); max-height: 22rem; overflow-y: auto; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); }
 
-/* What can be done to the selection. The line is always there, so picking a row doesn't move the table. */
-.nc-dt-actions { position: sticky; top: 68px; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-2); min-height: 49px; background: var(--bg); border-top: 1px solid var(--border-subtle); }
-.nc-dt-picked { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) 3px; overflow-x: auto; scrollbar-width: thin; }
-.nc-dt-picked > * { flex: none; }
+/* What can be done to the selection, and what it answered. The line is always there, so the table doesn't move. */
+.nc-dt-actions { position: sticky; top: 68px; z-index: var(--z-sticky); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); min-height: 49px; background: var(--bg); border-top: 1px solid var(--border-subtle); }
+.nc-dt-picked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) 3px; }
+.nc-dt-picked-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nc-dt-picked .nc-dt-count { margin-right: var(--space-3); font-weight: 600; color: var(--ink); }
+.nc-dt-menu { position: relative; }
+.nc-dt-menu summary { list-style: none; }
+.nc-dt-menu summary::-webkit-details-marker { display: none; }
+.nc-dt-menu-list { position: absolute; right: 0; bottom: calc(100% + var(--space-2)); z-index: var(--z-dropdown); display: grid; gap: var(--space-2); min-width: 12rem; max-height: 60vh; overflow-y: auto; padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); }
 .nc-dt-picked .nc-linkbutton { margin-left: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-dt-count { font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .nc-dt-actions .nc-button-small { min-height: 32px; }
 .nc-dt-actions .nc-button[data-tone="danger"]:not(:disabled) { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 60%, transparent); }
 .nc-dt-actions .nc-button[data-tone="danger"]:hover:not(:disabled) { background: color-mix(in oklch, var(--danger) 10%, transparent); }
-.nc-dt-notice { margin: 0 0 var(--space-1); }
+.nc-dt-notice { flex: 1 1 12rem; margin: 0; padding: var(--space-1) 3px; font-size: var(--text-sm); line-height: var(--leading-snug); color: var(--ink-muted); overflow-wrap: anywhere; }
+.nc-dt-notice[data-state="ok"] { color: var(--success); }
+.nc-dt-notice[data-state="bad"] { color: var(--danger); }
+.nc-dt-notice .nc-linkbutton { color: var(--ink); }
+/* Where the focus lands when what had it is gone: nothing to press there. */
+.nc-dt-notice:focus { outline: none; }
 
 /* ── Table: rows ───────────────────────────────────────────── */
 /* Positioned, so the visually hidden labels inside stay within the scroll box. */
@@ -97,8 +106,10 @@ a.nc-ov-figure:hover dt { color: var(--ink); text-decoration-color: var(--ink); 
 .nc-dt-pick { width: 1%; padding-right: 0 !important; }
 .nc-dt-pick input { display: block; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 /* Stays in sight however far the columns go. */
+/* More columns to the right: a shade on the edge says it. */
+.nc-dt-scroll[data-cut] .nc-dt-more { box-shadow: -10px 0 10px -8px color-mix(in oklch, var(--ink) 28%, transparent); }
 .nc-dt-more { position: sticky; right: 0; width: 1%; text-align: right !important; background: var(--bg); }
-.nc-dt-more .nc-linkbutton { font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-dt-more .nc-linkbutton { min-height: 24px; padding-inline: var(--space-1); font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-dt-more .nc-linkbutton:hover { color: var(--ink); }
 .nc-dt-table tbody tr:hover > td { background: var(--surface); }
 .nc-dt-table tr[data-picked] > td { background: color-mix(in oklch, var(--accent) 12%, var(--bg)); }
@@ -110,8 +121,8 @@ a.nc-ov-figure:hover dt { color: var(--ink); text-decoration-color: var(--ink); 
 .nc-dt-flag[data-on] { color: var(--ink); }
 .nc-dt-quiet, .nc-dt-none { color: var(--ink-muted); }
 .nc-dt-key { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink); }
-a.nc-dt-key { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
-a.nc-dt-key:hover { text-decoration-color: var(--ink); }
+:is(a, button).nc-dt-key { min-height: 24px; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+:is(a, button).nc-dt-key:hover { text-decoration-color: var(--ink); }
 .nc-dt-num { display: block; text-align: right; }
 .nc-dt-table th[data-kind="sats"], .nc-dt-table th[data-kind="bytes"] { text-align: right; }
 .nc-dt-unit { font-size: var(--text-xs); color: var(--ink-muted); }
@@ -140,6 +151,8 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 .nc-dt-pages input { width: 5.5rem !important; font-variant-numeric: tabular-nums; }
 
 /* ── Dialogs ───────────────────────────────────────────────── */
+/* The part that scrolls takes the focus when nothing in it is asked for: a ring of the page, not of the browser. */
+.nc-dash-dialog .nc-dialog-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-dash-dialog { width: min(34rem, calc(100vw - var(--space-5))); }
 .nc-dash-dialog .nc-dialog-body { overflow-y: auto; max-height: calc(100vh - 12rem); }
 .nc-dash-dialog-actions { position: sticky; bottom: calc(-1 * var(--space-5)); display: flex; justify-content: flex-end; gap: var(--space-2); margin: var(--space-3) calc(-1 * var(--space-5)) calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5); background: var(--surface-raised); border-top: 1px solid var(--border-subtle); }
@@ -157,7 +170,10 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 .nc-dash-form-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-3); align-items: center; }
 .nc-dash-form-row > label { font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
 .nc-dash-form-row .nc-input { min-height: 36px; font-size: var(--text-sm); }
-.nc-dash-form-row .nc-input[readonly] { color: var(--ink-muted); background-color: transparent; border-style: dashed; }
+.nc-dash-facts { display: grid; gap: var(--space-2); margin: var(--space-4) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
+.nc-dash-facts dt { color: var(--ink-muted); }
+.nc-dash-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.nc-dash-facts .nc-dt-num { text-align: left; }
 .nc-dash-form-row .nc-set-switch { min-height: 32px; }
 .nc-dash-dialog .nc-dash-hint { margin-top: var(--space-3); }
 
@@ -206,9 +222,22 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 @media (max-width: 920px) {
 	/* In reach of the thumb, over the tab bar. */
 	.nc-dt-actions { position: static; }
-	.nc-dt-picked { position: fixed; inset: auto 0 calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)) 0; z-index: var(--z-sticky); padding: var(--space-3) var(--space-4); background: var(--surface-raised); border-top: 1px solid var(--border); box-shadow: 0 -8px 24px oklch(0 0 0 / 0.12); }
-	.nc-dt-picked .nc-button-small { min-height: 44px; }
-	:is(.nc-dt, .nc-mod)[data-picking] { padding-bottom: 5rem; }
+	.nc-dt-picked { justify-content: space-between; position: fixed; inset: auto 0 calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)) 0; z-index: var(--z-sticky); padding: var(--space-3) var(--space-4); background: var(--surface-raised); border-top: 1px solid var(--border); box-shadow: 0 -8px 24px oklch(0 0 0 / 0.12); }
+	.nc-dt-picked .nc-button-small { min-height: 44px; padding-inline: var(--space-2); }
+	.nc-dt-picked .nc-linkbutton { min-height: 44px; }
+	/* The count and the way out on the first line, the actions across the second. */
+	.nc-dt-picked .nc-dt-count { margin-right: auto; }
+	.nc-dt-picked-acts { order: 1; flex: 1 0 100%; }
+	.nc-dt-picked-acts > * { flex: 1 1 auto; }
+	.nc-dt-picked-acts summary { width: 100%; }
+	:is(.nc-dt, .nc-mod)[data-picking] { padding-bottom: 9rem; }
+	/* A finger needs more than the text of a link. */
+	.nc-dt-pick input { width: 24px; height: 24px; }
+	.nc-dt-table .nc-dt-sort, .nc-dt-table .nc-linkbutton, .nc-dt-table .nc-dt-key { min-width: 44px; min-height: 44px; }
+	.nc-dt-table a.nc-dt-key { display: inline-flex; align-items: center; }
+	.nc-dt-table th, .nc-dt-table td { padding-block: 2px; }
+	.nc-dt-tools .nc-check { min-height: 44px; }
+	.nc-dt-columns-list .nc-check { min-height: 40px; }
 	.nc-ov-group { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
@@ -216,7 +245,11 @@ a.nc-dt-key:hover { text-decoration-color: var(--ink); }
 	.nc-dt[data-table="logs"] td[data-kind="long"] { min-width: 11.5rem; white-space: normal; overflow-wrap: anywhere; }
 	.nc-dt-search { width: 100%; }
 	.nc-dt-tools-end { margin-left: 0; }
-	.nc-dt-tools .nc-button-small { min-height: 40px; }
+	.nc-dt-columns-list { left: 0; right: auto; }
+	.nc-dt-tools .nc-button-small { min-height: 44px; }
+	/* The figures in one line that scrolls: the table is what the page is for. */
+	.nc-strip .nc-ov-figures { display: flex; gap: var(--space-5); overflow-x: auto; scrollbar-width: thin; }
+	.nc-strip .nc-ov-figure { flex: none; max-width: 11rem; }
 	.nc-dt-range { flex-basis: 100%; }
 	.nc-dash-form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 	.nc-trend-plot svg, .nc-trend-wait { height: 140px; }

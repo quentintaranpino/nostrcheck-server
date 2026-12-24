@@ -4,7 +4,7 @@
  * changes bar (islands/settings) drives it; the markup comes from
  * components/admin/field.ejs.
  */
-import { displayValue, wireValue } from './settings-values.js';
+import { displayValue, problemOf, wireValue } from './settings-values.js';
 import type { Change, ControlKind } from './settings-values.js';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -49,6 +49,8 @@ const labelOf = (control: Control): string => {
 	return control.dataset.label || rowOf(control)?.querySelector('.nc-set-label')?.textContent?.trim() || control.name;
 };
 
+const problemIn = (control: Control): string => problemOf(control.validity, control.title, control instanceof HTMLInputElement ? control.min : '');
+
 const isSecret = (control: Control): boolean => control.dataset.secret != undefined || control.type == 'password';
 
 // A secret opens empty, so what it replaces is known only as stored or not.
@@ -79,11 +81,13 @@ const pendingChanges = (): Change[] => {
 				from: secret ? secretFrom(control) : displayValue(kind, from, false),
 				to: secret ? 'the global value' : `the global value, ${displayValue(kind, control.dataset.global || '', false)}`,
 				secret,
+				problem: '',
 				value: '',
 			});
 			continue;
 		}
-		if (same(control, from, to)) continue;
+		// Letters in a number field read as empty: the browser knows better.
+		if (same(control, from, to) && !control.validity.badInput) continue;
 		changes.push({
 			name: control.name,
 			label: labelOf(control),
@@ -91,6 +95,7 @@ const pendingChanges = (): Change[] => {
 			from: kind == 'file' ? 'current image' : secret ? secretFrom(control) : displayValue(kind, from, secret),
 			to: kind == 'file' ? to : displayValue(kind, to, secret, true),
 			secret,
+			problem: kind == 'text' ? problemIn(control) : '',
 			value: wireValue(kind, to, control.dataset.type == 'number' || control.dataset.type == 'list' ? control.dataset.type : ''),
 		});
 	}
@@ -218,7 +223,8 @@ const commit = (change: Change): void => {
 const paintRows = (failed: Set<string> = new Set()): void => {
 	const root = form();
 	if (!root) return;
-	const changed = new Set(pendingChanges().map(change => change.name));
+	const changes = pendingChanges();
+	const changed = new Set(changes.map(change => change.name));
 
 	for (const row of root.querySelectorAll<HTMLElement>('[data-field]')) {
 		const own = [...row.querySelectorAll<Control>('[data-initial][name]')];
@@ -230,6 +236,13 @@ const paintRows = (failed: Set<string> = new Set()): void => {
 			edited.textContent = bad ? 'Not saved' : 'Edited';
 		}
 		row.toggleAttribute('data-error', dirty && bad);
+		const problem = changes.find(change => change.problem != '' && own.some(control => control.name == change.name))?.problem || '';
+		const line = row.querySelector<HTMLElement>('[data-problem]');
+		if (line && line.textContent != problem) line.textContent = problem;
+		for (const control of own) control.setAttribute('aria-invalid', String(problem != ''));
+		const file = own.find(control => control instanceof HTMLInputElement && control.type == 'file');
+		const picked = row.querySelector<HTMLElement>('[data-file-name]');
+		if (file && picked) picked.textContent = currentOf(file) == '' ? 'No file chosen' : currentOf(file) == 'the default' ? 'The default, once applied' : currentOf(file);
 
 		// Files say inherited or overridden from the image itself (behaviors/settings.ts).
 		const tag = row.querySelector<HTMLElement>('[data-inherit]');

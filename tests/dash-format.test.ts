@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { auditWord, bucketSeries, bytes, clip, countOf, flagWord, moduleDataUrl, plural, rowsToCsv, shorten, toUtc, unixToLocal } from '../src/client/lib/dash-format.js';
+import { auditWord, bucketSeries, bytes, clip, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, shorten, toUtc, unixToLocal } from '../src/client/lib/dash-format.js';
 
 describe('moduleDataUrl', () => {
 	const query = { offset: 50, limit: 25, sort: '', order: 'desc' as const, search: '', filters: {} };
@@ -13,6 +13,27 @@ describe('moduleDataUrl', () => {
 		const url = new URL(moduleDataUrl('media', { ...query, search: 'a b', filters: { checked: '!1', banned: '' } }), 'http://x');
 		expect(url.searchParams.get('search')).toBe('a b');
 		expect(JSON.parse(url.searchParams.get('filter') || '')).toEqual({ checked: '!1' });
+	});
+});
+
+describe('rows', () => {
+	it('a report that names two files is two rows', () => {
+		expect(rowKey({ id: 9, blob_hash: 'aa' }, 0)).not.toBe(rowKey({ id: 9, blob_hash: 'bb' }, 1));
+		expect(rowKey({ id: 9 }, 3)).toBe('9');
+	});
+	it('a connection is told by its address, not by its place', () => {
+		expect(rowKey({ ip: '198.51.100.7' }, 0)).toBe(rowKey({ ip: '198.51.100.7' }, 5));
+		expect(rowKey({}, 2)).toBe('row-2');
+	});
+	it('the last page', () => {
+		expect(lastOffset(829, 25)).toBe(825);
+		expect(lastOffset(50, 25)).toBe(25);
+		expect(lastOffset(0, 25)).toBe(0);
+	});
+	it('titles and fields in words', () => {
+		expect(inSentence('IP addresses')).toBe('IP addresses');
+		expect(inSentence('Audit log')).toBe('audit log');
+		expect(fieldLabel('blob_active')).toBe('Blob active');
 	});
 });
 

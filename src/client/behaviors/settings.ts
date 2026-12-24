@@ -1,17 +1,9 @@
 /**
  * What the controls of a settings page do on their own, before anything is
- * saved: show a secret, print a colour, move a gradient stop, fill a preset,
- * list the plugins. Tracking and saving the changes is the "settings" island.
+ * saved: show a secret, list the plugins, create the rules in Cloudflare. Tracking and saving the changes is the "settings" island.
  */
 import { el } from '../lib/dom.js';
-import { stopValue } from '../lib/settings-values.js';
-
-type Preset = { [key: string]: string };
-
-const announce = (control: HTMLElement): void => {
-	control.dispatchEvent(new Event('input', { bubbles: true }));
-	control.dispatchEvent(new Event('change', { bubbles: true }));
-};
+import { refusal } from '../lib/dash-api.js';
 
 const byName = <T extends HTMLElement>(root: ParentNode, name: string): T | null => {
 	return root.querySelector<T>(`[name="${CSS.escape(name)}"]`);
@@ -30,72 +22,6 @@ const initReveal = (root: HTMLElement): void => {
 			button.setAttribute('aria-pressed', String(show));
 		});
 	}
-};
-
-// The three colours, their positions and the direction, drawn as they are set.
-const initGradient = (root: HTMLElement): void => {
-	const group = root.querySelector<HTMLElement>('[data-gradient]');
-	if (!group) return;
-	const preview = group.querySelector<HTMLElement>('[data-gradient-preview]');
-	const key = (name: string): string => `appearance.dynamicbackground.${name}`;
-	const value = (name: string): string => byName<HTMLInputElement>(group, key(name))?.value || '';
-
-	const paint = (): void => {
-		for (const color of group.querySelectorAll<HTMLInputElement>('input[type="color"]')) {
-			const text = color.parentElement?.querySelector<HTMLElement>('[data-color-text]');
-			if (text) text.textContent = color.value;
-		}
-		for (const range of group.querySelectorAll<HTMLInputElement>('[data-stop]')) {
-			const text = range.parentElement?.querySelector<HTMLElement>('[data-stop-text]');
-			const hidden = byName<HTMLInputElement>(group, range.dataset.stop || '');
-			if (text && hidden) text.textContent = `${Math.round(parseFloat(hidden.value) || 0)}%`;
-		}
-		if (preview) {
-			const stops = [1, 2, 3]
-				.map(n => ({ color: value(`color${n}`), at: parseFloat(value(`color${n}Percent`)) || 0 }))
-				.sort((a, b) => a.at - b.at)
-				.map(stop => `${stop.color} ${stop.at}%`);
-			preview.style.background = `linear-gradient(${value('orientation') || 'to top left'}, ${stops.join(', ')})`;
-		}
-	};
-
-	// The range is only the handle: the value that is saved lives in the hidden
-	// field next to it, untouched until the handle moves.
-	for (const range of group.querySelectorAll<HTMLInputElement>('[data-stop]')) {
-		range.addEventListener('input', () => {
-			const hidden = byName<HTMLInputElement>(group, range.dataset.stop || '');
-			if (!hidden) return;
-			hidden.value = stopValue(Number(range.value));
-			announce(hidden);
-		});
-	}
-
-	// A hidden field changed from elsewhere (preset, undo, back to global) moves its handle.
-	const syncRanges = (): void => {
-		for (const range of group.querySelectorAll<HTMLInputElement>('[data-stop]')) {
-			const hidden = byName<HTMLInputElement>(group, range.dataset.stop || '');
-			if (hidden && document.activeElement != range) range.value = String(parseFloat(hidden.value) || 0);
-		}
-	};
-
-	let presets: { [name: string]: Preset } = {};
-	try { presets = JSON.parse(group.querySelector('[data-gradient-themes]')?.textContent || '{}'); } catch { presets = {}; }
-	const presetSelect = byName<HTMLSelectElement>(group, key('theme'));
-	presetSelect?.addEventListener('change', () => {
-		const preset = presets[presetSelect.value];
-		if (!preset) return;
-		for (const field of ['color1', 'color2', 'color3', 'color1Percent', 'color2Percent', 'color3Percent', 'orientation', 'particles']) {
-			const control = byName<HTMLInputElement | HTMLSelectElement>(group, key(field));
-			if (!control || control.disabled || preset[field] == undefined) continue;
-			// A colour input only takes lowercase #rrggbb.
-			control.value = field.startsWith('color') && !field.endsWith('Percent') ? preset[field].toLowerCase() : preset[field];
-			announce(control);
-		}
-	});
-
-	group.addEventListener('input', () => { syncRanges(); paint(); });
-	group.addEventListener('change', () => { syncRanges(); paint(); });
-	paint();
 };
 
 // A tenant's image is "overridden" when its bytes differ from the global one.
@@ -175,6 +101,41 @@ const initPlugins = (root: HTMLElement): void => {
 	load();
 };
 
+interface WafRow { domain?: string; banRule?: string; relayRule?: string; error?: string; cachePurge?: string }
+
+// Asks the server to put its rules in every Cloudflare zone, and lists how it went in each.
+const initWaf = (root: HTMLElement): void => {
+	const button = root.querySelector<HTMLButtonElement>('[data-waf-run]');
+	const msg = root.querySelector<HTMLElement>('[data-waf-msg]');
+	const rows = root.querySelector<HTMLElement>('[data-waf-rows]');
+	if (!button || !msg || !rows) return;
+
+	const say = (text: string, state: string): void => { msg.textContent = text; msg.dataset.state = state; };
+	const line = (row: WafRow): HTMLElement => {
+		const rules = row.error || (row.banRule ? `ban rule ${row.banRule}, relay rule ${row.relayRule}` : '');
+		const purge = row.cachePurge == undefined ? '' : row.cachePurge == 'ok' ? 'can purge the cache' : `can't purge the cache (${row.cachePurge})`;
+		const item = el('li', '', `${row.domain}: ${[rules, purge].filter(Boolean).join('; ')}`);
+		if (row.error || (row.cachePurge != undefined && row.cachePurge != 'ok')) item.dataset.state = 'bad';
+		return item;
+	};
+
+	button.addEventListener('click', async () => {
+		button.disabled = true;
+		rows.replaceChildren();
+		say('Talking to Cloudflare…', '');
+		try {
+			const response = await fetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
+			const data: { status?: string; message?: string; results?: WafRow[] } = await response.json().catch(() => ({}));
+			rows.replaceChildren(...(data.results || []).map(line));
+			const ok = data.status == 'success';
+			say(ok ? data.message || 'Rules created' : data.message || refusal(response.status), ok ? 'ok' : 'bad');
+		} catch {
+			say('No answer from the server. Try again in a moment', 'bad');
+		}
+		button.disabled = false;
+	});
+};
+
 /**
  * Wires the controls of the settings page in view.
  */
@@ -182,9 +143,9 @@ const initSettings = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-settings]');
 	if (!root) return;
 	initReveal(root);
-	initGradient(root);
 	initFileTags(root);
 	initPlugins(root);
+	initWaf(root);
 };
 
 export { initSettings };

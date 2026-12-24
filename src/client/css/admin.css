@@ -174,6 +174,14 @@
 .nc-set-edited { color: var(--accent); font-weight: 600; }
 .nc-set-row[data-error] .nc-set-edited { color: var(--danger); }
 
+.nc-set-problem { margin: var(--space-1) 0 0; font-size: 0.75rem; color: var(--danger); }
+.nc-set-problem:empty { display: none; }
+.nc-set-problem[data-state=""] { color: var(--ink-muted); }
+.nc-set-problem[data-state="ok"] { color: var(--success); }
+.nc-set-waf { list-style: none; margin: var(--space-2) 0 0; padding: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-set-waf li { padding: var(--space-1) 0; overflow-wrap: anywhere; }
+.nc-set-waf li[data-state="bad"] { color: var(--danger); }
+
 /* Switch: the native checkbox, drawn as a track and a knob. */
 .nc-set-switch { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 40px; }
 .nc-switch {
@@ -209,35 +217,15 @@
 .nc-switch:checked + .nc-set-switch-text { color: var(--ink); }
 .nc-switch:checked + .nc-set-switch-text::after { content: attr(data-on); }
 
-/* Colour and its place on the gradient. */
-.nc-set-color { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-.nc-set-color input[type="color"] { flex: none; width: 48px; height: 40px; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
-.nc-set-color output { font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.nc-set-stop { display: flex; align-items: center; gap: var(--space-2); flex: 1 1 100%; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-set-stop input[type="range"] { flex: 1 1 auto; min-width: 0; height: 24px; accent-color: var(--accent); }
-.nc-set-stop output { min-width: 4ch; text-align: right; }
-.nc-set-gradient { height: 96px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
-
 /* A file: what is there now, and the picker. */
 .nc-set-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
 .nc-set-preview { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: oklch(0.97 0.004 var(--hue)); }
 .nc-set-preview[data-dark] { background: oklch(0.2 0.01 var(--hue)); }
 .nc-set-preview img { display: block; max-width: 100%; max-height: 140px; width: auto; height: auto; }
 .nc-set-file-pick { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; flex: 1 1 12rem; }
-.nc-set-file-pick input[type="file"] { width: 100%; min-width: 0; max-width: 100%; font: inherit; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-set-file-pick input[type="file"]::file-selector-button {
-	margin-right: var(--space-3);
-	min-height: 36px;
-	padding: 0 var(--space-3);
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	background: transparent;
-	color: var(--ink);
-	font: inherit;
-	font-weight: 600;
-	cursor: pointer;
-}
-.nc-set-file-pick input[type="file"]::file-selector-button:hover { background: var(--surface); border-color: var(--ink-muted); }
+.nc-set-file-button { position: relative; }
+.nc-set-file-button:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-set-file-button:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
 .nc-set-file-pick .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-set-file-pick .nc-linkbutton:disabled { cursor: not-allowed; text-decoration: none; }
 

@@ -8,17 +8,26 @@ import type { DashTable } from '../../../lib/frontend/dashboard.js';
 import { Viewer } from '../moderation/Viewer.js';
 import { actionsFor } from './actions.js';
 import type { ActionSpec, Given } from './actions.js';
+import type { BarAction } from './ActionBar.js';
 import { AskDialog } from './AskDialog.js';
 import type { Category } from './AskDialog.js';
 
 type FileViewerProps = {
-	table: DashTable;
+	table: Pick<DashTable, 'id' | 'module' | 'object' | 'actions'>;
 	categories: Category[];
 	// The page on screen and the query it came from: stepping past its end asks for more of the same.
 	rows: Row[];
 	query: TableQuery;
 	total: number;
 	start: Row;
+	// One file and no list to step through: opened from a report or a ban.
+	single?: boolean;
+	// Not shown until asked for.
+	cover?: boolean;
+	// A question of the page is open on top.
+	paused?: boolean;
+	// What can be done to the report the file came from.
+	extra?: BarAction[];
 	onClose: () => void;
 };
 type Notice = { ok: boolean; message: string };
@@ -45,7 +54,7 @@ const recategorize: ActionSpec = {
  * A file of the table in the viewer of the moderation queue: look at it,
  * change its state and its comments, and step to the next one.
  */
-const FileViewer = ({ table, categories, rows, query, total, start, onClose }: FileViewerProps) => {
+const FileViewer = ({ table, categories, rows, query, total, start, single = false, cover = false, paused = false, extra = [], onClose }: FileViewerProps) => {
 	const [list, setList] = useState<Row[]>(rows);
 	const [index, setIndex] = useState(() => Math.max(0, rows.findIndex(row => idOf(row) == idOf(start))));
 	const [exhausted, setExhausted] = useState(query.offset + rows.length >= total);
@@ -55,6 +64,8 @@ const FileViewer = ({ table, categories, rows, query, total, start, onClose }: F
 	const [error, setError] = useState('');
 	const [comments, setComments] = useState(text(list[index]?.comments));
 	const loading = useRef(false);
+	// The comments could not be saved once: closing again leaves without them.
+	const letGo = useRef(false);
 
 	const row = list[index];
 	useEffect(() => setComments(text(row?.comments)), [row?.id]);
@@ -64,9 +75,20 @@ const FileViewer = ({ table, categories, rows, query, total, start, onClose }: F
 	const saved = text(row.comments);
 	const patch = (id: number, change: Row): void => setList(now => now.map(item => idOf(item) == id ? { ...item, ...change } : item));
 
+	const storeComments = async (): Promise<boolean> => {
+		setBusy(true);
+		const answer = await postJson(`${API}/updaterecord/`, { table: table.id, field: 'comments', value: comments, id: row.id });
+		setBusy(false);
+		if (answer.ok) patch(file.id, { comments });
+		setNotice(answer.ok ? { ok: true, message: 'Comments saved' } : { ok: false, message: `The comments were not saved: ${answer.message}` });
+		return answer.ok;
+	};
+
 	const step = async (delta: number): Promise<void> => {
 		const next = index + delta;
 		if (next < 0 || busy || loading.current) return;
+		// What was typed goes with the file, not away.
+		if (comments != saved && !await storeComments()) return;
 		if (next < list.length) {
 			setNotice(null);
 			setIndex(next);
@@ -112,11 +134,16 @@ const FileViewer = ({ table, categories, rows, query, total, start, onClose }: F
 
 	const saveComments = async (e: Event): Promise<void> => {
 		e.preventDefault();
-		setBusy(true);
-		const answer = await postJson(`${API}/updaterecord/`, { table: table.id, field: 'comments', value: comments, id: row.id });
-		setBusy(false);
-		if (answer.ok) patch(file.id, { comments });
-		setNotice(answer.ok ? { ok: true, message: 'Comments saved' } : { ok: false, message: answer.message });
+		await storeComments();
+	};
+	const close = async (): Promise<void> => {
+		if (busy) return;
+		if (comments != saved && !letGo.current && !await storeComments()) {
+			letGo.current = true;
+			setNotice({ ok: false, message: 'The comments could not be saved. Close again to leave without them' });
+			return;
+		}
+		onClose();
 	};
 
 	// The classifier and a ban write more than one field: the row is read again.
@@ -162,23 +189,25 @@ const FileViewer = ({ table, categories, rows, query, total, start, onClose }: F
 	};
 
 	const actions = actionsFor(table.actions);
+	const ask = question?.ask ? question.ask([row], table) : null;
 	const more = actions.filter(action => action.key == 'moderate' || action.key == 'remove' || (action.key == 'pay' && row.transactionid && Number(row.paid) != 1));
 
 	return (
 		<>
 			<Viewer row={file} position={`${(query.offset + index + 1).toLocaleString('en')} / ${total.toLocaleString('en')}`} first={index == 0} last={exhausted && index >= list.length - 1}
-				busy={busy} notice={notice} paused={question != null}
-				onStep={step} onToggle={toggle} onBan={() => { if (file.banned != 1) begin(actions.find(action => action.key == 'ban')); }} onRecategorize={() => begin(recategorize)} onClose={onClose}>
+				busy={busy} notice={notice} paused={paused || question != null} single={single} cover={cover}
+				onStep={step} onToggle={toggle} onBan={actions.some(action => action.key == 'ban') ? () => { if (file.banned != 1) begin(actions.find(action => action.key == 'ban')); } : undefined} onRecategorize={() => begin(recategorize)} onClose={close}>
+				{extra.length > 0 && <div class="nc-mod-switches" role="group" aria-label="The report">{extra.map(action => <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={busy} onClick={action.run}>{action.label}</button>)}</div>}
 				<form class="nc-mod-comments" onSubmit={saveComments}>
 					<label for="file-comments">Comments</label>
 					<textarea class="nc-input" id="file-comments" rows={3} value={comments} onInput={e => setComments(e.currentTarget.value)} />
 					{comments != saved && <button type="submit" class="nc-button nc-button-small nc-button-primary" disabled={busy}>Save comments</button>}
 				</form>
-				<div class="nc-mod-switches">
+				{more.length > 0 && <div class="nc-mod-switches">
 					{more.map(action => <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={busy} onClick={() => begin(action)}>{action.label}</button>)}
-				</div>
+				</div>}
 			</Viewer>
-			{question?.ask && <AskDialog key={question.key} ask={question.ask([row], table)} categories={categories} busy={busy} error={error} onConfirm={given => run(question, given)} onCancel={() => { setQuestion(null); setError(''); }} />}
+			{question && ask && <AskDialog key={question.key} ask={ask} categories={categories} busy={busy} error={error} onConfirm={given => run(question, given)} onCancel={() => { setQuestion(null); setError(''); }} />}
 		</>
 	);
 };

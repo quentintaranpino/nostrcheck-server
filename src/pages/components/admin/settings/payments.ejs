@@ -73,7 +73,6 @@
 	value: globalCfg.LNAddress,
 	globalValue: globalCfg.LNAddress,
 	placeholder: "LN address here",
-	required: true,
 	overridable: false
 }) %>
 
@@ -86,7 +85,6 @@
 	value: globalCfg.paymentProviders?.nwc?.url,
 	globalValue: globalCfg.paymentProviders?.nwc?.url,
 	placeholder: "nwc://...",
-	required: true,
 	overridable: false
 }) %>
 
@@ -99,7 +97,6 @@
 	value: globalCfg.paymentProviders?.lnbits?.nodeUrl,
 	globalValue: globalCfg.paymentProviders?.lnbits?.nodeUrl,
 	placeholder: "https://lnbits...",
-	required: true,
 	overridable: false
 }) %>
 <%- include('../field', {
@@ -110,6 +107,5 @@
 	value: globalCfg.paymentProviders?.lnbits?.readKey,
 	globalValue: globalCfg.paymentProviders?.lnbits?.readKey,
 	placeholder: "ReadKey",
-	required: true,
 	overridable: false
 }) %>

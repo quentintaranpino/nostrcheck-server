@@ -7,7 +7,7 @@ import type { AdminNavGroup } from "./admin.js";
 
 // How a cell reads. Anything that is a state says it in a word.
 type DashCellKind =
-	"text" | "long" | "mono" | "flag" | "sats" | "bytes" | "pubkey" | "blob" | "file" | "time" | "utc" | "logdate" | "severity" |
+	"text" | "long" | "mono" | "flag" | "sats" | "bytes" | "pubkey" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
 	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
 	"auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
 
@@ -17,6 +17,8 @@ interface DashColumn {
 	kind: DashCellKind;
 	// Can be changed from the edit dialog.
 	editable: boolean;
+	// Has to be filled in to add a row, and can't be emptied.
+	required: boolean;
 	// Not shown until asked for in the columns menu.
 	hidden: boolean;
 	// Dropped on a narrow screen.
@@ -51,6 +53,8 @@ interface DashTable {
 	description: string;
 	// One row, in words: "user", "file".
 	object: string;
+	// What an empty table says, when "No users yet" would not be right.
+	empty?: string;
 	columns: DashColumn[];
 	actions: string[];
 	filters: DashFilter[];
@@ -153,9 +157,9 @@ const columnLabels: Record<string, string> = {
 };
 const columnLabel = (name: string): string => columnLabels[name] || name[0].toUpperCase() + name.slice(1);
 
-// One column. Flags: e = editable, h = hidden by default, n = dropped on a narrow screen.
+// One column. Flags: e = editable, r = required, h = hidden by default, n = dropped on a narrow screen.
 const col = (field: string, kind: DashCellKind = "text", flags: string = "", label: string = ""): DashColumn => {
-	return { field, label: columnLabel(label || field), kind, editable: flags.includes("e"), hidden: flags.includes("h"), narrow: flags.includes("n") };
+	return { field, label: columnLabel(label || field), kind, editable: flags.includes("e"), required: flags.includes("r"), hidden: flags.includes("h"), narrow: flags.includes("n") };
 };
 
 const unchecked = (on: boolean = false): DashFilter => ({ field: "checked", label: "Unchecked only", value: "!1", on });
@@ -175,7 +179,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "users") {
 		const columns = [
 			col("checked", "flag", "e"), col("active", "flag", "e"), col("allowed", "flag", "ehn", "admin"), col("pendingotc", "flag", "h"), col("banned", "flag", "h"),
-			col("username", "text", "e"), col("pubkey", "pubkey", "e"), col("hex", "pubkey", "eh"), col("domain", "text", "e"), col("comments", "long", "eh"), col("date", "text"),
+			col("username", "text", "er"), col("pubkey", "pubkey", "er"), col("hex", "pubkey", "erh"), col("domain", "text", "er"), col("comments", "long", "eh"), col("date", "text"),
 		];
 		if (payments) columns.splice(5, 0, col("paid", "flag"), col("satoshi", "sats"), col("balance", "sats"), col("transactionid", "text", "h"));
 		return {
@@ -188,25 +192,25 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	if (slug == "invites") {
 		return {
-			...base, id: "invitesData", module: "register", title: "Invites", object: "invitation",
-			columns: [col("active", "flag", "e"), col("code"), col("originid", "text", "e"), col("inviteeid"), col("createdate"), col("inviteedate"), col("comments", "long", "en")],
+			...base, id: "invitesData", module: "register", title: "Invites", object: "invite",
+			columns: [col("active", "flag", "e"), col("code"), col("originid", "text", "er"), col("inviteeid"), col("createdate"), col("inviteedate"), col("comments", "long", "en")],
 			actions: ["add", "edit", "enable", "disable", "remove"],
 		};
 	}
 
 	if (slug == "domains") {
 		return {
-			...base, id: "domainsData", module: "domains", title: "Domains", object: "domain name",
-			columns: [col("active", "flag", "e"), col("checked", "flag", "eh"), col("domain", "text", "e"), col("comments", "long", "en")],
+			...base, id: "domainsData", module: "domains", title: "Domains", object: "domain",
+			columns: [col("active", "flag", "e"), col("checked", "flag", "eh"), col("domain", "text", "er"), col("comments", "long", "en")],
 			actions: ["add", "edit", "enable", "disable", "remove"],
 		};
 	}
 
 	if (slug == "lightning") {
-		const columns = [col("active", "flag", "en"), col("checked", "flag", "e"), col("pubkey", "pubkey", "e"), col("lightningaddress", "text", "e"), col("comments", "long", "en")];
+		const columns = [col("active", "flag", "en"), col("checked", "flag", "e"), col("pubkey", "pubkey", "er"), col("lightningaddress", "text", "er"), col("comments", "long", "en")];
 		if (payments) columns.push(col("transactionid", "text", "h"));
 		return {
-			...base, id: "lightningData", module: "lightning", title: "Lightning redirects", object: "lightning redirection", columns,
+			...base, id: "lightningData", module: "lightning", title: "Lightning redirects", object: "lightning redirect", columns,
 			description: "Lightning addresses of this server that forward to a user's own.",
 			actions: ["add", "edit", "enable", "disable", "remove"],
 		};
@@ -233,7 +237,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 		return {
 			...base, id: "filetypesData", module: "filetypes", title: "File types", object: "file type",
 			description: "What uploads are accepted. A disabled type is rejected.",
-			columns: [col("active", "accepted", "e", "state"), col("original_mime", "text", "e"), col("original_extension", "text", "e"), col("converted_mime", "text", "eh"), col("converted_extension", "text", "eh"), col("comments", "long", "en")],
+			columns: [col("active", "accepted", "e", "state"), col("original_mime", "text", "er"), col("original_extension", "text", "er"), col("converted_mime", "text", "erh"), col("converted_extension", "text", "erh"), col("comments", "long", "en")],
 			actions: ["add", "edit", "enable", "disable", "remove"],
 		};
 	}
@@ -241,9 +245,9 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "reports") {
 		return {
 			...base, id: "reportsData", module: "reports", title: "Reports", object: "report",
-			description: "Reports of hosted blobs sent by users (BUD-09). A report tagged CSAM hides the blob until it is reviewed, up to 10 blobs a day per reporter.",
+			description: "Files that users reported (BUD-09). A report tagged CSAM hides the file until it is reviewed, up to 10 files a day per reporter.",
 			columns: [
-				col("checked", "flag", "", "closed"), col("blob_hash", "blob", "", "blob"), col("blob_active", "blobactive", "n", "blob state"), col("report_type_extra", "text", "", "type"),
+				col("checked", "flag", "", "closed"), col("blob_hash", "blob", "", "file"), col("blob_active", "blobactive", "n", "file state"), col("report_type_extra", "text", "", "type"),
 				col("reporter", "pubkey"), col("content", "long", "n"), col("created_at", "time", "", "date"), col("blob_id", "text", "h"), col("event_id", "mono", "h"),
 			],
 			actions: ["accept", "dismiss", "blobhide", "blobshow"],
@@ -266,7 +270,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	if (slug == "security") {
 		return {
-			...base, id: "ipsData", module: "ips", title: "IP addresses", object: "ip address",
+			...base, id: "ipsData", module: "ips", title: "IP addresses", object: "IP address",
 			columns: [
 				col("active", "flag", "e"), col("checked", "flag", "e"), col("banned", "flag", "h"), col("ip", "mono"), col("firstseen"), col("lastseen"),
 				col("reqcount", "text", "", "requests"), col("infractions", "text", "e"), col("comments", "long", "en"),
@@ -278,12 +282,12 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	if (slug == "banned") {
 		return {
-			...base, id: "bannedData", module: "banned", title: "Banned", object: "banned object",
-			description: "Every ban in force. CSAM that has not been reported to an authority yet is the queue.",
+			...base, id: "bannedData", module: "banned", title: "Banned", object: "ban",
+			description: "Everything that is banned. The CSAM still not reported to an authority is what waits for you.",
 			columns: [
 				col("active", "flag", "e"), col("category", "category"), col("origin", "banorigin"), col("files"), col("reported", "reported", "", "reported (UTC)"),
-				col("originid", "text", "", "record id"), col("origintable", "bantype", "", "type"), col("originkey", "mono", "", "key"), col("createddate", "time", "", "date"),
-				col("reason", "long", "en", "comment"), col("reportref", "long", "n", "reference"), col("objectstatus", "object", "", "object"), col("isreported", "flag", "h"),
+				col("origintable", "bantype", "", "type"), col("originkey", "bannedkey", "", "what"), col("originid", "text", "h", "id of what is banned"), col("createddate", "time", "", "date"),
+				col("reason", "long", "en", "comment"), col("reportref", "long", "n", "reference"), col("objectstatus", "object", "", "stored file"), col("isreported", "flag", "h"),
 			],
 			actions: ["edit", "enable", "disable", "report", "deleteobjects", "remove"],
 			filters: [
@@ -298,14 +302,14 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "audit") {
 		return {
 			...base, id: "auditlogData", module: "auditlog", title: "Audit log", object: "audit entry",
-			description: "Every state change the server recorded, with who made it. Set the status of a failed notice back to pending to have it sent again.",
+			description: "Every state change the server recorded, with who made it. A notice that failed can be sent again.",
 			columns: [
 				col("createddate", "utc", "", "date (UTC)"), col("eventtype", "auditevent", "", "event"), col("actor", "actor"), col("source", "source"), col("previous_value", "change", "", "change"),
-				col("reason", "long", "n"), col("origintable", "text", "n", "table"), col("originid", "record", "", "record"), col("notified", "notified", "n"), col("status", "delivery", "e"),
+				col("reason", "long", "n"), col("origintable", "text", "hn", "table"), col("originid", "record", "", "record"), col("notified", "notified", "hn"), col("status", "delivery", "", "notice"),
 				col("lasterror", "error", "n", "error"), col("attempts", "text", "h"), col("channel", "text", "h"), col("new_value", "text", "h"), col("filehash", "mono", "h"),
 				col("pubkey", "pubkey", "h"), col("ip", "mono", "h"), col("tenant", "text", "h"), col("sentdate", "utc", "h", "sent (UTC)"), col("active", "flag", "h"),
 			],
-			actions: ["edit"],
+			actions: ["resend"],
 		};
 	}
 
@@ -323,17 +327,17 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	if (slug == "connections") {
 		return {
-			...base, id: "relayWSConnectionsData", module: "relay.connections", title: "Connections", object: "connection",
+			...base, id: "relayWSConnectionsData", module: "relay.connections", title: "Connections", object: "connection", empty: "Nobody is connected right now.",
 			description: "Clients connected to the relay right now.",
 			columns: [col("ip", "mono"), col("reqcount", "text", "", "requests"), col("banned", "flag", "h"), col("domainId", "text", "h"), col("domain"), col("pubkey", "pubkey"), col("comments", "long", "n")],
-			actions: ["edit", "enable", "disable", "ban", "remove"],
+			actions: ["banip"],
 			poll: 15000,
 		};
 	}
 
 	if (slug == "logs") {
 		return {
-			...base, id: "loggerData", module: "logs", title: "Logs", object: "log",
+			...base, id: "loggerData", module: "logs", title: "Logs", object: "log line",
 			description: "Recent messages the server keeps in memory.",
 			columns: [col("severity", "severity"), col("message", "long"), col("date", "logdate")],
 			actions: [],
@@ -347,7 +351,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 // The column that says which row it is. It goes first, or a phone only shows the flags.
 const leadColumns: Record<string, string> = {
-	users: "username", invites: "code", domains: "domain", lightning: "lightningaddress", files: "filename",
+	users: "username", invites: "code", banned: "originkey", domains: "domain", lightning: "lightningaddress", files: "filename",
 	filetypes: "original_mime", reports: "blob_hash", security: "ip",
 };
 
@@ -394,7 +398,6 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 				{ key: "uptime", card: "serverUptime", label: "Uptime", source: { from: "status", field: "uptime" } },
 				{ key: "ram", card: "serverRam", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
 				{ key: "cpu", card: "serverCPU", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
-				{ key: "warnings", card: "logHistory", label: "Warnings and errors", section: "logs", source: count("logger", "", 2, "countWarning", "total") },
 				{ key: "errors", label: "Errors, 24 h", section: "logs", source: insight("errors24h") },
 				{ key: "restarts", label: "Restarts", source: insight("restarts7d") },
 			],
@@ -417,7 +420,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 			label: "Storage", module: "media", metrics: [
 				{ key: "disk-used", label: "Disk used", unit: "%", source: insight("diskUsed") },
 				{ key: "disk-growth", label: "Growth", unit: "GB", source: insight("diskGrowth") },
-				{ key: "disk-days", label: "Days until full", source: insight("diskDaysLeft") },
+				{ key: "disk-days", label: "Disk full in", source: insight("diskDaysLeft") },
 			],
 		},
 		{

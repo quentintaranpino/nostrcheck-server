@@ -44,6 +44,21 @@ const FILTERS = {
 // Differences that are meant. Anything else fails.
 const EXPECTED = {
 	'lightningData.transactionid': 'the old row was malformed (three items instead of four); it is a hidden, read-only column now',
+	'filesData.paid': 'dropped on a phone: the file and its state come first',
+	'filesData.satoshi': 'hidden until asked for: the table did not fit',
+	'bannedData.originid': 'hidden: what is banned has its own column',
+	'auditlogData.origintable': 'hidden: the table did not fit',
+	'auditlogData.notified': 'hidden: the notice column says it',
+	'auditlogData.status': 'not typed by hand any more: "Send notice again" puts it back to pending',
+	'auditlogData.edit': 'see auditlogData.status',
+	'auditlogData.resend': 'takes the place of edit',
+	'relayWSConnectionsData.edit': 'the server never took it: a connection has no record',
+	'relayWSConnectionsData.enable': 'the server never took it',
+	'relayWSConnectionsData.disable': 'the server never took it',
+	'relayWSConnectionsData.remove': 'the server never took it',
+	'relayWSConnectionsData.ban': 'the server never took it: "Ban IP" bans the address',
+	'relayWSConnectionsData.banip': 'takes the place of ban',
+	'logHistory': 'the card counted warnings and errors together: "Errors, 24 h" says both apart',
 	'loggerData.edit': 'no field of a log line could be changed: the dialog was a viewer, and "More" on the row shows the same',
 };
 
@@ -85,6 +100,7 @@ for (const old of legacyTables) {
 		if (!column) { problems.push(`${where} has no column`); continue; }
 		columns++;
 		if (field.length < 4) { notes.push(`${where}: ${EXPECTED[where] || 'malformed in the old page'}`); if (!EXPECTED[where]) problems.push(`${where} was malformed in the old page and is not listed as expected`); continue; }
+		if (EXPECTED[where]) { notes.push(`${where}: ${EXPECTED[where]}`); continue; }
 		const flags = String(classes).split(/\s+/);
 		// What "enabled" meant: the edit dialog let it change. Without an edit button it meant nothing.
 		const couldEdit = flags.includes('enabled') && old.buttons[BUTTONS.indexOf('edit')][1] == 'show';
@@ -105,7 +121,7 @@ for (const old of legacyTables) {
 		else problems.push(`${old.tableId} lost the action "${action}"`);
 	}
 	for (const action of now.actions) {
-		if (!wanted.includes(action)) problems.push(`${old.tableId} has the action "${action}", the old table didn't`);
+		if (!wanted.includes(action) && !EXPECTED[`${old.tableId}.${action}`]) problems.push(`${old.tableId} has the action "${action}", the old table didn't`);
 	}
 
 	const filters = FILTERS[old.tableId] || {};
@@ -153,6 +169,7 @@ const legacyCards = [];
 const metrics = dashboardMetrics(every, 90).flatMap(group => group.metrics);
 for (const card of legacyCards) {
 	const metric = metrics.find(item => item.card == card.dashcardId);
+	if (!metric && EXPECTED[card.dashcardId]) { notes.push(`${card.dashcardId}: ${EXPECTED[card.dashcardId]}`); continue; }
 	if (!metric) { problems.push(`the card ${card.dashcardId} ("${card.dashcardName}") has no figure`); continue; }
 	const source = metric.source;
 	// A card with action "status" read one field of /admin/status, or of /relay/status for the relay.
@@ -164,7 +181,8 @@ for (const card of legacyCards) {
 	if (card.icon == 'doughnut' && source.from == 'count' && source.show != 'both') problems.push(`the figure "${metric.label}" dropped the part the card ${card.dashcardId} drew as a doughnut`);
 }
 for (const metric of metrics) {
-	if (!legacyCards.some(card => card.dashcardId == metric.card)) problems.push(`the figure "${metric.label}" has no card in the old dashboard`);
+	// A figure without a card is one the old dashboard never had.
+	if (metric.card && !legacyCards.some(card => card.dashcardId == metric.card)) problems.push(`the figure "${metric.label}" has no card in the old dashboard`);
 }
 // A section keeps on top the figures about its data, as the old cards stayed over every tab.
 for (const section of dashboardSections) {
@@ -183,18 +201,21 @@ const queue = read('src/client/islands/moderation/Queue.tsx');
 const viewer = read('src/client/islands/moderation/Viewer.tsx');
 const tile = read('src/client/islands/moderation/Tile.tsx');
 const select = (id) => [...(new RegExp(`<select id="${id}"[^>]*>([^]*?)</select>`).exec(oldGallery)?.[1] || '').matchAll(/<option value="([^"]*)"/g)].map(match => match[1]);
+const rules = read('src/client/lib/mod-queue.ts');
 const statuses = select('moderationGallery-status');
 if (statuses.length == 0) problems.push('moderation: the buckets of the old gallery could not be read');
-for (const status of statuses) if (!queue.includes(`['${status}', `)) problems.push(`moderation: the bucket "${status}" is gone`);
+for (const status of statuses) if (!queue.includes(`['${status}', `) && !queue.includes(`value="${status}"`)) problems.push(`moderation: the bucket "${status}" is gone`);
 for (const lens of select('moderationGallery-mimetype')) if (!queue.includes(`['${lens}', `)) problems.push(`moderation: the type lens "${lens}" is gone`);
+for (const sort of select('moderationGallery-sort')) if (!queue.includes(`['${sort}', `)) problems.push(`moderation: the order "${sort}" is gone`);
+for (const facet of ['active', 'checked', 'nsfw', 'banned']) if (!queue.includes(`{ key: '${facet}', `)) problems.push(`moderation: the condition "${facet}" is gone`);
 for (const size of select('moderationGallery-size')) if (!queue.includes(`<option value="${size}">`)) problems.push(`moderation: the tile size ${size} is gone`);
 for (const speed of select('moderationGallery-speed')) if (!queue.includes(`'${speed}'`)) problems.push(`moderation: the speed ${speed} is gone`);
 const oldEndpoints = new Set([...oldGallery.matchAll(/\/api\/v2\/admin\/(\w+)/g)].map(match => match[1]));
-for (const endpoint of oldEndpoints) if (!queue.includes(`/${endpoint}`)) problems.push(`moderation: /admin/${endpoint} is not called any more`);
+for (const endpoint of oldEndpoints) if (!queue.includes(`/${endpoint}`) && !rules.includes(`/${endpoint}`)) problems.push(`moderation: /admin/${endpoint} is not called any more`);
 const oldBulk = [...oldGallery.matchAll(/id="moderationGallery-bulk-([a-z]+)"[^>]*>(?:<i [^>]*><\/i>)?([^<]*)</g)].filter(match => match[1] != 'close').map(match => match[2].trim());
-const bulkNow = queue.slice(queue.indexOf('nc-mod-bulk'), queue.indexOf('nc-dt-notice'));
+const bulkNow = queue.slice(queue.indexOf('nc-mod-bulk'), queue.indexOf('nc-mod-grid'));
 const renamed = { 'Recategorize': 'Change category' };
-for (const label of oldBulk) if (!bulkNow.includes(`>${renamed[label] || label}<`)) problems.push(`moderation: the selection lost "${label}"`);
+for (const label of oldBulk) if (!bulkNow.includes(`label: '${renamed[label] || label}'`)) problems.push(`moderation: the selection lost "${label}"`);
 const oldTile = [...oldGallery.matchAll(/\{ kind: '(\w+)'/g)].map(match => match[1]);
 for (const kind of oldTile) if (!tile.includes(`act('${kind == 'zoom' ? 'open' : kind}')`)) problems.push(`moderation: a card lost its "${kind}" button`);
 const oldKeys = [...oldViewer.matchAll(/e\.(?:key|code) === '(\w+)'/g)].map(match => match[1]).filter(key => key.length > 1 || key == key.toLowerCase());

@@ -14,7 +14,6 @@
 	description: "What this relay is, in a sentence people can read.",
 	value: cfg.description,
 	globalValue: globalCfg.description,
-	required: true,
 	overridable: true
 }) %>
 <%- include('../field', {
@@ -24,7 +23,6 @@
 	description: "Second administrative contact. The first one is the server's pubkey.",
 	value: cfg.contact,
 	globalValue: globalCfg.contact,
-	required: true,
 	overridable: true
 }) %>
 <%- include('../field', {
@@ -43,11 +41,11 @@
 	description: "Main languages spoken on the relay, as tags separated by commas.",
 	value: cfg.language_tags,
 	globalValue: globalCfg.language_tags,
-	required: true,
 	overridable: true
 }) %>
 <%- include('../field', {
 	type: "number",
+	min: 1,
 	name: "relay.workers",
 	label: "Workers",
 	description: "Worker processes of the relay. Applies after the relay restarts.",
@@ -169,7 +167,6 @@
 	description: "Lower limit of the created_at field of any event (in timestamp format).",
 	value: limitation.created_at_lower_limit,
 	globalValue: globalLimitation.created_at_lower_limit,
-	required: true,
 	overridable: true
 }) %>
 <%- include('../field', {
@@ -179,7 +176,6 @@
 	description: "Upper limit of the created_at field of any event (in timestamp format).",
 	value: limitation.created_at_upper_limit,
 	globalValue: globalLimitation.created_at_upper_limit,
-	required: true,
 	overridable: true
 }) %>
 <%- include('../field', {
@@ -189,6 +185,5 @@
 	description: "Comma-separated list of allowed tags for this relay. Leave empty to allow all.",
 	value: cfg.tags,
 	globalValue: globalCfg.tags,
-	required: true,
 	overridable: true
 }) %>

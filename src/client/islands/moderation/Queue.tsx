@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
-import { applyField, counterParts, isPending, isRetryable, matchesStatus, monthRange, previousOf, queryOf, spentLabel, toRow, trackPending, undoSteps } from '../../lib/mod-queue.js';
-import type { ModField, ModFilters, ModPending, ModPrevious, ModRow, ModStatus } from '../../lib/mod-queue.js';
+import { applyField, counterParts, isPending, isRetryable, matchesFacets, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
+import type { ModFacet, ModField, ModFilters, ModPrevious, ModRow, ModSort, ModStatus } from '../../lib/mod-queue.js';
+import { ActionBar } from '../dashboard/ActionBar.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
 import type { Category } from '../dashboard/AskDialog.js';
 import type { Ask, Given } from '../dashboard/actions.js';
@@ -13,9 +14,11 @@ import { createVideos } from './videos.js';
 
 type QueueProps = { categories: Category[] };
 
-type Facets = { mimetypes?: { mimetype?: unknown; count?: unknown }[]; pubkeys?: { pubkey?: unknown; username?: unknown; count?: unknown }[]; pending?: { total?: unknown; visual?: unknown } };
+type Facets = { mimetypes?: { mimetype?: unknown; count?: unknown }[]; pubkeys?: { pubkey?: unknown; username?: unknown; count?: unknown }[]; pending?: { total?: unknown } };
 type PageAnswer = { status?: string; message?: string; total?: unknown; rows?: Record<string, unknown>[]; facets?: Facets };
-type Notice = { ok: boolean; message: string };
+// `batch`: what several files held before the last action, to take it back whole.
+type Notice = { ok: boolean; message: string; batch?: Map<number, ModPrevious> };
+type Written = { processed: number; failed: Set<number>; error: string; released: number[]; held: number[] };
 type Question = { ask: Ask; run: (given: Given) => Promise<string> };
 
 const API = '/api/v2/admin';
@@ -26,21 +29,23 @@ const TABLE = 'filesData';
 
 const STATUSES: [ModStatus, string][] = [['pending', 'Pending review'], ['checked', 'Checked (NSFW included)'], ['safe', 'Safe (checked, not NSFW)'], ['nsfw', 'NSFW (hidden from listings)'], ['active', 'Active'], ['inactive', 'Inactive'], ['banned', 'Banned'], ['all', 'All files']];
 const LENSES: [string, string][] = [['visual', 'Image & video'], ['image/*', 'Images'], ['video/*', 'Videos'], ['audio/*', 'Audio'], ['', 'All types']];
+const CONDITIONS: { key: ModFacet; label: string; yes: string; no: string }[] = [
+	{ key: 'active', label: 'Active', yes: 'Active', no: 'Inactive' },
+	{ key: 'checked', label: 'Reviewed', yes: 'Reviewed', no: 'Not reviewed' },
+	{ key: 'nsfw', label: 'NSFW', yes: 'NSFW', no: 'Not NSFW' },
+	{ key: 'banned', label: 'Banned', yes: 'Banned', no: 'Not banned' },
+];
+const ORDERS: [ModSort, string][] = [['newest', 'Newest'], ['oldest', 'Oldest'], ['largest', 'Largest']];
 const SPEEDS = ['1', '1.5', '2', '3', '5'];
 
 // The same keys as the page this replaces, so its preferences carry over.
-const STORE = { filters: 'moderationGalleryFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', size: 'moderationGalleryTileSize' };
+const STORE = { filters: 'moderationGalleryFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', size: 'moderationGalleryTileSize', advance: 'moderationGalleryAdvance' };
 
 const stored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string): void => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
 
 const firstFilters = (): ModFilters => {
-	const filters: ModFilters = { status: 'pending', mimetype: 'visual', category: '', pubkey: '', since: '', until: '' };
-	try {
-		const kept = JSON.parse(stored(STORE.filters) || '{}');
-		if (STATUSES.some(item => item[0] == kept.status)) filters.status = kept.status;
-		if (typeof kept.mimetype == 'string') filters.mimetype = kept.mimetype;
-	} catch { /* what was stored is not ours */ }
+	const filters = startFilters(stored(STORE.filters));
 	// A link from the overview (top uploader) opens the queue on one key.
 	try {
 		const pubkey = new URLSearchParams(location.search).get('pubkey') || '';
@@ -63,7 +68,9 @@ const Queue = ({ categories }: QueueProps) => {
 		picked: new Set<number>(),
 		spent: new Map<number, { label: string; previous: ModPrevious }>(),
 		busy: new Set<number>(),
+		// The last file of the last page: its id, and its size when they come by size.
 		cursor: 0,
+		cursorSize: 0,
 		exhausted: false,
 		loading: false,
 		// Every reset starts a new run: an answer of an older one is dropped.
@@ -78,9 +85,10 @@ const Queue = ({ categories }: QueueProps) => {
 	const [months, setMonths] = useState({ from: '', to: '' });
 	const [pubkeyText, setPubkeyText] = useState(filters.pubkey);
 	const [total, setTotal] = useState<number | null>(null);
-	const [pending, setPending] = useState<ModPending | null>(null);
+	const [pending, setPending] = useState<number | null>(null);
 	const [facets, setFacets] = useState<Facets>({});
 	const [failure, setFailure] = useState('');
+	const [pubkeyError, setPubkeyError] = useState('');
 	const [notice, setNotice] = useState<Notice | null>(null);
 	const [question, setQuestion] = useState<Question | null>(null);
 	const [asking, setAsking] = useState(false);
@@ -91,6 +99,8 @@ const Queue = ({ categories }: QueueProps) => {
 	const [autoplay, setAutoplay] = useState(() => stored(STORE.autoplay) != '0');
 	const [blur, setBlur] = useState(() => stored(STORE.blur) == '1');
 	const [speed, setSpeed] = useState(() => SPEEDS.includes(stored(STORE.speed) || '') ? String(stored(STORE.speed)) : '2');
+
+	const [advance, setAdvance] = useState(() => stored(STORE.advance) == '1');
 
 	const videos = useRef(createVideos(autoplay, Number(speed))).current;
 	const grid = useRef<HTMLUListElement>(null);
@@ -112,7 +122,7 @@ const Queue = ({ categories }: QueueProps) => {
 			if (Number(answer.total) >= 0) setTotal(Number(answer.total));
 			if (wantFacets && answer.facets) {
 				setFacets(answer.facets);
-				if (answer.facets.pending) setPending({ total: Number(answer.facets.pending.total) || 0, visual: Number(answer.facets.pending.visual) || 0 });
+				if (answer.facets.pending) setPending(Number(answer.facets.pending.total) || 0);
 				data.needFacets = false;
 			}
 		} catch { /* the counters stay as they were: the grid does not depend on them */ }
@@ -126,12 +136,13 @@ const Queue = ({ categories }: QueueProps) => {
 		if (data.cursor == 0 && data.rows.size == 0) loadMeta(run);
 		const added: number[] = [];
 		try {
-			const answer = await getJson<PageAnswer>(`${API}/mediamoderation?${queryOf(live.current.filters, { limit: String(PAGE), ...(data.cursor > 0 ? { cursor: String(data.cursor) } : {}) })}`);
+			const answer = await getJson<PageAnswer>(`${API}/mediamoderation?${queryOf(live.current.filters, { limit: String(PAGE), ...(data.cursor > 0 ? { cursor: String(data.cursor), ...(live.current.filters.sort == 'largest' ? { cursorsize: String(data.cursorSize) } : {}) } : {}) })}`);
 			if (run != data.run) return [];
 			if (answer.status != 'success') throw new Error(answer.message || 'unexpected answer from the server');
 			const rows = Array.isArray(answer.rows) ? answer.rows.map(toRow) : [];
 			for (const row of rows) {
-				if (data.cursor == 0 || row.id < data.cursor) data.cursor = row.id;
+				data.cursor = row.id;
+				data.cursorSize = row.filesize;
 				if (data.rows.has(row.id)) continue;
 				data.rows.set(row.id, row);
 				added.push(row.id);
@@ -140,7 +151,7 @@ const Queue = ({ categories }: QueueProps) => {
 			setFailure('');
 		} catch (e) {
 			if (run != data.run) return [];
-			setFailure(`Could not load the queue: ${e instanceof Error ? e.message : 'no answer'}. Nothing was changed.`);
+			setFailure(`The files could not be read. ${e instanceof Error ? e.message : 'No answer from the server'}`);
 		}
 		data.loading = false;
 		draw();
@@ -154,6 +165,7 @@ const Queue = ({ categories }: QueueProps) => {
 		data.spent.clear();
 		data.busy.clear();
 		data.cursor = 0;
+		data.cursorSize = 0;
 		data.exhausted = false;
 		data.loading = false;
 		data.lastPicked = null;
@@ -165,12 +177,12 @@ const Queue = ({ categories }: QueueProps) => {
 		loadPage();
 	};
 
-	// A new filter is a new grid. The status also changes what the facets count.
-	const lastStatus = useRef(filters.status);
+	// A new filter is a new grid. The conditions also change what the facets count.
+	const lastFacets = useRef(filters.facets);
 	useEffect(() => {
-		reset(lastStatus.current != filters.status);
-		lastStatus.current = filters.status;
-		store(STORE.filters, JSON.stringify({ status: filters.status, mimetype: filters.mimetype }));
+		reset(lastFacets.current != filters.facets);
+		lastFacets.current = filters.facets;
+		store(STORE.filters, JSON.stringify({ facets: filters.facets, mimetype: filters.mimetype, sort: filters.sort }));
 	}, [filters]);
 
 	useEffect(() => {
@@ -208,8 +220,10 @@ const Queue = ({ categories }: QueueProps) => {
 		draw();
 	};
 
-	const postBulk = async (table: string, ids: number[], field: string, value: string, reason: string = '', category: string = ''): Promise<{ processed: number; failed: Set<number>; error: string }> => {
+	const postBulk = async (table: string, ids: number[], field: string, value: string, reason: string = '', category: string = ''): Promise<Written> => {
 		const failed = new Set<number>();
+		const released: number[] = [];
+		const held: number[] = [];
 		let processed = 0;
 		let error = '';
 		for (let i = 0; i < ids.length; i += BATCH) {
@@ -222,12 +236,14 @@ const Queue = ({ categories }: QueueProps) => {
 			}
 			processed += Number(answer.data.processed) || 0;
 			for (const id of (answer.data.failed as unknown[] || [])) failed.add(Number(id));
+			released.push(...(answer.data.released as unknown[] || []).map(Number));
+			held.push(...(answer.data.held as unknown[] || []).map(Number));
 		}
-		return { processed, failed, error };
+		return { processed, failed, error, released, held };
 	};
 
 	// What a write leaves on the grid: the row, the counters, and the tile greyed when it left the filter.
-	const settle = (id: number, field: ModField, value: number, previous: ModPrevious): void => {
+	const settle = (id: number, field: ModField, value: number, previous: ModPrevious, label: string = spentLabel(field, value)): void => {
 		const before = data.rows.get(id);
 		if (!before) return;
 		const after = applyField(before, field, value);
@@ -236,12 +252,37 @@ const Queue = ({ categories }: QueueProps) => {
 		const spent = data.spent.get(id);
 		if (spent) {
 			// Changed again from the viewer: undo still goes back to how it was found.
-			data.spent.set(id, { label: spentLabel(field, value), previous: { ...previous, ...spent.previous } });
-		} else if (!matchesStatus(after, live.current.filters.status)) {
-			data.spent.set(id, { label: spentLabel(field, value), previous });
+			data.spent.set(id, { label, previous: { ...previous, ...spent.previous } });
+		} else if (!matchesFacets(after, live.current.filters.facets)) {
+			data.spent.set(id, { label, previous });
 			data.picked.delete(id);
 			setTotal(now => now != null && now > 0 ? now - 1 : now);
 		}
+	};
+
+	// Files of the same uploader that went along on the server: approving the flagged
+	// ones releases the uploads held by them, taking that back holds them again.
+	const follow = ({ released, held }: Written): string => {
+		for (const id of released) {
+			const row = data.rows.get(id);
+			if (row && !data.spent.has(id)) settle(id, 'checked', 1, { checked: row.checked }, 'approved with the flagged one');
+		}
+		for (const id of held) {
+			const row = data.rows.get(id);
+			if (!row) continue;
+			data.rows.set(id, { ...row, checked: 0 });
+			if (!data.spent.has(id) || !matchesFacets({ ...row, checked: 0 }, live.current.filters.facets)) continue;
+			data.spent.delete(id);
+			setTotal(now => now != null ? now + 1 : now);
+		}
+		if (released.length + held.length == 0) return '';
+		// Most of them are not on the grid: the counters are read again.
+		data.needFacets = true;
+		loadMeta(data.run);
+		return [
+			released.length > 0 ? `${countOf(released.length, 'held file')} of the same uploader approved too` : '',
+			held.length > 0 ? `${countOf(held.length, 'file')} of the same uploader back to pending` : '',
+		].filter(text => text != '').join('. ');
 	};
 
 	const act = async (ids: number[], field: ModField, value: number, reason: string = '', category: string = ''): Promise<string> => {
@@ -249,38 +290,61 @@ const Queue = ({ categories }: QueueProps) => {
 		if (ids.length == 0) return '';
 		const before = new Map(ids.map(id => [id, previousOf(data.rows.get(id) as ModRow, field)]));
 		setBusy(ids, true);
-		const { processed, failed, error } = await postBulk(TABLE, ids, field, String(value), reason, category);
+		const written = await postBulk(TABLE, ids, field, String(value), reason, category);
+		const { processed, failed, error } = written;
 		for (const id of ids) {
 			if (failed.has(id)) continue;
 			settle(id, field, value, before.get(id) || {});
 			if (field == 'banned' && value == 1) data.rows.set(id, { ...(data.rows.get(id) as ModRow), bancategory: category });
 		}
+		const along = follow(written);
 		setBusy(ids, false);
 		videos.reconcile();
 		const problem = failed.size > 0 ? `${countOf(failed.size, 'file')} could not be updated${error != '' ? `: ${error}` : ''}` : '';
-		setNotice(problem != '' ? { ok: false, message: problem } : { ok: true, message: `${countOf(processed, 'file')} updated` });
+		setNotice(problem != '' ? { ok: false, message: problem } : {
+			ok: true,
+			message: `${countOf(processed, 'file')}: ${spentLabel(field, value)}${along != '' ? `. ${along}` : ''}`,
+			batch: ids.length > 1 ? before : undefined,
+		});
 		return problem;
 	};
 
-	const undo = async (id: number): Promise<void> => {
-		const spent = data.spent.get(id);
-		if (!spent || !data.rows.has(id)) return;
-		setBusy([id], true);
+	const undo = async (batch: Map<number, ModPrevious>): Promise<void> => {
+		const ids = [...batch.keys()].filter(id => data.rows.has(id));
+		if (ids.length == 0) return;
+		setBusy(ids, true);
+		setNotice(null);
+		const refused = new Set<number>();
+		const told: string[] = [];
 		let problem = '';
-		for (const [field, value] of undoSteps(spent.previous)) {
-			const { processed, failed, error } = await postBulk(TABLE, [id], field, String(value));
-			if (processed == 0 || failed.has(id)) { problem = error || 'the server refused'; break; }
-			const before = data.rows.get(id) as ModRow;
-			const after: ModRow = { ...before, [field]: value };
-			data.rows.set(id, after);
-			setPending(now => trackPending(now, before, after));
+		for (const { field, value, ids: all } of undoBatches(batch)) {
+			const targets = all.filter(id => data.rows.has(id) && !refused.has(id));
+			if (targets.length == 0) continue;
+			const written = await postBulk(TABLE, targets, field, String(value));
+			for (const id of targets) {
+				if (written.failed.has(id)) { refused.add(id); continue; }
+				const before = data.rows.get(id) as ModRow;
+				const after: ModRow = { ...before, [field]: value, ...(field == 'banned' && value == 0 ? { bancategory: '' } : {}) };
+				data.rows.set(id, after);
+				setPending(now => trackPending(now, before, after));
+			}
+			if (written.error != '') problem = written.error;
+			const along = follow(written);
+			if (along != '') told.push(along);
 		}
-		if (problem == '') {
-			data.spent.delete(id);
-			if (matchesStatus(data.rows.get(id) as ModRow, live.current.filters.status)) setTotal(now => now != null ? now + 1 : now);
+		for (const id of ids) {
+			if (refused.has(id) || !data.spent.delete(id)) continue;
+			if (matchesFacets(data.rows.get(id) as ModRow, live.current.filters.facets)) setTotal(now => now != null ? now + 1 : now);
 		}
-		setBusy([id], false);
-		setNotice(problem != '' ? { ok: false, message: `Could not undo this file: ${problem}` } : { ok: true, message: 'File restored' });
+		setBusy(ids, false);
+		videos.reconcile();
+		setNotice(refused.size > 0
+			? { ok: false, message: `${countOf(refused.size, 'file')} could not be put back: ${problem || 'the server refused'}` }
+			: { ok: true, message: [`${countOf(ids.length, 'file')} put back as before`, ...told].join('. ') });
+	};
+	const undoOne = (id: number): void => {
+		const spent = data.spent.get(id);
+		if (spent) undo(new Map([[id, spent.previous]]));
 	};
 
 	const remove = async (ids: number[]): Promise<string> => {
@@ -402,13 +466,14 @@ const Queue = ({ categories }: QueueProps) => {
 		else if (what == 'ban') askBan([id]);
 		else if (what == 'delete') askDelete([id]);
 		else if (what == 'retry') retry([id]);
-		else if (what == 'undo') undo(id);
+		else if (what == 'undo') undoOne(id);
 		else if (what == 'open') openViewer(id);
 	};
 	const tileHandler = useRef(onTile);
 	tileHandler.current = onTile;
 	const onTileStable = useRef((id: number, what: TileAct, event: MouseEvent): void => tileHandler.current(id, what, event)).current;
 
+	const viewed = view ? data.rows.get(view.ids[view.index]) : undefined;
 	const step = async (delta: number): Promise<void> => {
 		if (!view) return;
 		const next = view.index + delta;
@@ -425,6 +490,23 @@ const Queue = ({ categories }: QueueProps) => {
 		if (next >= ids.length - 5 && !data.exhausted) loadPage().then(added => { if (added.length > 0) setView(now => now ? { ...now, ids: [...now.ids, ...added.filter(id => !now.ids.includes(id))] } : now); });
 	};
 
+	// A decision made in the viewer can move on by itself.
+	const mark = async (field: ModField): Promise<void> => {
+		if (!viewed) return;
+		const value = viewed[field] == 1 ? 0 : 1;
+		const problem = await act([viewed.id], field, value);
+		if (problem == '' && advance && value == 1 && (field == 'checked' || field == 'nsfw')) step(1);
+	};
+	const closeViewer = (): void => {
+		const id = viewed?.id;
+		setView(null);
+		setNotice(null);
+		requestAnimationFrame(() => {
+			videos.reconcile();
+			grid.current?.querySelector<HTMLElement>(`[data-id="${id}"] [data-open], [data-id="${id}"] .nc-mod-spent button`)?.focus();
+		});
+	};
+
 	const clearSpent = (): void => {
 		for (const id of data.spent.keys()) data.rows.delete(id);
 		data.spent.clear();
@@ -438,9 +520,10 @@ const Queue = ({ categories }: QueueProps) => {
 	const applyPubkey = (value: string): void => {
 		window.clearTimeout(pubkeyTimer.current);
 		setPubkeyText(value);
+		setPubkeyError('');
 		pubkeyTimer.current = window.setTimeout(() => {
 			const pubkey = value.trim();
-			if (pubkey != '' && !/^[a-f0-9]{64}$/i.test(pubkey) && !pubkey.startsWith('npub')) { setFailure('A pubkey is 64 hex characters or an npub'); return; }
+			if (pubkey != '' && !/^[a-f0-9]{64}$/i.test(pubkey) && !pubkey.startsWith('npub')) { setPubkeyError('A pubkey is 64 hex characters or an npub'); return; }
 			setFilters(now => now.pubkey == pubkey ? now : { ...now, pubkey });
 		}, 400);
 	};
@@ -450,10 +533,12 @@ const Queue = ({ categories }: QueueProps) => {
 	};
 
 	const picked = [...data.picked];
+	// While the viewer is open the answers are read in it.
+	const told = view ? null : notice;
+	const preset = presetOf(filters.facets);
 	// Filters set inside the folded panel: its button says so.
-	const narrowed = (filters.pubkey != '' ? 1 : 0) + (months.from != '' || months.to != '' ? 1 : 0);
+	const narrowed = (preset == '' ? 1 : 0) + (filters.pubkey != '' ? 1 : 0) + (months.from != '' || months.to != '' ? 1 : 0);
 	const anyBanned = picked.some(id => data.rows.get(id)?.banned == 1);
-	const viewed = view ? data.rows.get(view.ids[view.index]) : undefined;
 	const first = data.rows.size == 0 && data.loading;
 	const known = (facets.mimetypes || []).map(item => String(item.mimetype || ''));
 
@@ -461,11 +546,12 @@ const Queue = ({ categories }: QueueProps) => {
 		<div class="nc-mod" data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-mod-filters">
 				<label>Status
-					<select class="nc-input nc-select" value={filters.status} onChange={e => { const status = e.currentTarget.value as ModStatus; setFilters(now => ({ ...now, status })); }}>
+					<select class="nc-input nc-select" value={preset || 'custom'} onChange={e => { const status = e.currentTarget.value as ModStatus; setFilters(now => ({ ...now, facets: { ...PRESETS[status] } })); }}>
 						{STATUSES.map(item => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
+						{preset == '' && <option value="custom" disabled>Custom, in more options</option>}
 					</select>
 				</label>
-				{filters.status == 'banned' && (
+				{filters.facets.banned == '1' && (
 					<label>Ban category
 						<select class="nc-input nc-select" value={filters.category} onChange={e => { const category = e.currentTarget.value; setFilters(now => ({ ...now, category })); }}>
 							<option value="">All categories</option>
@@ -480,20 +566,35 @@ const Queue = ({ categories }: QueueProps) => {
 						{!LENSES.some(item => item[0] == filters.mimetype) && !known.includes(filters.mimetype) && <option value={filters.mimetype}>{filters.mimetype}</option>}
 					</select>
 				</label>
+				<label class="nc-mod-order">Order
+					<select class="nc-input nc-select" value={filters.sort} onChange={e => { const sort = e.currentTarget.value as ModSort; setFilters(now => ({ ...now, sort })); }}>
+						{ORDERS.map(item => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
+					</select>
+				</label>
 				<button type="button" class="nc-button nc-button-small" aria-expanded={more} aria-controls="mod-panel" onClick={() => setMore(!more)}>{more ? 'Fewer options' : `More options${narrowed > 0 ? ` (${narrowed} on)` : ''}`}</button>
 				<button type="button" class="nc-button nc-button-small" title="Read the queue again" onClick={() => reset(true)}>Reload</button>
-				<p class="nc-mod-counter" aria-live="polite">{counterParts(filters.status, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
+				<p class="nc-mod-counter" aria-live="polite">{counterParts(preset, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
 			</div>
 
 			<div class="nc-mod-filters nc-mod-panel" id="mod-panel" hidden={!more}>
+				{CONDITIONS.map(item => (
+					<label key={item.key}>{item.label}
+						<select class="nc-input nc-select" value={filters.facets[item.key]} onChange={e => { const value = e.currentTarget.value; setFilters(now => ({ ...now, facets: { ...now.facets, [item.key]: value } })); }}>
+							<option value="">Any</option>
+							<option value="1">{item.yes}</option>
+							<option value="0">{item.no}</option>
+						</select>
+					</label>
+				))}
 				<label>Top uploaders
-					<select class="nc-input nc-select" value={(facets.pubkeys || []).some(item => item.pubkey == filters.pubkey) ? filters.pubkey : ''} onChange={e => { const pubkey = e.currentTarget.value; setPubkeyText(pubkey); setFilters(now => ({ ...now, pubkey })); }}>
+					<select class="nc-input nc-select" value={(facets.pubkeys || []).some(item => item.pubkey == filters.pubkey) ? filters.pubkey : ''} onChange={e => { const pubkey = e.currentTarget.value; setPubkeyText(pubkey); setPubkeyError(''); setFilters(now => ({ ...now, pubkey })); }}>
 						<option value="">All uploaders</option>
 						{(facets.pubkeys || []).map(item => <option key={String(item.pubkey)} value={String(item.pubkey || '')}>{item.username ? String(item.username) : `${String(item.pubkey || '').slice(0, 12)}…`} ({Number(item.count).toLocaleString('en')})</option>)}
 					</select>
 				</label>
 				<label>Pubkey (hex or npub)
-					<input class="nc-input" type="search" value={pubkeyText} placeholder="filter by pubkey" autocomplete="off" spellcheck={false} onInput={e => applyPubkey(e.currentTarget.value)} />
+					<input class="nc-input" type="search" value={pubkeyText} autocomplete="off" spellcheck={false} aria-invalid={pubkeyError != ''} aria-describedby="mod-pubkey-error" onInput={e => applyPubkey(e.currentTarget.value)} />
+					<span class="nc-mod-field-error" id="mod-pubkey-error" role="status">{pubkeyError}</span>
 				</label>
 				<label title="One month: fill the first box. Fill the second to make it a range, both ends included.">Month
 					<input class="nc-input" type="month" value={months.from} onChange={e => applyMonths(e.currentTarget.value, months.to)} />
@@ -516,30 +617,23 @@ const Queue = ({ categories }: QueueProps) => {
 			</div>
 
 			<div class="nc-dt-actions nc-mod-bulk">
-				{picked.length == 0 && (
-					<>
-						<button type="button" class="nc-button nc-button-small" disabled={data.rows.size == 0} onClick={pickAll}>Select all loaded</button>
-						{data.spent.size > 0 && <button type="button" class="nc-button nc-button-small" title="Take the processed cards off the grid. Nothing moves until this is pressed." onClick={clearSpent}>Clear processed ({data.spent.size})</button>}
-					</>
-				)}
-				{picked.length > 0 && (
-					<div class="nc-dt-picked" role="group" aria-label="Actions on the selected files">
-						<span class="nc-dt-count">{picked.length.toLocaleString('en')} selected</span>
-						<button type="button" class="nc-button nc-button-small" onClick={() => act(picked, 'checked', 1)}>Mark checked</button>
-						<button type="button" class="nc-button nc-button-small" title="Checked and hidden from the public listings. Still reachable by direct URL." onClick={() => act(picked, 'nsfw', 1)}>Mark NSFW</button>
-						<button type="button" class="nc-button nc-button-small" onClick={() => askActive(picked, 1)}>Activate</button>
-						<button type="button" class="nc-button nc-button-small" onClick={() => askActive(picked, 0)}>Deactivate</button>
-						<button type="button" class="nc-button nc-button-small" data-tone="danger" onClick={() => askBan(picked)}>Ban</button>
-						{anyBanned && <button type="button" class="nc-button nc-button-small" onClick={() => askRecategorize(picked)}>Change category</button>}
-						<button type="button" class="nc-button nc-button-small" data-tone="danger" title="Delete the files and their records for good. Cannot be undone." onClick={() => askDelete(picked)}>Delete</button>
-						<button type="button" class="nc-button nc-button-small" title="Put pending or failed notifications of the selection back in the queue" onClick={() => retry(picked)}>Retry notification</button>
-						<button type="button" class="nc-linkbutton" onClick={pickAll}>Select all loaded</button>
-						<button type="button" class="nc-linkbutton" onClick={pickNone}>Clear selection</button>
-					</div>
-				)}
+				{picked.length == 0 && data.rows.size > data.spent.size && <button type="button" class="nc-button nc-button-small" onClick={pickAll}>Select all loaded</button>}
+				{picked.length == 0 && data.spent.size > 0 && <button type="button" class="nc-button nc-button-small" title="Take the processed files off the grid. Nothing moves until this is pressed." onClick={clearSpent}>Clear processed ({data.spent.size})</button>}
+				{picked.length > 0 && <ActionBar count={picked.length} label="Actions on the selected files" busy={data.busy.size > 0} onClear={pickNone} onAll={pickAll} actions={[
+					{ key: 'checked', label: 'Mark checked', main: true, run: () => act(picked, 'checked', 1) },
+					{ key: 'nsfw', label: 'Mark NSFW', main: true, title: 'Checked and hidden from the public listings. Still reachable by direct URL.', run: () => act(picked, 'nsfw', 1) },
+					{ key: 'activate', label: 'Activate', run: () => askActive(picked, 1) },
+					{ key: 'deactivate', label: 'Deactivate', run: () => askActive(picked, 0) },
+					{ key: 'ban', label: 'Ban', main: true, danger: true, run: () => askBan(picked) },
+					...(anyBanned ? [{ key: 'category', label: 'Change category', run: () => askRecategorize(picked) }] : []),
+					{ key: 'delete', label: 'Delete', danger: true, title: 'Delete the files and their records for good. Cannot be undone.', run: () => askDelete(picked) },
+					{ key: 'retry', label: 'Retry notification', title: 'Put pending or failed notifications of the selection back in the queue', run: () => retry(picked) },
+				]} />}
+				<p class="nc-dt-notice" role="status" tabIndex={-1} data-focus-home data-state={failure != '' ? 'bad' : told ? (told.ok ? 'ok' : 'bad') : ''}>
+					{failure != '' ? <>{failure}. <button type="button" class="nc-linkbutton" onClick={() => { setFailure(''); loadPage(); }}>Try again</button></> : told?.message}
+					{failure == '' && told?.batch && <> <button type="button" class="nc-linkbutton" onClick={() => undo(told.batch as Map<number, ModPrevious>)}>Undo</button></>}
+				</p>
 			</div>
-
-			<p class="nc-dash-hint nc-dt-notice" role="status" data-state={failure != '' ? 'bad' : notice && !view ? (notice.ok ? 'ok' : 'bad') : ''}>{failure != '' ? failure : notice && !view ? notice.message : ''}</p>
 
 			<ul class="nc-mod-grid" ref={grid} style={{ '--mod-tile': `${size}px` }} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
 				{[...data.rows.values()].map(row => <Tile key={row.id} row={row} picked={data.picked.has(row.id)} busy={data.busy.has(row.id)} spent={data.spent.get(row.id)?.label || null} videos={videos} on={onTileStable} />)}
@@ -558,8 +652,10 @@ const Queue = ({ categories }: QueueProps) => {
 			{view && viewed && (
 				<Viewer row={viewed} position={`${view.index + 1} / ${view.ids.length}${data.exhausted ? '' : '+'}${data.loading ? ' …' : ''}`} first={view.index == 0} last={data.exhausted && view.index >= view.ids.length - 1}
 					busy={data.busy.has(viewed.id)} notice={notice} paused={question != null}
-					onStep={step} onToggle={field => act([viewed.id], field, viewed[field] == 1 ? 0 : 1)} onBan={() => { if (viewed.banned != 1) askBan([viewed.id]); }} onRecategorize={() => askRecategorize([viewed.id])}
-					onClose={() => { setView(null); setNotice(null); requestAnimationFrame(videos.reconcile); }} />
+					onStep={step} onToggle={mark} onBan={() => { if (viewed.banned != 1) askBan([viewed.id]); }} onRecategorize={() => askRecategorize([viewed.id])}
+					onClose={closeViewer}>
+					<label class="nc-check"><input type="checkbox" checked={advance} onChange={e => { const value = e.currentTarget.checked; setAdvance(value); store(STORE.advance, value ? '1' : '0'); }} /> Go to the next file after a decision</label>
+				</Viewer>
 			)}
 			{question && <AskDialog ask={question.ask} categories={categories} busy={asking} error={askError} onConfirm={answer} onCancel={() => { setQuestion(null); setAskError(''); }} />}
 		</div>

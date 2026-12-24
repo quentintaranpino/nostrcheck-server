@@ -3,9 +3,9 @@
  * action, how many rows it takes, what it asks before running and the
  * request it makes. Same endpoints and bodies as the page this replaces.
  */
-import { postJson } from '../../lib/dash-api.js';
+import { getJson, postJson } from '../../lib/dash-api.js';
 import type { Answer } from '../../lib/dash-api.js';
-import { countOf, text } from '../../lib/dash-format.js';
+import { countOf, moduleDataUrl, shorten, text } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
 
 type Needs = 'none' | 'one' | 'some';
@@ -35,6 +35,8 @@ interface Given {
 interface Outcome {
 	ok: boolean;
 	message: string;
+	// The rows it was not done to, for the next try.
+	left?: Row[];
 }
 
 interface ActionSpec {
@@ -42,9 +44,12 @@ interface ActionSpec {
 	label: string;
 	needs: Needs;
 	danger?: boolean;
+	// Stays in sight on a phone, where the rest go in a menu.
+	main?: boolean;
 	// Why the selection can't take it, "" when it can.
 	blocked?: (rows: Row[]) => string;
-	ask?: (rows: Row[], table: TableInfo) => Ask;
+	// null: this selection needs no question.
+	ask?: (rows: Row[], table: TableInfo) => Ask | null;
 	run: (rows: Row[], table: TableInfo, given: Given) => Promise<Outcome>;
 	// What was done, for the line under the toolbar: "disabled", "banned".
 	done: string;
@@ -56,35 +61,55 @@ const named = (rows: Row[], table: TableInfo): string => {
 	if (rows.length != 1) return countOf(rows.length, table.object);
 	const row = rows[0];
 	const name = text(row.username || row.filename || row.domain || row.ip || row.code || row.id);
-	return `${table.object} ${name}`;
+	return `${table.object} ${name.length > 40 ? shorten(name, 10, 10) : name}`;
 };
 
 // One request per row, in order, the way the old page did it.
 const each = async (rows: Row[], table: TableInfo, done: string, send: (row: Row) => Promise<Answer>): Promise<Outcome> => {
-	let failed = 0;
+	const left: Row[] = [];
 	let reason = '';
 	for (const row of rows) {
 		const answer = await send(row);
 		if (answer.ok) continue;
-		failed++;
+		left.push(row);
 		if (reason == '') reason = answer.message;
 	}
-	if (failed == 0) return { ok: true, message: `${countOf(rows.length, table.object)} ${done}.` };
-	return { ok: false, message: `${failed} of ${rows.length} not ${done}: ${reason}` };
+	if (left.length == 0) return { ok: true, message: `${countOf(rows.length, table.object)} ${done}.` };
+	return { ok: false, message: rows.length == 1 ? `Not ${done}: ${reason}` : `${left.length} of ${rows.length} not ${done}: ${reason}`, left };
 };
 
-const setField = (field: string, value: number, done: string, label: string, key: string): ActionSpec => ({
-	key, label, needs: 'some', done,
-	run: (rows, table) => each(rows, table, done, row => postJson(`${API}/updaterecord/`, { table: table.id, field, value, id: row.id })),
+// Turning something on or off is one click for one row; for several it asks, so a slip on "select all" costs nothing.
+const setField = (field: string, value: number, done: string, label: string, key: string, note: string = ''): ActionSpec => ({
+	key, label, needs: 'some', done, main: key == 'disable',
+	ask: (rows, table) => rows.length < 2 ? null : { title: `${label} ${named(rows, table)}`, body: note != '' ? note : `They are ${done}.`, confirm: label },
+	run: async (rows, table) => {
+		const outcome = await each(rows, table, done, row => postJson(`${API}/updaterecord/`, { table: table.id, field, value, id: row.id }));
+		return outcome.ok && note != '' ? { ...outcome, message: `${outcome.message} ${note}` } : outcome;
+	},
 });
 
-const hasBlob = (rows: Row[]): string => rows.every(row => !!row.blob_id) ? '' : 'A selected report is about a blob this server does not host';
+const hasBlob = (rows: Row[]): string => rows.every(row => !!row.blob_id) ? '' : 'A selected report is about a file this server does not host';
 
-const closeReport = (row: Row): Promise<Answer> => postJson(`${API}/updaterecord/`, { table: 'eventsData', field: 'checked', value: 1, id: row.id });
+const closeReport = (id: unknown): Promise<Answer> => postJson(`${API}/updaterecord/`, { table: 'eventsData', field: 'checked', value: 1, id });
+
+/**
+ * Which reports are finished once these rows are accepted. A report that names
+ * several files is a row for each, and stays open while one of them is still up.
+ * @param accepted - The rows whose file was banned.
+ * @returns The ids of the reports to close.
+ */
+const finishedReports = (accepted: Row[]): unknown[] => {
+	const ids = [...new Set(accepted.map(row => row.id))];
+	return ids.filter(id => {
+		const rows = accepted.filter(row => row.id == id);
+		const banned = new Set(rows.filter(row => Number(row.blob_banned) != 1).map(row => text(row.blob_hash))).size;
+		return banned >= Number(rows[0].blobs_open || 0);
+	});
+};
 
 const ACTIONS: ActionSpec[] = [
 	setField('active', 1, 'enabled', 'Enable', 'enable'),
-	setField('active', 0, 'disabled', 'Disable', 'disable'),
+	setField('active', 0, 'disabled', 'Disable', 'disable', 'It can take up to 5 minutes to apply everywhere.'),
 	setField('visibility', 1, 'shown in the gallery', 'Show', 'show'),
 	setField('visibility', 0, 'hidden from the gallery', 'Hide', 'hide'),
 	{
@@ -114,8 +139,8 @@ const ACTIONS: ActionSpec[] = [
 		run: (rows, table) => each(rows, table, 'sent to the classifier', row => postJson(`${API}/moderaterecord/`, { id: row.id, filename: row.filename, table: table.id })),
 	},
 	{
-		key: 'ban', label: 'Ban', needs: 'some', danger: true, done: 'banned',
-		ask: (rows, table) => ({ title: `Ban ${named(rows, table)}`, body: 'A ban takes the record out of service. Banning a file as CSAM or SERVICE_ABUSE also bans whoever uploaded it.', confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: 'Optional', value: '', required: false } }),
+		key: 'ban', label: 'Ban', needs: 'some', danger: true, main: true, done: 'banned',
+		ask: (rows, table) => ({ title: `Ban ${named(rows, table)}`, body: 'A ban takes the record out of service. Banning a file as CSAM or SERVICE_ABUSE also bans whoever uploaded it.', confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: '', value: '', required: false } }),
 		run: (rows, table, given) => each(rows, table, 'banned', row => postJson(`${API}/ban`, { id: row.id, table: table.id, reason: given.input.trim(), category: given.category })),
 	},
 	{
@@ -124,32 +149,63 @@ const ACTIONS: ActionSpec[] = [
 		run: (rows, table) => each(rows, table, 'deleted', row => postJson(`${API}/deleterecord/`, { table: table.id, id: Number(row.id) })),
 	},
 
-	// Reports act on two tables: the report itself and the blob it is about.
+	// A client on the relay has no record of its own: the ban goes to its address in the ips table.
 	{
-		key: 'accept', label: 'Accept: ban the blob', needs: 'some', danger: true, done: 'accepted', blocked: hasBlob,
-		ask: (rows, table) => ({ title: `Accept ${countOf(rows.length, table.object)}`, body: 'Each reported blob is banned and its report closed.', confirm: 'Ban and close', danger: true, categories: true, input: { label: 'Comment', placeholder: 'Optional', value: 'Reported via BUD-09', required: false } }),
-		run: (rows, table, given) => each(rows, table, 'accepted', async row => {
-			const banned = await postJson(`${API}/ban`, { id: row.blob_id, table: 'filesData', reason: given.input.trim(), category: given.category });
-			return banned.ok ? closeReport(row) : banned;
-		}),
+		key: 'banip', label: 'Ban IP', needs: 'some', danger: true, main: true, done: 'banned',
+		ask: rows => ({ title: rows.length == 1 ? `Ban IP ${text(rows[0].ip)}` : `Ban the IPs of ${rows.length} connections`, body: 'The server stops answering that address. To lift it, go to Banned.', confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: '', value: '', required: false } }),
+		run: async (rows, table, given) => {
+			const clients = rows.filter((row, index) => rows.findIndex(other => other.ip == row.ip) == index);
+			return each(clients, { ...table, object: 'IP address' }, 'banned', async row => {
+				try {
+					const found = await getJson<{ rows?: Row[] }>(moduleDataUrl('ips', { offset: 0, limit: 100, sort: '', order: 'desc', search: text(row.ip), filters: {} }));
+					const address = (found.rows || []).find(item => item.ip == row.ip);
+					if (!address) return { ok: false, message: `${text(row.ip)} is not in the list of IP addresses yet`, data: {} };
+					return postJson(`${API}/ban`, { id: address.id, table: 'ipsData', reason: given.input.trim(), category: given.category });
+				} catch (e) {
+					return { ok: false, message: e instanceof Error ? e.message : 'No answer from the server', data: {} };
+				}
+			});
+		},
+	},
+
+	// Reports act on two tables: the report itself and the file it is about.
+	{
+		key: 'accept', label: 'Accept: ban the file', needs: 'some', danger: true, main: true, done: 'accepted', blocked: hasBlob,
+		ask: rows => ({ title: rows.length == 1 ? `Ban the reported file ${shorten(text(rows[0].blob_hash))}` : `Ban ${countOf(rows.length, 'reported file')}`, body: 'The report is closed too, unless it names more files that are still up.', confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: '', value: 'Reported via BUD-09', required: false } }),
+		run: async (rows, _table, given) => {
+			const outcome = await each(rows, { id: 'filesData', object: 'reported file' }, 'banned', row => postJson(`${API}/ban`, { id: row.blob_id, table: 'filesData', reason: given.input.trim(), category: given.category }));
+			const accepted = rows.filter(row => !(outcome.left || []).includes(row));
+			const closing = finishedReports(accepted);
+			const open = new Set(accepted.map(row => row.id)).size - closing.length;
+			let stuck = 0;
+			for (const id of closing) if (!(await closeReport(id)).ok) stuck++;
+			const notes = [
+				open > 0 ? `${countOf(open, 'report')} left open: ${open == 1 ? 'it names' : 'they name'} more files.` : '',
+				stuck > 0 ? `${countOf(stuck, 'report')} could not be closed: dismiss ${stuck == 1 ? 'it' : 'them'}.` : '',
+			].filter(note => note != '').join(' ');
+			return { ...outcome, message: notes != '' ? `${outcome.message}${outcome.ok ? '' : '.'} ${notes}` : outcome.message };
+		},
 	},
 	{
-		key: 'dismiss', label: 'Dismiss', needs: 'some', done: 'dismissed',
-		ask: (rows, table) => ({ title: `Dismiss ${countOf(rows.length, table.object)}`, body: 'The report is closed and nothing is done to the blob.', confirm: 'Dismiss' }),
-		run: (rows, table) => each(rows, table, 'dismissed', closeReport),
+		key: 'dismiss', label: 'Dismiss', needs: 'some', main: true, done: 'dismissed',
+		ask: rows => {
+			const reports = new Set(rows.map(row => row.id)).size;
+			return { title: `Dismiss ${countOf(reports, 'report')}`, body: `Nothing is done to the files. A report that names several files is closed for all of them.`, confirm: 'Dismiss' };
+		},
+		run: (rows, table) => each(rows.filter((row, index) => rows.findIndex(other => other.id == row.id) == index), table, 'dismissed', row => closeReport(row.id)),
 	},
 	{
-		key: 'blobhide', label: 'Hide blob', needs: 'some', done: 'hidden', blocked: hasBlob,
+		key: 'blobhide', label: 'Hide file', needs: 'some', done: 'hidden', blocked: hasBlob,
 		run: (rows, table) => each(rows, table, 'hidden', row => postJson(`${API}/updaterecord/`, { table: 'filesData', field: 'active', value: 0, id: row.blob_id })),
 	},
 	{
-		key: 'blobshow', label: 'Show blob', needs: 'some', done: 'shown', blocked: hasBlob,
+		key: 'blobshow', label: 'Show file', needs: 'some', done: 'shown', blocked: hasBlob,
 		run: (rows, table) => each(rows, table, 'shown', row => postJson(`${API}/updaterecord/`, { table: 'filesData', field: 'active', value: 1, id: row.blob_id })),
 	},
 
 	// Bans: one filing covers the whole selection, so it is one request.
 	{
-		key: 'report', label: 'Mark as reported', needs: 'some', done: 'marked as reported',
+		key: 'report', label: 'Mark as reported', needs: 'some', main: true, done: 'marked as reported',
 		ask: (rows, table) => ({ title: `Mark ${countOf(rows.length, table.object)} as reported`, body: 'Records that these were reported to an authority, with the reference of the filing.', confirm: 'Mark as reported', input: { label: 'Reference of the report', placeholder: 'Authority and case number', value: '', required: true } }),
 		run: async (rows, _table, given) => {
 			const answer = await postJson(`${API}/bulkmoderate`, { table: 'bannedData', ids: rows.map(row => row.id), field: 'reported', value: given.input.trim() });
@@ -164,6 +220,16 @@ const ACTIONS: ActionSpec[] = [
 			return { ok: answer.ok, message: answer.message || (answer.ok ? 'Files deleted.' : 'Could not delete the files') };
 		},
 	},
+
+	// Audit log: a notice that failed goes back to the queue.
+	{
+		key: 'resend', label: 'Send notice again', needs: 'some', main: true, done: 'back in the queue',
+		blocked: rows => rows.every(row => row.status == 'failed' || row.status == 'pending') ? '' : 'Only a notice that failed or is waiting can be sent again',
+		run: async (rows) => {
+			const answer = await postJson(`${API}/bulkmoderate`, { table: 'auditlogData', ids: rows.map(row => row.id), field: 'status', value: 'pending' });
+			return { ok: answer.ok, message: answer.ok ? `${countOf(Number(answer.data.processed) || rows.length, 'notice')} back in the queue.` : answer.message };
+		},
+	},
 ];
 
 /**
@@ -175,5 +241,5 @@ const actionsFor = (keys: string[]): ActionSpec[] => {
 	return keys.map(key => ACTIONS.find(action => action.key == key)).filter((action): action is ActionSpec => action != undefined);
 };
 
-export { actionsFor, named };
+export { actionsFor, finishedReports, named };
 export type { ActionSpec, Ask, Given, Outcome, TableInfo };

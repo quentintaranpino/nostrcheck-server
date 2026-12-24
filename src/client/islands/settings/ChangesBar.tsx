@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { refusal } from '../../lib/dash-api.js';
 import { commit, form, paintRows, pendingChanges, pickedFile, resetToGlobal, revert, stageRestore } from '../../lib/settings-form.js';
 import { countLabel, needsReload } from '../../lib/settings-values.js';
 import type { Change } from '../../lib/settings-values.js';
@@ -32,9 +33,9 @@ const send = async (change: Change, domain: string | null): Promise<{ ok: boolea
 		}
 		const data = await response.json().catch(() => ({}));
 		const ok = response.ok && data.status == 'success';
-		return { ok, message: ok ? 'Saved' : String(data.message || `The server answered ${response.status}`) };
+		return { ok, message: ok ? 'Saved' : refusal(response.status, data.message ? String(data.message) : '') };
 	} catch {
-		return { ok: false, message: 'No answer from the server' };
+		return { ok: false, message: 'No answer from the server. Try again in a moment' };
 	}
 };
 
@@ -65,7 +66,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 	const run = async (): Promise<void> => {
 		if (live.current.saving) return;
 		const todo = pendingChanges();
-		if (todo.length == 0) return;
+		if (todo.length == 0 || todo.some(change => change.problem != '')) return;
 		setSaving(true);
 		setSummary(null);
 		let saved = 0;
@@ -159,6 +160,9 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 	useEffect(() => { if (open) apply.current?.focus(); }, [open]);
 
 	if (changes.length == 0 && !summary) return null;
+	const wrong = changes.filter(change => change.problem != '');
+	// The first field to fix, on screen and ready to type in.
+	const showWrong = (): void => { document.getElementById(wrong[0].name)?.focus(); };
 
 	return (
 		<section class="nc-chg" aria-label="Pending changes">
@@ -173,6 +177,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 									<span class="nc-chg-name">{change.label}<code>{change.name}</code></span>
 									<button type="button" class="nc-linkbutton" disabled={saving} onClick={() => revert(change.name)} aria-label={`Undo the change to ${change.label}`}>Undo</button>
 									<p class="nc-chg-diff"><del>{change.from}</del><span aria-hidden="true">→</span><span class="nc-sr">changes to</span><ins>{change.to}</ins></p>
+									{change.problem != '' && <p class="nc-chg-result" data-state="bad">{change.problem}</p>}
 									{result && result.state != 'ok' && <p class="nc-chg-result" data-state={result.state == 'bad' ? 'bad' : ''}>{result.message}</p>}
 								</li>
 							);
@@ -183,13 +188,14 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 			<div class="nc-chg-strip">
 				<p class="nc-chg-count" role="status" data-state={changes.length == 0 || summary?.state == 'bad' ? summary?.state : ''}>
 					{changes.length > 0 ? countLabel(changes.length) : ''}
-					{changes.length > 0 && !summary && <span> not saved</span>}
+					{changes.length > 0 && !summary && <span> not saved{wrong.length > 0 ? `, ${wrong.length} to fix` : ''}</span>}
+					{wrong.length > 0 && <> <button type="button" class="nc-linkbutton" onClick={showWrong}>Show</button></>}
 					{summary && <span>{changes.length > 0 ? ` · ${summary.text}` : summary.text}</span>}
 				</p>
 				{changes.length > 0 && <button type="button" class="nc-button nc-button-small" disabled={saving} onClick={discard}>Discard</button>}
 				{changes.length > 0 && !open && <button type="button" class="nc-button nc-button-small nc-button-primary" aria-expanded="false" aria-controls="chg-review" onClick={() => setOpen(true)}>Review and apply</button>}
 				{changes.length > 0 && open && <button type="button" class="nc-button nc-button-small" disabled={saving} aria-expanded="true" aria-controls="chg-review" onClick={() => setOpen(false)}>Keep editing</button>}
-				{changes.length > 0 && open && <button type="button" class="nc-button nc-button-small nc-button-primary" ref={apply} disabled={saving} onClick={run}>{saving ? 'Applying…' : `Apply ${countLabel(changes.length)}`}</button>}
+				{changes.length > 0 && open && <button type="button" class="nc-button nc-button-small nc-button-primary" ref={apply} disabled={saving || wrong.length > 0} onClick={run}>{saving ? 'Applying…' : `Apply ${countLabel(changes.length)}`}</button>}
 			</div>
 		</section>
 	);
