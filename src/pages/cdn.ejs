@@ -39,6 +39,10 @@
 						<span class="nc-up-zone-sub">Images, video, audio and documents</span>
 						<span class="nc-button nc-button-primary nc-up-zone-pick">Choose files</span>
 					</label>
+					<div class="nc-up-nosigner" data-up-nosigner role="status" hidden>
+						<p><strong>This browser can't sign uploads.</strong> It needs a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr extension</a>. On a phone, upload from your Nostr app instead: add this Blossom server in its media settings.</p>
+						<div class="nc-up-nosigner-url"><code>https://<%= up.cdn || locals.serverHost %></code><button type="button" class="nc-button nc-button-small" data-copy="https://<%= up.cdn || locals.serverHost %>" aria-label="Copy the Blossom address">Copy</button></div>
+					</div>
 				</div>
 			</section>
 
@@ -64,7 +68,7 @@
 			<% if (!loggedIn) { -%>
 			<p class="nc-up-note" data-up-guest>
 				Uploads are signed with a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr browser extension</a>.
-				<a href="/login">Log in</a> or <a href="/register">register</a> to manage your files later.
+				<a href="/login">Sign in</a> or <a href="/register">register</a> to manage your files later.
 			</p>
 			<p class="nc-up-note" data-up-after hidden>
 				Don't have an account? <a href="/register">Register</a> to manage the files you just uploaded.

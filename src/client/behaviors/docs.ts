@@ -7,6 +7,7 @@ const initDocs = (): void => {
 	if (!details) return;
 	const narrow = matchMedia('(max-width: 900px)');
 	if (narrow.matches) details.open = false;
+	details.dataset.ready = '';
 	// Wide screens always show it; the summary is only a label there.
 	narrow.addEventListener('change', () => { if (!narrow.matches) details.open = true; });
 

@@ -14,6 +14,7 @@ import type { NoteItem } from '../lib/note-viewer.js';
 import { el, icon } from '../lib/dom.js';
 import { fillMentions, renderBody } from '../lib/note-body.js';
 import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, now, query, safeUrl, type Kind0, type NostrEvent } from '../lib/nostr.js';
+import { wireTabs } from '../lib/tabs.js';
 import { fetchRelayList, mountRelayList } from '../lib/relay-list.js';
 
 const PAGE = 20;
@@ -58,7 +59,7 @@ const initProfile = (): void => {
 			if (bannerUrl) {
 				const video = /\.(mp4|webm|mov)(\?|$)/i.test(bannerUrl);
 				const media = video ? el('video') : el('img');
-				if (media instanceof HTMLVideoElement) { media.muted = true; media.loop = true; media.autoplay = true; media.playsInline = true; }
+				if (media instanceof HTMLVideoElement) { media.muted = true; media.loop = true; media.autoplay = !matchMedia('(prefers-reduced-motion: reduce)').matches; media.playsInline = true; }
 				else { media.alt = ''; media.referrerPolicy = 'no-referrer'; }
 				media.src = bannerUrl;
 				media.addEventListener('error', () => { media.remove(); banner.classList.remove('has-media'); });
@@ -113,13 +114,15 @@ const initProfile = (): void => {
 		} catch { /* not JSON */ }
 	};
 
+	// No relay answered: the figure goes away rather than say zero. Same for the followers.
 	const loadFollowing = async (): Promise<void> => {
 		const count = await countFollowing(readRelays(), pubkey);
 		const target = $('[data-pf-following]');
-		if (target) target.textContent = (count || 0).toLocaleString('en');
+		if (!target) return;
+		if (count == null) target.parentElement?.remove();
+		else target.textContent = count.toLocaleString('en');
 	};
 
-	// No relay answered: the figure goes away rather than say zero.
 	const loadFollowers = (): Promise<void> => countFollowers(pubkey, count => {
 		const target = $('[data-pf-followers]');
 		if (!target) return;
@@ -135,7 +138,7 @@ const initProfile = (): void => {
 	// ── Tabs, addressable by hash (#nostrNotes, #hostedFiles, #userRelays) ──
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-pf-tab]')];
 	const started = new Set<string>();
-	const select = (id: string, focus = false): void => {
+	const select = (id: string): void => {
 		const tab = tabs.find(t => t.dataset.pfTab == id) || tabs[0];
 		if (!tab) return;
 		for (const t of tabs) {
@@ -145,20 +148,10 @@ const initProfile = (): void => {
 			const panel = document.getElementById(t.dataset.pfTab || '');
 			if (panel) panel.hidden = !on;
 		}
-		if (focus) tab.focus();
 		const key = tab.dataset.pfTab || '';
 		if (!started.has(key)) { started.add(key); starters[key]?.(); }
 	};
-	for (const tab of tabs) {
-		tab.addEventListener('click', () => { select(tab.dataset.pfTab || ''); history.replaceState(null, '', `#${tab.dataset.pfTab}`); });
-		tab.addEventListener('keydown', event => {
-			const i = tabs.indexOf(tab);
-			const next = event.key == 'ArrowRight' ? tabs[(i + 1) % tabs.length] : event.key == 'ArrowLeft' ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
-			if (!next) return;
-			event.preventDefault();
-			select(next.dataset.pfTab || '', true);
-		});
-	}
+	wireTabs(tabs, tab => { select(tab.dataset.pfTab || ''); history.replaceState(null, '', `#${tab.dataset.pfTab}`); });
 
 	// ── Notes ──────────────────────────────────────────────────────────
 	const startNotes = (): void => {
@@ -174,7 +167,6 @@ const initProfile = (): void => {
 		const item = (event: NostrEvent): HTMLLIElement => {
 			const text = String(event.content || '');
 			const li = el('li', 'nc-pf-note');
-			li.tabIndex = 0;
 			li.dataset.noteItem = '';
 			const data: NoteItem = { event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: text, kind: event.kind, tags: event.tags, authorName: clean(profile.display_name, 64) || clean(profile.name, 64) || username, authorPicture: safeUrl(profile.picture) };
 			li.dataset.event = JSON.stringify(data);
@@ -197,7 +189,12 @@ const initProfile = (): void => {
 			const meta = el('p', 'nc-pf-note-meta');
 			const time = el('time', '', new Date(event.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
 			time.dateTime = new Date(event.created_at * 1000).toISOString();
-			meta.append(time);
+			const open = el('button', 'nc-note-open');
+			open.type = 'button';
+			open.dataset.noteOpen = '';
+			open.setAttribute('aria-label', `Open this note, ${time.textContent}`);
+			open.append(time);
+			meta.append(open);
 			if (event.tags.some(t => t[0] == 'e')) meta.append(el('span', '', 'Reply'));
 			li.append(meta);
 			return li;

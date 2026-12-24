@@ -53,7 +53,6 @@ const renderNote = (note: RelayNote): HTMLLIElement => {
 	li.dataset.noteItem = '';
 	li.dataset.id = String(note.id);
 	li.dataset.event = JSON.stringify(note);
-	li.tabIndex = 0;
 	// behaviors/profile-fill.ts puts the author's name and picture in.
 	li.dataset.hex = pk;
 	li.dataset.profile = 'missing';
@@ -71,7 +70,12 @@ const renderNote = (note: RelayNote): HTMLLIElement => {
 	dot.setAttribute('aria-hidden', 'true');
 	const time = el('time', '', ago(created));
 	time.dateTime = new Date(created * 1000).toISOString();
-	meta.append(author, dot, time);
+	const open = el('button', 'nc-note-open');
+	open.type = 'button';
+	open.dataset.noteOpen = '';
+	open.setAttribute('aria-label', `Open this note, ${time.textContent}`);
+	open.append(time);
+	meta.append(author, dot, open);
 	if (note.kind == 30023) meta.append(el('span', 'nc-feed-kind', 'Article'));
 	body.append(meta);
 
@@ -104,9 +108,10 @@ const initFeed = (feed: HTMLElement): void => {
 	const status = document.querySelector<HTMLElement>('[data-relay-status]');
 	let loading = false;
 	let exhausted = false;
+	let failed = false;
 
 	const more = async (): Promise<void> => {
-		if (loading || exhausted) return;
+		if (loading || exhausted || failed) return;
 		const rows = feed.querySelectorAll<HTMLElement>('[data-note-item]');
 		const before = rows[rows.length - 1]?.dataset.id;
 		if (!before) { exhausted = true; return; }
@@ -115,6 +120,7 @@ const initFeed = (feed: HTMLElement): void => {
 		if (status) status.textContent = 'Loading older notes…';
 		try {
 			const response = await fetch(`/api/v2/relay/notes?before=${encodeURIComponent(before)}&limit=${PAGE}`);
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const data = await response.json();
 			const notes: RelayNote[] = data && Array.isArray(data.notes) ? data.notes : [];
 			if (notes.length == 0) {
@@ -129,7 +135,13 @@ const initFeed = (feed: HTMLElement): void => {
 			fillProfiles(added);
 			if (status) status.textContent = '';
 		} catch {
-			if (status) status.textContent = 'Could not load older notes. Scroll again to retry.';
+			failed = true;
+			if (status) {
+				const retry = el('button', 'nc-button nc-button-small', 'Try again');
+				retry.type = 'button';
+				retry.addEventListener('click', () => { failed = false; more(); });
+				status.replaceChildren('Could not load older notes. ', retry);
+			}
 		} finally {
 			loading = false;
 		}

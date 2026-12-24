@@ -14,6 +14,8 @@
  * Every finished file fires a `fileUploaded` event on document, as before.
  */
 
+import { drawInvoice } from '../lib/qr.js';
+
 interface NostrSigner {
 	getPublicKey: () => Promise<string>;
 	signEvent: (event: { kind: number, created_at: number, tags: string[][], content: string }) => Promise<unknown>;
@@ -70,6 +72,9 @@ const sha256 = async (file: File): Promise<string> => {
 	return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
 };
 
+// Long videos take their time.
+const PROCESSING_LIMIT = 30 * 60 * 1000;
+
 const now = (): number => Math.floor(Date.now() / 1000);
 
 // Signs with the browser extension and returns the value for "Authorization: Nostr …".
@@ -82,6 +87,8 @@ const sign = async (kind: number, tags: string[][], content: string): Promise<st
 
 const blossomAuth = (hash: string): Promise<string> =>
 	sign(24242, [['t', 'upload'], ['x', hash], ['expiration', String(now() + 3600)]], 'Blossom authorization event for file upload');
+
+const NO_SIGNER = 'Files are signed with a Nostr browser extension, and this browser has none.';
 
 const initUpload = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-upload]');
@@ -123,8 +130,10 @@ const initUpload = (): void => {
 			name.append(link);
 		} else {
 			const label = el('span', '', item.file.name);
-			label.title = item.reason || item.file.name;
+			label.title = item.file.name;
 			name.append(label);
+			// Why, in words: a tooltip never reaches a phone or a keyboard.
+			if (item.reason && (item.price == 'failed' || item.run == 'failed')) name.append(el('span', 'nc-up-reason', item.reason));
 		}
 
 		const size = el('td', 'nc-up-size', formatSize(item.file.size));
@@ -155,7 +164,6 @@ const initUpload = (): void => {
 			pay.addEventListener('click', () => payFor(item));
 			price.append(pay);
 		}
-		if (item.price == 'failed' && item.reason) price.title = item.reason;
 
 		const state = el('td', 'nc-up-state');
 		state.dataset.state = item.run;
@@ -170,6 +178,12 @@ const initUpload = (): void => {
 			state.append(copy);
 		} else {
 			if (item.run == 'failed') state.append(el('span', '', 'Failed '));
+			if (item.run == 'failed' || item.price == 'failed') {
+				const again = el('button', 'nc-button nc-button-small', 'Try again');
+				again.type = 'button';
+				again.addEventListener('click', () => { item.run = 'idle'; if (item.price == 'paid') { item.reason = ''; paint(item); } else check(item); });
+				state.append(again);
+			}
 			const remove = el('button', 'nc-up-remove', '×');
 			remove.type = 'button';
 			remove.setAttribute('aria-label', `Remove ${item.file.name}`);
@@ -217,7 +231,7 @@ const initUpload = (): void => {
 		} catch (error) {
 			item.price = 'failed';
 			item.reason = error instanceof Error ? error.message : String(error);
-			if (!window.nostr) say('Uploading needs a Nostr browser extension (NIP-07). Install one and reload the page.', true);
+			if (!window.nostr) item.reason = NO_SIGNER;
 		}
 		paint(item);
 	};
@@ -260,16 +274,7 @@ const initUpload = (): void => {
 		if (open) open.href = `lightning:${item.invoice}`;
 		if (links) links.hidden = false;
 		if (state) { state.textContent = 'Waiting for payment…'; delete state.dataset.state; }
-		if (qr) {
-			qr.hidden = false;
-			qr.replaceChildren();
-			try {
-				// CommonJS package: its functions sit on the default export.
-				const mod = await import('qrcode');
-				const QR = (mod as unknown as { default?: typeof mod }).default || mod;
-				qr.innerHTML = await QR.toString(item.invoice.toUpperCase(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
-			} catch (error) { console.error('upload - QR code failed', error); qr.hidden = true; }
-		}
+		if (qr) await drawInvoice(qr, item.invoice);
 		if (copy) copy.onclick = async () => {
 			try { await navigator.clipboard.writeText(item.invoice); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
 			window.setTimeout(() => { copy.textContent = 'Copy invoice'; }, 1600);
@@ -327,15 +332,21 @@ const initUpload = (): void => {
 			let processing = String(data.processing_url || '');
 			if (processing) {
 				const pollAuth = await sign(27235, [['u', processing], ['method', 'GET']], 'Authorization event for file upload status');
+				const limit = Date.now() + PROCESSING_LIMIT;
+				let missed = 0;
 				while (processing) {
 					await new Promise(resolve => window.setTimeout(resolve, 1000));
-					const step = await fetch(processing, { headers: { 'Authorization': 'Nostr ' + pollAuth } });
+					if (Date.now() > limit) throw new Error('The server is still processing this file. Look for it later in your files.');
+					let step: Response;
+					try { step = await fetch(processing, { headers: { 'Authorization': 'Nostr ' + pollAuth } }); missed = 0; }
+					catch { if (++missed > 10) throw new Error('Lost the connection while the server was processing the file.'); continue; }
 					const info = await step.json().catch(() => ({}));
 					if (info.status == 'processing') {
-						item.reason = `Processing… ${info.percentage ?? ''}`.trim();
+						item.reason = info.percentage ? `Processing ${info.percentage}%` : 'Processing…';
 						paint(item);
+					} else if (!step.ok || info.result === false || info.status == 'error') {
+						throw new Error(info.description || info.message || `The server could not process this file (${step.status})`);
 					} else {
-						if (info.status == 'error') throw new Error(info.message || 'The server could not process this file');
 						processing = '';
 					}
 				}
@@ -357,7 +368,7 @@ const initUpload = (): void => {
 	};
 
 	start.addEventListener('click', async () => {
-		if (!window.nostr) { say('Uploading needs a Nostr browser extension (NIP-07). Install one and reload the page.', true); return; }
+		if (!window.nostr) { say(NO_SIGNER, true); return; }
 		busy = true;
 		refreshStart();
 		say('');
@@ -371,6 +382,10 @@ const initUpload = (): void => {
 			root.querySelector<HTMLElement>('[data-up-after]')?.removeAttribute('hidden');
 		}
 	});
+
+	// Said before anyone picks a file. Extensions add window.nostr a moment after the page loads.
+	const noSigner = root.querySelector<HTMLElement>('[data-up-nosigner]');
+	if (noSigner) window.setTimeout(() => { noSigner.hidden = !!window.nostr; }, 800);
 
 	// ── Picking files ──────────────────────────────────────────
 	input.addEventListener('change', () => {

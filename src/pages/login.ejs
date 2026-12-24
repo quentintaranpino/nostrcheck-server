@@ -23,19 +23,19 @@
 
 			<section class="nc-auth-panel" aria-label="Sign in">
 				<div class="nc-segmented" role="tablist" aria-label="Sign-in method">
-					<button type="button" role="tab" aria-selected="true" aria-controls="auth-ext" data-auth-tab="ext">Extension</button>
-					<button type="button" role="tab" aria-selected="false" aria-controls="auth-otc" data-auth-tab="otc">One-time code</button>
-					<button type="button" role="tab" aria-selected="false" aria-controls="auth-pass" data-auth-tab="pass">Password</button>
+					<button type="button" role="tab" aria-selected="true" id="tab-ext" aria-controls="auth-ext" data-auth-tab="ext">Extension</button>
+					<button type="button" role="tab" aria-selected="false" id="tab-otc" aria-controls="auth-otc" data-auth-tab="otc">One-time code</button>
+					<button type="button" role="tab" aria-selected="false" id="tab-pass" aria-controls="auth-pass" data-auth-tab="pass">Password</button>
 				</div>
 
 				<p class="nc-form-msg" data-auth-msg role="alert"></p>
 
-				<div id="auth-ext" role="tabpanel" data-auth-pane="ext">
+				<div id="auth-ext" role="tabpanel" aria-labelledby="tab-ext" data-auth-pane="ext">
 					<p class="nc-auth-help">Your extension signs a one-off login event. Nothing is published.</p>
 					<button type="button" class="nc-button nc-button-primary nc-auth-go" data-auth-ext>Sign in with extension</button>
 				</div>
 
-				<form id="auth-otc" role="tabpanel" data-auth-pane="otc" hidden novalidate>
+				<form id="auth-otc" role="tabpanel" aria-labelledby="tab-otc" data-auth-pane="otc" hidden novalidate>
 					<div class="nc-field" data-otc-step="key">
 						<label for="otc-key">Your public key</label>
 						<input id="otc-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" spellcheck="false">
@@ -49,7 +49,7 @@
 					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-otc-submit>Send me a code</button>
 				</form>
 
-				<form id="auth-pass" role="tabpanel" data-auth-pane="pass" hidden novalidate>
+				<form id="auth-pass" role="tabpanel" aria-labelledby="tab-pass" data-auth-pane="pass" hidden novalidate>
 					<div class="nc-field">
 						<label for="pass-user">Username</label>
 						<input id="pass-user" class="nc-input" type="text" autocomplete="username" spellcheck="false">

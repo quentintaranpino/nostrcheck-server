@@ -4,7 +4,7 @@ import { dbMultiSelect, dbSelect } from "../lib/database/core.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub } from "../lib/nostr/NIP19.js";
-import { getLightningAddress } from "../lib/lightning.js";
+import { getLightningAddress, isLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
@@ -58,12 +58,14 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 	const files = Number(await dbSelect("SELECT COUNT(*) AS count FROM mediafiles WHERE pubkey = ? AND active = '1'", "count", [pubkey])) || 0;
 	const bytes = await getUsedBytes(pubkey);
 	const quota = await getQuota(pubkey);
+	// Older installs hold a placeholder there: nothing is forwarded to it.
+	const redirect = await getLightningAddress(pubkey);
 
 	return {
 		pubkey,
 		npub: await hextoNpub(pubkey),
 		addresses,
-		lightning: { enabled: isModuleEnabled("lightning", host), redirect: await getLightningAddress(pubkey) },
+		lightning: { enabled: isModuleEnabled("lightning", host), redirect: isLightningAddress(redirect) ? redirect : "" },
 		// The page shows the meter and the notices from the quota, null when quotas are off.
 		storage: { bytes, files, quota: quota ? { free: quota.free, extra: quota.extra, paidUntil: quota.paidUntil, pricePerGbMonth: quota.pricePerGbMonth, due: quota.due } : null },
 		balance: addresses.reduce((sum, address) => sum + address.balance, 0),

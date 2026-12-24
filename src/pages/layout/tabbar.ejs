@@ -25,7 +25,7 @@
 		{ label: "Search", href: "/directory", icon: "search", key: "directory", on: tabModule("register") || tabModule("media") || tabModule("relay"), search: true },
 		tabLoggedIn
 			? { label: "Account", href: "/account", icon: "user", key: "account", on: true }
-			: { label: "Login", href: "/login", icon: "user", key: "login", on: true },
+			: { label: "Sign in", href: "/login", icon: "user", key: "login", on: true },
 	]).filter(tab => tab.on);
 -%>
 <nav class="nc-tabbar" aria-label="App">

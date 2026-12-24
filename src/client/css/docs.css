@@ -93,7 +93,7 @@
 	padding: 1px var(--space-2);
 	border: 1px solid var(--line);
 	border-radius: var(--radius-sm);
-	color: var(--line);
+	color: var(--ink);
 	font-family: var(--font-mono);
 	font-size: var(--text-xs);
 	font-weight: 600;
@@ -199,7 +199,7 @@
 }
 .nc-docs-specs a:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
 .nc-docs-specs a:hover .nc-docs-spec-desc { color: var(--ink); }
-.nc-docs-spec-id { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--line, var(--ink)); white-space: nowrap; }
+.nc-docs-spec-id { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--ink); white-space: nowrap; }
 .nc-docs-spec-desc { font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-snug); }
 
 /* ── Self-host ─────────────────────────────────────────────── */
@@ -210,6 +210,8 @@
 
 .nc-docs :is(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Folded by the script on a phone; hidden until it has run, so the page doesn't jump. */
+@media (scripting: enabled) and (max-width: 900px) { .nc-docs-toc details:not([data-ready]) ol { display: none; } }
 @media (max-width: 900px) {
 	.nc-docs { padding-top: var(--space-5); }
 	.nc-docs-head { margin-bottom: var(--space-5); }

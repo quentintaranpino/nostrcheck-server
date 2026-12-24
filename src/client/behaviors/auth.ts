@@ -4,6 +4,9 @@
  * errors and confirmations show inline in [data-auth-msg] instead of modals.
  */
 
+import { drawInvoice } from '../lib/qr.js';
+import { wireTabs } from '../lib/tabs.js';
+
 interface NostrSigner {
 	getPublicKey: () => Promise<string>;
 	signEvent: (event: object) => Promise<object>;
@@ -18,8 +21,21 @@ const sha256Hex = async (text: string): Promise<string> => {
 };
 
 const postJson = async (url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status?: string; message?: string; [key: string]: unknown }> => {
-	const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body == 'string' ? body : JSON.stringify(body) });
-	try { return await response.json(); } catch { return { status: 'error', message: `The server answered ${response.status}.` }; }
+	let response: Response;
+	try {
+		response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body == 'string' ? body : JSON.stringify(body) });
+	} catch { return { status: 'error', message: 'Could not reach the server. Check your connection and try again.' }; }
+	try { return await response.json(); } catch {
+		return { status: 'error', message: response.status == 429 ? 'Too many attempts. Wait a minute and try again.' : `The server had a problem (${response.status}). Try again in a moment.` };
+	}
+};
+
+// "Copied" on the button itself, then its own label again.
+const copyFrom = async (button: HTMLButtonElement, text: string): Promise<void> => {
+	const before = button.dataset.label || button.textContent || '';
+	button.dataset.label = before;
+	try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; } catch { button.textContent = 'Copy failed'; }
+	window.setTimeout(() => { button.textContent = before; }, 1600);
 };
 
 const busy = async (button: HTMLButtonElement | null, label: string, work: () => Promise<void>): Promise<void> => {
@@ -64,29 +80,30 @@ const initLogin = (root: HTMLElement): void => {
 	// Tabs.
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-auth-tab]')];
 	const select = (name: string): void => {
-		for (const tab of tabs) tab.setAttribute('aria-selected', String(tab.dataset.authTab == name));
+		for (const tab of tabs) { const on = tab.dataset.authTab == name; tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1; }
 		for (const pane of root.querySelectorAll<HTMLElement>('[data-auth-pane]')) pane.hidden = pane.dataset.authPane != name;
 		say('');
 	};
-	for (const tab of tabs) tab.addEventListener('click', () => select(tab.dataset.authTab || 'ext'));
-	if (!signer()) select('otc');
+	wireTabs(tabs, tab => select(tab.dataset.authTab || 'ext'));
+	select(signer() ? 'ext' : 'otc');
 
 	// Extension.
 	const extButton = root.querySelector<HTMLButtonElement>('[data-auth-ext]');
 	extButton?.addEventListener('click', () => busy(extButton, 'Waiting for the extension…', async () => {
 		const nostr = signer();
 		if (!nostr) { say('No Nostr extension found in this browser. Use a one-time code instead.'); return; }
+		let event: object;
 		try {
 			await nostr.getPublicKey();
-			const event = await nostr.signEvent({
+			event = await nostr.signEvent({
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
 				tags: [['u', location.href], ['method', 'POST'], ['cookie', remember() ? 'true' : 'false']],
 				content: '',
 			});
-			const data = await postJson(endpoint, event);
-			if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
-		} catch { say('The extension did not sign the request.'); }
+		} catch { say('The extension did not sign the request.'); return; }
+		const data = await postJson(endpoint, event);
+		if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
 	}));
 
 	// One-time code: first the key, then the code.
@@ -165,7 +182,10 @@ const initRegister = (root: HTMLElement): void => {
 		nameInput?.setAttribute('aria-invalid', String(state == 'bad'));
 	};
 	const domain = (): string => domainSelect?.value || '';
-	const clean = (value: string): string => value.toLowerCase().trim().replace(/[^a-z0-9._-]/g, '');
+	// Never drops characters: the name registered is the one on screen.
+	const clean = (value: string): string => value.toLowerCase().trim();
+	const NAME = /^[a-z0-9_-]+$/;
+	const NAME_RULE = 'Use letters, numbers, dashes and underscores only.';
 
 	const describeDomain = (): void => {
 		const info = domains[domain()];
@@ -175,7 +195,7 @@ const initRegister = (root: HTMLElement): void => {
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
-		if (sample) sample.textContent = `${clean(nameInput?.value || '') || 'you'}@${domain()}`;
+		if (sample) { const name = clean(nameInput?.value || ''); sample.textContent = `${NAME.test(name) ? name : 'you'}@${domain()}`; }
 	};
 
 	// One /available call drives both the availability line and the price.
@@ -183,8 +203,9 @@ const initRegister = (root: HTMLElement): void => {
 	const check = async (): Promise<void> => {
 		const name = clean(nameInput?.value || '');
 		describeDomain();
-		if (!name) { setHint('Letters, numbers, dashes and underscores.'); return; }
 		const ticket = ++pending;
+		if (!name) { setHint('Letters, numbers, dashes and underscores.'); return; }
+		if (!NAME.test(name)) { setHint(NAME_RULE, 'bad'); return; }
 		setHint('Checking…');
 		try {
 			const response = await fetch(`/api/v2/register/available?name=${encodeURIComponent(name)}&domain=${encodeURIComponent(domain())}`);
@@ -228,7 +249,7 @@ const initRegister = (root: HTMLElement): void => {
 	load();
 
 	// ── Submit, then whatever steps the server asks for ──
-	const form = root.querySelector<HTMLElement>('[data-reg-form]');
+	const form = root.querySelector<HTMLFormElement>('[data-reg-form]');
 	const next = root.querySelector<HTMLElement>('[data-reg-next]');
 	const intro = root.querySelector<HTMLElement>('[data-reg-intro]');
 	const otcStep = root.querySelector<HTMLElement>('[data-reg-otc]');
@@ -242,6 +263,7 @@ const initRegister = (root: HTMLElement): void => {
 			doneStep.hidden = false;
 			const kicker = next?.querySelector<HTMLElement>('.nc-auth-kicker');
 			if (kicker) kicker.textContent = 'Registered';
+			next?.querySelector<HTMLElement>('[data-reg-address]')?.focus({ preventScroll: true });
 		}
 	};
 
@@ -252,13 +274,10 @@ const initRegister = (root: HTMLElement): void => {
 		if (satsLabel) satsLabel.textContent = sats.toLocaleString('en');
 		const wallet = payStep.querySelector<HTMLAnchorElement>('[data-reg-wallet]');
 		if (wallet) wallet.href = `lightning:${invoice}`;
-		payStep.querySelector('[data-reg-copy]')?.addEventListener('click', () => navigator.clipboard?.writeText(invoice).catch(() => undefined));
-		try {
-			const QR = await import('qrcode');
-			const svg = await QR.toString(invoice.toUpperCase(), { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-			const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
-			if (box) box.innerHTML = svg;
-		} catch { /* the wallet link and copy still work */ }
+		const copy = payStep.querySelector<HTMLButtonElement>('[data-reg-copy]');
+		copy?.addEventListener('click', () => copyFrom(copy, invoice));
+		const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
+		if (box) await drawInvoice(box, invoice, 1);
 		polling = window.setInterval(async () => {
 			try {
 				const data = await (await fetch(`/api/v2/payments/invoices/${encodeURIComponent(invoice)}`)).json();
@@ -283,7 +302,7 @@ const initRegister = (root: HTMLElement): void => {
 			try { pubkey = await nostr.getPublicKey(); if (keyInput) keyInput.value = pubkey; } catch { say('The extension did not share your key.'); return; }
 		}
 		if (!username || !pubkey || !dom) { say('Pick a name and enter your public key.'); return; }
-		if (!/^[a-zA-Z0-9_-]+$/.test(username)) { say('Use letters, numbers, dashes and underscores only.'); nameInput?.focus(); return; }
+		if (!NAME.test(username)) { say(NAME_RULE); nameInput?.focus(); return; }
 		if (info && (username.length < info.minUsernameLength || username.length > info.maxUsernameLength)) { say(`Names on ${dom} are ${info.minUsernameLength} to ${info.maxUsernameLength} characters.`); nameInput?.focus(); return; }
 		if ((pubkey.startsWith('npub') && pubkey.length < 57) || (!pubkey.startsWith('npub') && !/^[a-f0-9]{64}$/i.test(pubkey))) { say('That public key does not look right.'); keyInput?.focus(); return; }
 
@@ -315,30 +334,40 @@ const initRegister = (root: HTMLElement): void => {
 		if (intro) intro.hidden = true;
 		if (next) next.hidden = false;
 		const label = next?.querySelector<HTMLElement>('[data-reg-address]');
-		if (label) label.textContent = address;
+		if (label) { label.textContent = address; label.focus({ preventScroll: true }); }
 		if (data.otc == true && otcStep) otcStep.hidden = false;
 		if (data.payment_request) await showPayment(String(data.payment_request), Number(data.satoshi) || 0);
 		finishIfClear();
 		next?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 	};
 
-	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-reg-submit]')) {
-		button.addEventListener('click', () => busy(button, 'Registering…', () => submit(button.dataset.regSubmit || 'otc')));
-	}
+	// Enter registers with the first button on screen: the extension when there is one.
+	const submits = [...root.querySelectorAll<HTMLButtonElement>('[data-reg-submit]')];
+	form?.addEventListener('submit', event => {
+		event.preventDefault();
+		if (submits.some(b => b.disabled)) return;
+		const pressed = (event as SubmitEvent).submitter as HTMLButtonElement | null;
+		const button = pressed?.dataset.regSubmit ? pressed : submits.find(b => b.dataset.regSubmit == (signer() ? 'nip07' : 'otc')) || submits[0];
+		const others = submits.filter(b => b != button);
+		for (const b of others) b.disabled = true;
+		busy(button, 'Registering…', () => submit(button.dataset.regSubmit || 'otc')).finally(() => { for (const b of others) b.disabled = false; });
+	});
 
+	const otcForm = root.querySelector<HTMLFormElement>('[data-reg-otc]');
 	const otcButton = root.querySelector<HTMLButtonElement>('[data-reg-otc-submit]');
-	otcButton?.addEventListener('click', () => busy(otcButton, 'Checking…', async () => {
-		const otc = (root.querySelector<HTMLInputElement>('#reg-otc')?.value || '').trim();
-		if (!otc) return;
+	const sayOtc = (text: string): void => { const box = root.querySelector<HTMLElement>('[data-reg-msg]'); if (box) { box.textContent = text; box.dataset.state = 'bad'; } };
+	otcForm?.addEventListener('submit', event => { event.preventDefault(); if (otcButton?.disabled) return; busy(otcButton, 'Checking…', async () => {
+		const input = root.querySelector<HTMLInputElement>('#reg-otc');
+		const otc = (input?.value || '').trim();
+		if (!otc) { sayOtc('Paste the code from your Nostr inbox.'); input?.focus(); return; }
+		sayOtc('');
 		const data = await postJson('/api/v2/register/validate', { otc, domain: domain(), pubkey: (keyInput?.value || '').trim() });
 		if (data.status == 'success') { if (otcStep) otcStep.hidden = true; finishIfClear(); }
-		else {
-			const box = root.querySelector<HTMLElement>('[data-reg-msg]');
-			if (box) { box.textContent = String(data.message || 'That code did not work.'); box.dataset.state = 'bad'; }
-		}
-	}));
+		else sayOtc(String(data.message || 'That code did not work.'));
+	}); });
 
-	root.querySelector('[data-reg-copy-address]')?.addEventListener('click', () => navigator.clipboard?.writeText(address).catch(() => undefined));
+	const copyAddress = root.querySelector<HTMLButtonElement>('[data-reg-copy-address]');
+	copyAddress?.addEventListener('click', () => copyFrom(copyAddress, address));
 };
 
 const initAuth = (): void => {

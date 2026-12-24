@@ -6,7 +6,21 @@
 <%
 	const brandName = locals.siteName || locals.serverHost || "Nostrcheck Server";
 	const pageTitle = locals.title || brandName;
-	const pageDescription = locals.description || "Self-hosted nostrcheck-server";
+	// What search results and link previews show when the admin wrote nothing.
+	const about = {
+		"/gallery": `Images, video and audio uploaded to ${brandName} from Nostr.`,
+		"/media": `Upload files to ${brandName} and use the link in any Nostr client. Blossom and NIP-96.`,
+		"/directory": `The people with a Nostr address on ${brandName}.`,
+		"/relay": `The Nostr relay of ${brandName}: recent notes and how to connect.`,
+		"/register": `Get a Nostr address on ${brandName}: a readable name for your key.`,
+		"/login": `Sign in to ${brandName} with your Nostr key.`,
+		"/tools": `Convert and check Nostr keys and events in your browser.`,
+		"/documentation": `Endpoints, API and the NIPs and BUDs that ${brandName} supports.`,
+		"/tos": `Terms of service of ${brandName}.`,
+		"/privacy": `Privacy policy of ${brandName}.`,
+		"/legal": `Legal notice of ${brandName}.`,
+	};
+	const pageDescription = locals.description || about[String(request.path || "").replace(/^\/api\/v2/, "")] || `Your key is the centre. ${brandName} is one of your servers: Nostr relay, media hosting and addresses. Open source.`;
 	const proto = (request.headers['x-forwarded-proto'] || request.protocol || 'https');
 	const urlBase = `${proto}://${serverHost}`;
 	// Canonical without the query string, so ?ref=, filters and cursors don't

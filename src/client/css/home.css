@@ -1,11 +1,11 @@
 /* Home: the key-centred network hero and the sections under it. Loaded only by /. */
-.nc-home a:not(.nc-button, .nc-file, .nc-user, svg a) {
+.nc-home a:not(.nc-button, .nc-file, svg a) {
 	color: var(--ink);
 	text-decoration: underline;
 	text-decoration-color: var(--border);
 	text-underline-offset: 3px;
 }
-.nc-home a:not(.nc-button, .nc-file, .nc-user, svg a):hover { text-decoration-color: currentColor; }
+.nc-home a:not(.nc-button, .nc-file, svg a):hover { text-decoration-color: currentColor; }
 
 /* ── Hero: the network is the ground, the text sits in its clear corner ── */
 /* The figure dissolves into the hero grid, so the svg and the copy can share
@@ -321,4 +321,9 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	.nc-ledger-url code { font-size: var(--text-sm); }
 	.nc-ledger-what { grid-column: 1 / -1; grid-row: 3; font-size: var(--text-sm); }
 	.nc-ledger .nc-ledger-copy { grid-column: 2; grid-row: 1; }
+}
+/* The narrowest phones: name and domain on their own lines, without a lone @. */
+@media (max-width: 360px) {
+	.nc-claim-form input, .nc-claim-form select { flex: 1 1 100%; max-width: none; }
+	.nc-claim-at { display: none; }
 }

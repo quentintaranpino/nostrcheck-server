@@ -46,15 +46,15 @@
 				</select>
 				<span class="nc-af-spacer"></span>
 				<div class="nc-segmented nc-af-seg" role="group" aria-label="View">
-					<button type="button" aria-selected="true" data-af-view="grid">Grid</button>
-					<button type="button" aria-selected="false" data-af-view="list">List</button>
+					<button type="button" aria-pressed="true" data-af-view="grid">Grid</button>
+					<button type="button" aria-pressed="false" data-af-view="list">List</button>
 				</div>
 				<button type="button" class="nc-button nc-button-small" data-af-select aria-pressed="false">Select</button>
 			</div>
 
 			<div class="nc-af-sel" data-af-sel hidden>
 				<span class="nc-af-sel-count" data-af-sel-count aria-live="polite">0 selected</span>
-				<button type="button" class="nc-button nc-button-small" data-af-all>Select page</button>
+				<button type="button" class="nc-button nc-button-small" data-af-all aria-label="Select every file on this page">All</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="hide">Hide</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="show">Show</button>
 				<button type="button" class="nc-button nc-button-small nc-button-danger" data-af-act="delete">Delete</button>
@@ -62,7 +62,9 @@
 			</div>
 
 			<p class="nc-af-state" data-af-state aria-live="polite">Loading your files…</p>
-			<div data-af-items></div>
+			<div data-af-items>
+				<% if (storage.files > 0) { %><ul class="nc-af-grid" aria-hidden="true"><% for (let i = 0; i < Math.min(storage.files, 24); i++) { %><li class="nc-af-tile"><div class="nc-af-thumb"></div><p class="nc-af-label"><b>&nbsp;</b><span>&nbsp;</span></p></li><% } %></ul><% } %>
+			</div>
 
 			<nav class="nc-af-pager" data-af-pager aria-label="Pages" hidden>
 				<span data-af-range></span>

@@ -1,7 +1,7 @@
 /**
  * Notes that open in the shared note viewer: a `[data-note-group]` holding
  * `[data-note-item]` elements, each with the event as JSON in data-event.
- * Click or Enter opens it; the arrow keys walk the group. Delegated, so items
+ * A click anywhere on it opens it, the keyboard uses its time (data-note-open); the arrow keys walk the group. Delegated, so items
  * added later (a feed loading more) work too. Links inside an item keep
  * working as links. The viewer module is only fetched on the first open.
  */
@@ -29,15 +29,8 @@ const initNoteLinks = (): void => {
 		const group = item?.closest<HTMLElement>('[data-note-group]');
 		if (!item || !group) return;
 		// A link inside the note (author, "Open") goes where it says.
-		if (target.closest('a, button') && target.closest('a, button') != item) return;
-		event.preventDefault();
-		open(group, item);
-	});
-	document.addEventListener('keydown', event => {
-		if (event.key != 'Enter') return;
-		const item = (event.target as Element).closest?.<HTMLElement>('[data-note-item]');
-		const group = item?.closest<HTMLElement>('[data-note-group]');
-		if (!item || !group || event.target != item) return;
+		const control = target.closest<HTMLElement>('a, button');
+		if (control && control.dataset.noteOpen == undefined) return;
 		event.preventDefault();
 		open(group, item);
 	});

@@ -60,7 +60,11 @@
 
 /* Installed as an app: the top bar clears the status bar and notch too. */
 @media (display-mode: standalone) {
-	.nc-nav { padding-top: env(safe-area-inset-top, 0px); }
+	.nc-nav { height: calc(68px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+}
+
+@media (display-mode: standalone) and (max-width: 920px) {
+	.nc-nav { height: calc(60px + env(safe-area-inset-top, 0px)); }
 }
 
 @media (prefers-reduced-motion: reduce) { .nc-tab-icon { transition: none; } }

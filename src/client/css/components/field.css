@@ -18,8 +18,10 @@
 .nc-input:hover { border-color: var(--ink-muted); }
 .nc-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nc-input[aria-invalid="true"] { border-color: var(--danger); }
-.nc-input::placeholder { color: var(--ink-muted); opacity: 0.8; }
+.nc-input::placeholder { color: var(--ink-muted); opacity: 1; }
 .nc-input.nc-mono { font-family: var(--font-mono); font-size: var(--text-sm); }
+/* Under 16px, phones zoom into the page when a field takes the focus. */
+@media (pointer: coarse) { .nc-input, .nc-input.nc-mono { font-size: 16px; } }
 /* An input with a fixed part glued to it ("@domain", a price). */
 .nc-input-group { display: flex; align-items: stretch; min-width: 0; }
 .nc-input-group > .nc-input, .nc-input-group > .nc-select { flex: 1 1 auto; min-width: 0; }
@@ -65,7 +67,7 @@
 	cursor: pointer;
 }
 .nc-segmented button:hover { color: var(--ink); }
-.nc-segmented button[aria-selected="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--border-subtle); }
+.nc-segmented button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--border-subtle); }
 .nc-segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Messages inline with a form: errors and confirmations, never a modal. */

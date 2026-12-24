@@ -25,9 +25,11 @@
 	gap: 4px;
 	will-change: transform;
 }
+.nc-gal-cell { min-width: 0; }
 .nc-gal-tile {
 	position: relative;
 	display: grid;
+	width: 100%;
 	place-items: center;
 	aspect-ratio: 1;
 	padding: 0;
@@ -89,15 +91,6 @@
 }
 @keyframes nc-gal-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .nc-gal-skel { animation: none; } }
-.nc-gal-spinner {
-	width: 16px;
-	height: 16px;
-	border-radius: 50%;
-	border: 2px solid var(--border-subtle);
-	border-top-color: var(--accent);
-	animation: nc-gal-spin 0.8s linear infinite;
-}
-@keyframes nc-gal-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 480px) {
 	.nc-main.nc-gal { padding-inline: var(--space-2); }

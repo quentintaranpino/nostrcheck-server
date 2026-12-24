@@ -24,8 +24,8 @@
 <header class="nc-nav" data-nav data-width="<%= navWidth %>">
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand">
-			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
-			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
+			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
+			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
 		</a>
 
 		<nav class="nc-nav-links" aria-label="Primary">
@@ -48,7 +48,7 @@
 			<% } -%>
 
 			<% if (!loggedIn) { -%>
-			<a href="/login" class="nc-nav-link"<% if (current == "login") { %> aria-current="page"<% } %>>Login</a>
+			<a href="/login" class="nc-nav-link"<% if (current == "login") { %> aria-current="page"<% } %>>Sign in</a>
 			<% if (hasModule("register")) { %><a href="/register" class="nc-nav-cta">Register</a><% } %>
 			<% } else { -%>
 			<details class="nc-nav-acct" data-menu>
@@ -77,7 +77,7 @@
 					<% } -%>
 					<div class="nc-nav-menu-sep"></div>
 					<% if (!loggedIn) { -%>
-					<a href="/login">Login</a>
+					<a href="/login">Sign in</a>
 					<% if (hasModule("register")) { %><a href="/register">Register</a><% } %>
 					<% } else { -%>
 					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>

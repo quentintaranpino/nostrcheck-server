@@ -9,6 +9,7 @@
  *     list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
  *     browser extension or an nsec typed in the page.
  */
+import { drawInvoice } from '../lib/qr.js';
 import { el } from '../lib/dom.js';
 import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
 
@@ -133,16 +134,7 @@ const mountPlan = (plan: HTMLElement): void => {
 		if (back) back.textContent = 'Change amount';
 		show('invoice');
 		title?.focus({ preventScroll: true });
-		if (qr) {
-			qr.hidden = false;
-			qr.replaceChildren();
-			try {
-				// CommonJS package: its functions sit on the default export.
-				const mod = await import('qrcode');
-				const QR = (mod as unknown as { default?: typeof mod }).default || mod;
-				qr.innerHTML = await QR.toString(deposit.payment_request.toUpperCase(), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
-			} catch (error) { console.error('account - QR code failed', error); qr.hidden = true; }
-		}
+		if (qr) await drawInvoice(qr, deposit.payment_request);
 
 		// Countdown to the invoice's expiry; once it lapses, a new one is a click away.
 		const expires = Number(deposit.expires_at) * 1000;

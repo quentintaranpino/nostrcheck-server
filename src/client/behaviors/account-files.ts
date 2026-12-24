@@ -9,6 +9,7 @@
  * button lands on the same page.
  */
 import { el, icon } from '../lib/dom.js';
+import { thumbUrl } from '../lib/thumb.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
 
 interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; payment_request: string }
@@ -47,6 +48,8 @@ const initAccountFiles = (): void => {
 	let selecting = false;
 	const selected = new Set<string>();
 	let loadId = 0;
+	// Until the first page arrives, the placeholders the server drew stay.
+	let loaded = false;
 
 	const writeUrl = (): void => {
 		const q = new URLSearchParams();
@@ -65,7 +68,7 @@ const initAccountFiles = (): void => {
 		button.setAttribute('aria-label', `Open ${kind(file.type)} from ${dateText(file.uploaded)}`);
 		if (/^image\//.test(file.type)) {
 			const img = el('img');
-			img.src = file.url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
+			img.src = /svg/.test(file.type) ? file.url : thumbUrl(file.url, view.mode == 'list' ? 48 : 190); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
 			img.addEventListener('error', () => { img.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
 			button.append(img);
 		} else button.append(el('span', 'nc-file-ext', kind(file.type)));
@@ -177,7 +180,7 @@ const initAccountFiles = (): void => {
 		const li = el('li', 'nc-af-tile');
 		li.dataset.sha = file.sha256;
 		if (file.visibility != 1) li.dataset.hidden = '';
-		li.setAttribute('aria-selected', selected.has(file.sha256) ? 'true' : 'false');
+		li.toggleAttribute('data-picked', selected.has(file.sha256));
 		const media = el('div', 'nc-af-media');
 		media.append(thumb(file, index), checkbox(file), badges(file));
 		const meta = el('div', 'nc-af-meta');
@@ -192,7 +195,7 @@ const initAccountFiles = (): void => {
 		const tr = el('tr');
 		tr.dataset.sha = file.sha256;
 		if (file.visibility != 1) tr.dataset.hidden = '';
-		tr.setAttribute('aria-selected', selected.has(file.sha256) ? 'true' : 'false');
+		tr.toggleAttribute('data-picked', selected.has(file.sha256));
 		const check = el('td', 'nc-af-col-check'); check.append(checkbox(file));
 		const preview = el('td'); preview.append(thumb(file, index));
 		const what = el('td');
@@ -208,6 +211,7 @@ const initAccountFiles = (): void => {
 
 	const render = (): void => {
 		root.toggleAttribute('data-selecting', selecting);
+		if (!loaded) return;
 		if (files.length == 0) { items.replaceChildren(); pager.hidden = true; return; }
 		if (view.mode == 'list') {
 			const table = el('table', 'nc-af-list');
@@ -246,6 +250,7 @@ const initAccountFiles = (): void => {
 			// Past the end (files deleted meanwhile): back to the last page.
 			if (data.files.length == 0 && total > 0 && view.page > 0) { view.page = Math.floor((total - 1) / LIMIT); load(); return; }
 			files = data.files;
+			loaded = true;
 			state.replaceChildren();
 			if (files.length == 0) {
 				const empty = el('div', 'nc-af-empty');
@@ -266,6 +271,7 @@ const initAccountFiles = (): void => {
 			render();
 		} catch {
 			if (id != loadId) return;
+			if (!loaded) items.replaceChildren();
 			state.replaceChildren(el('span', '', 'Could not load your files. '));
 			const retry = el('button', 'nc-linkbutton', 'Try again');
 			retry.type = 'button';
@@ -279,6 +285,17 @@ const initAccountFiles = (): void => {
 		const find = (sha256: string): OwnFile | undefined => files.find(f => f.sha256 == sha256);
 		open({
 			items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true, hidden: f.visibility != 1 })),
+			offset: () => view.page * LIMIT,
+			total: () => total,
+			turn: async delta => {
+				const before = files;
+				view.page += delta;
+				await load();
+				if (files != before) return files.length > 0;
+				view.page -= delta;
+				writeUrl();
+				return false;
+			},
 			setHidden: async (item, hidden) => { const file = find(item.sha256); return file ? actOne(file, hidden ? 'hide' : 'show') : false; },
 			remove: async item => { const file = find(item.sha256); return file ? actOne(file, 'delete') : false; },
 		}, index);
@@ -290,7 +307,7 @@ const initAccountFiles = (): void => {
 		for (const button of selBar.querySelectorAll<HTMLButtonElement>('[data-af-act]')) button.disabled = selected.size == 0;
 		for (const node of items.querySelectorAll<HTMLElement>('[data-sha]')) {
 			const on = selected.has(node.dataset.sha || '');
-			node.setAttribute('aria-selected', on ? 'true' : 'false');
+			node.toggleAttribute('data-picked', on);
 			const box = node.querySelector<HTMLInputElement>('.nc-af-check');
 			if (box) box.checked = on;
 		}
@@ -424,7 +441,7 @@ const initAccountFiles = (): void => {
 	const viewButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-af-view]')];
 	const setMode = (mode: string): void => {
 		view.mode = mode == 'list' ? 'list' : 'grid';
-		for (const b of viewButtons) b.setAttribute('aria-selected', b.dataset.afView == view.mode ? 'true' : 'false');
+		for (const b of viewButtons) b.setAttribute('aria-pressed', b.dataset.afView == view.mode ? 'true' : 'false');
 		writeUrl();
 		render();
 		updateSelection();

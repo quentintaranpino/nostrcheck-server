@@ -17,7 +17,7 @@
 		flags.relay && { key: 'relay', proto: 'Relay', name: 'Relay', figure: fmt(stats.eventsTotal), unit: 'events', href: '/relay' },
 		flags.media && { key: 'media', proto: 'Blossom', name: 'Media', figure: fmt(stats.files), unit: 'files', href: '/gallery' },
 		flags.register && { key: 'identity', proto: 'Nostr address', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: '/directory' },
-		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: '/register' },
+		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: '/documentation#lightning' },
 	].filter(Boolean);
 
 	// Seeded PRNG (mulberry32) off the host name.

@@ -13,6 +13,7 @@ import { decode } from 'blurhash';
 import type { Mount } from '../index.js';
 import { openViewer, extOf, formatSize, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT } from '../../lib/viewer.js';
 import type { ViewerItem } from '../../lib/viewer.js';
+import { reducedMotion, thumbUrl } from '../../lib/thumb.js';
 
 interface ListFile {
 	fileid?: number;
@@ -125,12 +126,14 @@ const mount: Mount = (root, props) => {
 
 	// One observer for every video tile: attaches src on first sight, plays
 	// while visible, pauses otherwise.
+	const still = reducedMotion();
 	const videos = new IntersectionObserver(entries => {
 		for (const entry of entries) {
 			const video = entry.target as HTMLVideoElement;
 			if (entry.isIntersecting) {
-				if (!video.src && video.dataset.src) video.src = video.dataset.src;
-				video.play().catch(() => undefined);
+				// Less motion asked for: a still frame, no playing.
+				if (!video.src && video.dataset.src) video.src = video.dataset.src + (still ? '#t=0.1' : '');
+				if (!still) video.play().catch(() => undefined);
 			} else {
 				video.pause();
 			}
@@ -147,10 +150,12 @@ const mount: Mount = (root, props) => {
 	};
 
 	const createTile = (item: Item, index: number): HTMLElement => {
+		const cell = el('div', 'nc-gal-cell');
+		cell.setAttribute('role', 'listitem');
 		const tile = el('button', 'nc-gal-tile');
 		tile.type = 'button';
 		tile.dataset.index = String(index);
-		tile.setAttribute('role', 'listitem');
+		cell.append(tile);
 		tile.setAttribute('aria-label', `${item.ext.toUpperCase() || 'File'}${item.size ? ', ' + formatSize(item.size) : ''}`);
 
 		if (item.blurhash) {
@@ -167,10 +172,7 @@ const mount: Mount = (root, props) => {
 			img.alt = '';
 			img.loading = 'lazy';
 			img.decoding = 'async';
-			// The smallest server thumbnail that still covers the tile.
-			const needed = state.tile * (window.devicePixelRatio || 1);
-			const width = needed <= 200 ? 200 : needed <= 400 ? 400 : 800;
-			img.src = item.url + (item.url.includes('?') ? '&' : '?') + 'w=' + width;
+			img.src = thumbUrl(item.url, state.tile);
 			// A cached image has already loaded and won't fire load again: mark it
 			// now, or every remount during scroll would fade in and flash.
 			if (img.complete && img.naturalWidth > 0) img.classList.add('is-loaded');
@@ -190,12 +192,16 @@ const mount: Mount = (root, props) => {
 		} else {
 			tile.append(el('span', 'nc-gal-ext', AUDIO_EXT.includes(item.ext) ? 'Audio' : '.' + (item.ext || 'file')));
 		}
-		return tile;
+		return cell;
 	};
 
+	// What is in the grid now, by position in the list.
+	const drawn = new Map<number, HTMLElement>();
 	const render = (): void => {
+		if (wrapper.clientWidth <= 0) return;
 		if (state.items.length == 0) {
 			grid.replaceChildren();
+			drawn.clear();
 			wrapper.style.height = '0px';
 			return;
 		}
@@ -212,10 +218,23 @@ const mount: Mount = (root, props) => {
 		const end = Math.min(state.items.length, (endRow + 1) * state.cols);
 
 		if (state.range.start != start || state.range.end != end) {
-			videos.disconnect();
-			const fragment = document.createDocumentFragment();
-			for (let i = start; i < end; i++) fragment.append(createTile(state.items[i], i));
-			grid.replaceChildren(fragment);
+			// Tiles still in range stay as they are: the focused one keeps the
+			// focus and pictures don't load twice.
+			for (const [index, cell] of drawn) {
+				if (index >= start && index < end) continue;
+				const video = cell.querySelector('video');
+				if (video) { videos.unobserve(video); video.pause(); }
+				cell.remove();
+				drawn.delete(index);
+			}
+			const first = grid.firstElementChild;
+			const kept = drawn.size ? Math.min(...drawn.keys()) : Infinity;
+			for (let i = start; i < end; i++) {
+				if (drawn.has(i)) continue;
+				const cell = createTile(state.items[i], i);
+				drawn.set(i, cell);
+				grid.insertBefore(cell, i < kept ? first : null);
+			}
 			grid.style.transform = `translateY(${startRow * rowH}px)`;
 			state.range = { start, end };
 		}
@@ -278,14 +297,20 @@ const mount: Mount = (root, props) => {
 	});
 
 	// ── Start ─────────────────────────────────────────────────
-	measure();
+	// Sized by its own width, which is 0 inside a closed tab: it starts, and
+	// measures again, when there is room for it.
 	window.addEventListener('scroll', schedule, { passive: true });
-	let resizeTimer = 0;
-	window.addEventListener('resize', () => {
-		clearTimeout(resizeTimer);
-		resizeTimer = window.setTimeout(() => { measure(); state.range = { start: -1, end: -1 }; render(); }, 100);
-	});
-	loadNextPage();
+	window.addEventListener('resize', schedule);
+	let width = 0;
+	new ResizeObserver(() => {
+		if (wrapper.clientWidth <= 0 || wrapper.clientWidth == width) return;
+		const first = width == 0;
+		width = wrapper.clientWidth;
+		measure();
+		state.range = { start: -1, end: -1 };
+		if (first && state.items.length == 0) loadNextPage();
+		else schedule();
+	}).observe(wrapper);
 };
 
 export { mount };

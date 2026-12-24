@@ -23,13 +23,13 @@
 				</ul>
 			</section>
 
-			<section class="nc-auth-panel" aria-label="Register" data-reg-form>
+			<form class="nc-auth-panel" aria-label="Register" data-reg-form novalidate>
 				<p class="nc-form-msg" data-auth-msg role="alert"></p>
 
 				<div class="nc-field">
 					<span class="nc-field-label" id="reg-name-label">Address</span>
 					<div class="nc-input-group" role="group" aria-labelledby="reg-name-label">
-						<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="off" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
+						<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
 						<span class="nc-input-addon">@</span>
 						<select id="reg-domain" class="nc-select nc-input" aria-label="Domain"><option value="<%= locals.serverHost %>"><%= locals.serverHost %></option></select>
 					</div>
@@ -59,25 +59,25 @@
 				</div>
 
 				<div class="nc-auth-actions">
-					<button type="button" class="nc-button nc-button-primary nc-auth-go" data-reg-submit="nip07">Register with extension</button>
-					<button type="button" class="nc-button nc-auth-go" data-reg-submit="otc">Register with a one-time code</button>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-submit="nip07">Register with extension</button>
+					<button type="submit" class="nc-button nc-auth-go" data-reg-submit="otc">Register with a one-time code</button>
 				</div>
 				<p class="nc-auth-foot">By registering you agree to the <a href="/tos">terms of service</a>. Already registered? <a href="/login">Sign in</a>.</p>
-			</section>
+			</form>
 
 			<section class="nc-auth-panel nc-auth-next" data-reg-next hidden aria-live="polite">
 				<p class="nc-auth-kicker">Almost there</p>
-				<h2 class="nc-auth-address nc-mono" data-reg-address></h2>
+				<h2 class="nc-auth-address nc-mono" data-reg-address tabindex="-1"></h2>
 				<p class="nc-form-msg" data-reg-msg role="alert"></p>
 
-				<div class="nc-auth-step" data-reg-otc hidden>
+				<form class="nc-auth-step" data-reg-otc hidden novalidate>
 					<h3>Confirm it's your key</h3>
 					<p>We sent a one-time code to your Nostr inbox. Open any <a href="https://nostr.net/" target="_blank" rel="noopener noreferrer">Nostr client</a>, copy it and paste it here.</p>
 					<div class="nc-input-group">
 						<input id="reg-otc" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="One-time code">
-						<button type="button" class="nc-button nc-button-primary" data-reg-otc-submit>Confirm</button>
+						<button type="submit" class="nc-button nc-button-primary" data-reg-otc-submit>Confirm</button>
 					</div>
-				</div>
+				</form>
 
 				<div class="nc-auth-step" data-reg-pay hidden>
 					<h3>Pay <span data-reg-sats></span> sats</h3>

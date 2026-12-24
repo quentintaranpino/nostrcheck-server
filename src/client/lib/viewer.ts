@@ -12,6 +12,7 @@
  */
 import { npubEncode } from 'nostr-tools/nip19';
 import { docKindOf, mountPreview } from './file-preview.js';
+import { loadProfiles } from './profiles.js';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
 
 interface ViewerItem {
@@ -35,6 +36,11 @@ interface ViewerSession {
 	more?: () => void;
 	// Whether there is nothing left to load; without it the list is complete.
 	exhausted?: () => boolean;
+	// One page of a longer list: what comes before it, how many there are in
+	// all, and how to turn to the next (1) or previous (-1) page.
+	offset?: () => number;
+	total?: () => number;
+	turn?: (delta: number) => Promise<boolean>;
 	// Own files: hide / show and delete from the viewer. Each resolves to
 	// whether it was done (the page confirms a delete), and the list it
 	// hands back from items() already reflects it.
@@ -54,10 +60,6 @@ const formatSize = (bytes: number): string => {
 	if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
 	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
 };
-
-
-
-
 
 const kindOf = (item: ViewerItem): 'image' | 'video' | 'audio' | 'file' => {
 	if (item.mime.startsWith('image/') || IMAGE_EXT.includes(item.ext)) return 'image';
@@ -79,7 +81,6 @@ const summary = (item: ViewerItem): string => {
 	return parts.join(', ');
 };
 
-
 const npubOf = (hex: string): string => { try { return npubEncode(hex); } catch { return ''; } };
 
 // ── The dialog, built once ─────────────────────────────────────
@@ -93,6 +94,10 @@ let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
 let session: ViewerSession | null = null;
 let viewing = -1;
+let closer: HTMLButtonElement;
+let turning = false;
+// Grows with every file shown: a late answer for the previous one is dropped.
+let showing = 0;
 // Frees the preview on the stage: a font, a model, a transfer under way.
 let stopPreview: (() => void) | null = null;
 
@@ -200,21 +205,27 @@ const renderStage = (item: ViewerItem): void => {
 	}
 };
 
-const renderWho = (item: ViewerItem): void => {
+const renderWho = (item: ViewerItem, name = '', picture = ''): void => {
 	who.replaceChildren();
 	if (!item.pubkey) {
 		who.append(el('p', 'nc-view-anon', 'Uploaded anonymously.'));
 		return;
 	}
 	const npub = npubOf(item.pubkey);
+	const short = npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : item.pubkey.slice(0, 16) + '…';
 	const link = el('a', 'nc-view-uploader');
-	link.href = `/api/v2/profile/${item.pubkey}`;
+	link.href = `/u/${item.pubkey}`;
 	const avatar = el('span', 'nc-view-avatar');
 	avatar.append(robotNode(item.pubkey));
-	link.append(avatar);
+	if (picture) {
+		const img = el('img');
+		img.src = picture; img.alt = ''; img.referrerPolicy = 'no-referrer';
+		img.addEventListener('error', () => img.remove());
+		avatar.append(img);
+	}
 	const text = el('span', 'nc-view-uploader-text');
-	text.append(el('span', 'nc-view-uploader-label', 'Uploaded by'), el('span', 'nc-view-npub', npub ? npub.slice(0, 14) + '…' + npub.slice(-6) : item.pubkey.slice(0, 16) + '…'));
-	link.append(text);
+	text.append(name ? el('span', 'nc-nv-name', name) : el('span', 'nc-view-uploader-label', 'Uploaded by'), el('span', 'nc-view-npub', short));
+	link.append(avatar, text);
 	who.append(link);
 };
 
@@ -320,16 +331,20 @@ const show = (index: number): void => {
 	if (!item) return;
 	viewing = index;
 	const done = session.exhausted ? session.exhausted() : true;
+	const place = (session.offset?.() || 0) + index;
+	const total = session.total?.() || items.length;
 
 	renderStage(item);
-	position.textContent = `${(index + 1).toLocaleString('en')} / ${items.length.toLocaleString('en')}${done ? '' : '+'}`;
+	position.textContent = `${(place + 1).toLocaleString('en')} / ${total.toLocaleString('en')}${done ? '' : '+'}`;
 	renderWho(item);
+	const shown = ++showing;
+	if (item.pubkey) loadProfiles([item.pubkey], (_hex, profile) => { if (shown == showing) renderWho(item, profile.name, profile.picture); });
 	renderWhat(item);
 	renderAct(item);
 
-	prev.disabled = index <= 0;
-	next.disabled = index >= items.length - 1 && done;
-	if (!dialog.open) dialog.showModal();
+	prev.disabled = place <= 0;
+	next.disabled = place >= total - 1 && done;
+	if (!dialog.open) { dialog.showModal(); closer.focus(); }
 
 	// Near the end of what is loaded: ask for more so "next" keeps working.
 	if (index >= items.length - 3 && !done) session.more?.();
@@ -338,8 +353,12 @@ const show = (index: number): void => {
 const step = (delta: number): void => {
 	if (!session) return;
 	const target = viewing + delta;
-	if (target < 0 || target >= session.items().length) return;
-	show(target);
+	if (target >= 0 && target < session.items().length) { show(target); return; }
+	const current = session;
+	const place = (current.offset?.() || 0) + target;
+	if (!current.turn || turning || place < 0 || place >= (current.total?.() || 0)) return;
+	turning = true;
+	current.turn(delta).then(ok => { if (ok && dialog?.open) show(delta > 0 ? 0 : current.items().length - 1); }).finally(() => { turning = false; });
 };
 
 const build = (): void => {
@@ -355,8 +374,8 @@ const build = (): void => {
 	const side = el('aside', 'nc-view-side');
 	const head = el('div', 'nc-view-head');
 	position = el('span', 'nc-view-position');
-	const close = iconButton('nc-view-close', 'Close', 'x');
-	head.append(position, close);
+	closer = iconButton('nc-view-close', 'Close', 'x');
+	head.append(position, closer);
 	who = el('div', 'nc-view-who');
 	what = el('div', 'nc-view-what');
 	act = el('div', 'nc-view-act');
@@ -367,7 +386,20 @@ const build = (): void => {
 
 	prev.addEventListener('click', () => step(-1));
 	next.addEventListener('click', () => step(1));
-	close.addEventListener('click', () => dialog?.close());
+	closer.addEventListener('click', () => dialog?.close());
+	// A swipe on the file steps like the arrows. Not on what is itself dragged or scrolled.
+	let from: { x: number, y: number } | null = null;
+	stage.addEventListener('touchstart', event => {
+		const touch = event.touches[0];
+		from = event.touches.length == 1 && !(event.target as Element).closest('.nc-fp, audio') ? { x: touch.clientX, y: touch.clientY } : null;
+	}, { passive: true });
+	stage.addEventListener('touchend', event => {
+		if (!from) return;
+		const dx = event.changedTouches[0].clientX - from.x;
+		const dy = event.changedTouches[0].clientY - from.y;
+		from = null;
+		if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+	}, { passive: true });
 	dialog.addEventListener('close', () => { clearStage(); viewing = -1; });
 	// A click on the backdrop (the dialog box itself, outside its content) closes.
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });

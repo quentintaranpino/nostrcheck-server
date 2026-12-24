@@ -51,3 +51,4 @@
 .nc-button[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
 .nc-button-danger { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 .nc-button-danger:hover:not(:disabled) { background: color-mix(in oklch, var(--danger) 88%, black); border-color: color-mix(in oklch, var(--danger) 88%, black); }
+@media (pointer: coarse) { .nc-button-small { min-height: 44px; } }

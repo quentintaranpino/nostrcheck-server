@@ -27,7 +27,7 @@
 .nc-acct-section { padding: var(--space-5) 0 var(--space-6); border-top: 1px solid var(--border-subtle); }
 .nc-acct-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
 .nc-acct-head h2 { margin: 0; }
-.nc-acct-more { font-size: var(--text-sm); color: var(--ink); white-space: nowrap; text-underline-offset: 3px; }
+.nc-acct-more { padding-block: 12px; margin-block: -12px; font-size: var(--text-sm); color: var(--ink); white-space: nowrap; text-underline-offset: 3px; }
 .nc-acct-lede { margin: 0 0 var(--space-4); max-width: 60ch; color: var(--ink-muted); line-height: var(--leading-normal); }
 .nc-acct-lede strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .nc-acct-note { margin: var(--space-3) 0 0; max-width: 62ch; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-normal); }
@@ -237,7 +237,7 @@
 
 /* ── Your files (/account/files) ───────────────────────────── */
 .nc-af-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-5); }
-.nc-af-back { display: inline-flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); text-decoration: none; }
+.nc-af-back { display: inline-flex; min-height: 44px; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); text-decoration: none; }
 .nc-af-back:hover { color: var(--ink); }
 .nc-af-head h1 { margin: 0; }
 .nc-af-sum { margin: var(--space-2) 0 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
@@ -293,7 +293,7 @@
 .nc-af[data-selecting] .nc-af-thumb { cursor: pointer; }
 /* A long press selects: no callout menu, no text selection, no image drag. */
 .nc-af-thumb { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
-.nc-af-tile[aria-selected="true"] .nc-af-thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
+.nc-af-tile[data-picked] .nc-af-thumb { outline: 3px solid var(--accent); outline-offset: 2px; }
 .nc-af-check {
 	position: absolute;
 	top: var(--space-2);
@@ -348,7 +348,7 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-list { width: 100%; margin-top: var(--space-4); border-collapse: collapse; font-size: var(--text-sm); }
 .nc-af-list th { padding: var(--space-2); text-align: left; font-weight: 500; color: var(--ink-muted); border-bottom: 1px solid var(--border); }
 .nc-af-list td { padding: var(--space-2); border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
-.nc-af-list tr[aria-selected="true"] td { background: color-mix(in oklch, var(--accent) 10%, transparent); }
+.nc-af-list tr[data-picked] td { background: color-mix(in oklch, var(--accent) 10%, transparent); }
 .nc-af-list .nc-af-thumb { width: 3rem; }
 .nc-af-list .nc-af-check { position: static; opacity: 1; }
 .nc-af-list .nc-af-badges { position: static; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
@@ -373,6 +373,16 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 	/* Three row buttons have to fit a phone: tighter cells. */
 	.nc-af-list :is(th, td) { padding-inline: var(--space-1); }
 	.nc-af-bar .nc-af-spacer { display: none; }
+	.nc-af-bar { gap: var(--space-2); }
+	.nc-af-bar .nc-select { flex: 1 1 8rem; min-height: 44px; font-size: 16px; }
+	.nc-af-bar > .nc-button { margin-left: auto; }
+	/* The actions sit over the tab bar, under the thumb. */
+	.nc-af-sel { position: fixed; inset: auto 0 calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)) 0; flex-wrap: nowrap; gap: 5px; margin: 0; padding: var(--space-3) 10px; overflow-x: auto; border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 24px oklch(0 0 0 / 0.12); }
+	.nc-af-sel[hidden] { display: none; }
+	.nc-af-sel > * { flex: none; }
+	.nc-af-sel .nc-button { padding-inline: 9px; }
+	.nc-af-sel-count { font-size: var(--text-sm); }
+	.nc-af[data-selecting] { padding-bottom: 6rem; }
 }
 .nc-acct-note + .nc-acct-actions { margin-top: var(--space-4); }
 .nc-af-list .nc-file-ext { font-size: var(--text-xs); }

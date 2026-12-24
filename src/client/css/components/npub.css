@@ -13,8 +13,11 @@
 	font-size: var(--text-xs);
 	line-height: 1.5;
 	cursor: copy;
+	position: relative;
 	transition: background 120ms ease-out;
 }
+/* Badge size to the eye, thumb size to the finger. */
+.nc-npub::after { content: ""; position: absolute; inset: -10px 0; }
 /* Widths in whole characters: no letter is cut in half. */
 .nc-npub-start, .nc-npub-end { flex: none; width: 24ch; overflow: hidden; white-space: nowrap; }
 /* Cut from the left, so the last characters are the ones that stay. */

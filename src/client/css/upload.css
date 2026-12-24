@@ -89,6 +89,13 @@
 .nc-up-zone-sub { color: var(--ink-muted); }
 .nc-up-zone-pick { margin-top: var(--space-3); pointer-events: none; }
 
+/* No extension to sign with: what to do instead, before picking anything. */
+.nc-up-nosigner { margin-top: var(--space-3); padding: var(--space-4); border: 1px solid color-mix(in oklch, var(--warning) 55%, transparent); border-radius: var(--radius-md); background: color-mix(in oklch, var(--warning) 9%, transparent); font-size: var(--text-sm); line-height: var(--leading-snug); }
+.nc-up-nosigner p { margin: 0 0 var(--space-3); }
+.nc-up-nosigner a { color: var(--ink); }
+.nc-up-nosigner-url { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.nc-up-nosigner-url code { min-width: 0; overflow-wrap: anywhere; }
+
 /* ── Recent uploads ────────────────────────────────────────── */
 .nc-up-recent { padding-top: var(--space-7); }
 
@@ -107,6 +114,8 @@
 .nc-up-name { max-width: 0; width: 100%; }
 .nc-up-name span, .nc-up-name a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nc-up-name a { color: var(--ink); }
+/* Under the name, the reason a file was refused or failed. */
+.nc-up-name .nc-up-reason { white-space: normal; overflow-wrap: anywhere; margin-top: 2px; font-size: var(--text-xs); line-height: var(--leading-snug); }
 .nc-up-size { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
 .nc-up-resize label { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; cursor: pointer; }
 .nc-up-resize input { width: 16px; height: 16px; margin: 0; }
@@ -118,6 +127,7 @@
 .nc-up-price[data-state="failed"] { color: var(--danger); }
 .nc-up-price .nc-button { margin-left: var(--space-2); }
 .nc-up-state { white-space: nowrap; text-align: right; }
+.nc-up-state .nc-button + .nc-up-remove { margin-left: var(--space-1); }
 .nc-up-state[data-state="failed"] { color: var(--danger); }
 .nc-up-state[data-state="done"] { color: var(--success); }
 .nc-up-row[data-rejected] .nc-up-name span { color: var(--danger); }
@@ -166,7 +176,15 @@
 .nc-up-pay-state[data-state="paid"] { color: var(--success); }
 
 @media (max-width: 760px) {
-	.nc-up-col-size, .nc-up-size { display: none; }
+	/* Each file is a block: name and reason on top, its controls under. */
+	.nc-up-table thead, .nc-up-size { display: none; }
+	.nc-up-table, .nc-up-table tbody { display: block; border-top: 1px solid var(--border-subtle); }
+	.nc-up-table tbody { border: 0; }
+	.nc-up-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); }
+	.nc-up-table .nc-up-row td { padding: 0; border: 0; }
+	.nc-up-row .nc-up-name { grid-column: 1 / -1; max-width: none; }
+	.nc-up-resize label { min-height: 44px; }
+	.nc-up-remove { width: 44px; height: 44px; }
 }
 
 @media (max-width: 860px) {

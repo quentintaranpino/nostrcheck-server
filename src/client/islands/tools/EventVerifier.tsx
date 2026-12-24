@@ -19,10 +19,11 @@ const analyse = (raw: string): Result => {
 	try {
 		ev = JSON.parse(raw);
 	} catch (e) {
-		return { state: 'badjson', message: e instanceof Error ? e.message : 'Not valid JSON' };
+		const at = e instanceof Error ? /position (\d+)/.exec(e.message) : null;
+		return { state: 'badjson', message: `This isn't valid JSON. Paste the whole event, from { to }.${at ? ` It breaks at character ${Number(at[1]) + 1}.` : ''}` };
 	}
 	if (ev == null || typeof ev != 'object' || Array.isArray(ev)) {
-		return { state: 'badjson', message: 'Not an event object' };
+		return { state: 'badjson', message: 'This is JSON, but not a Nostr event. Paste the whole event, from { to }.' };
 	}
 
 	const missing = REQUIRED.filter(f => !(f in ev));

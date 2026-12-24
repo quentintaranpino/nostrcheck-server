@@ -138,12 +138,16 @@ const getSiteManifest = async (req: Request, res: Response) => {
 
   const siteName = getConfig(domain, ["appearance", "siteName"]) || getConfig(domain, ["server", "host"]) || "Nostrcheck Server";
   const shortName = siteName.slice(0, 12);
-  const themeColor = getConfig(domain, ["appearance", "themeColor"]) || "#ffffff";
-  const backgroundColor = "#ffffff"; 
+  const themeColor = getConfig(domain, ["appearance", "themeColor"]) || "#0f0e11";
+  // --bg of the dark theme: the app opens without a white flash.
+  const backgroundColor = "#0f0e11";
 
   const manifest = {
     name: siteName,
     short_name: shortName,
+    id: "/",
+    start_url: "/",
+    scope: "/",
     icons: [
       {
         src: "/static/resources/android-chrome-192x192.png",
@@ -154,12 +158,17 @@ const getSiteManifest = async (req: Request, res: Response) => {
         src: "/static/resources/android-chrome-512x512.png",
         sizes: "512x512",
         type: "image/png"
+      },
+      {
+        src: "/static/resources/maskable-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable"
       }
     ],
     theme_color: themeColor,
     background_color: backgroundColor,
     display: "standalone",
-    orientation: "portrait",
   };
 
   res.setHeader("Content-Type", "application/manifest+json");

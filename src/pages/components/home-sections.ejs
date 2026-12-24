@@ -84,7 +84,7 @@
 	</div>
 	<ol class="nc-note-list" data-note-group>
 		<% for (const n of notes) { const pk = String(n.pubkey || ''); const body = shape(String(n.content || '')); -%>
-		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>" data-note-item tabindex="0" data-event="<%= JSON.stringify({ event_id: n.event_id, pubkey: pk, created_at: Number(n.created_at), content: String(n.content || ''), kind: Number(n.kind) || 1, tags: n.tags || '[]', authorName: n.authorName || '', authorPicture: n.authorPicture || '' }) %>">
+		<li class="nc-note<%= body.pic ? ' nc-note-pic' : '' %>" data-note-item data-event="<%= JSON.stringify({ event_id: n.event_id, pubkey: pk, created_at: Number(n.created_at), content: String(n.content || ''), kind: Number(n.kind) || 1, tags: n.tags || '[]', authorName: n.authorName || '', authorPicture: n.authorPicture || '' }) %>">
 			<% if (body.pic) { %><img class="nc-note-thumb" src="<%= body.pic %>" alt="" loading="lazy" decoding="async"><% } %>
 			<% if (body.text) { %><p class="nc-note-text"><%= body.text.slice(0, 400) %></p><% } else { %><p class="nc-note-text nc-note-only">Picture</p><% } %>
 			<p class="nc-note-meta">
@@ -93,7 +93,7 @@
 					<span data-field="name"><%= n.authorName || (pk.slice(0, 10) + '…' + pk.slice(-4)) %></span>
 				</a>
 				<span aria-hidden="true">·</span>
-				<time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time>
+				<button type="button" class="nc-note-open" data-note-open aria-label="Open this note, <%= ago(n.created_at) %>"><time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time></button>
 				<% if (n.event_id) { %><span aria-hidden="true">·</span>
 				<a href="https://njump.me/<%= n.event_id %>" target="_blank" rel="noopener noreferrer">Open</a><% } %>
 			</p>
@@ -111,7 +111,7 @@
 	</div>
 	<ul class="nc-people">
 		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
-		<li><a class="nc-person-card" href="/api/v2/profile/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+		<li><a class="nc-person-card" href="/u/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
 			<span class="nc-person-avatar" aria-hidden="true">
 				<%- robot(u.hex) %>
 				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>

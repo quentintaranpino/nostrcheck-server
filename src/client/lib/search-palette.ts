@@ -191,7 +191,10 @@ const build = (): void => {
 	input.setAttribute('aria-expanded', 'true');
 	input.setAttribute('aria-controls', 'pal-results');
 	const hint = el('kbd', 'nc-pal-esc', 'Esc');
-	field.append(input, hint);
+	const close = el('button', 'nc-pal-close', 'Close');
+	close.type = 'button';
+	close.addEventListener('click', () => dialog?.close());
+	field.append(input, hint, close);
 	results = el('div', 'nc-pal-results');
 	results.id = 'pal-results';
 	results.setAttribute('role', 'listbox');

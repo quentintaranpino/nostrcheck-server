@@ -60,7 +60,7 @@
 .nc-nv-act {
 	display: grid;
 	gap: var(--space-2);
-	padding: var(--space-3) var(--space-5);
+	padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
 	border-top: 1px solid var(--border-subtle);
 }
 .nc-nv :is(button, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -69,3 +69,8 @@
 	.nc-nv { width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; border: 0; }
 	.nc-nv-body { font-size: var(--text-base); }
 }
+/* The time on a note in a list is the button that opens it; its row takes the ring. */
+.nc-note-open { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.nc-note-open:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.nc-note-open:focus-visible { outline: none; }
+[data-note-item]:has(.nc-note-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

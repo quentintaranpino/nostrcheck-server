@@ -219,6 +219,7 @@ html[data-bs-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; trans
 	/* Comfortable thumb targets once there's no mouse. */
 	.nc-nav-icon, .nc-nav-burger summary { min-width: 44px; min-height: 44px; }
 	.nc-nav { height: 60px; }
+	.nc-nav-menu a { min-height: 44px; font-size: var(--text-base); }
 	.nc-nav-logo { height: 34px; max-width: 160px; }
 	/* The tab bar has the search. */
 	.nc-nav-search { display: none; }

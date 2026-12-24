@@ -54,17 +54,6 @@ const initClaim = (): void => {
 		}
 	};
 
-	// QSL home: the card shows the name as it's typed.
-	const preview = document.querySelector<HTMLElement>('[data-claim-preview]');
-	const zap = document.querySelector<HTMLElement>('[data-claim-zap]');
-	const showPreview = (): void => {
-		const name = input.value.trim().toLowerCase() || 'yourname';
-		if (preview) preview.textContent = name;
-		if (zap) zap.textContent = name + '@' + domain.value;
-	};
-	input.addEventListener('input', showPreview);
-	domain.addEventListener('change', showPreview);
-
 	input.addEventListener('input', () => { clearTimeout(timer); timer = window.setTimeout(check, 400); });
 	domain.addEventListener('change', () => { void check(); });
 	form.addEventListener('submit', e => { if (button.disabled) e.preventDefault(); });
