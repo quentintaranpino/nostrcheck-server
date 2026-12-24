@@ -1,13 +1,14 @@
 import { Request, Response } from "express";
 import validator from "validator";
 import { logger } from "../lib/logger.js";
-import { addNewUsername, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
+import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
 import { generateOTC, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
 import { npubToHex, validatePubkey } from "../lib/nostr/NIP19.js";
 import { registerFormResult } from "../interfaces/register.js";
-import { dbDelete, dbUpdate } from "../lib/database/core.js";
+import { dbUpdate } from "../lib/database/core.js";
 import { validateInviteCode } from "../lib/invitations.js";
 import { calculateSatoshi, checkTransaction } from "../lib/payments/core.js";
+import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
 import { Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
@@ -42,6 +43,11 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 
 	logger.info(`registerUsername - Request from:`, reqInfo.ip);
 
+	if ([req.body.pubkey, req.body.username, req.body.domain, req.body.password, req.body.inviteCode].some(field => field != null && typeof field != "string")) {
+		logger.info(`registerUsername - 400 Bad request - Invalid parameters`, "|", reqInfo.ip);
+		return res.status(400).send({status: "error", message: "Invalid parameters"});
+	}
+
 	const pubkey = req.body.pubkey || "";
 	if (pubkey == null || pubkey == "" || pubkey == undefined) {
 		logger.info(`registerUsername - 400 Bad request - Public key not provided`, "|", reqInfo.ip);
@@ -55,7 +61,8 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 
 	// If the pubkey from the auth header is different than the one provided in the body, we will set the needOTC to true and activateUser to false
-	if (pubkey != eventHeader.pubkey && await npubToHex(pubkey) != eventHeader.pubkey) {
+	const hex = pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey;
+	if (hex != eventHeader.pubkey) {
 		activateUser = false;
 		needOTC = true;
 	}
@@ -76,6 +83,12 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(406).send({status: "error", message: "Invalid domain"});
 	}
 
+	// The address belongs to that domain, whatever host the request came through.
+	if (!isModuleEnabled("register", domain)) {
+		logger.warn(`registerUsername - 403 Forbidden - Registration is closed on ${domain}`, "|", reqInfo.ip);
+		return res.status(403).send({status: "error", message: `Registration is closed on ${domain}`});
+	}
+
 	let validUsername = validator.default.isLength(username, { min: getConfig(domain, ["register","minUsernameLength"]), max: getConfig(domain, ["register","maxUsernameLength"]) });
 	validUsername == true? validUsername = validator.default.matches(username, /^[a-zA-Z0-9-_]+$/) : validUsername = false;
 	if (!validUsername) {
@@ -83,16 +96,19 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(401).send({status: "error", message: "Invalid username format"});
 	}
 
-	if (!await isUsernameAvailable(username, domain)) {
+	// Someone who left before paying comes back to the same registration and its invoice.
+	const unpaid = await getUnpaidRegistration(hex, domain, username);
+
+	if (!unpaid && !await isUsernameAvailable(username, domain, hex)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Username already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Username already registered"});
 	}
 
-	if (!await isPubkeyOnDomainAvailable(pubkey, domain)) {
+	if (!unpaid && !await isPubkeyOnDomainAvailable(pubkey, domain)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Pubkey already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Pubkey already registered"});
 	}
-	
+
 	const password = req.body.password || "";
 	if (password != null && password != "" && password != undefined && password.length < getConfig(domain, ["register","minPasswordLength"])) {
 		logger.info(`registerUsername - 422 Unprocessable Entity - Password too short`, "|", reqInfo.ip);
@@ -100,13 +116,14 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 
 	const inviteCode = req.body.inviteCode || "";
-	if (getConfig(domain, ["register", "requireinvite"]) == true) {
+	const pending = unpaid ? null : await getPendingRegistration(hex, domain);
+	if (!unpaid && getConfig(domain, ["register", "requireinvite"]) == true) {
 		if ((inviteCode == null || inviteCode == "" || inviteCode == undefined)) {
 			logger.info(`registerUsername - 400 Bad request - Invitation key not provided`, "|", reqInfo.ip);
 			return res.status(400).send({status: "error", message: "Invitation key not provided"});
 		}
 
-		if (await validateInviteCode(inviteCode) == false) {
+		if (await validateInviteCode(inviteCode, pending?.id) == false) {
 			logger.info(`registerUsername - 401 Unauthorized - Invalid invitation key`, "|", reqInfo.ip);
 			return res.status(401).send({status: "error", message: "Invalid invitation key"});
 		}
@@ -115,25 +132,28 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	const requirePayment = getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) > 0 && isModuleEnabled("payments", domain);
 	if (requirePayment) activateUser = false;
 
-	const comments = needOTC ? "Pending OTC verification" : !activateUser ? "Pending payment" : "";
+	// Paid, but its code was never confirmed: the payment is good for a name of that price.
+	if (requirePayment && pending?.paid) {
+		const price = calculateSatoshi(domain, "reversed", username.length, getConfig(domain, ["register", "minUsernameLength"]), getConfig(domain, ["register", "maxUsernameLength"]), getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]));
+		if (price > pending.satoshi) {
+			logger.info(`registerUsername - 406 Not Acceptable - Already paid for ${pending.username}`, "|", reqInfo.ip);
+			return res.status(406).send({status: "error", message: `This key already paid for ${pending.username}@${domain}, register that name to finish`});
+		}
+	}
 
-	const addUsername = await addNewUsername(username, req.body.pubkey, password, domain, comments, activateUser, inviteCode);
+	const comments = needOTC ? "Pending OTC verification" : !activateUser ? PENDING_PAYMENT : "";
+
+	const addUsername = unpaid ? unpaid.id : await addNewUsername(username, pubkey, password, domain, comments, activateUser, inviteCode);
 	if (addUsername == 0) {
 		logger.error(`registerUsername - Failed to add new username to the database`, "|", reqInfo.ip);
 		return res.status(500).send({status: "error", message: "Failed to add new username to the database"});
 	}
 
-	// If no OTC is needed, clear the pendingotc flag so cleanPendingOTCUsers doesn't delete payment-pending users.
-	if (!needOTC) await dbUpdate("registered", {"pendingotc": 0}, ["id"], [addUsername.toString()]);
+	// Its key was already checked.
+	if (unpaid) needOTC = false;
 
-	// If needOTC is true, generate OTC and send it to the user
-	if (needOTC) {
-		const OTC = await generateOTC(domain, pubkey)
-		if (OTC == false){
-			logger.error(`registerUsername - Failed to generate OTC`, "|", reqInfo.ip);
-			return res.status(500).send({status: "error", message: "Failed to generate OTC"});
-		}
-	} 
+	// If no OTC is needed, clear the pendingotc flag: what is left is the payment.
+	if (!needOTC && !unpaid) await dbUpdate("registered", {"pendingotc": 0}, ["id"], [addUsername.toString()]);
 
 	// Check if payments module is active and if true generate paymentRequest
 	let paymentRequest = "";
@@ -150,23 +170,39 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 			getConfig(domain, ["register", "minUsernameLength"]),
 			getConfig(domain, ["register", "maxUsernameLength"]),
 			getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]),
-			req.body.pubkey
+			hex
 		);
 
-		
-		if (transaction.paymentHash != "" && transaction.isPaid == false) {
+		if (transaction.transactionid != 0 && transaction.isPaid == false) {
 			paymentRequest = transaction.paymentRequest;
 			satoshi = transaction.satoshi;
-		}else if (transaction.satoshi == 0) {
-			logger.debug(`registerUsername - 0 satoshi invoice generated`, "|", reqInfo.ip);
+		}else if (transaction.transactionid != 0 || transaction.satoshi == 0) {
+			// Paid already (from the balance, or in a previous try), or free.
+			logger.debug(`registerUsername - Nothing to pay, transaction: ${transaction.transactionid}`, "|", reqInfo.ip);
+			if (!needOTC) {
+				await activateRegistration(addUsername);
+				activateUser = true;
+			}
 		}else{
 			// If the payment request is not generated, we will delete the user from the database
 			logger.error(`registerUsername - Failed to generate payment request`, "|", reqInfo.ip);
-			const deleteResut = await dbDelete("registered", ["id"], [addUsername.toString()]);
-			if (deleteResut == false) { logger.error("Failed to delete unpaid user" + " | " + reqInfo.ip); }
+			if (!unpaid) await deleteRegistration(addUsername);
 			return res.status(500).send({status: "error", message: "Failed to generate payment request"});
 		}
+	} else if (unpaid) {
+		// The domain stopped charging since.
+		await activateRegistration(addUsername);
+		activateUser = true;
 	}
+
+	// If needOTC is true, generate OTC and send it to the user. After the invoice, so the code can't come first.
+	if (needOTC) {
+		const OTC = await generateOTC(domain, pubkey, reqInfo.ip)
+		if (OTC == false){
+			logger.error(`registerUsername - Failed to generate OTC`, "|", reqInfo.ip);
+			return res.status(500).send({status: "error", message: "Failed to generate OTC"});
+		}
+	} 
 
 	let message : string = "User registered successfully";
 	if (needOTC) {
@@ -205,7 +241,7 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 
 	logger.info(`validateRegisterOTC - Request from:`, reqInfo.ip);
 
-	if (req.body.otc == undefined || req.body.otc == "" || req.body.otc == null ||  req.body.domain == undefined || req.body.domain == "" || req.body.domain == null) {
+	if (req.body.otc == undefined || req.body.otc == "" || req.body.otc == null ||  req.body.domain == undefined || req.body.domain == "" || req.body.domain == null || typeof req.body.domain != "string") {
 		logger.warn(`validateRegisterOTC - 400 Bad request - OTC or domain not provided`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "OTC or domain not provided"});
 	}
@@ -220,16 +256,29 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 		return res.status(406).send({ status: "error", message: "Invalid domain" });
 	}
 
-	const validOTC = await verifyOTC(req.body.otc);
+	if (!isModuleEnabled("register", req.body.domain)) {
+		logger.warn(`validateRegisterOTC - 403 Forbidden - Registration is closed on ${req.body.domain}`, "|", reqInfo.ip);
+		return res.status(403).send({status: "error", message: `Registration is closed on ${req.body.domain}`});
+	}
+
+	const validOTC = await verifyOTC(req.body.otc, req.body.pubkey, reqInfo.ip);
 	if(validOTC == "") {
 		logger.warn(`validateRegisterOTC - 401 Unauthorized - Invalid OTC`, "|", reqInfo.ip);
 		return res.status(401).send({status: "error", message: "Invalid OTC"});
 	}
 
-	const activateUser = await dbUpdate("registered", {"active": 1, "pendingotc": 0}, ["hex", "domain"], [validOTC, req.body.domain]);
-	if (activateUser == false) {
+	const confirmed = await confirmRegistration(validOTC, req.body.domain);
+	if (confirmed == "taken") {
+		logger.warn(`validateRegisterOTC - The username was registered by another key meanwhile`, "|", reqInfo.ip);
+		return res.status(406).send({status: "error", message: "Username already registered"});
+	}
+	if (confirmed == "none") {
 		logger.error(`validateRegisterOTC - Failed to activate user`, "|", reqInfo.ip);
 		return res.status(500).send({status: "error", message: "Failed to activate user"});
+	}
+	if (confirmed == "payment") {
+		logger.info(`validateRegisterOTC - OTC verified, waiting for the payment`, "|", reqInfo.ip);
+		return res.status(200).send({status: "success", message: "Code verified, your account will be active once the payment arrives"});
 	}
 
 	logger.info(`validateRegisterOTC - OTC verified successfully`, "|", reqInfo.ip);

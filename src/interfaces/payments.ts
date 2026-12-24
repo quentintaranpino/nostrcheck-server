@@ -28,6 +28,14 @@ const emptyInvoice: Invoice = {
     preimage: ""
 }
 
+// What the wallet says about an invoice. "unknown" is no answer: nothing that
+// would lose a payment may be done on it.
+interface InvoiceStatus {
+    status: "paid" | "unpaid" | "unknown";
+    paiddate: string;
+    preimage: string;
+}
+
 interface Transaction {
     transactionid: number;
     type: string;
@@ -77,4 +85,4 @@ const tableCalculateMode: { [key: string]: "normal" | "reversed" } = {
    
 };
 
-export { Invoice, emptyInvoice, Transaction, emptyTransaction, accounts, invoiceReturnMessage, tableCalculateMode}
+export { Invoice, InvoiceStatus, emptyInvoice, Transaction, emptyTransaction, accounts, invoiceReturnMessage, tableCalculateMode}

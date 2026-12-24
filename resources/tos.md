@@ -13,7 +13,7 @@ We understand that freedom is important to you, but we also recognize our respon
 * You agree to **stay humble, stay free.**
 * You must not use this service to impersonate other people.
 * You must not use offensive, racist, or vulgar usernames.
-* You must not upload or share any **illegal content** as defined by the laws applicable to **SERVERCOUNTRY jurisdiction** SERVERJURISDICTION.
+* You must not upload or share any **illegal content** as defined by the laws applicable in **SERVERCOUNTRY** and **SERVERJURISDICTION**.
 * You must not engage in **any illegal activities** or activities that violate any applicable laws or regulations.
 * You must not violate the **intellectual property rights** of any third party.
 

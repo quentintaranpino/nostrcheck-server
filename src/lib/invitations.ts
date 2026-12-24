@@ -19,12 +19,13 @@ const generateInviteCode = (): string => {
 /**
  * 
  * @param inviteCode - The invite code to be checked.
+ * @param registeredId - A registration that may have the code already: its owner can try again with it.
  * @returns {Promise<boolean>} A promise that resolves to true if the invite code is available, or false if it is not.
  * 
  */
-const validateInviteCode = async (inviteCode: string): Promise<boolean> => {
+const validateInviteCode = async (inviteCode: string, registeredId: number = 0): Promise<boolean> => {
     if (inviteCode == "" || inviteCode == undefined) {return false};
-    const result = await dbMultiSelect(["id"],"invitations","code = ? and inviteeid is null and active = '1'",[inviteCode], true);
+    const result = await dbMultiSelect(["id"],"invitations","code = ? and (inviteeid is null or inviteeid = ?) and active = '1'",[inviteCode, registeredId], true);
     if (result.length > 0) {return true};
     return false;
 }

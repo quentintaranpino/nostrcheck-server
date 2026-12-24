@@ -351,7 +351,7 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "registered.pendingotc, " +
                         "registered.username, " +
                         "registered.balance, " +
-                        "CASE WHEN EXISTS (SELECT transactions.paid FROM transactions WHERE registered.transactionid = transactions.id LIMIT 1) THEN 1 ELSE 0 END as paid, " +
+                        "(SELECT transactions.paid FROM transactions WHERE registered.transactionid = transactions.id LIMIT 1) as paid, " +
                         "(SELECT transactions.satoshi FROM transactions WHERE registered.transactionid = transactions.id LIMIT 1) as satoshi, " +
                         "registered.transactionid, " +
                         "registered.pubkey, " +

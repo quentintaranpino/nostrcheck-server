@@ -97,33 +97,6 @@ const setAuthCookie = (res: Response, token: string) => {
     });
 };
 
-const getLegalText = (hostname : string): string => {
-
-    const legal = getConfig(hostname, ["server", "legal"]);
-
-    if (legal.entityType === "company") {
-        return `
-* This service is operated by **${legal.company}**.
-* Contact email: **${legal.email}**
-* Registered address: **${legal.address}**
-* Country of operation: **${legal.country}**
-* Jurisdiction: **${legal.jurisdiction}**
-* VAT Number: **${legal.vat || "Not applicable"}**
-* PHONE: **${legal.phone || "Not applicable"}**
-        `.trim();
-    } else {
-        return `
-* This service is operated by an **individual operator**.
-* Contact email: **${legal.email}**
-* Registered address: **Confidential**
-* Country of operation: **${legal.country}**
-* Jurisdiction: **${legal.jurisdiction}**
-* VAT Number: **Not applicable**
-* PHONE: **Not applicable**
-        `.trim();
-    }
-}
-
 const RESOURCES_BASE = path.resolve("./src/pages/static/resources");
 
 const getResource = async (tenant : string, filename : string): Promise<string | null> => {
@@ -229,4 +202,4 @@ ${urlset}
 }
 
 
-export {isAutoLoginEnabled, countPubkeyFiles, setAuthCookie, getLegalText, getResource, replaceTokens, getSiteManifest, generateSitemap};
+export {isAutoLoginEnabled, countPubkeyFiles, setAuthCookie, getResource, replaceTokens, getSiteManifest, generateSitemap};

@@ -1,5 +1,5 @@
 import bolt11 from 'bolt11';
-import { emptyInvoice, Invoice } from "../../interfaces/payments.js";
+import { emptyInvoice, Invoice, InvoiceStatus } from "../../interfaces/payments.js";
 import { logger } from "../logger.js";
 import { getNewDate } from "../utils.js";
 import { getConfig } from "../config/core.js";
@@ -50,9 +50,10 @@ const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Inv
 
 }
 
-const isInvoicePaidLNbits = async (paymentHash: string) : Promise<{paiddate : string, preimage : string}> => {
+const isInvoicePaidLNbits = async (paymentHash: string) : Promise<InvoiceStatus> => {
 
-    if (paymentHash == "") return {paiddate: "", preimage: ""};
+    const unknown: InvoiceStatus = {status: "unknown", paiddate: "", preimage: ""};
+    if (paymentHash == "") return unknown;
 
     try{
         const response = await fetch(getConfig(null, ["payments", "paymentProviders", "lnbits", "nodeUrl"]) + "/api/v1/payments/" + paymentHash, {
@@ -63,16 +64,22 @@ const isInvoicePaidLNbits = async (paymentHash: string) : Promise<{paiddate : st
             }
         });
 
+        // LNbits doesn't have it, so nobody paid it there.
+        if (response.status == 404) return {status: "unpaid", paiddate: "", preimage: ""};
+        if (!response.ok) {
+            logger.warn(`isInvoicePaidLNbits - LNbits answered ${response.status}`);
+            return unknown;
+        }
+
         const data = await response.json();
 
-        if (data.paid && data.paid != "null") {
-            return {paiddate: new Date().toISOString().slice(0, 19).replace('T', ' '), preimage: data.preimage};
-        }
-        return {paiddate: "", preimage: ""};
-        
+        // LNbits doesn't give the date, the payment gets the one it is collected on.
+        if (data.paid && data.paid != "null") return {status: "paid", paiddate: "", preimage: data.preimage || ""};
+        return data.paid === false ? {status: "unpaid", paiddate: "", preimage: ""} : unknown;
+
     }catch(e){
         logger.error(`isInvoicePaidLNbits - Error checking LNbits invoice status with error ${e}`);
-        return {paiddate: "", preimage: ""};
+        return unknown;
     }
 }
 

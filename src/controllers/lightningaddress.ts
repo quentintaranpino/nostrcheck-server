@@ -10,6 +10,7 @@ import { PoolConnection} from "mysql2/promise";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
+import { clearLightningCache, isLightningAddress, lightningCacheKey } from "../lib/lightning.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -74,7 +75,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 	try {
 
 		//Check if the name is cached
-		const cached = await redisCore.getJSON(`lightningaddress:${name}-${servername}`) as { lightningserver: string; lightninguser: string };
+		const cached = await redisCore.getJSON(lightningCacheKey(name, servername)) as { lightningserver: string; lightninguser: string };
 		if (cached && cached.lightningserver && cached.lightninguser) {
 		
 			isCached = true;
@@ -92,7 +93,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 			"lightningaddress", 
 			[name, servername]) as string;
 
-		if  (lightningAddress == "" || lightningAddress == undefined) {
+		if  (!isLightningAddress(lightningAddress || "")) {
 			logger.debug(`redirectlightningddress - Lightning redirect not found for username:`, name, "|", reqInfo.ip);
 
 			const result: ResultMessagev2 = {
@@ -117,7 +118,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 	}
 
 	// Store in Redis
-	await redisCore.set(`lightningaddress:${name}-${servername}`, JSON.stringify(lightningdata), {
+	await redisCore.set(lightningCacheKey(name, servername), JSON.stringify(lightningdata), {
 		EX: getConfig(null, ["redis", "expireTime"]),
 	});
 	logger.debug(`redirectlightningddress - Lightning redirect cached:`, name, "->", `${lightningdata.lightninguser}@${lightningdata.lightningserver}`);
@@ -179,6 +180,11 @@ const updateLightningRedirect = async (req: Request, res: Response): Promise<Res
 		return res.status(400).send(result);
 	}
 
+	if (!isLightningAddress(lightningaddress)) {
+		logger.info(`updateLightningAddress - Invalid lightningaddress`, "|", reqInfo.ip);
+		return res.status(400).send({"status": "error", "message": "Bad request - A Lightning address looks like name@wallet.com"});
+	}
+
 	logger.info(`updateLightningAddress - Request from:`, reqInfo.ip);
 
 	const pool = await connect("UpdateLightningAddress");
@@ -225,22 +231,7 @@ const updateLightningRedirect = async (req: Request, res: Response): Promise<Res
 		if (conn) {conn.release();}
 	}
 
-	//select lightningaddress from database
-	conn = await pool.getConnection();
-	const [rows] = await conn.execute(
-		"SELECT username, domain FROM registered WHERE hex = ?",
-		[EventHeader.pubkey]
-	);
-	const rowstemp = JSON.parse(JSON.stringify(rows));
-	conn.release();
-	if (rowstemp[0] != undefined) {
-
-		//Delete redis cache
-		const deletecache = await redisCore.del("lightningaddress:" + rowstemp[0].username + "-" + rowstemp[0].domain);
-		if (deletecache) {
-			logger.debug(`updateLightningAddress - Redis cache cleared`, "|", reqInfo.ip);
-		}
-	}
+	await clearLightningCache(EventHeader.pubkey);
 
 	const result: ResultMessagev2 = {
 		status: "success",
@@ -335,23 +326,7 @@ const deleteLightningRedirect = async (req: Request, res: Response): Promise<Res
 		if (conn) {conn.release();}
 	}
 
-	//select lightningaddress from database
-	conn = await pool.getConnection();
-	const [rows] = await conn.execute(
-		"SELECT username, domain FROM registered WHERE hex = ?",
-		[EventHeader.pubkey]
-	);
-	const rowstemp = JSON.parse(JSON.stringify(rows));
-	conn.release();
-	if (rowstemp[0] != undefined) {
-
-		//Delete redis cache
-		const deletecache = await redisCore.del("lightningaddress:" + rowstemp[0].username + "-" + rowstemp[0].domain);
-		if (deletecache) {
-			logger.debug(`deleteLightningAddress - Redis cache cleared`, "|", reqInfo.ip);
-		}
-
-	}
+	await clearLightningCache(EventHeader.pubkey);
 
 	const result: ResultMessagev2 = {
 		status: "success",
