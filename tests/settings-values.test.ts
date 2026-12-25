@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { fullHex, hexToHsv, hsvToHex } from '../src/client/lib/color.js';
 import { bySection, countLabel, displayValue, needsReload, problemOf, sameValue, saveOrder, wireValue } from '../src/client/lib/settings-values.js';
 import type { Change } from '../src/client/lib/settings-values.js';
 
@@ -84,5 +85,18 @@ describe('countLabel', () => {
 	it('singular and plural', () => {
 		expect(countLabel(1)).toBe('1 change');
 		expect(countLabel(4)).toBe('4 changes');
+	});
+});
+
+describe('the colours of the picker', () => {
+	it('reads what is typed', () => {
+		expect(fullHex(' A7f ')).toBe('#aa77ff');
+		expect(fullHex('#A575FF')).toBe('#a575ff');
+		expect(fullHex('red')).toBe('');
+		expect(fullHex('')).toBe('');
+	});
+	it('goes to hue, saturation and brightness and back', () => {
+		for (const hex of ['#a575ff', '#000000', '#ffffff', '#808080', '#ff0000', '#00ff00', '#0000ff', '#12ab9f', '#fe0102']) expect(hsvToHex(hexToHsv(hex))).toBe(hex);
+		expect(hsvToHex({ h: 360, s: 1, v: 1 })).toBe('#ff0000');
 	});
 });

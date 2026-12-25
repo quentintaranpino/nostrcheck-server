@@ -7,6 +7,7 @@
 import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
 import { initNavigation } from '../lib/settings-nav.js';
+import { initColorPickers } from './color-picker.js';
 import { initFinder } from './settings-finder.js';
 
 const initReveal = (root: HTMLElement): void => {
@@ -167,6 +168,7 @@ const initSettings = (): void => {
 	initNavigation();
 	initFinder();
 	initReveal(root);
+	initColorPickers(root);
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);
