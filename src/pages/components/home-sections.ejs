@@ -9,11 +9,10 @@
 	const loggedIn = !!(request.session && request.session.identifier);
 	const hub = locals.siteName || locals.serverHost;
 -%>
-<% if (endpoints.relay || endpoints.nip96 || endpoints.blossom) {
+<% if (endpoints.relay || endpoints.blossom) {
 	const rows = [
 		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Your relay list', add: 'relay' },
 		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Your media servers', add: 'blossom' },
-		endpoints.nip96 && { line: 'media', name: 'NIP-96', url: endpoints.nip96, what: 'Upload settings of older clients' },
 	].filter(Boolean);
 -%>
 <section class="nc-home-section nc-connect" aria-labelledby="connect-title" data-connect="<%= loggedIn ? request.session.identifier : '' %>" data-relay="<%= endpoints.relay || '' %>">

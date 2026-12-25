@@ -1,20 +1,19 @@
 /**
  * Upload page (/media), and the popup of the other pages (upload-popup.ts). How a file goes up:
- *  1. each file is hashed (sha256) as it is added;
- *  2. HEAD /api/v2/media/upload with a Blossom (kind 24242) authorization says
- *     whether the server takes it and what it costs: 2xx free, 402 with an
- *     invoice in X-Lightning / X-Lightning-amount, anything else refused
- *     (X-Reason). X-Content-Transform tells it whether the file will be resized;
- *     Keys with an address here get the price in X-Upload-Price instead, with
- *     what their balance has in X-Upload-Balance;
+ *  1. the files are hashed (sha256) as they are added, and one signature (kind
+ *     24242, BUD-11) covers all of them, to ask and to upload;
+ *  2. HEAD says whether the server takes each one and what it costs: 2xx free, 402
+ *     with an invoice in X-Lightning / X-Lightning-amount, anything else refused
+ *     (X-Reason). Keys with an address here get the price in X-Upload-Price
+ *     instead, with what their balance has in X-Upload-Balance;
  *  3. those files are paid together from the balance: Upload asks first for one
  *     invoice with what it lacks (POST /api/v2/account/deposit). For the rest, each due
  *     invoice is paid in the same dialog (QR, wallet link, polled every 3 s)
  *     and its preimage goes back in X-Lightning on the upload;
- *  4. resize on: NIP-96 POST /api/v2/media (NIP-98, kind 27235, payload = hash),
- *     then the processing_url is polled until it's done. Resize off: Blossom
- *     PUT /api/v2/media/upload with the raw file.
- * On the cdn. host the same endpoints live at /upload and /.
+ *  4. PUT with the raw file: /media when it is to be resized (BUD-05), /upload when
+ *     it is to be kept as it is (BUD-02). A resized one is asked with "Prefer:
+ *     respond-async", so a long video doesn't depend on one open request: the
+ *     server answers 202 and the address in Location tells how it is going.
  * Every finished file fires a `fileUploaded` event on document, and the end of
  * each batch `uploadsFinished` with how many went up.
  */
@@ -55,11 +54,8 @@ const MIME: Record<string, string> = {
 	pdf: 'application/pdf', stl: 'model/stl', glb: 'model/gltf-binary', gltf: 'model/gltf+json', zip: 'application/zip', txt: 'text/plain', md: 'text/markdown', json: 'application/json',
 };
 
-const onCdn = (): boolean => window.location.hostname.includes('cdn');
-const blossomUrl = (): string => onCdn() ? '/upload' : '/api/v2/media/upload';
-const nip96Url = (): string => onCdn() ? '/' : '/api/v2/media';
-// What the NIP-98 "u" tag has to say for the NIP-96 endpoint.
-const nip96Absolute = (): string => `${window.location.protocol}//${window.location.hostname}${onCdn() ? '/api/v2/media/' : '/api/v2/media'}`;
+// The same paths on the main host and on cdn.
+const endpointOf = (transform: boolean): string => transform ? '/media' : '/upload';
 
 const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
 	const node = document.createElement(name);
@@ -94,8 +90,9 @@ const sign = async (kind: number, tags: string[][], content: string): Promise<st
 	return btoa(JSON.stringify(signed));
 };
 
-const blossomAuth = (hash: string): Promise<string> =>
-	sign(24242, [['t', 'upload'], ['x', hash], ['expiration', String(now() + 3600)]], 'Blossom authorization event for file upload');
+// Files in one signature: it travels in a header, and those have a limit.
+const SIGN_MOST = 60;
+const SIGN_SECONDS = 3600;
 
 const NO_SIGNER = 'Files are signed with a Nostr browser extension, and this browser has none.';
 
@@ -124,6 +121,27 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		status.textContent = text;
 		if (error) status.dataset.state = 'error';
 		else delete status.dataset.state;
+	};
+
+	// ── One signature for the whole queue ──────────────────────
+	let token = { value: '', covers: new Set<string>(), expires: 0 };
+	let signing: Promise<void> = Promise.resolve();
+	const authorize = async (item: Item): Promise<string> => {
+		// One at a time: two files asking at once share what the first one gets signed.
+		const before = signing;
+		let release = (): void => undefined;
+		signing = new Promise(resolve => { release = resolve; });
+		await before;
+		try {
+			if (!token.covers.has(item.hash) || token.expires < now() + 300) {
+				const others = items.filter(other => other != item && other.hash && other.run != 'done').map(other => other.hash);
+				const hashes = [...new Set([item.hash, ...others])].slice(0, SIGN_MOST);
+				const expires = now() + SIGN_SECONDS;
+				const value = await sign(24242, [['t', 'upload'], ['t', 'media'], ...hashes.map(hash => ['x', hash]), ['expiration', String(expires)]], hashes.length == 1 ? 'Upload a file' : `Upload ${hashes.length} files`);
+				token = { value, covers: new Set(hashes), expires };
+			}
+			return token.value;
+		} finally { release(); }
 	};
 
 	const sats = (n: number): string => `${n.toLocaleString('en')} sats`;
@@ -231,17 +249,15 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		item.reason = '';
 		paint(item);
 		try {
-			const auth = await blossomAuth(item.hash);
-			const response = await fetch(blossomUrl(), {
+			const auth = await authorize(item);
+			const response = await fetch(endpointOf(item.transform), {
 				method: 'HEAD',
 				headers: {
 					'Authorization': 'Nostr ' + auth,
 					'X-Content-Length': String(item.file.size),
 					'X-Content-Type': item.type,
 					'X-SHA-256': item.hash,
-					// Not in BUD-06: tells the server whether the file will be resized.
-					'X-Content-Transform': item.transform ? '1' : '0',
-					// Not in BUD-06 either: the price alone, without an invoice for each file.
+					// Not in BUD-06: the price alone, without an invoice for each file.
 					'X-Upload-Quote': '1',
 				},
 			});
@@ -269,6 +285,7 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		if (files.length == 0) return;
 		queue.hidden = false;
 		say('');
+		const added: Item[] = [];
 		for (const file of files) {
 			if (items.some(i => i.file.name == file.name && i.file.size == file.size)) continue;
 			const ext = (file.name.split('.').pop() || '').toLowerCase();
@@ -282,9 +299,11 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 			items.push(item);
 			rows.append(item.row);
 			paint(item);
-			item.hash = await sha256(file);
-			await check(item);
+			added.push(item);
 		}
+		// All of them before asking: the signature is one for the lot.
+		for (const item of added) item.hash = await sha256(item.file);
+		for (const item of added) if (items.includes(item)) await check(item);
 	};
 
 	// ── Lightning ──────────────────────────────────────────────
@@ -357,23 +376,12 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		item.reason = '';
 		paint(item);
 		try {
-			const post = item.transform;
 			let response: Response;
 			for (const limit = Date.now() + LIMITED_FOR; ;) {
-				const auth = post
-					? await sign(27235, [['u', nip96Absolute()], ['method', 'POST'], ['payload', item.hash]], 'NIP98 authorization event for file upload')
-					: await blossomAuth(item.hash);
-				const headers: Record<string, string> = { 'Authorization': 'Nostr ' + auth };
-				if (!post) headers['Content-Type'] = item.type;
+				const headers: Record<string, string> = { 'Authorization': 'Nostr ' + await authorize(item), 'Content-Type': item.type, 'X-SHA-256': item.hash };
 				if (item.preimage) headers['X-Lightning'] = item.preimage;
-				let body: BodyInit = item.file;
-				if (post) {
-					const form = new FormData();
-					form.append('file', item.file);
-					body = form;
-				}
-
-				response = await fetch(post ? nip96Url() : blossomUrl(), { method: post ? 'POST' : 'PUT', headers, body });
+				if (item.transform) headers['Prefer'] = 'respond-async';
+				response = await fetch(endpointOf(item.transform), { method: 'PUT', headers, body: item.file });
 				if (response.status != 429 || Date.now() > limit) break;
 				// Servers take a few files per minute: a long queue waits for its turn.
 				const seconds = Math.min(120, Number(response.headers.get('Retry-After')) || 30) + 1;
@@ -389,35 +397,21 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 				say('');
 				paint(item);
 			}
+			// Being resized: ask how it goes until there is an answer.
+			const limit = Date.now() + PROCESSING_LIMIT;
+			let missed = 0;
+			for (let job = response.headers.get('Location') || ''; response.status == 202 && job;) {
+				const info = await response.json().catch(() => ({}));
+				item.reason = info.percentage ? `Processing ${info.percentage}%` : 'Processing…';
+				paint(item);
+				if (Date.now() > limit) throw new Error('The server is still processing this file. Look for it later in your files.');
+				await new Promise(resolve => window.setTimeout(resolve, 1000 * (Number(response.headers.get('Retry-After')) || 1)));
+				try { response = await fetch(job, { cache: 'no-store' }); missed = 0; }
+				catch { if (++missed > 10) throw new Error('Lost the connection while the server was processing the file.'); }
+			}
 			const data = await response.json().catch(() => ({}));
 			if (!response.ok) throw new Error(data.message || response.headers.get('X-Reason') || `Upload failed (${response.status})`);
-
-			// NIP-96 may answer before the file is processed: ask until it is.
-			let processing = String(data.processing_url || '');
-			if (processing) {
-				const pollAuth = await sign(27235, [['u', processing], ['method', 'GET']], 'Authorization event for file upload status');
-				const limit = Date.now() + PROCESSING_LIMIT;
-				let missed = 0;
-				while (processing) {
-					await new Promise(resolve => window.setTimeout(resolve, 1000));
-					if (Date.now() > limit) throw new Error('The server is still processing this file. Look for it later in your files.');
-					let step: Response;
-					try { step = await fetch(processing, { headers: { 'Authorization': 'Nostr ' + pollAuth } }); missed = 0; }
-					catch { if (++missed > 10) throw new Error('Lost the connection while the server was processing the file.'); continue; }
-					const info = await step.json().catch(() => ({}));
-					if (info.status == 'processing') {
-						item.reason = info.percentage ? `Processing ${info.percentage}%` : 'Processing…';
-						paint(item);
-					} else if (!step.ok || info.result === false || info.status == 'error') {
-						throw new Error(info.description || info.message || `The server could not process this file (${step.status})`);
-					} else {
-						processing = '';
-					}
-				}
-			}
-
-			const tags: string[][] = data.nip94_event && Array.isArray(data.nip94_event.tags) ? data.nip94_event.tags : [];
-			const url = (tags.find(t => t[0] == 'url') || [])[1] || data.url || '';
+			const url = String(data.url || '');
 			if (!url) throw new Error('The server did not return a URL');
 			item.url = url;
 			item.run = 'done';

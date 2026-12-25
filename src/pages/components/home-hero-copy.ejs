@@ -36,7 +36,7 @@
 	<% } -%>
 
 	<p class="nc-hero-meta">
-		<% if (locals.homeEndpoints && (locals.homeEndpoints.relay || locals.homeEndpoints.nip96)) { %><a href="#connect-title">Or connect your client</a> · <% } %>
+		<% if (locals.homeEndpoints && (locals.homeEndpoints.relay || locals.homeEndpoints.blossom)) { %><a href="#connect-title">Or connect your client</a> · <% } %>
 		<% if (locals.serverPubkey) { %>operated by <a href="/u/<%= locals.serverPubkey %>" class="nc-mono"><%= locals.serverPubkey.slice(0, 12) %>…<%= locals.serverPubkey.slice(-6) %></a> · <% } %><a href="/tos">terms</a>
 	</p>
 </div>

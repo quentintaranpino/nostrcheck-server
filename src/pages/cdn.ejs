@@ -4,8 +4,8 @@
 <%
 	// Rendered by loadCdnPage (controllers/frontend.ts). behaviors/upload.ts does
 	// the work: hashes each file, asks the server what it costs (HEAD, Blossom
-	// auth), takes a Lightning payment when one is due, then uploads over NIP-96
-	// (resize on) or Blossom PUT (resize off), signed with the browser extension.
+	// auth), takes a Lightning payment when one is due, then uploads over Blossom
+	// (PUT /media to resize, /upload to keep it as it is), signed with the browser extension.
 	// The parts with data-up-part are also the popup of the "Upload" buttons of
 	// other pages (behaviors/upload-popup.ts), which reads them from here.
 	const loggedIn = !!(request.session && request.session.identifier);
@@ -26,7 +26,7 @@
 					<dl class="nc-up-facts">
 						<div><dt>Signed by</dt><dd>Your key, through a browser extension</dd></div>
 						<div><dt>Served from</dt><dd class="nc-mono"><%= up.cdn || host %></dd></div>
-						<div><dt>Protocols</dt><dd>Blossom and NIP-96</dd></div>
+						<div><dt>Protocol</dt><dd>Blossom</dd></div>
 						<% if (up.maxMB) { %><div><dt>Max size</dt><dd><%= up.maxMB %> MB per file</dd></div><% } %>
 						<div><dt>Price</dt><dd><%= up.paid ? 'Free for most files; larger ones ask for a few sats' : 'Free' %></dd></div>
 					</dl>

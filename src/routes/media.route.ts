@@ -1,6 +1,6 @@
 import { Application, NextFunction, Request, RequestHandler, Response } from "express";
 import express from "express";
-import { uploadBlossom, uploadNip96, getMedia, deleteMedia, updateMediaVisibility, headMedia, headUpload, getMediaList, reportBlob } from "../controllers/media.js";
+import { uploadBlossom, uploadNip96, getMedia, deleteMedia, updateMediaVisibility, headMedia, headUpload, getMediaList, reportBlob, getUploadJob } from "../controllers/media.js";
 import { NIP96Data } from "../controllers/nostr.js";
 import { limiter } from "../lib/security/core.js";
 import { getConfig, getModuleInfo } from "../lib/config/core.js";
@@ -152,6 +152,13 @@ export const loadMediaEndpoint = async (app: Application, version:string): Promi
 			}
 			return next();
 		}
+	);
+
+	// GET how a deferred PUT /media is going (Prefer: respond-async)
+	app.get(
+		withRoot([`${base}/processing/:job([a-f0-9]{32})`, `/processing/:job([a-f0-9]{32})`]),
+		limiter(1000),
+		handle(getUploadJob)
 	);
 
 	// GET file

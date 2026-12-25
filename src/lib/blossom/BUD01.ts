@@ -3,8 +3,8 @@
 import { NextFunction, Request, Response } from "express";
 
 // Shared by the global CORS middleware and the Blossom preflight below.
-const CORS_ALLOWED_HEADERS = "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,X-Content-Transform,*";
-const CORS_EXPOSED_HEADERS = "Allow,Authorization,Content-Type,Content-Length,Content-Range,Accept-Ranges,ETag,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,*";
+const CORS_ALLOWED_HEADERS = "Authorization,Content-Type,X-Lightning,X-Lightning-Amount,X-Content-Length,X-Content-Type,X-Sha-256,Prefer,*";
+const CORS_EXPOSED_HEADERS = "Allow,Authorization,Content-Type,Content-Length,Content-Range,Accept-Ranges,ETag,X-Lightning,X-Lightning-Amount,WWW-Authenticate,X-Reason,Location,Retry-After,Preference-Applied,*";
 
 interface BlossomRoute {
 	path: RegExp;

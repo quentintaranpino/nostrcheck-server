@@ -482,3 +482,48 @@ describe("NIP-96 POST /api/v2/media", () => {
 	});
 
 });
+
+describe("PUT /media with a deferred answer (Prefer: respond-async)", () => {
+	const IP = { "X-Forwarded-For": "198.51.100.23" };
+	const picture = async () => new Uint8Array(await sharp({ create: { width: 900, height: 700, channels: 3, background: { r: crypto.randomInt(256), g: crypto.randomInt(256), b: crypto.randomInt(256) } } }).png().toBuffer());
+	const sha = (bytes: Uint8Array) => crypto.createHash("sha256").update(bytes).digest("hex");
+	const put = (bytes: Uint8Array<ArrayBuffer>, header: string, more: Record<string, string> = {}, path = "/media") =>
+		fetch(`${BASE}${path}`, { method: "PUT", headers: { Authorization: header, "Content-Type": "image/png", ...IP, ...more }, body: bytes });
+
+	test("Answers 202 with an address that ends in the descriptor", async () => {
+		const bytes = await picture();
+		const header = authHeader(signBud11(generateSecretKey(), "media", [["x", sha(bytes)]]));
+		let res = await put(bytes, header, { Prefer: "respond-async" });
+		expect(res.status).toEqual(202);
+		expect(res.headers.get("preference-applied")).toEqual("respond-async");
+		const job = res.headers.get("location") || "";
+		expect(job).toMatch(/^\/processing\/[a-f0-9]{32}$/);
+		for (let i = 0; i < 40 && res.status == 202; i++) {
+			await new Promise(r => setTimeout(r, 250));
+			res = await fetch(`${BASE}${job}`);
+		}
+		expect(res.status).toEqual(201);
+		const descriptor = await res.json();
+		const served = new Uint8Array(await (await fetch(`${BASE}/${descriptor.sha256}`)).arrayBuffer());
+		expect(sha(served)).toEqual(descriptor.sha256);
+		expect(descriptor.sha256).not.toEqual(sha(bytes));
+	}, 20000);
+
+	test("Without the header the answer is the descriptor, and /upload never defers", async () => {
+		const [one, two] = [await picture(), await picture()];
+		// One signature for both files and both endpoints, as the upload page does.
+		const header = authHeader(signBud11(generateSecretKey(), "media", [["t", "upload"], ["x", sha(one)], ["x", sha(two)]]));
+		const direct = await put(one, header);
+		expect(direct.status).toEqual(201);
+		expect((await direct.json()).url).toContain("http");
+		const kept = await put(two, header, { Prefer: "respond-async" }, "/upload");
+		expect(kept.status).toEqual(201);
+		expect((await kept.json()).sha256).toEqual(sha(two));
+	}, 20000);
+
+	test("An address nobody was given is a 404", async () => {
+		const res = await fetch(`${BASE}/processing/${"0".repeat(32)}`);
+		expect(res.status).toEqual(404);
+		expect(res.headers.get("x-reason")).toBeTruthy();
+	});
+});

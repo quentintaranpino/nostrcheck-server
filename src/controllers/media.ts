@@ -32,6 +32,7 @@ import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
 import { blossomRequestPath, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
 import { isAnyEntityBanned, isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
+import { closeUploadJob, openUploadJob, readUploadJob, wantsDeferred } from "../lib/blossom/deferred.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { logAuditEvent } from "../lib/audit/core.js";
@@ -1014,21 +1015,43 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		const mediaQueue = getMediaQueue(filedata);
 		logger.info(`uploadMedia - ${mediaQueue.length() + 1} items in media processing queue`);
 
-		// BUD-05 needs sync: await the worker before building the descriptor.
-		// NIP-96 keeps its async processing_url contract.
+		// BUD-05 answers with the descriptor of the converted file: await the worker, unless
+		// the client asked for a deferred answer. NIP-96 keeps its async processing_url contract.
 		if (mode === "blossom") {
+			const failed: ResultMessagev2 = { status: MediaStatus[1], message: "Media could not be processed" };
+			// Nothing was stored: drop what this request left behind, the row included
+			// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
+			const undo = async (err: unknown): Promise<void> => {
+				logger.error(`uploadMedia - Error processing Blossom upload: ${err}`, "|", reqInfo.ip);
+				await dropTmpFiles();
+				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id", "status"], [filedata.fileid, "error"]);
+			};
+
+			// An accepted unpaid upload answers 402 with its invoice, and that can't wait.
+			if (!filedata.no_transform && res.statusCode != 402 && wantsDeferred(req)) {
+				const job = await openUploadJob(filedata.fileid);
+				mediaQueue.push(t).then(async () => {
+					dropReplaced();
+					await closeUploadJob(job, filedata.fileid, isNewBlob ? 201 : 200, await prepareBlobDescriptor(filedata));
+				}, async (err) => {
+					await undo(err);
+					await closeUploadJob(job, filedata.fileid, 422, failed);
+				}).catch((err) => {
+					logger.error(`uploadMedia - Error closing a deferred upload: ${err}`, "|", reqInfo.ip);
+				});
+				res.setHeader("Preference-Applied", "respond-async");
+				res.setHeader("Location", `/processing/${job}`);
+				res.setHeader("Retry-After", "1");
+				return res.status(202).send({ status: MediaStatus[2], message: "The file is being processed", percentage: 0 });
+			}
+
 			try {
 				await mediaQueue.push(t);
 				dropReplaced();
 			} catch (err) {
-				// Nothing was stored: drop what this request left behind, the row included
-				// when it created it, so the blob doesn't look half uploaded (BUD-05: 4xx/5xx on failure).
-				logger.error(`uploadMedia - Error processing Blossom upload: ${err}`, "|", reqInfo.ip);
-				await dropTmpFiles();
-				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id", "status"], [filedata.fileid, "error"]);
-				const result: ResultMessagev2 = { status: MediaStatus[1], message: "Media could not be processed" };
-				res.setHeader("X-Reason", "Media could not be processed");
-				return res.status(422).send(result);
+				await undo(err);
+				res.setHeader("X-Reason", failed.message);
+				return res.status(422).send(failed);
 			}
 		} else {
 			filedata.description = "File enqueued for processing";
@@ -2576,7 +2599,6 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const sizeHeader = req.headers['x-content-length'];
 	const type = Array.isArray(req.headers['x-content-type']) ? req.headers['x-content-type'][0] || "" : req.headers['x-content-type'] || "";
 	const hash = String((Array.isArray(req.headers['x-sha-256']) ? req.headers['x-sha-256'][0] : req.headers['x-sha-256']) || "").toLowerCase();
-	const transform = Array.isArray(req.headers['x-content-transform']) ? req.headers['x-content-transform'][0] || "" : req.headers['x-content-transform'] || "";
 	const size = Number(sizeHeader) || 0;
 
 	// 411 when X-Content-Length is missing, 400 for malformed sha or other.
@@ -2631,9 +2653,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// The price the upload itself will have: whole, or a third when the server converts the file.
-	// Our upload page says which one; for the rest it is what the endpoint does.
-	const converts = getConfig(req.hostname, ["media", "transform", "enabled"]) != false && /^(image|video)\//.test(type)
-		&& (transform != "" ? transform != "0" : headEndpoint == "media");
+	const converts = headEndpoint == "media" && getConfig(req.hostname, ["media", "transform", "enabled"]) != false && /^(image|video)\//.test(type);
 	const ownInvoice = (await dbMultiSelect(["transactionid"], "mediafiles", `${converts ? "original_hash" : "hash"} = ? AND pubkey = ?`, [hash, eventHeader.pubkey], true))[0]?.transactionid;
 
 	// Our upload page adds up its files and pays them from the balance: it wants the price, not an invoice for each.
@@ -2673,6 +2693,38 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	res.header("X-Reason", "Upload allowed");
 	return res.status(200).send();
 }
+
+/**
+ * GET /processing/<job>: how a deferred PUT /media is going. 202 while it is
+ * converted; then what the upload would have answered, the descriptor or the error.
+ */
+const getUploadJob = async (req: Request, res: Response): Promise<Response> => {
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		logger.info(`getUploadJob - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		res.setHeader("X-Reason", reqInfo.comments);
+		return res.status(403).send({"status": "error", "message": reqInfo.comments});
+	}
+	if (!isModuleEnabled("media", req.hostname)) {
+		res.setHeader("X-Reason", "Module is not enabled");
+		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+	}
+
+	res.setHeader("Cache-Control", "no-store");
+	const job = await readUploadJob(req.params.job);
+	if (!job) {
+		res.setHeader("X-Reason", "Unknown or expired upload");
+		return res.status(404).send({"status": "error", "message": "Unknown or expired upload"});
+	}
+	if (job.answer) {
+		if (job.answer.code >= 400) res.setHeader("X-Reason", "Media could not be processed");
+		return res.status(job.answer.code).send(job.answer.body);
+	}
+
+	const [row] = await dbMultiSelect(["percentage"], "mediafiles", "id = ?", [job.fileid], true);
+	res.setHeader("Retry-After", "1");
+	return res.status(202).send({ status: MediaStatus[2], message: "The file is being processed", percentage: Number(row?.percentage) || 0 });
+};
 
 const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 
@@ -2754,6 +2806,7 @@ export { uploadBlossom,
 		getMedia,
 		getMediaList,
 		headMedia,
+		getUploadJob,
 		getMediabyURL,
 		deleteMedia,
 		updateMediaVisibility,
