@@ -111,6 +111,16 @@ a.nc-ov-figure:hover dt { color: var(--ink); text-decoration-color: var(--ink); 
 .nc-dt-more { position: sticky; right: 0; width: 1%; text-align: right !important; background: var(--bg); }
 .nc-dt-more .nc-linkbutton { min-height: 24px; padding-inline: var(--space-1); font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-dt-more .nc-linkbutton:hover { color: var(--ink); }
+.nc-dt-more .nc-dt-editing { color: var(--ink); font-weight: 500; }
+.nc-dt-more .nc-linkbutton + .nc-linkbutton { margin-left: var(--space-2); }
+/* A row changed in its place: the form opens under it (EditDialog, inline). */
+.nc-dt-table tr[data-editing] > td { background: var(--surface); border-bottom-color: transparent; }
+.nc-dt-edit { position: sticky; left: var(--space-4); width: calc(100cqw - 2 * var(--space-4)); }
+.nc-dt-edit .nc-dash-form { grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--space-3) var(--space-4); }
+.nc-dt-edit .nc-dash-form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); align-content: start; }
+.nc-dt-edit .nc-dash-form-row:has(textarea) { grid-column: 1 / -1; }
+.nc-dt-edit textarea { height: 4.5rem; max-width: 100%; }
+.nc-dt-edit-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); }
 .nc-dt-table tbody tr:hover > td { background: var(--surface); }
 .nc-dt-table tr[data-picked] > td { background: color-mix(in oklch, var(--accent) 12%, var(--bg)); }
 .nc-dt-table tr[data-state="banned"] > td { background: color-mix(in oklch, var(--danger) 7%, var(--bg)); }

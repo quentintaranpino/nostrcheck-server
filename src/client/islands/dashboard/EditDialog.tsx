@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { useDialog } from '../../lib/admin-hooks.js';
 import { getJson } from '../../lib/dash-api.js';
 import { text } from '../../lib/dash-format.js';
@@ -15,6 +15,8 @@ type EditDialogProps = {
 	// Only what changed: field -> new value. A switch goes as 1 or 0.
 	onSave: (changes: Record<string, string | number>) => void;
 	onCancel: () => void;
+	// Under its row in the table, not in a dialog.
+	inline?: boolean;
 };
 
 type Option = { value: string; label: string };
@@ -44,10 +46,12 @@ const loadUsers = async (): Promise<Option[]> => {
 
 /**
  * The form to add a row or to change one: first what can be changed, then the
- * rest of the row to read. Saving sends only what changed.
+ * rest of the row to read. Saving sends only what changed. A row is changed in
+ * the table itself (`inline`), where the rest of it is already in sight.
  */
-const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogProps) => {
+const EditDialog = ({ table, row, busy, error, onSave, onCancel, inline = false }: EditDialogProps) => {
 	const dialog = useDialog();
+	const form = useRef<HTMLFormElement>(null);
 	const adding = row == null;
 	const columns = table.columns.filter(column => column.editable);
 	const facts = adding ? [] : table.columns.filter(column => !column.editable && column.kind != 'object');
@@ -55,6 +59,12 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 	const initial = (column: DashColumn): string => isSwitch(column) ? (Number(adding ? column.field == 'active' : row?.[column.field]) == 1 ? '1' : '0') : text(row?.[column.field]);
 	const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(columns.map(column => [column.field, initial(column)])));
 	const [options, setOptions] = useState<Record<string, Option[]>>({});
+
+	useEffect(() => {
+		if (!inline) return;
+		form.current?.scrollIntoView({ block: 'nearest' });
+		form.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true });
+	}, []);
 
 	useEffect(() => {
 		// Fields that are a choice among what the server has.
@@ -117,6 +127,55 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 		if (!busy && pending > 0 && missing.length == 0) onSave(changes());
 	};
 
+	const fields = (
+		<div class="nc-dash-form">
+			{columns.map((column, index) => {
+				const id = `dash-edit-${column.field}`;
+				const focus = index == 0 ? '' : undefined;
+				const value = values[column.field];
+				if (isSwitch(column)) {
+					return (
+						<div class="nc-dash-form-row" key={column.field}>
+							<label for={id}>{column.label}</label>
+							<span class="nc-set-switch">
+								<input type="checkbox" role="switch" class="nc-switch" id={id} checked={value == '1'} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.checked ? '1' : '0')} />
+								<span class="nc-set-switch-text" aria-hidden="true" data-on="Yes" data-off="No"></span>
+							</span>
+						</div>
+					);
+				}
+				const choices = options[column.field];
+				return (
+					<div class="nc-dash-form-row" key={column.field}>
+						<label for={id}>{column.label}{adding && !column.required && <span class="nc-field-opt"> (optional)</span>}</label>
+						{choices
+							? (
+								<select class="nc-input nc-select" id={id} value={value} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.value)}>
+									{!choices.some(choice => choice.value == value) && <option value={value}>{value == '' ? 'Pick one' : value}</option>}
+									{choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+								</select>
+							)
+							: isLong(column)
+								? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} data-autofocus={focus} onInput={e => set(column.field, e.currentTarget.value)} />
+								: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} onInput={e => set(column.field, e.currentTarget.value)} />}
+					</div>
+				);
+			})}
+		</div>
+	);
+	const said = <p class="nc-dash-hint" role="status" data-state={error != '' ? 'bad' : ''}>{error != '' ? error : hint}</p>;
+	const cancel = <button type="button" class="nc-button nc-button-small" disabled={busy} onClick={onCancel}>Cancel</button>;
+	const send = <button type="submit" class="nc-button nc-button-small nc-button-primary" disabled={busy || pending == 0 || missing.length > 0}>{busy ? 'Saving…' : adding ? `Add ${table.object}` : 'Save'}</button>;
+
+	if (inline) {
+		return (
+			<form class="nc-dt-edit" ref={form} onSubmit={submit} autocomplete="off" aria-label={`Edit ${table.object} ${text(row?.id)}`} onKeyDown={e => { if (e.key == 'Escape' && !busy) { e.stopPropagation(); onCancel(); } }}>
+				{fields}
+				<div class="nc-dt-edit-end">{send}{cancel}{said}</div>
+			</form>
+		);
+	}
+
 	return (
 		<dialog class="nc-dialog nc-dash-dialog" ref={dialog} aria-labelledby="dash-edit-title" onCancel={e => { e.preventDefault(); if (!busy) onCancel(); }}>
 			<form onSubmit={submit} autocomplete="off">
@@ -124,40 +183,7 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 					<h2 id="dash-edit-title">{adding ? `Add ${table.object}` : `Edit ${table.object} ${text(row?.id)}`}</h2>
 				</div>
 				<div class="nc-dialog-body">
-					<div class="nc-dash-form">
-						{columns.map((column, index) => {
-							const id = `dash-edit-${column.field}`;
-							const focus = index == 0 ? '' : undefined;
-							const value = values[column.field];
-							if (isSwitch(column)) {
-								return (
-									<div class="nc-dash-form-row" key={column.field}>
-										<label for={id}>{column.label}</label>
-										<span class="nc-set-switch">
-											<input type="checkbox" role="switch" class="nc-switch" id={id} checked={value == '1'} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.checked ? '1' : '0')} />
-											<span class="nc-set-switch-text" aria-hidden="true" data-on="Yes" data-off="No"></span>
-										</span>
-									</div>
-								);
-							}
-							const choices = options[column.field];
-							return (
-								<div class="nc-dash-form-row" key={column.field}>
-									<label for={id}>{column.label}{adding && !column.required && <span class="nc-field-opt"> (optional)</span>}</label>
-									{choices
-										? (
-											<select class="nc-input nc-select" id={id} value={value} data-autofocus={focus} onChange={e => set(column.field, e.currentTarget.value)}>
-												{!choices.some(choice => choice.value == value) && <option value={value}>{value == '' ? 'Pick one' : value}</option>}
-												{choices.map(choice => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-											</select>
-										)
-										: isLong(column)
-											? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} data-autofocus={focus} onInput={e => set(column.field, e.currentTarget.value)} />
-											: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} onInput={e => set(column.field, e.currentTarget.value)} />}
-								</div>
-							);
-						})}
-					</div>
+					{fields}
 					{facts.length > 0 && row && (
 						<dl class="nc-dash-facts">
 							{facts.map(column => (
@@ -168,10 +194,10 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 							))}
 						</dl>
 					)}
-					<p class="nc-dash-hint" role="status" data-state={error != '' ? 'bad' : ''}>{error != '' ? error : hint}</p>
+					{said}
 					<div class="nc-dash-dialog-actions">
-						<button type="button" class="nc-button nc-button-small" disabled={busy} onClick={onCancel}>Cancel</button>
-						<button type="submit" class="nc-button nc-button-small nc-button-primary" disabled={busy || pending == 0 || missing.length > 0}>{busy ? 'Saving…' : adding ? `Add ${table.object}` : 'Save'}</button>
+						{cancel}
+						{send}
 					</div>
 				</div>
 			</form>

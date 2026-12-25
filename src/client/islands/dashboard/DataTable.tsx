@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { bytes, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, text, unixToLocal } from '../../lib/dash-format.js';
 import type { Row, TableQuery } from '../../lib/dash-format.js';
+import { openContextMenu } from '../../lib/context-menu.js';
+import type { MenuItem } from '../../lib/context-menu.js';
 import { useMenu } from '../../lib/admin-hooks.js';
 import { pollVisible } from '../../lib/poll.js';
 import type { DashColumn, DashFilter, DashTable } from '../../../lib/frontend/dashboard.js';
@@ -141,6 +143,9 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 				setQuery(now => ({ ...now, offset: lastOffset(next.total, now.limit) }));
 				return;
 			}
+			// The row being edited is gone, and its form with it.
+			const editing = live.current.open?.kind == 'edit' ? live.current.open.row : null;
+			if (editing && !next.rows.some(row => row.id == editing.id)) setOpen(null);
 			setPage(next);
 			setFailure('');
 			// A selected row that left the page is not selected any more.
@@ -269,6 +274,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			load(true).catch(() => undefined);
 			return;
 		}
+		if (row != null) closeEdit();
 		finish({ ok: true, message: row == null ? `The ${table.object} was added.` : `The ${named([row], table)} was saved.` });
 	};
 
@@ -322,11 +328,42 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	};
 
 	const edit = (row: Row | null): void => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row }); };
+	const editing = open?.kind == 'edit' && open.row ? text(open.row.id) : '';
+	// Closes the form and leaves the focus on the button that opened it.
+	const closeEdit = (): void => {
+		setOpen(null);
+		setDialogError('');
+		requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(editing)}"]`)?.focus({ preventScroll: true }));
+	};
+	const form = (row: Row | null, inline: boolean) => <EditDialog key={text(row?.id)} table={table} row={row} inline={inline} busy={busy} error={dialogError} onSave={changes => save(row, changes)} onCancel={inline ? closeEdit : () => { setOpen(null); setDialogError(''); }} />;
 	const barActions: BarAction[] = [
 		...(canEdit ? [{ key: 'edit', label: 'Edit', main: true, why: picked.length == 1 ? '' : 'Works on one row at a time', run: () => edit(picked[0]) }] : []),
 		...actions.map(action => ({ key: action.key, label: action.label, danger: action.danger, main: action.main, why: usable(action), run: () => start(action, picked) })),
 	];
 	const title = inSentence(table.title);
+
+	// What a single row already is isn't offered: "Enable" on one that is enabled.
+	const already = (key: string, row: Row): boolean => {
+		const [field, value] = ({ enable: ['active', 1], disable: ['active', 0], show: ['visibility', 1], hide: ['visibility', 0] } as Record<string, [string, number]>)[key] || [];
+		return field != undefined && Number(row[field]) == value;
+	};
+	// The right button over a row: what the bar offers for it. Over a selection of several, for all of them.
+	const openMenu = (e: MouseEvent, row: Row): void => {
+		if (busy) return;
+		const on = picked.length > 1 && picked.includes(row) ? picked : [row];
+		const file = table.id == 'filesData' ? row.filename : '';
+		const items: MenuItem[] = [
+			...(file && on.length == 1 ? [{ label: 'Open', run: () => { setNotice(null); setViewing(row); } }] : []),
+			...(canEdit && on.length == 1 ? [{ label: 'Edit', run: () => edit(row) }] : []),
+			...actions.filter(action => on.length > 1 || !already(action.key, row)).map(action => ({
+				label: action.label,
+				danger: action.danger,
+				why: action.needs == 'one' && on.length != 1 ? 'Works on one row at a time' : action.blocked ? action.blocked(on) : '',
+				run: () => start(action, on),
+			})),
+		];
+		openContextMenu(e, on.length > 1 ? `Actions on ${on.length} ${plural(table.object)}` : `Actions on ${table.object} ${text(row.id)}`, items);
+	};
 
 	const pages = Math.max(1, Math.ceil((page?.total || 0) / query.limit));
 	const current = Math.min(pages, query.offset / query.limit + 1);
@@ -415,8 +452,9 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 							const isPicked = selected.includes(key);
 							const isOpen = details.includes(key);
 							const banned = Number(row.banned) == 1;
+							const isEdited = canEdit && editing != '' && text(row.id) == editing;
 							return [
-								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined}>
+								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} data-editing={isEdited ? '' : undefined} onContextMenu={e => openMenu(e, row)}>
 									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onChange={() => toggle(key)} /></td>}
 									<td class="nc-dt-id">
 										{text(row.id)}
@@ -428,9 +466,13 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 											<Cell column={column} row={row} objects={objects} onDeleteObject={target => start(deleteObject, [target])} onOpenFile={target => { if (table.id != 'filesData') { openStored(target); return; } setNotice(null); setViewing(target); }} />
 										</td>
 									))}
-									<td class="nc-dt-more"><button type="button" class="nc-linkbutton" aria-expanded={isOpen} aria-label={`Details of ${table.object} ${text(row.id ?? row.ip ?? index + 1)}`} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button></td>
+									<td class="nc-dt-more">
+										{canEdit && <button type="button" class="nc-linkbutton nc-dt-editing" data-edit={text(row.id)} aria-expanded={isEdited} aria-label={`Edit ${table.object} ${text(row.id)}`} disabled={busy} onClick={() => isEdited ? closeEdit() : edit(row)}>Edit</button>}
+										<button type="button" class="nc-linkbutton" aria-expanded={isOpen} aria-label={`Details of ${table.object} ${text(row.id ?? row.ip ?? index + 1)}`} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button>
+									</td>
 								</tr>,
-								isOpen && (
+								isEdited && <tr key={`${key}-edit`} class="nc-dt-detail"><td colSpan={columns.length + 3}>{form(row, true)}</td></tr>,
+								isOpen && !isEdited && (
 									<tr key={`${row.id == null ? index : key}-detail`} class="nc-dt-detail">
 										<td colSpan={columns.length + 3}>
 											<dl>
@@ -484,7 +526,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					extra={table.id == 'reportsData' ? actions.filter(action => action.key == 'accept' || action.key == 'dismiss').map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, [peek.row]) })) : []} />
 			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
-			{open?.kind == 'edit' && <EditDialog table={table} row={open.row} busy={busy} error={dialogError} onSave={changes => save(open.row, changes)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
+			{open?.kind == 'edit' && open.row == null && form(null, false)}
 		</div>
 	);
 };

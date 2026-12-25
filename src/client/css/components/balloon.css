@@ -1,5 +1,6 @@
 /* What floats over the page to say something: the balloons that come and go
-   (lib/toast.ts) and the help bubbles a button opens (components/bubble.ejs). */
+   (lib/toast.ts) and the help bubbles a button opens (components/bubble.ejs),
+   and the menu of the right button (lib/context-menu.ts). */
 .nc-toasts {
 	position: fixed;
 	inset: calc(68px + var(--space-3)) var(--space-4) auto auto;
@@ -69,6 +70,14 @@
 /* In sight once it is in its place. */
 .nc-bubble:not([data-placed]) { visibility: hidden; }
 .nc-bubble[data-placed] { animation: nc-toast-in var(--dur-fast) var(--ease-out); }
+
+.nc-menu { position: fixed; inset: auto; z-index: var(--z-dropdown); display: grid; min-width: 12rem; max-width: 20rem; max-height: calc(100vh - 16px); overflow-y: auto; margin: 0; padding: var(--space-1); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-menu); color: var(--ink); }
+.nc-menu:focus { outline: none; }
+.nc-menu button { min-height: 34px; padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.nc-menu button:focus { outline: none; background: var(--surface); }
+.nc-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nc-menu button[data-tone="danger"] { color: var(--danger); }
+.nc-menu button[aria-disabled] { color: var(--ink-muted); opacity: 0.6; cursor: not-allowed; }
 
 @media (max-width: 920px) { .nc-toasts { inset: calc(60px + var(--space-2)) var(--space-4) auto; width: auto; } }
 @media (prefers-reduced-motion: reduce) {
