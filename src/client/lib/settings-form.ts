@@ -305,7 +305,7 @@ const paintRow = (field: Field, change: Change | undefined, failed: boolean): vo
 
 	if (field.kind == 'file') {
 		const to = read(field);
-		setText(row.querySelector<HTMLElement>('[data-file-name]'), to == '' ? 'No file chosen' : to == 'the default' ? 'The default, once applied' : to);
+		setText(row.querySelector<HTMLElement>('[data-file-name]'), to == '' ? '' : to == 'the default' ? 'The default, once applied' : to);
 	}
 	if (isSecret(field)) {
 		const clear = row.querySelector<HTMLElement>('[data-clear]');

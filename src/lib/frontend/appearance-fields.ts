@@ -15,7 +15,7 @@ interface AppearanceField {
 	type: "switch" | "color" | "choice" | "text" | "file";
 	label: string;
 	help: string;
-	group: "Theme" | "Colors" | "Style" | "Images";
+	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover";
 	options?: AppearanceOption[];
 	default: string | boolean;
 	// The color in use while the field is empty.
@@ -48,17 +48,17 @@ const preset = (name: string, label: string, help: string, changes: Partial<Appe
 };
 
 const appearancePresets: AppearancePreset[] = [
-	preset("nostrcheck", "Nostrcheck", "Purple on near black or white, wide headings, square corners.", {}),
-	preset("terminal", "Terminal", "Green on dark, headings in a code font. Opens in dark.", {
+	preset("nostrcheck", "Nostrcheck", "", {}),
+	preset("terminal", "Terminal", "", {
 		accentColor: "#3fbf6b", sectionColors: false, background: "tinted", fonts: "mono", corners: "square", colorMode: "dark",
 	}),
-	preset("ocean", "Ocean", "Clear blue with a soft glow and rounded corners.", {
+	preset("ocean", "Ocean", "", {
 		accentColor: "#1c9bd8", background: "gradient", fonts: "plain", corners: "soft", mediaColor: "#5b8def", relayColor: "#17b3a3", identityColor: "#1c9bd8", paymentsColor: "#e9a23b",
 	}),
-	preset("coral", "Coral", "Warm and friendly: coral, a soft glow, very round.", {
+	preset("coral", "Coral", "", {
 		accentColor: "#ff6b57", background: "gradient", fonts: "plain", corners: "round", mediaColor: "#ff8a3d", relayColor: "#2fb39a", identityColor: "#ff6b57", paymentsColor: "#f0b429",
 	}),
-	preset("ink", "Ink", "Black and white, narrow headings, one accent.", {
+	preset("ink", "Ink", "", {
 		accentColor: "#111111", sectionColors: false, background: "plain", fonts: "condensed", corners: "square",
 	}),
 ];
@@ -67,9 +67,8 @@ const appearanceFields: AppearanceField[] = [
 	{
 		key: "appearance.theme", type: "choice", group: "Theme", label: "Theme",
 		help: "A starting point. You can change anything after.",
-		options: appearancePresets.map(({ name, label, help }) => ({ value: name, label, help })), default: "nostrcheck",
+		options: appearancePresets.map(({ name, label, help }) => ({ value: name, label, help: help || undefined })), default: "nostrcheck",
 	},
-	{ key: "appearance.siteName", type: "text", group: "Theme", label: "Site name", help: "Empty uses the hostname.", default: "" },
 	{
 		key: "appearance.colorMode", type: "choice", group: "Theme", label: "Light or dark",
 		help: "What a visitor sees first.",
@@ -100,14 +99,15 @@ const appearanceFields: AppearanceField[] = [
 		key: "appearance.corners", type: "choice", group: "Style", label: "Corners", help: "",
 		options: [{ value: "square", label: "Square" }, { value: "soft", label: "Soft" }, { value: "round", label: "Round" }], default: DEFAULT_LOOK.corners,
 	},
+	{ key: "appearance.siteName", type: "text", group: "Name and logo", label: "Site name", help: "Empty uses the hostname.", default: "" },
+	{ key: "appearance.server.logo.light", type: "file", group: "Name and logo", label: "Logo for light", help: "SVG, PNG, JPG or WebP. Transparent background.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-server-logo-light.png" },
+	{ key: "appearance.server.logo.dark", type: "file", group: "Name and logo", label: "Logo for dark", help: "In light colors.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-server-logo-dark.png", previewDark: true },
+	{ key: "appearance.site.icon", type: "file", group: "Name and logo", label: "Site icon", help: "For the browser tab and the app. Square, 512 px or more, or SVG.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/android-chrome-192x192.png" },
 	{
-		key: "appearance.homeCover", type: "choice", group: "Style", label: "Home cover", help: "Next to the title of the home page.",
+		key: "appearance.homeCover", type: "choice", group: "Home cover", label: "What it shows", help: "Next to the title of the home page.",
 		options: [{ value: "network", label: "Network drawing" }, { value: "image", label: "Your image" }, { value: "none", label: "Nothing" }], default: DEFAULT_LOOK.homeCover,
 	},
-	{ key: "appearance.server.logo.light", type: "file", group: "Images", label: "Logo for light", help: "SVG, PNG, JPG or WebP. Transparent background.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-server-logo-light.png" },
-	{ key: "appearance.server.logo.dark", type: "file", group: "Images", label: "Logo for dark", help: "In light colors.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-server-logo-dark.png", previewDark: true },
-	{ key: "appearance.site.icon", type: "file", group: "Images", label: "Site icon", help: "For the browser tab and the app. Square, 512 px or more, or SVG.", default: "", accept: ".svg,.png,.jpg,.jpeg,.webp", preview: "/static/resources/android-chrome-192x192.png" },
-	{ key: "appearance.home.cover", type: "file", group: "Images", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", when: { key: "appearance.homeCover", is: "image" } },
+	{ key: "appearance.home.cover", type: "file", group: "Home cover", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", when: { key: "appearance.homeCover", is: "image" } },
 ];
 
 /** The look a preset gives. */

@@ -5,8 +5,10 @@
  * undone in the changes bar is undone here too.
  */
 import { appearanceFields, appearancePresets, presetLook, presetOf } from '../../lib/frontend/appearance-fields.js';
+import { readLook } from '../../lib/frontend/theme.js';
 import { createAppearancePreview, dressSample } from '../lib/appearance-preview.js';
 import { el } from '../lib/dom.js';
+import { createLookSample } from '../lib/look-sample.js';
 import { fillFields, find, pendingChanges, valueOf } from '../lib/settings-form.js';
 import { shownSection } from '../lib/settings-nav.js';
 
@@ -57,6 +59,13 @@ const initAppearance = (root: HTMLElement): void => {
 	if (!row) return;
 	const preview = createAppearancePreview();
 
+	const section = row.closest<HTMLElement>('[data-section]');
+	const sample = createLookSample();
+	section?.querySelector('.nc-set-head')?.after(sample.node);
+	section?.setAttribute('data-wired', '');
+	const pictureOf = (key: string): string => find(key)?.row.querySelector('img')?.src || '';
+	const logos = (): { light: string, dark: string } => ({ light: pictureOf('appearance.server.logo.light'), dark: pictureOf('appearance.server.logo.dark') });
+
 	const cards = [...row.querySelectorAll<HTMLElement>('.nc-choice-art')];
 	drawThemes(cards);
 	new MutationObserver(() => drawThemes(cards)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -75,6 +84,7 @@ const initAppearance = (root: HTMLElement): void => {
 		const now = values();
 		const theme = appearancePresets.find(item => item.name == valueOf(THEME));
 		changed.hidden = !theme || row.dataset.locked != undefined || presetOf(now) == theme.name;
+		sample.paint({ look: readLook(now), name: valueOf('appearance.siteName').trim() || location.hostname, logos: logos() });
 		again.textContent = `Back to ${theme?.label || ''}`;
 		// Only while something is edited, and only here: the rest of the page keeps its look.
 		const edited = shownSection() == 'appearance' && pendingChanges().some(change => LOOK.includes(change.name));

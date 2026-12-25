@@ -256,8 +256,9 @@
 .nc-choice[data-cards] small { font-weight: 400; color: var(--ink-muted); line-height: var(--leading-snug); }
 .nc-choice-art { display: block; aspect-ratio: 16 / 10; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); }
 /* The themes take the whole width: they are the start of the section. */
-.nc-set-row[data-field="appearance.theme"] { grid-template-columns: minmax(0, 1fr); }
-.nc-set-row[data-field="appearance.theme"] .nc-choice { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+.nc-set-row:is([data-field="appearance.theme"], [data-field="appearance.fonts"]) { grid-template-columns: minmax(0, 1fr); }
+.nc-set-row[data-field="appearance.theme"] .nc-choice { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.nc-set-row[data-field="appearance.fonts"] .nc-choice { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 /* A page in small, in the look of the theme (behaviors/settings-appearance.ts sets the tokens). */
 [data-field="appearance.theme"] .nc-choice-art { display: grid; grid-template-columns: repeat(3, 14px) 1fr; align-content: center; gap: 6px 5px; padding: var(--space-3); }
 [data-field="appearance.theme"] .nc-choice-art > :is(b, i, em) { grid-column: 1 / -1; }
@@ -277,6 +278,32 @@
 .nc-choice-art[data-art="serif"] { font-family: ui-serif, Georgia, serif; }
 .nc-choice-art[data-art="mono"] { font-family: 'Geist Mono Variable', ui-monospace, monospace; }
 .nc-choice-art[data-art="system"] { font-family: system-ui, sans-serif; }
+/* The colors of the sections hang from their switch: closer, with no rules between them. */
+:is([data-field="appearance.mediaColor"], [data-field="appearance.relayColor"], [data-field="appearance.identityColor"], [data-field="appearance.paymentsColor"]).nc-set-row { padding-block: 0 var(--space-3); border-top: 0; align-items: center; }
+:is([data-field="appearance.mediaColor"], [data-field="appearance.relayColor"], [data-field="appearance.identityColor"], [data-field="appearance.paymentsColor"]) .nc-set-label { font-weight: 500; }
+/* "Edited" goes beside a color, so the rows stay where they are. */
+[data-kind="color"] .nc-set-control { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); }
+[data-kind="color"] .nc-set-state { margin: 0; }
+[data-kind="color"] .nc-set-problem { flex-basis: 100%; }
+
+/* The site in light and in dark, over the settings that change it (lib/look-sample.ts). */
+.nc-look { position: sticky; top: 68px; z-index: var(--z-sticky); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); height: 11rem; padding-block: var(--space-3); background: var(--bg); }
+[data-section="appearance"]:not([data-wired]) .nc-set-head { margin-bottom: calc(11rem + var(--space-3)); }
+[data-section="appearance"] .nc-set-row { scroll-margin-top: calc(68px + 11rem + var(--space-4)); }
+.nc-look-side { display: grid; align-content: space-between; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.nc-look p { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; min-width: 0; }
+.nc-look-logo { height: 22px; width: auto; max-width: 60%; object-fit: contain; object-position: left; }
+.nc-look-logo[hidden] { display: block; visibility: hidden; }
+.nc-look small { margin-left: auto; font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-look-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-display); font-stretch: var(--display-stretch); letter-spacing: var(--tracking-display); word-spacing: var(--display-words); font-size: var(--text-xl); font-weight: 700; line-height: var(--leading-tight); }
+.nc-look-button { flex: none; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--accent); color: var(--bg); font-size: var(--text-sm); font-weight: 600; line-height: 1.2; }
+.nc-look .nc-look-sections { justify-content: flex-start; gap: var(--space-4); font-size: var(--text-sm); font-weight: 500; }
+.nc-look-sections span { padding-bottom: 3px; border-bottom: 2px solid currentColor; }
+.nc-look-media { color: var(--accent-media); border-color: var(--line-media); }
+.nc-look-relay { color: var(--accent-relay); border-color: var(--line-relay); }
+.nc-look-identity { color: var(--accent-identity); border-color: var(--line-identity); }
+.nc-look-pay { color: var(--accent-pay); border-color: var(--line-pay); }
+
 .nc-set-changed { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
 
 /* The colour picker (behaviors/color-picker.ts). */
@@ -284,8 +311,6 @@
 .nc-color-open { flex: none; width: 40px; height: 40px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
 .nc-color-open:disabled { cursor: not-allowed; }
 .nc-color-open span { display: block; height: 100%; border-radius: var(--radius-sm); background: var(--picked, transparent); }
-/* Nothing chosen: the default shows, but not as a choice. */
-.nc-color[data-empty] .nc-color-open span { opacity: 0.45; }
 .nc-color-panel { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: var(--z-dropdown); display: grid; gap: var(--space-3); width: 15rem; max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu); }
 .nc-color-panel[data-above] { top: auto; bottom: calc(100% + var(--space-2)); }
 .nc-color-square { position: relative; height: 9rem; border-radius: var(--radius-sm); background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--pure)); touch-action: none; cursor: crosshair; }
@@ -306,7 +331,9 @@
 .nc-set-preview { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: oklch(0.97 0.004 var(--hue)); }
 .nc-set-preview[data-dark] { background: oklch(0.2 0.01 var(--hue)); }
 .nc-set-preview img { display: block; max-width: 100%; max-height: 140px; width: auto; height: auto; min-width: 3rem; }
+[data-field="appearance.site.icon"] .nc-set-preview img { width: 64px; }
 .nc-set-file-pick { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; flex: 1 1 12rem; }
+.nc-set-file-pick > .nc-set-kept:empty { display: none; }
 .nc-set-file-button { position: relative; }
 .nc-set-file-button:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nc-set-file-button:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
@@ -325,6 +352,14 @@
 	.nc-color-swatches { grid-template-columns: repeat(4, 1fr); }
 	.nc-color-swatch { aspect-ratio: auto; min-height: 40px; }
 	.nc-choice-face { min-height: 38px; }
+	.nc-set-row:is([data-field="appearance.theme"], [data-field="appearance.fonts"]) .nc-choice { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	/* No room to stay in sight: it scrolls away, and the page itself shows the change. */
+	.nc-look { position: static; gap: var(--space-2); }
+	.nc-look-side { padding: var(--space-3); }
+	.nc-look-title { font-size: var(--text-lg); }
+	.nc-look-button { display: none; }
+	.nc-look .nc-look-sections { flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-xs); }
+	[data-section="appearance"] .nc-set-row { scroll-margin-top: calc(68px + var(--space-4)); }
 }
 
 /* ── The changes bar ───────────────────────────────────────── */
