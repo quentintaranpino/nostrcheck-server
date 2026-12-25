@@ -21,8 +21,9 @@ body {
 	display: flex;
 	flex-direction: column;
 	min-height: 100vh;
-	background: var(--bg);
+	background: var(--ground, none) no-repeat var(--bg);
 	color: var(--ink);
+	accent-color: var(--accent);
 	font-family: var(--font-ui);
 	line-height: 1.5;
 	-webkit-font-smoothing: antialiased;
@@ -39,6 +40,7 @@ h1, h2 {
 	font-family: var(--font-display);
 	font-stretch: var(--display-stretch);
 	letter-spacing: var(--tracking-display);
+	word-spacing: var(--display-words);
 }
 h1 { font-size: var(--text-3xl); font-weight: 700; line-height: 1.05; }
 h2 { font-size: var(--text-xl); font-weight: 650; }

@@ -21,8 +21,8 @@
 <header class="nc-nav nc-adm-bar" data-nav data-width="bleed">
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand" title="Back to the site">
-			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
-			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png" alt="<%= locals.siteName || locals.serverHost %>" height="40">
+			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40">
+			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40">
 		</a>
 
 		<nav class="nc-nav-links" aria-label="Admin">

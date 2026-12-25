@@ -32,12 +32,12 @@
 	top: 0;
 	z-index: var(--z-sticky);
 	height: 68px;
-	background: var(--bg);
+	background: var(--nav-ground, var(--bg));
 	border-bottom: 1px solid transparent;
-	transition: border-color var(--dur-base) var(--ease-out);
+	transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
 /* Hairline appears once the content scrolls under the bar. */
-.nc-nav.is-scrolled { border-bottom-color: var(--border-subtle); }
+.nc-nav.is-scrolled { border-bottom-color: var(--border-subtle); background: var(--bg); }
 
 /* Mirrors main's column exactly, per width mode, so the logo lines up with
    the h1 and the account menu with the content's right edge. */

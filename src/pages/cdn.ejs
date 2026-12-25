@@ -11,7 +11,7 @@
 	const host = locals.siteName || locals.serverHost;
 	const icons = asset('icons.svg');
 -%>
-	<body>
+	<body data-section="media">
 		<%- include('./layout/nav', { active: 'media', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-up" data-width="wide" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
 

@@ -10,7 +10,7 @@
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
 	const host = locals.siteName || locals.serverHost;
 -%>
-	<body>
+	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'register', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-auth" data-width="wide" data-auth="register">
 			<section class="nc-auth-intro" data-reg-intro>

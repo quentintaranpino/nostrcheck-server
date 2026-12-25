@@ -1,4 +1,4 @@
-import { parseHex } from "../frontend/theme.js";
+import { appearanceProblem } from "../frontend/appearance-fields.js";
 
 /**
  * Whether a value can take the place of the one the config holds. The settings
@@ -15,8 +15,7 @@ const settingProblem = (name: string, current: unknown, value: unknown): string 
         if (text == "" || !Number.isFinite(Number(text))) return "It has to be a number";
     }
     if (typeof current == "boolean" && typeof value != "boolean") return "It has to be on or off";
-    if (name == "appearance.accentColor" && value != "" && (typeof value != "string" || !parseHex(value))) return "It has to be a hex color, like #a575ff";
-    return "";
+    return appearanceProblem(name, value);
 };
 
 export { settingProblem };

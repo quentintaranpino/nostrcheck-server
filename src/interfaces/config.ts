@@ -359,9 +359,27 @@ const defaultConfig = {
 	},
 	"appearance": {
 		"siteName": "",
+		// The theme last picked. Only a name: it fills the settings under it, and those rule.
+		"theme": "nostrcheck",
 		// Emphasis colour of the v8 pages (links, buttons, the current tab). Empty is the
 		// nostrcheck purple.
 		"accentColor": "",
+		// The pages of a section use its colour instead. Empty keeps the one it has.
+		"sectionColors": true,
+		"mediaColor": "",
+		"relayColor": "",
+		"identityColor": "",
+		"paymentsColor": "",
+		// plain, tinted, gradient
+		"background": "plain",
+		// geist, plain, condensed, serif, mono, system
+		"fonts": "geist",
+		// square, soft, round
+		"corners": "square",
+		// What a visitor gets before choosing: system, light, dark
+		"colorMode": "system",
+		// network, image, none
+		"homeCover": "network",
 		"pages": {
 			"home":     { 	"title": "{server.host}",
 							"description": "",

@@ -9,7 +9,7 @@
 	const notes = locals.lastRelayNotes || [];
 	const nips = Number(locals.relaySupportedNipsCount) || 0;
 -%>
-	<body>
+	<body data-section="relay">
 		<%- include('./layout/nav', { active: 'relay', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-relay" data-width="wide" data-relay>
 

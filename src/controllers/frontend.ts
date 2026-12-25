@@ -6,7 +6,8 @@ import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
-import { themeTokensCss } from "../lib/frontend/theme.js";
+import { DRAWING_POLICY } from "../lib/frontend/csp.js";
+import { siteLook } from "../lib/frontend/look.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
@@ -498,6 +499,11 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.pageTitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "pageTitle"]));
     res.locals.pageSubtitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "pageSubtitle"]));
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
+
+    // Beside the title: the network drawing, the image of the site or nothing. Without an image yet, the drawing.
+    const cover = siteLook(req.hostname).look.homeCover;
+    const coverFile = cover == "image" ? await getResource(getConfig("", ["multiTenancy"]) ? req.hostname : "", "appearance-home-cover.webp") : null;
+    res.locals.homeCover = cover == "image" && coverFile == null ? "network" : cover;
 
     // Narrative paragraph rendered under the hero subtitle. Optional
     res.locals.intro = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "intro"]) || "");
@@ -1292,6 +1298,8 @@ const loadResource = async (req: Request, res: Response): Promise<Response | voi
 
     const contentType = mimeTypes[ext] || "application/octet-stream";
     res.setHeader("Content-Type", contentType);
+    if (ext == ".svg") res.setHeader("Content-Security-Policy", DRAWING_POLICY);
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cache-Control", "public, max-age=14400, immutable");
     if (
@@ -1327,16 +1335,11 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
 
     logger.debug(`loadTheme - GET /api/resource/${req.params.filename}`, "|", getClientInfo(req).ip);
 
-    const tenant = getConfig("", ["multiTenancy"]) ? req.hostname : "";
-    // v8 tokens: the tenant's hue and a contrast-safe accent, from appearance.accentColor.
-    // Empty keeps the nostrcheck purple.
-    const tokens = themeTokensCss(String(getConfig(tenant, ["appearance", "accentColor"]) || ""));
-
     res.setHeader("Content-Type", "text/css");
     // Cacheable: it only changes when an admin edits appearance settings.
     // Express's auto-ETag turns revalidations into cheap 304s after max-age.
     res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
-    res.send(tokens);
+    res.send(siteLook(req.hostname).css);
 };
 
 // Public profiles of the addresses on this domain, newest first, banned keys left
