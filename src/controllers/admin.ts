@@ -25,7 +25,8 @@ import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { clearLightningCache } from "../lib/lightning.js";
 import { loadTenants } from "../lib/config/tenant.js";
-import { settingProblem } from "../lib/config/validate.js";
+import { settingProblem, settingValue } from "../lib/config/validate.js";
+import { findSetting } from "../lib/frontend/settings/index.js";
 import { generateInviteCode } from "../lib/invitations.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -40,7 +41,7 @@ import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/serve
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
 import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
-import { getConfig, getTenants, isConfigList, isModuleEnabled, removeTenantOverride, setConfig, toConfigList } from "../lib/config/core.js";
+import { configStore, getConfig, getTenants, isModuleEnabled, removeTenantOverride, setConfig } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
 import { listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
@@ -968,8 +969,15 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
         return res.status(400).send({ status: "error", message: "Invalid parameters" });
     }
 
+    // Only what the settings page offers: the rest of the config is not written from the web.
+    const setting = findSetting(name, configStore.global);
+    if (!setting) {
+        logger.warn(`updateSettings - Unknown setting, field:${name}`, "|", reqInfo.ip);
+        return res.status(400).send({ status: "error", message: "There is no setting with that name" });
+    }
+
     const keyPath = name.split(".");
-    const targetDomain = typeof domain === "string" ? domain : ""; 
+    const targetDomain = typeof domain === "string" ? domain : "";
 
     // Back to global: the tenant drops its own value instead of storing a copy of the global one.
     if (inherit === true) {
@@ -988,12 +996,18 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
 
     // Lists (relay.tags, relay.language_tags) arrive as the text of the field.
     // Stored like that they stayed strings and the readers expected arrays.
-    const newValue = isConfigList(keyPath) && typeof value == "string" ? toConfigList(value) : value;
+    // Numbers too, from a form or from a config of an old version.
+    const newValue = settingValue(setting, value);
 
-    const problem = settingProblem(name, getConfig(null, keyPath), newValue);
+    const problem = settingProblem(setting, newValue);
     if (problem != "") {
         logger.warn(`updateSettings - Value rejected, field:${name}`, "|", reqInfo.ip);
         return res.status(400).send({ status: "error", message: problem });
+    }
+
+    if (targetDomain != "" && setting.global) {
+        logger.warn(`updateSettings - Global setting for a domain, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
+        return res.status(400).send({ status: "error", message: "This setting is the same for every domain" });
     }
 
     const success = await setConfig(targetDomain, keyPath, newValue);

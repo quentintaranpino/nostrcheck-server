@@ -145,20 +145,6 @@ const toConfigList = (value: unknown): string[] => {
 };
 
 /**
- * * Check if a configuration key holds a list, going by its default value.
- * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
- * * @returns {boolean} - True if the default value for the key is an array.
- * */
-const isConfigList = (keyPath: string[]): boolean => {
-  let current: any = defaultConfig;
-  for (const key of keyPath) {
-    if (current === null || typeof current !== "object" || !(key in current)) return false;
-    current = current[key];
-  }
-  return Array.isArray(current);
-};
-
-/**
  * * Set a configuration value for a specific tenant or globally.
  * * @param {string} tenant - The domain for which to set the configuration. If empty, sets the global configuration.
  * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
@@ -354,4 +340,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };

@@ -1,122 +1,164 @@
 /**
- * The settings form as the page holds it: which controls are tracked, what
- * changed since the page loaded and how a saved change is settled. The
- * changes bar (islands/settings) drives it; the markup comes from
- * components/admin/field.ejs.
+ * The settings form as the page holds it: which fields are followed, which
+ * are there, what changed since the page loaded and how a saved change is
+ * settled. One row of components/admin/field.ejs is one field, and the row
+ * carries what is known about it.
  */
-import { displayValue, problemOf, wireValue } from './settings-values.js';
-import type { Change, ControlKind } from './settings-values.js';
+import { failing } from '../../lib/frontend/settings/when.js';
+import type { Condition } from '../../lib/frontend/settings/when.js';
+import { displayValue, problemOf, sameValue, wireValue } from './settings-values.js';
+import type { Change, FieldKind } from './settings-values.js';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-// Files asked to go back to their default, by field name.
-const restores = new Set<string>();
+interface Field {
+	name: string;
+	kind: FieldKind;
+	row: HTMLElement;
+	// More than one for a choice: its radios.
+	controls: Control[];
+}
 
-// Tenant values asked to be removed so the global one applies, by field name.
+// Asked for in the row and applied with the rest: a file back to its default, a domain
+// back to the global value, a stored secret removed. By field name.
+const restores = new Set<string>();
 const inherits = new Set<string>();
+const clears = new Set<string>();
 
 const form = (): HTMLFormElement | null => document.querySelector<HTMLFormElement>('[data-settings-form]');
 
-const controls = (): Control[] => {
-	const root = form();
-	if (!root) return [];
-	return [...root.querySelectorAll<Control>('[data-initial][name]')].filter(control => !control.disabled);
+const fieldOf = (row: HTMLElement): Field => ({
+	name: row.dataset.field || '',
+	kind: (row.dataset.kind || 'text') as FieldKind,
+	row,
+	controls: [...row.querySelectorAll<Control>('[name]')],
+});
+
+const find = (name: string): Field | null => {
+	const row = form()?.querySelector<HTMLElement>(`[data-field="${CSS.escape(name)}"]`);
+	return row ? fieldOf(row) : null;
 };
 
-const kindOf = (control: Control): ControlKind => {
-	if (control instanceof HTMLInputElement && control.type == 'checkbox') return 'checkbox';
-	if (control instanceof HTMLInputElement && control.type == 'file') return 'file';
-	return 'text';
+// Every field that can be edited in this scope.
+const fields = (): Field[] => {
+	const rows = form()?.querySelectorAll<HTMLElement>('[data-field][data-initial]:not([data-locked])') || [];
+	return [...rows].map(fieldOf);
 };
 
-const currentOf = (control: Control): string => {
+const labelOf = (field: Field): string => field.row.querySelector('.nc-set-label')?.textContent?.trim() || field.name;
+
+const read = (field: Field): string => {
+	const control = field.controls[0];
+	if (field.kind == 'choice') return field.controls.find((item): item is HTMLInputElement => item instanceof HTMLInputElement && item.checked)?.value || '';
+	if (!control) return field.row.dataset.initial || '';
 	if (control instanceof HTMLInputElement && control.type == 'checkbox') return String(control.checked);
 	if (control instanceof HTMLInputElement && control.type == 'file') {
 		if (control.files && control.files.length > 0) return control.files[0].name;
-		return restores.has(control.name) ? 'the default' : '';
+		return restores.has(field.name) ? 'the default' : '';
 	}
 	return control.value;
 };
 
-// A colour input always answers in lowercase; "#FF66B2" in the config is the same colour.
-const same = (control: Control, a: string, b: string): boolean => {
-	return control.type == 'color' ? a.toLowerCase() == b.toLowerCase() : a == b;
+// Whoever listens to the form (the changes bar, a live preview) hears it as if it was typed.
+const announce = (field: Field): void => {
+	const control = field.controls.find(item => item instanceof HTMLInputElement && item.type == 'radio' && item.checked) || field.controls[0];
+	control?.dispatchEvent(new Event('input', { bubbles: true }));
+	control?.dispatchEvent(new Event('change', { bubbles: true }));
 };
 
-const rowOf = (control: Element): HTMLElement | null => control.closest<HTMLElement>('[data-field]');
-
-const labelOf = (control: Control): string => {
-	return control.dataset.label || rowOf(control)?.querySelector('.nc-set-label')?.textContent?.trim() || control.name;
+const write = (field: Field, value: string): void => {
+	for (const control of field.controls) {
+		if (control instanceof HTMLInputElement && control.type == 'radio') control.checked = control.value == value;
+		else if (control instanceof HTMLInputElement && control.type == 'checkbox') control.checked = value == 'true';
+		else control.value = control.type == 'file' ? '' : value;
+	}
+	restores.delete(field.name);
+	clears.delete(field.name);
+	announce(field);
 };
 
-const problemIn = (control: Control): string => problemOf(control.validity, control.title, control instanceof HTMLInputElement ? control.min : '');
+const conditionsOf = (el: HTMLElement): Condition[] => el.dataset.when ? JSON.parse(el.dataset.when) as Condition[] : [];
 
-const isSecret = (control: Control): boolean => control.dataset.secret != undefined || control.type == 'password';
-
-// A secret opens empty, so what it replaces is known only as stored or not.
-const secretFrom = (control: Control): string => control.dataset.stored != undefined ? 'stored value, hidden' : 'empty';
-
-// Asked back to global and still showing what global holds: typing something else takes the request back.
-const inheriting = (control: Control): boolean => {
-	if (!inherits.has(control.name) || control.dataset.own == undefined) return false;
-	return isSecret(control) ? control.value == '' : same(control, currentOf(control), control.dataset.global || '');
+const readKey = (key: string): string => {
+	const field = find(key);
+	return field ? read(field) : '';
 };
 
 /**
- * Everything that differs from what the page loaded with.
- * @returns One entry per changed control, in page order.
+ * The setting that keeps a row off the page, when one does.
+ * @param row - A `[data-field]` row or a group.
+ * @returns Its key, or "" when the row is there.
  */
-const pendingChanges = (): Change[] => {
-	const changes: Change[] = [];
-	for (const control of controls()) {
-		const kind = kindOf(control);
-		const from = control.dataset.initial || '';
-		const to = currentOf(control);
-		const secret = isSecret(control);
-		if (inheriting(control)) {
-			changes.push({
-				name: control.name,
-				label: labelOf(control),
-				action: 'inherit',
-				from: secret ? secretFrom(control) : displayValue(kind, from, false),
-				to: secret ? 'the global value' : `the global value, ${displayValue(kind, control.dataset.global || '', false)}`,
-				secret,
-				problem: '',
-				value: '',
-			});
-			continue;
-		}
-		// Letters in a number field read as empty: the browser knows better.
-		if (same(control, from, to) && !control.validity.badInput) continue;
-		changes.push({
-			name: control.name,
-			label: labelOf(control),
-			action: kind != 'file' ? 'value' : restores.has(control.name) && to == 'the default' ? 'restore' : 'file',
-			from: kind == 'file' ? 'current image' : secret ? secretFrom(control) : displayValue(kind, from, secret),
-			to: kind == 'file' ? to : displayValue(kind, to, secret, true),
-			secret,
-			problem: kind == 'text' ? problemIn(control) : '',
-			value: wireValue(kind, to, control.dataset.type == 'number' || control.dataset.type == 'list' ? control.dataset.type : ''),
-		});
-	}
-	return changes;
+const hiddenBy = (row: HTMLElement): string => failing(conditionsOf(row), readKey)?.key || '';
+
+const isSecret = (field: Field): boolean => field.kind == 'password';
+const isStored = (field: Field): boolean => field.row.dataset.stored != undefined;
+const setFlag = (field: Field, flag: 'own' | 'stored', on: boolean): void => {
+	if (on) field.row.dataset[flag] = ''; else delete field.row.dataset[flag];
 };
 
-const find = (name: string): Control | null => controls().find(control => control.name == name) || null;
-
-const announce = (control: Control): void => {
-	control.dispatchEvent(new Event('input', { bubbles: true }));
-	control.dispatchEvent(new Event('change', { bubbles: true }));
+// Asked back to global and still showing what global holds: typing something else takes the request back.
+const inheriting = (field: Field): boolean => {
+	if (!inherits.has(field.name) || field.row.dataset.own == undefined) return false;
+	return isSecret(field) ? read(field) == '' : sameValue(field.kind, read(field), field.row.dataset.global || '');
 };
 
-const setValue = (control: Control, value: string): void => {
-	if (control instanceof HTMLInputElement && control.type == 'checkbox') control.checked = value == 'true';
-	else if (control instanceof HTMLInputElement && control.type == 'file') {
-		control.value = '';
-		restores.delete(control.name);
+const clearing = (field: Field): boolean => clears.has(field.name) && isStored(field) && read(field) == '';
+
+const problemIn = (field: Field): string => {
+	const control = field.controls[0];
+	if (!control || field.kind == 'choice' || field.kind == 'file') return '';
+	const input = control instanceof HTMLInputElement ? control : null;
+	return problemOf(control.validity, control.dataset.rule || '', input?.min || '', input?.max || '');
+};
+
+// What the review says for a value: the words of the option, not what the config holds.
+const wordsFor = (field: Field, value: string): string => {
+	if (field.kind == 'choice') {
+		const radio = field.controls.find(control => control.value == value);
+		return radio?.closest('label')?.querySelector('.nc-choice-face > span:not([aria-hidden])')?.textContent || displayValue(field.kind, value);
 	}
-	else control.value = value;
-	announce(control);
+	const select = field.controls[0];
+	if (select instanceof HTMLSelectElement) return [...select.options].find(option => option.value == value)?.text || displayValue(field.kind, value);
+	return displayValue(field.kind, value);
+};
+
+const changeIn = (field: Field): Change | null => {
+	const { row, kind, name } = field;
+	const from = row.dataset.initial || '';
+	const to = read(field);
+	const section = row.closest<HTMLElement>('[data-section]');
+	const change: Change = {
+		name, label: labelOf(field),
+		section: section?.dataset.section || '', sectionLabel: section?.dataset.title || '',
+		action: 'value', from: '', to: '', problem: '', value: '',
+	};
+
+	// A secret opens empty, so what it replaces is known only as stored or not. Never printed.
+	if (isSecret(field)) {
+		change.from = isStored(field) ? 'stored value' : 'empty';
+		if (inheriting(field)) return { ...change, action: 'inherit', to: 'the global value' };
+		if (clearing(field)) return { ...change, action: 'clear', to: 'removed' };
+		return to == '' ? null : { ...change, to: 'new value, hidden', value: to };
+	}
+	if (kind == 'file') {
+		if (to == '') return null;
+		return { ...change, action: restores.has(name) ? 'restore' : 'file', from: 'current image', to };
+	}
+	if (inheriting(field)) return { ...change, action: 'inherit', from: wordsFor(field, from), to: `the global value, ${wordsFor(field, row.dataset.global || '')}` };
+	// Letters in a number field read as empty: the browser knows better.
+	if (sameValue(kind, from, to) && !field.controls[0]?.validity.badInput) return null;
+	return { ...change, from: wordsFor(field, from), to: wordsFor(field, to), problem: problemIn(field), value: wireValue(kind, to) };
+};
+
+/**
+ * Everything that differs from what the page loaded with. What a condition
+ * keeps off the page doesn't count, but its text stays in the field.
+ * @param all - True to count that too: discarding has to undo it.
+ * @returns One entry per changed field, in page order.
+ */
+const pendingChanges = (all: boolean = false): Change[] => {
+	return fields().filter(field => all || hiddenBy(field.row) == '').map(changeIn).filter((change): change is Change => change != null);
 };
 
 /**
@@ -125,37 +167,50 @@ const setValue = (control: Control, value: string): void => {
  */
 const revert = (name: string): void => {
 	inherits.delete(name);
-	const control = find(name);
-	if (control) setValue(control, control.dataset.initial || '');
+	const field = find(name);
+	if (field) write(field, field.row.dataset.initial || '');
+};
+
+const fieldAt = (el: Element): Field | null => {
+	const row = el.closest<HTMLElement>('[data-field]');
+	return row && row.dataset.locked == undefined ? fieldOf(row) : null;
 };
 
 /**
- * Puts every control of a row back to the value all domains inherit. A value
- * the tenant holds itself is staged to be removed, not saved as a copy.
- * @param row - The `[data-field]` row.
+ * Puts a field back to the value all domains share. A value the domain holds
+ * itself is staged to be removed, not saved as a copy.
+ * @param el - Anything in the row.
  */
-const resetToGlobal = (row: HTMLElement): void => {
-	for (const control of row.querySelectorAll<Control>('[data-initial][name]')) {
-		if (control.disabled || (control.dataset.global == undefined && !isSecret(control))) continue;
-		if (control.dataset.own != undefined) inherits.add(control.name);
-		setValue(control, isSecret(control) ? '' : control.dataset.global || '');
-	}
+const resetToGlobal = (el: Element): void => {
+	const field = fieldAt(el);
+	if (!field) return;
+	if (field.row.dataset.own != undefined) inherits.add(field.name);
+	write(field, field.row.dataset.global || '');
 };
 
 /**
- * Stages a file field to go back to its default image, or takes that back.
- * @param name - Field name.
- * @param on - True to stage it.
+ * Stages a file to go back to its default image.
+ * @param el - Anything in the row.
  */
-const stageRestore = (name: string, on: boolean): void => {
-	const control = find(name);
-	if (!(control instanceof HTMLInputElement)) return;
-	control.value = '';
-	if (on) restores.add(name); else restores.delete(name);
-	announce(control);
+const stageRestore = (el: Element): void => {
+	const field = fieldAt(el);
+	if (!field) return;
+	write(field, '');
+	restores.add(field.name);
+	announce(field);
 };
 
-const isRestoreStaged = (name: string): boolean => restores.has(name);
+/**
+ * Stages a stored secret to be removed.
+ * @param el - Anything in the row.
+ */
+const stageClear = (el: Element): void => {
+	const field = fieldAt(el);
+	if (!field) return;
+	write(field, '');
+	clears.add(field.name);
+	announce(field);
+};
 
 /**
  * The file picked for a field, when there is one.
@@ -163,8 +218,16 @@ const isRestoreStaged = (name: string): boolean => restores.has(name);
  * @returns The file, or null.
  */
 const pickedFile = (name: string): File | null => {
-	const control = find(name);
+	const control = find(name)?.controls[0];
 	return control instanceof HTMLInputElement && control.files && control.files.length > 0 ? control.files[0] : null;
+};
+
+const paintSecret = (field: Field): void => {
+	const stored = isStored(field);
+	const control = field.controls[0];
+	control.setAttribute('placeholder', stored ? 'Unchanged' : control.dataset.placeholder || '');
+	const kept = field.row.querySelector<HTMLElement>('[data-kept]');
+	if (kept) kept.textContent = stored ? 'Stored' : 'Not set';
 };
 
 /**
@@ -172,89 +235,86 @@ const pickedFile = (name: string): File | null => {
  * @param change - The change the server accepted.
  */
 const commit = (change: Change): void => {
-	const control = find(change.name);
-	if (!control) return;
-	const tenant = rowOf(control)?.querySelector('[data-reset]') != null || control.dataset.global != undefined;
-	if (change.action == 'inherit') {
-		// The tenant holds nothing now: the field shows and follows the global value.
-		inherits.delete(change.name);
-		delete control.dataset.own;
-		if (isSecret(control)) {
-			const stored = control.dataset.globalStored != undefined;
-			if (stored) control.dataset.stored = ''; else delete control.dataset.stored;
-			control.setAttribute('placeholder', stored ? 'Unchanged' : '');
-			const kept = rowOf(control)?.querySelector<HTMLElement>('[data-kept]');
-			if (kept) kept.textContent = stored ? 'A value is stored. Leave it empty to keep it.' : 'Not set.';
-		} else {
-			control.dataset.initial = currentOf(control);
-		}
-		announce(control);
-		return;
-	}
-	if (change.action == 'value' && tenant) control.dataset.own = '';
-	if (change.action == 'value' && isSecret(control)) {
-		// Stored now: the field goes back to empty, which keeps it.
-		control.value = '';
-		control.dataset.stored = '';
-		control.setAttribute('placeholder', 'Unchanged');
-		const kept = rowOf(control)?.querySelector<HTMLElement>('[data-kept]');
-		if (kept) kept.textContent = 'A value is stored. Leave it empty to keep it.';
-	} else if (change.action == 'value') {
-		control.dataset.initial = currentOf(control);
-	} else {
+	const field = find(change.name);
+	if (!field) return;
+	const { row } = field;
+
+	if (change.action == 'file' || change.action == 'restore') {
 		// The image changed on the server: show it, and empty the picker.
-		const preview = document.getElementById(`${change.name}-preview`);
-		if (preview instanceof HTMLImageElement) {
+		const preview = row.querySelector('img');
+		if (preview) {
 			const url = new URL(preview.src, location.href);
 			url.searchParams.set('t', String(Date.now()));
 			preview.src = url.toString();
 		}
-		(control as HTMLInputElement).value = '';
-		restores.delete(change.name);
+		write(field, '');
+		return;
 	}
-	announce(control);
+
+	// Going back to global leaves the domain with nothing of its own.
+	inherits.delete(change.name);
+	setFlag(field, 'own', change.action == 'value' && row.dataset.inheritable != undefined);
+	if (!isSecret(field)) {
+		row.dataset.initial = read(field);
+		announce(field);
+		return;
+	}
+	// The field goes back to empty, which keeps what is stored now.
+	setFlag(field, 'stored', change.action == 'value' || (change.action == 'inherit' && row.dataset.globalStored != undefined));
+	write(field, '');
+	paintSecret(field);
+};
+
+const setText = (el: HTMLElement | null, text: string): void => { if (el && el.textContent != text) el.textContent = text; };
+
+const paintRow = (field: Field, change: Change | undefined, failed: boolean): void => {
+	const { row } = field;
+	const edited = row.querySelector<HTMLElement>('[data-edited]');
+	if (edited) {
+		edited.hidden = !change;
+		setText(edited, failed ? 'Not saved' : 'Edited');
+	}
+	row.toggleAttribute('data-error', change != undefined && failed);
+	const problem = change?.problem || '';
+	setText(row.querySelector<HTMLElement>('[data-problem]'), problem);
+	for (const control of field.controls) control.setAttribute('aria-invalid', String(problem != ''));
+
+	if (field.kind == 'file') {
+		const to = read(field);
+		setText(row.querySelector<HTMLElement>('[data-file-name]'), to == '' ? 'No file chosen' : to == 'the default' ? 'The default, once applied' : to);
+	}
+	if (isSecret(field)) {
+		const clear = row.querySelector<HTMLElement>('[data-clear]');
+		if (clear) clear.hidden = !isStored(field) || clearing(field) || read(field) != '';
+	}
+
+	// A file says it from the image itself (behaviors/settings.ts).
+	const tag = row.querySelector<HTMLElement>('[data-inherit]');
+	if (!tag || field.kind == 'file') return;
+	// Its own value unless that is on its way out; a secret isn't on the page to compare, typing one overrides.
+	const overridden = (row.dataset.own != undefined && !inheriting(field))
+		|| (isSecret(field) ? read(field) != '' : !sameValue(field.kind, read(field), row.dataset.global || ''));
+	setText(tag, overridden ? 'Own value' : 'Global value');
+	tag.dataset.state = overridden ? 'on' : '';
+	const reset = row.querySelector<HTMLElement>('[data-reset]');
+	if (reset) reset.hidden = !overridden;
 };
 
 /**
- * Refreshes what each row says about itself: edited or not, and for a tenant
- * whether it follows the global value.
+ * Refreshes what the page says about itself: which rows are there, which are
+ * edited and, for a domain, which follow the global value.
  * @param failed - Names of the fields whose last save failed.
+ * @returns The pending changes.
  */
-const paintRows = (failed: Set<string> = new Set()): void => {
-	const root = form();
-	if (!root) return;
-	const changes = pendingChanges();
-	const changed = new Set(changes.map(change => change.name));
-
-	for (const row of root.querySelectorAll<HTMLElement>('[data-field]')) {
-		const own = [...row.querySelectorAll<Control>('[data-initial][name]')];
-		const dirty = own.some(control => changed.has(control.name));
-		const bad = own.some(control => failed.has(control.name));
-		const edited = row.querySelector<HTMLElement>('[data-edited]');
-		if (edited) {
-			edited.hidden = !dirty;
-			edited.textContent = bad ? 'Not saved' : 'Edited';
-		}
-		row.toggleAttribute('data-error', dirty && bad);
-		const problem = changes.find(change => change.problem != '' && own.some(control => control.name == change.name))?.problem || '';
-		const line = row.querySelector<HTMLElement>('[data-problem]');
-		if (line && line.textContent != problem) line.textContent = problem;
-		for (const control of own) control.setAttribute('aria-invalid', String(problem != ''));
-		const file = own.find(control => control instanceof HTMLInputElement && control.type == 'file');
-		const picked = row.querySelector<HTMLElement>('[data-file-name]');
-		if (file && picked) picked.textContent = currentOf(file) == '' ? 'No file chosen' : currentOf(file) == 'the default' ? 'The default, once applied' : currentOf(file);
-
-		// Files say inherited or overridden from the image itself (behaviors/settings.ts).
-		const tag = row.querySelector<HTMLElement>('[data-inherit]');
-		if (!tag || row.dataset.kind == 'file') continue;
-		// Its own value unless that is on its way out; a secret isn't on the page to compare, typing one overrides.
-		const overridden = own.some(control => (control.dataset.own != undefined && !inheriting(control))
-			|| (isSecret(control) ? control.value != '' : control.dataset.global != undefined && !same(control, currentOf(control), control.dataset.global)));
-		tag.textContent = overridden ? 'Overridden' : 'Inherited';
-		tag.dataset.state = overridden ? 'on' : '';
-		const reset = row.querySelector<HTMLElement>('[data-reset]');
-		if (reset) reset.hidden = !overridden;
+const paint = (failed: Set<string> = new Set()): Change[] => {
+	for (const el of form()?.querySelectorAll<HTMLElement>('[data-when]') || []) {
+		const hidden = hiddenBy(el) != '';
+		if (el.hidden != hidden) el.hidden = hidden;
 	}
+	const changes = pendingChanges();
+	for (const field of fields()) paintRow(field, changes.find(change => change.name == field.name), failed.has(field.name));
+	return changes;
 };
 
-export { form, pendingChanges, revert, resetToGlobal, stageRestore, isRestoreStaged, pickedFile, commit, paintRows };
+export { form, find, labelOf, hiddenBy, pendingChanges, revert, resetToGlobal, stageRestore, stageClear, pickedFile, commit, paint };
+export type { Field };

@@ -51,6 +51,19 @@
 .nc-adm-nav li a:hover { color: var(--ink); background: var(--surface); }
 .nc-adm-nav li a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
 .nc-adm-off { font-size: var(--text-xs); font-weight: 400; color: var(--ink-muted); }
+.nc-adm-nav li a > span:first-child { margin-right: auto; }
+/* Changes of a section still to be saved. */
+.nc-adm-pending { min-width: 1.25rem; padding: 0 var(--space-1); border: 1px solid var(--accent); border-radius: var(--radius-sm); text-align: center; font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* The box that finds a setting. What it finds takes the place of the list of sections. */
+.nc-adm-find { margin-bottom: var(--space-5); }
+.nc-adm-find .nc-input { min-height: 36px; font-size: var(--text-sm); }
+.nc-adm-found-count { margin: var(--space-2) 0 0; padding-inline: var(--space-3); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-adm-found-count:empty { display: none; }
+.nc-adm-nav .nc-adm-found:not(:empty) { margin-top: var(--space-1); }
+.nc-adm-found button { display: grid; width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.nc-adm-found button:hover { background: var(--surface); }
+.nc-adm-found-place { font-size: var(--text-xs); color: var(--ink-muted); }
 
 .nc-adm-main { min-width: 0; padding: var(--space-6) var(--space-6) 0; display: flex; flex-direction: column; min-height: calc(100vh - 68px); }
 .nc-adm-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: auto; padding-block: var(--space-5); font-size: var(--text-sm); color: var(--ink-muted); }
@@ -91,7 +104,8 @@
 	.nc-adm-side[data-ready] .nc-adm-nav { display: none; }
 	.nc-adm-side[data-ready][data-open] .nc-adm-nav { display: block; }
 	.nc-adm-nav { padding: var(--space-4); }
-	.nc-adm-nav li a { min-height: 44px; }
+	.nc-adm-nav li a, .nc-adm-found button, .nc-adm-find .nc-input { min-height: 44px; }
+	.nc-adm-find .nc-input { font-size: 16px; }
 	.nc-adm-main { padding: var(--space-5) var(--space-4) 0; min-height: 0; }
 }
 @media (max-width: 920px) { .nc-adm-side { top: 60px; } }
@@ -116,6 +130,9 @@
 .nc-set { width: 100%; max-width: 60rem; }
 .nc-set-head { margin-bottom: var(--space-3); }
 .nc-set-head h1 { margin: 0 0 var(--space-2); font-size: var(--text-2xl); }
+/* It takes the focus when a section opens, only to be read out. */
+.nc-set-head h1:focus { outline: none; }
+.nc-set-head .nc-set-lede { margin-bottom: var(--space-2); }
 .nc-set-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-set-lede { margin: 0 0 var(--space-4); max-width: 68ch; color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
 .nc-set-lede a, .nc-set-note a { color: var(--ink); text-underline-offset: 3px; }
@@ -146,7 +163,6 @@
 .nc-adm-notice { max-width: none; margin: 0 0 var(--space-5); }
 .nc-adm-notice .nc-linkbutton { font-size: inherit; }
 .nc-set-head .nc-set-note { margin: var(--space-3) 0 0; }
-.nc-set-form > .nc-set-note { margin: 0 0 var(--space-4); }
 
 /* One setting per row: what it is, then its control. */
 .nc-set-row {
@@ -155,11 +171,20 @@
 	gap: var(--space-2) var(--space-6);
 	padding: var(--space-4) 0;
 	border-top: 1px solid var(--border-subtle);
+	scroll-margin-top: calc(68px + var(--space-4));
 }
+.nc-set-row[data-found] { animation: nc-set-found 1.6s var(--ease-out); }
+@keyframes nc-set-found { from { background: color-mix(in oklch, var(--accent) 18%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .nc-set-row[data-found] { animation-timing-function: steps(1); } }
 .nc-set-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); align-content: start; min-width: 0; }
 .nc-set-label { font-weight: 600; overflow-wrap: anywhere; }
 .nc-set-key { font-size: var(--text-xs); color: var(--ink-muted); overflow-wrap: anywhere; }
 .nc-set-desc { flex-basis: 100%; margin: var(--space-1) 0 0; max-width: 52ch; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-snug); text-wrap: pretty; }
+.nc-set-more { flex-basis: 100%; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-set-more summary { width: fit-content; padding-block: var(--space-1); font-size: var(--text-xs); cursor: pointer; }
+.nc-set-more summary:hover { color: var(--ink); }
+.nc-set-more p { margin: 0; max-width: 52ch; line-height: var(--leading-snug); text-wrap: pretty; overflow-wrap: anywhere; }
+.nc-set-fixed { margin: 0; line-height: 40px; overflow-wrap: anywhere; }
 .nc-set-control { min-width: 0; }
 .nc-set-control .nc-input { min-height: 40px; }
 .nc-set-control .nc-input:disabled, .nc-set-control input:disabled { opacity: 1; color: var(--ink-muted); background-color: transparent; border-style: dashed; cursor: not-allowed; }
@@ -217,6 +242,43 @@
 .nc-switch:checked + .nc-set-switch-text { color: var(--ink); }
 .nc-switch:checked + .nc-set-switch-text::after { content: attr(data-on); }
 
+/* A choice: radios drawn as joined buttons, or as cards with a drawing. */
+.nc-choice { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.nc-choice-option { position: relative; display: flex; flex: 1 1 auto; cursor: pointer; }
+.nc-choice-option input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.nc-choice-face { display: grid; place-content: center; flex: 1; min-height: 34px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-align: center; }
+.nc-choice-face small { font-size: var(--text-xs); }
+.nc-choice-option:hover .nc-choice-face { color: var(--ink); }
+.nc-choice-option input:checked + .nc-choice-face { background: var(--bg); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--accent); }
+.nc-choice-option input:focus-visible + .nc-choice-face { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-choice-option:has(input:disabled) { cursor: not-allowed; }
+.nc-choice:has(input:disabled) { background: none; border-style: dashed; }
+.nc-choice[data-cards] { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--space-2); width: 100%; padding: 0; background: none; border: 0; }
+.nc-choice[data-cards] .nc-choice-face { place-content: start; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); text-align: left; }
+.nc-choice-art { display: block; aspect-ratio: 16 / 10; border-radius: var(--radius-sm); background: var(--surface); }
+
+/* The colour picker (behaviors/color-picker.ts). */
+.nc-color { position: relative; display: flex; gap: var(--space-2); max-width: 14rem; }
+.nc-color-open { flex: none; width: 40px; height: 40px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; }
+.nc-color-open:disabled { cursor: not-allowed; }
+.nc-color-open span { display: block; height: 100%; border-radius: var(--radius-sm); background: var(--picked, transparent); }
+/* Nothing chosen: the default shows, but not as a choice. */
+.nc-color[data-empty] .nc-color-open span { opacity: 0.45; }
+.nc-color-panel { position: absolute; top: calc(100% + var(--space-2)); left: 0; z-index: var(--z-dropdown); display: grid; gap: var(--space-3); width: 15rem; max-width: calc(100vw - 2 * var(--space-4)); padding: var(--space-3); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu); }
+.nc-color-panel[data-above] { top: auto; bottom: calc(100% + var(--space-2)); }
+.nc-color-square { position: relative; height: 9rem; border-radius: var(--radius-sm); background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--pure)); touch-action: none; cursor: crosshair; }
+.nc-color-square:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-color-knob { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border: 2px solid #fff; border-radius: 50%; background: var(--picked); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); pointer-events: none; }
+.nc-color-hue { appearance: none; width: 100%; height: 24px; margin: 0; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00) center / 100% 12px no-repeat; border-radius: var(--radius-sm); cursor: pointer; touch-action: pan-y; }
+.nc-color-hue::-webkit-slider-thumb { appearance: none; width: 12px; height: 24px; border: 2px solid #fff; border-radius: var(--radius-sm); background: transparent; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); }
+.nc-color-hue::-moz-range-thumb { width: 8px; height: 20px; border: 2px solid #fff; border-radius: var(--radius-sm); background: transparent; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6); }
+.nc-color-hue::-moz-range-track { background: none; }
+.nc-color-swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: var(--space-1); }
+.nc-color-swatch { aspect-ratio: 1; min-height: 24px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--swatch); cursor: pointer; }
+.nc-color-swatch[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+.nc-color-panel > .nc-linkbutton { justify-self: start; font-size: var(--text-sm); }
+@media (forced-colors: active) { .nc-color-open span, .nc-color-square, .nc-color-knob, .nc-color-hue, .nc-color-swatch { forced-color-adjust: none; } }
+
 /* A file: what is there now, and the picker. */
 .nc-set-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
 .nc-set-preview { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: oklch(0.97 0.004 var(--hue)); }
@@ -233,18 +295,14 @@
 .nc-set-jump { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-2); font-size: var(--text-sm); }
 .nc-set-jump a { color: var(--ink); text-underline-offset: 3px; padding-block: var(--space-1); }
 
-/* Plain table (installed plugins). */
-.nc-set-plugins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
-.nc-set-plugins-actions .nc-field-hint { min-height: 0; font-size: var(--text-sm); }
-.nc-set-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.nc-set-table th { text-align: left; font-weight: 500; color: var(--ink-muted); font-size: var(--text-xs); padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
-.nc-set-table td { padding: var(--space-3) var(--space-3) var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
-.nc-set-table-empty { color: var(--ink-muted); }
-
 @media (max-width: 760px) {
 	.nc-set-row { grid-template-columns: minmax(0, 1fr); }
 	.nc-set-head h1 { font-size: var(--text-xl); }
 	.nc-set-control .nc-input, .nc-set-reveal { min-height: 44px; }
+	.nc-color-open { width: 44px; height: 44px; }
+	.nc-color-swatches { grid-template-columns: repeat(4, 1fr); }
+	.nc-color-swatch { aspect-ratio: auto; min-height: 40px; }
+	.nc-choice-face { min-height: 38px; }
 }
 
 /* ── The changes bar ───────────────────────────────────────── */
@@ -262,6 +320,8 @@
 .nc-chg .nc-button { min-height: 40px; }
 .nc-chg-review { max-height: min(50vh, 26rem); overflow-y: auto; border-bottom: 1px solid var(--border-subtle); }
 .nc-chg-review h2 { margin: 0; padding: var(--space-3) var(--space-4) var(--space-2); font-family: var(--font-ui); font-stretch: normal; letter-spacing: 0; font-size: var(--text-sm); font-weight: 600; }
+.nc-chg-group h3 { display: flex; align-items: baseline; gap: var(--space-2); margin: 0; padding: var(--space-2) var(--space-4) var(--space-1); font-family: var(--font-ui); font-size: var(--text-sm); font-weight: 600; }
+.nc-chg-group h3 span { font-size: var(--text-xs); font-weight: 400; color: var(--ink-muted); }
 .nc-chg-list { list-style: none; margin: 0; padding: 0 var(--space-4) var(--space-2); }
 .nc-chg-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
 .nc-chg-name { font-weight: 600; }
@@ -273,8 +333,9 @@
 .nc-chg-result { grid-column: 1; margin: 0; font-size: var(--text-xs); }
 .nc-chg-result[data-state="ok"] { color: var(--success); }
 .nc-chg-result[data-state="bad"] { color: var(--danger); }
-.nc-chg-item .nc-linkbutton { grid-column: 2; grid-row: 1; font-size: var(--text-xs); color: var(--ink-muted); }
-.nc-chg-item .nc-linkbutton:hover { color: var(--ink); }
+.nc-chg-undo { grid-column: 2; grid-row: 1; font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-chg-undo:hover { color: var(--ink); }
+.nc-chg-name .nc-linkbutton { font-weight: inherit; text-align: left; }
 @media (max-width: 920px) {
 	.nc-set-bar { margin-inline: calc(-1 * var(--space-4)); }
 	.nc-chg { border-inline: 0; border-radius: 0; }

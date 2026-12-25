@@ -3,7 +3,7 @@ import type { Mount } from '../index.js';
 import { ChangesBar } from './ChangesBar.js';
 
 /**
- * Mounts the changes bar of a settings page.
+ * Mounts the changes bar of the settings.
  * @param el - The `<div data-island="settings">` element.
  * @param props - `domain`: the tenant being edited, or null for the global settings.
  */

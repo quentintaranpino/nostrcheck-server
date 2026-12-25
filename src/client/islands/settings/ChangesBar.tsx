@@ -1,47 +1,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { refusal } from '../../lib/dash-api.js';
-import { commit, form, paintRows, pendingChanges, pickedFile, resetToGlobal, revert, stageRestore } from '../../lib/settings-form.js';
-import { countLabel, needsReload } from '../../lib/settings-values.js';
+import { commit, form, paint, pendingChanges, resetToGlobal, revert, stageClear, stageRestore } from '../../lib/settings-form.js';
+import { openSection, openSetting, paintNav } from '../../lib/settings-nav.js';
+import { sendChange } from '../../lib/settings-save.js';
+import { bySection, countLabel, needsReload, saveOrder } from '../../lib/settings-values.js';
 import type { Change } from '../../lib/settings-values.js';
 
 type ChangesBarProps = { domain: string | null };
 type Result = { state: 'saving' | 'ok' | 'bad'; message: string };
 type Summary = { state: 'ok' | 'bad'; text: string };
 
-const SETTINGS_URL = '/api/v2/admin/updatesettings';
-const FILES_URL = '/api/v2/admin/updatesettingsfile';
-
-// One request per change, the same two endpoints and bodies the settings
-// page has always used.
-const send = async (change: Change, domain: string | null): Promise<{ ok: boolean; message: string }> => {
-	try {
-		let response: Response;
-		if (change.action == 'value' || change.action == 'inherit') {
-			response = await fetch(SETTINGS_URL, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(change.action == 'inherit' ? { name: change.name, domain, inherit: true } : { name: change.name, value: change.value, domain }),
-			});
-		} else {
-			const body = new FormData();
-			body.append('name', change.name);
-			if (domain) body.append('domain', domain);
-			const file = pickedFile(change.name);
-			if (change.action == 'restore') body.append(`${change.name}.default`, 'true');
-			else if (file) body.append(change.name, file);
-			response = await fetch(FILES_URL, { method: 'POST', body });
-		}
-		const data = await response.json().catch(() => ({}));
-		const ok = response.ok && data.status == 'success';
-		return { ok, message: ok ? 'Saved' : refusal(response.status, data.message ? String(data.message) : '') };
-	} catch {
-		return { ok: false, message: 'No answer from the server. Try again in a moment' };
-	}
-};
-
 /**
- * The bar under a settings section: how many fields changed, a review of
- * each one with its old and new value, and the button that saves them.
+ * The bar under the settings, one for all the sections: how many fields
+ * changed, a review of each one with its old and new value, and the button
+ * that saves them.
  * Nothing is sent until Apply; leaving with changes pending asks first.
  */
 const ChangesBar = ({ domain }: ChangesBarProps) => {
@@ -56,16 +27,16 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 	const failed = useRef(new Set<string>());
 
 	const refresh = (): void => {
-		const next = pendingChanges();
-		for (const name of [...failed.current]) if (!next.some(change => change.name == name)) failed.current.delete(name);
-		paintRows(failed.current);
+		for (const name of [...failed.current]) if (!pendingChanges().some(change => change.name == name)) failed.current.delete(name);
+		const next = paint(failed.current);
+		paintNav(next);
 		setChanges(next);
 		if (next.length == 0) setOpen(false);
 	};
 
 	const run = async (): Promise<void> => {
 		if (live.current.saving) return;
-		const todo = pendingChanges();
+		const todo = saveOrder(pendingChanges());
 		if (todo.length == 0 || todo.some(change => change.problem != '')) return;
 		setSaving(true);
 		setSummary(null);
@@ -75,8 +46,8 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		for (const change of todo) {
 			outcome[change.name] = { state: 'saving', message: 'Saving…' };
 			setResults({ ...outcome });
-			const answer = await send(change, domain);
-			outcome[change.name] = { state: answer.ok ? 'ok' : 'bad', message: answer.message };
+			const answer = await sendChange(change, domain);
+			outcome[change.name] = { state: answer.ok ? 'ok' : 'bad', message: answer.ok ? 'Saved' : answer.message };
 			setResults({ ...outcome });
 			if (answer.ok) {
 				saved++;
@@ -89,6 +60,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		}
 		setSaving(false);
 		refresh();
+		if (saved > 0) form()?.dispatchEvent(new Event('settings-saved', { bubbles: true }));
 		const left = todo.length - saved;
 		if (left == 0 && reload) {
 			location.reload();
@@ -101,7 +73,8 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 	};
 
 	const discard = (): void => {
-		for (const change of pendingChanges()) revert(change.name);
+		// Also what a condition keeps off the page: it would come back with it.
+		for (const change of pendingChanges(true)) revert(change.name);
 		failed.current.clear();
 		setResults({});
 		setSummary(null);
@@ -116,14 +89,12 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		root.addEventListener('input', onEdit);
 		root.addEventListener('change', onEdit);
 
-		// Row affordances that change a value: back to global, restore a default image.
+		// Buttons of a row that change its value: back to global, the default image, remove a secret.
 		const onClick = (e: Event): void => {
 			const target = e.target instanceof Element ? e.target : null;
-			const reset = target?.closest<HTMLElement>('[data-reset]');
-			const row = reset?.closest<HTMLElement>('[data-field]');
-			if (row) resetToGlobal(row);
-			const restore = target?.closest<HTMLElement>('[data-file-restore]');
-			if (restore) stageRestore(restore.dataset.fileRestore || '', true);
+			if (target?.closest('[data-reset]')) resetToGlobal(target);
+			if (target?.closest('[data-file-restore]')) stageRestore(target);
+			if (target?.closest('[data-clear]')) stageClear(target);
 		};
 		root.addEventListener('click', onClick);
 
@@ -161,35 +132,39 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 
 	if (changes.length == 0 && !summary) return null;
 	const wrong = changes.filter(change => change.problem != '');
-	// The first field to fix, on screen and ready to type in.
-	const showWrong = (): void => { document.getElementById(wrong[0].name)?.focus(); };
+	const single = bySection(changes).length == 1;
 
 	return (
 		<section class="nc-chg" aria-label="Pending changes">
 			{open && changes.length > 0 && (
 				<div class="nc-chg-review" id="chg-review">
 					<h2>Review before applying{domain ? `, for ${domain} only` : ''}</h2>
-					<ul class="nc-chg-list">
-						{changes.map(change => {
-							const result = results[change.name];
-							return (
-								<li class="nc-chg-item" key={change.name}>
-									<span class="nc-chg-name">{change.label}<code>{change.name}</code></span>
-									<button type="button" class="nc-linkbutton" disabled={saving} onClick={() => revert(change.name)} aria-label={`Undo the change to ${change.label}`}>Undo</button>
-									<p class="nc-chg-diff"><del>{change.from}</del><span aria-hidden="true">→</span><span class="nc-sr">changes to</span><ins>{change.to}</ins></p>
-									{change.problem != '' && <p class="nc-chg-result" data-state="bad">{change.problem}</p>}
-									{result && result.state != 'ok' && <p class="nc-chg-result" data-state={result.state == 'bad' ? 'bad' : ''}>{result.message}</p>}
-								</li>
-							);
-						})}
-					</ul>
+					{bySection(changes).map(group => (
+						<section class="nc-chg-group" key={group.slug} aria-label={group.label}>
+							<h3><button type="button" class="nc-linkbutton" onClick={() => openSection(group.slug)}>{group.label}</button>{!single && <span>{countLabel(group.changes.length)}</span>}</h3>
+							<ul class="nc-chg-list">
+								{group.changes.map(change => {
+									const result = results[change.name];
+									return (
+										<li class="nc-chg-item" key={change.name}>
+											<span class="nc-chg-name"><button type="button" class="nc-linkbutton" onClick={() => openSetting(change.name)}>{change.label}</button><code>{change.name}</code></span>
+											<button type="button" class="nc-linkbutton nc-chg-undo" disabled={saving} onClick={() => revert(change.name)} aria-label={`Undo the change to ${change.label}`}>Undo</button>
+											<p class="nc-chg-diff"><del>{change.from}</del><span aria-hidden="true">→</span><span class="nc-sr">changes to</span><ins>{change.to}</ins></p>
+											{change.problem != '' && <p class="nc-chg-result" data-state="bad">{change.problem}</p>}
+											{result && result.state != 'ok' && <p class="nc-chg-result" data-state={result.state == 'bad' ? 'bad' : ''}>{result.message}</p>}
+										</li>
+									);
+								})}
+							</ul>
+						</section>
+					))}
 				</div>
 			)}
 			<div class="nc-chg-strip">
 				<p class="nc-chg-count" role="status" data-state={changes.length == 0 || summary?.state == 'bad' ? summary?.state : ''}>
 					{changes.length > 0 ? countLabel(changes.length) : ''}
 					{changes.length > 0 && !summary && <span> not saved{wrong.length > 0 ? `, ${wrong.length} to fix` : ''}</span>}
-					{wrong.length > 0 && <> <button type="button" class="nc-linkbutton" onClick={showWrong}>Show</button></>}
+					{wrong.length > 0 && <> <button type="button" class="nc-linkbutton" onClick={() => openSetting(wrong[0].name)}>Show</button></>}
 					{summary && <span>{changes.length > 0 ? ` · ${summary.text}` : summary.text}</span>}
 				</p>
 				{changes.length > 0 && <button type="button" class="nc-button nc-button-small" disabled={saving} onClick={discard}>Discard</button>}

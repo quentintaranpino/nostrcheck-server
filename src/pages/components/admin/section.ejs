@@ -1,0 +1,41 @@
+<%#
+	One section of the settings.
+	Params: section - SectionView (lib/frontend/settings/view.ts)
+	        current - slug of the one in sight
+	        domain  - the domain being edited, or null
+-%>
+<section class="nc-set-section" data-section="<%= section.slug %>" data-title="<%= section.label %>" aria-labelledby="section-<%= section.slug %>"<%= section.slug == current ? "" : " hidden" %>>
+	<header class="nc-set-head">
+		<h1 id="section-<%= section.slug %>" tabindex="-1"><%= section.label %></h1>
+		<% if (section.help) { -%><p class="nc-set-lede"><%= section.help %></p><% } -%>
+		<% if (locals.multiTenancy) { -%>
+		<p class="nc-set-scope">
+			<% if (domain) { -%>
+			<span class="nc-tag" data-state="on"><%= domain %></span> What this domain doesn't change follows the global value.
+			<% } else { -%>
+			<span class="nc-tag">Global</span> For every domain that doesn't have its own value.
+			<% } -%>
+		</p>
+		<% } -%>
+		<% if (section.off) { -%>
+		<p class="nc-set-note" data-tone="info">This module is off. Turn it on in <a href="/settings/modules<%= domain ? `?domain=${encodeURIComponent(domain)}` : '' %>">Modules</a>.</p>
+		<% } -%>
+		<% if (section.note) { -%><p class="nc-set-note" data-tone="<%= section.note.tone %>"><%= section.note.text %></p><% } -%>
+	</header>
+	<% if (section.jump.length > 0) { -%>
+	<nav class="nc-set-jump" aria-label="<%= section.label %>">
+		<% for (const link of section.jump) { -%><a href="#<%= link.id %>"><%= link.label %></a>
+		<% } -%>
+	</nav>
+	<% } -%>
+	<% for (const group of section.groups) { -%>
+	<div class="nc-set-cluster"<% if (group.conditions) { %> data-when="<%= group.conditions %>"<% } %><%= group.hidden ? " hidden" : "" %>>
+		<% if (group.label) { %><h2 class="nc-set-group"<% if (group.id) { %> id="<%= group.id %>"<% } %>><%= group.label %></h2><% } %>
+		<% if (group.help) { %><p class="nc-set-lede"><%= group.help %></p><% } %>
+		<% for (const field of group.fields) { -%>
+		<%- include('./field', { field }) -%>
+		<% } -%>
+		<% if (group.partial) { -%><%- include(`./settings/${group.partial}`, { group, domain }) -%><% } -%>
+	</div>
+	<% } -%>
+</section>

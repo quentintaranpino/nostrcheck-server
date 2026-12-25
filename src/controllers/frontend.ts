@@ -8,12 +8,13 @@ import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, rep
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { themeTokensCss } from "../lib/frontend/theme.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
+import { settingsView } from "../lib/frontend/settings/view.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
 import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
+import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
@@ -163,76 +164,43 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
   
     logger.info("GET /api/" + version + "/settings", "|", getClientInfo(req).ip);
   
-    const domain = typeof req.query.domain === "string" ? req.query.domain : null;
-    const activeModules = getModules(req.hostname,true)
-      
-    const globalConfig = {
-        version: getConfig(null, ["version"]),
-        environment: getConfig(null, ["environment"]),
-        multiTenancy: getConfig(null, ["multiTenancy"]),
-        autoLogin: getConfig(null, ["autoLogin"]),
-        server: getConfig(null, ["server"]),
-        redis: getConfig(null, ["redis"]),
-        storage: getConfig(null, ["storage"]),
-        media: getConfig(null, ["media"]),
-        payments: getConfig(null, ["payments"]),
-        register: getConfig(null, ["register"]),
-        logger: getConfig(null, ["logger"]),
-        notifications: getConfig(null, ["notifications"]),
-        security: getConfig(null, ["security"]),
-        database: getConfig(null, ["database"]),
-        plugins: getConfig(null, ["plugins"]),
-        relay: getConfig(null, ["relay"]),
-        legal: getConfig(null, ["server", "legal"]),
-        appearance: getConfig(null, ["appearance"]),
-    };
-  
-    const domainConfig = {
-        server: getConfig(domain, ["server"]),
-        redis: getConfig(domain, ["redis"]),
-        storage: getConfig(domain, ["storage"]),
-        media: getConfig(domain, ["media"]),
-        payments: getConfig(domain, ["payments"]),
-        register: getConfig(domain, ["register"]),
-        logger: getConfig(domain, ["logger"]),
-        notifications: getConfig(domain, ["notifications"]),
-        security: getConfig(domain, ["security"]),
-        database: getConfig(domain, ["database"]),
-        plugins: getConfig(domain, ["plugins"]),
-        relay: getConfig(domain, ["relay"]),
-        legal: getConfig(domain, ["server", "legal"]),
-        appearance: getConfig(domain, ["appearance"]),
-    };
+    // Only a domain of this server can be edited, and only when each one has its own settings.
+    const domains = getConfig(null, ["multiTenancy"]) ? getTenants().map(tenant => tenant.domain) : [];
+    const domain = typeof req.query.domain === "string" && domains.includes(req.query.domain) ? req.query.domain : null;
+    const availableModules = getConfig(null, ["server", "availableModules"]) || {};
 
-
-    res.locals.activeModules = activeModules;
-    res.locals.availableModules = globalConfig.server?.availableModules || {};
+    res.locals.activeModules = getModules(req.hostname, true);
 
     // General locals
     const page = "settings"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
     res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
-    res.locals.title = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
+    res.locals.baseTitle = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "title"]));
+    res.locals.title = `${getSettingsSection(section)?.label} · ${res.locals.baseTitle}`;
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
-    res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
     res.locals.socialImage = getConfig(req.hostname, ["appearance", "pages", page, "socialImage"]) || getConfig(req.hostname, ["appearance", "socialImage"]);
 
-    // Specific locals
+    // Every section goes in the page: the side bar switches between them without losing what is being edited.
     res.locals.selectedDomain = domain;
-    res.locals.globalConfig = globalConfig;
-    res.locals.domainConfig = domainConfig;
-    // Tells a field with its own value from one that only happens to differ, or to match.
-    res.locals.hasOverride = (name: string): boolean => domain != null && hasTenantOverride(domain, name.split("."));
-    res.locals.domainsList = getTenants().map((tenant) => tenant.domain);
+    res.locals.domainsList = domains;
+    res.locals.multiTenancy = getConfig(null, ["multiTenancy"]) == true;
+    res.locals.currentSection = section;
+    res.locals.sections = settingsView({
+        domain,
+        config: configStore.global,
+        read: key => getConfig(domain, key.split(".")),
+        // Tells a field with its own value from one that only happens to differ, or to match.
+        own: key => domain != null && hasTenantOverride(domain, key.split(".")),
+    });
+    const listed = getConfig(domain, ["plugins", "list"]) || {};
+    res.locals.pluginStates = Object.fromEntries(Object.keys(listed).map(name => [name, listed[name]?.enabled == true]));
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
   
-    // The v8 admin shell: one section per URL
-    res.locals.settingsSection = getSettingsSection(section);
-    res.locals.adminNav = settingsNav(section, res.locals.availableModules, domain);
+    res.locals.adminNav = settingsNav(section, availableModules, domain);
     res.locals.noindex = true;
     res.render("settings.ejs", { request: req });
 

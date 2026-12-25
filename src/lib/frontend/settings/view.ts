@@ -1,0 +1,139 @@
+// From the definition of the settings to what the templates print. All the
+// decisions are taken here, so the templates only write markup.
+import { settingsSections } from "../admin.js";
+import { allGroups, sectionOf } from "./index.js";
+import type { Setting, SettingGroup, SettingNote, SettingOption } from "./types.js";
+import { conditionsFor, failing } from "./when.js";
+
+interface SettingsContext {
+	// The domain being edited, null for the global settings.
+	domain: string | null;
+	config: any;
+	// Value of a key in the scope being edited, and whether the domain holds its own.
+	read: (key: string) => unknown;
+	own: (key: string) => boolean;
+}
+
+interface FieldView extends Setting {
+	helpId: string;
+	// Text of the value, "true" / "false" for a switch. Always empty for a secret.
+	value: string;
+	globalValue: string;
+	options: SettingOption[];
+	locked: boolean;
+	// Whether it can follow the global value, and whether it does now.
+	inheritable: boolean;
+	overridden: boolean;
+	own: boolean;
+	// A secret: whether there is one stored, here and in the global settings.
+	stored: boolean;
+	globalStored: boolean;
+	hidden: boolean;
+	conditions: string;
+	needed: boolean;
+}
+
+interface GroupView extends Omit<SettingGroup, "fields"> {
+	fields: FieldView[];
+	hidden: boolean;
+	conditions: string;
+}
+
+interface SectionView {
+	slug: string;
+	label: string;
+	help: string;
+	note: SettingNote | null;
+	// Its module is off.
+	off: boolean;
+	jump: { id: string; label: string }[];
+	groups: GroupView[];
+}
+
+const text = (value: unknown): string => value == null ? "" : Array.isArray(value) ? value.join(", ") : String(value);
+
+// A switch reads "true" and "false"; configs of old versions hold them as text or numbers too.
+const shown = (setting: Setting, value: unknown): string => {
+	return setting.type == "checkbox" ? String([true, "true", 1, "1"].includes(value as string)) : text(value);
+};
+
+const pathValue = (config: any, key: string): unknown => key.split(".").reduce((at, part) => at?.[part], config);
+
+const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext): FieldView => {
+	const secret = setting.type == "password";
+	const global = pathValue(context.config, setting.key);
+	const stored = setting.global ? undefined : context.read(setting.key);
+	const value = shown(setting, stored === undefined ? global : stored);
+	const globalValue = shown(setting, global);
+	const inheritable = context.domain != null && !setting.global;
+	const own = inheritable && setting.type != "file" && context.own(setting.key);
+
+	// A stored value the list doesn't have stays selectable, or opening the page would change it.
+	const options = (setting.options || []).slice();
+	if ((setting.type == "select" || setting.type == "choice") && !options.some(option => option.value == value)) {
+		options.unshift({ value, label: value == "" ? "Not set" : `${value} (current)` });
+	}
+
+	const domain = inheritable ? `?domain=${encodeURIComponent(context.domain as string)}` : "";
+	return {
+		...setting,
+		helpId: setting.help ? `help-${setting.key}` : "",
+		value: secret ? "" : value,
+		globalValue: secret ? "" : globalValue,
+		options,
+		...(setting.preview ? { preview: { ...setting.preview, src: setting.preview.src + domain } } : {}),
+		locked: context.domain != null && setting.global == true,
+		inheritable,
+		own,
+		overridden: own || (inheritable && value != globalValue),
+		stored: secret && value != "",
+		globalStored: secret && globalValue != "",
+		hidden,
+		conditions,
+		needed: setting.type == "number" ? setting.required !== false : setting.required == true,
+	};
+};
+
+/**
+ * Every section of the settings page, ready to print.
+ * @param context - The config, and the domain being edited.
+ * @returns The sections in the order of the side bar.
+ */
+const settingsView = (context: SettingsContext): SectionView[] => {
+
+	const groups = allGroups(context.config);
+	const fields = new Map(groups.flatMap(group => group.fields).map(field => [field.key, field]));
+	const read = (key: string): string => {
+		const field = fields.get(key);
+		if (!field) return "";
+		const value = field.global ? undefined : context.read(key);
+		return shown(field, value === undefined ? pathValue(context.config, key) : value);
+	};
+
+	return settingsSections.map(entry => {
+		const section = sectionOf(entry.slug, context.config);
+		return {
+			slug: entry.slug,
+			label: entry.label,
+			help: section.help || "",
+			note: section.note || null,
+			off: entry.module != undefined && !context.config?.server?.availableModules?.[entry.module]?.enabled,
+			jump: section.jump ? section.groups.map(group => ({ id: group.id || "", label: group.label || "" })) : [],
+			groups: section.groups.map(group => {
+				const conditions = conditionsFor([group.when], groups);
+				return {
+					...group,
+					hidden: failing(conditions, read) != null,
+					conditions: conditions.length > 0 ? JSON.stringify(conditions) : "",
+					fields: group.fields.map(field => {
+						const all = conditionsFor([group.when, field.when], groups);
+						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, context);
+					}),
+				};
+			}),
+		};
+	});
+};
+
+export { settingsView };
+export type { SettingsContext, SectionView, GroupView, FieldView };

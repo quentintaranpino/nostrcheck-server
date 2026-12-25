@@ -78,7 +78,7 @@
 				<button type="submit" class="nc-button nc-button-small" data-adm-scope-go>Switch</button>
 			</form>
 			<% } -%>
-			<nav aria-label="<%= locals.areaLabel || 'Sections' %>">
+			<nav aria-label="<%= locals.areaLabel || 'Sections' %>" data-adm-sections>
 				<% for (const group of groups) { -%>
 				<h2 class="nc-adm-group"><%= group.label %></h2>
 				<ul>

@@ -1,0 +1,76 @@
+import type { SettingSection } from "./types.js";
+
+const media: SettingSection = {
+	groups: [{
+		fields: [
+			{ key: "media.returnURL", type: "text", label: "Return URL", placeholder: "https://example.com/media", help: "Start of the links given after an upload. Empty: this server." },
+			{ key: "media.useCDNPrefix", type: "checkbox", label: "Serve from the cdn subdomain", help: "Links start with cdn., which has to exist in your DNS." },
+			{ key: "media.allowPublicUploads", type: "checkbox", label: "Anyone can upload", help: "Off: only registered users." },
+			{ key: "media.maxMBfilesize", type: "number", label: "Largest file (MB)" },
+			{
+				key: "media.maxInputPixels", type: "number", label: "Largest image (pixels)", global: true, min: 1, placeholder: "200000000",
+				help: "Under 20,000,000, common phone photos are rejected.",
+				more: "It stops small files that become huge images in memory. 50,000,000 covers 8K; 200,000,000 covers 10K x 20K.",
+			},
+			{ key: "media.cdnCacheSeconds", type: "number", label: "CDN cache time (seconds)", placeholder: "3600", help: "How long a deleted or banned file can stay in a CDN in front of the server." },
+			{
+				key: "media.reports.enabled", type: "checkbox", label: "Accept reports of files",
+				help: "A CSAM report hides the file until you review it.",
+				more: "Reports are Nostr events sent to /report (BUD-09, NIP-56).",
+			},
+		],
+	}, {
+		label: "Storage quota",
+		fields: [
+			{ key: "media.quota.enabled", type: "checkbox", label: "Limit storage per user", global: true, help: "Over the limit nothing is deleted, but nothing more can be uploaded." },
+		],
+	}, {
+		when: { key: "media.quota.enabled", is: true },
+		fields: [
+			{ key: "media.quota.anonymousGB", type: "number", label: "Free without an address (GB)", global: true, help: "These users can't pay for more." },
+			{ key: "media.quota.registeredGB", type: "number", label: "Free with an address (GB)", global: true },
+			{ key: "media.quota.pricePerGbMonth", type: "number", label: "Extra storage (sats per GB and month)", global: true, help: "Taken from the user's balance. Needs the Payments module." },
+		],
+	}, {
+		label: "Resizing",
+		fields: [
+			{ key: "media.transform.enabled", type: "checkbox", label: "Resize images and videos", help: "Off: files are stored as they arrive, and avatars and banners are refused." },
+		],
+	}, {
+		when: { key: "media.transform.enabled", is: true },
+		fields: [
+			{ key: "media.transform.media.image.width", type: "number", label: "Image width (pixels)" },
+			{ key: "media.transform.media.image.height", type: "number", label: "Image height (pixels)" },
+			{ key: "media.transform.media.video.width", type: "number", label: "Video width (pixels)" },
+			{ key: "media.transform.media.video.height", type: "number", label: "Video height (pixels)" },
+		],
+	}, {
+		label: "AI moderation",
+		fields: [
+			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Inspect uploads", help: "A model looks at each upload for unsafe content." },
+			{
+				key: "media.mediainspector.type", type: "choice", label: "Where the model runs",
+				options: [{ value: "local", label: "This server" }, { value: "remote", label: "Another server" }],
+				when: { key: "media.mediainspector.enabled", is: true },
+			},
+		],
+	}, {
+		when: { key: "media.mediainspector.type", is: "local" },
+		fields: [
+			{ key: "media.mediainspector.local.modelName", type: "text", label: "Model", help: "From Hugging Face." },
+			{
+				key: "media.mediainspector.local.strictness", type: "number", label: "Strictness", max: 0.5,
+				help: "From 0 to 0.5. Higher marks more files as unsafe.",
+				more: "How close a stricter label has to come to the winning one to replace it. 0.03 is about 3 points harder than the model alone.",
+			},
+		],
+	}, {
+		when: { key: "media.mediainspector.type", is: "remote" },
+		fields: [
+			{ key: "media.mediainspector.remote.endpoint", type: "text", label: "Inspector URL" },
+			{ key: "media.mediainspector.remote.apikey", type: "password", label: "API key" },
+		],
+	}],
+};
+
+export { media };

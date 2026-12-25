@@ -22,6 +22,8 @@ const initAdmin = (): void => {
 			const select = scope.querySelector<HTMLSelectElement>('select');
 			const domain = select ? select.value : '';
 			location.href = domain ? `${scope.action}?domain=${encodeURIComponent(domain)}` : scope.action;
+			// Still here after the question about unsaved changes: the page is of the domain it was.
+			setTimeout(() => { if (select) select.value = [...select.options].find(option => option.defaultSelected)?.value || ''; }, 500);
 		});
 	}
 };

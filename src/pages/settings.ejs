@@ -1,15 +1,12 @@
 <!doctype html>
 <html lang="en">
 <%
-	// /settings/<section>: one section of the server configuration per page,
-	// inside the admin shell. Rendered by loadSettingsPage (controllers/frontend.ts);
-	// the section's fields live in components/admin/settings/<slug>.ejs and the
-	// changes bar is the "settings" island (src/client/islands/settings).
-	const section = locals.settingsSection;
-	const multiTenancy = !!(locals.globalConfig && locals.globalConfig.multiTenancy);
-	const selectedDomain = locals.selectedDomain || null;
-	const moduleOff = (locals.adminNav || []).flatMap(group => group.items).find(item => item.current && item.off);
-	const islandProps = JSON.stringify({ domain: selectedDomain });
+	// /settings/<section>. Every section is in the page and the one of the URL is in
+	// sight, so what is being edited in one survives a visit to another. The settings
+	// come from src/lib/frontend/settings through loadSettingsPage (controllers/frontend.ts);
+	// the browser side is behaviors/settings.ts and the changes bar, islands/settings.
+	const domain = locals.selectedDomain || null;
+	const current = locals.currentSection;
 -%>
 <%- include('./layout/head', { styles: ['admin.css'], islands: ['settings'] }) %>
 <body>
@@ -17,28 +14,15 @@
 		area: 'settings',
 		areaLabel: 'Settings',
 		groups: locals.adminNav || [],
-		scope: multiTenancy ? { action: `/settings/${section.slug}`, domains: locals.domainsList || [], selected: selectedDomain } : null
+		scope: locals.multiTenancy ? { action: `/settings/${current}`, domains: locals.domainsList || [], selected: domain } : null
 	}) %>
-		<div class="nc-set" data-settings>
-			<header class="nc-set-head">
-				<h1><%= section.label %></h1>
-				<% if (multiTenancy) { -%>
-				<p class="nc-set-scope">
-					<% if (selectedDomain) { -%>
-					<span class="nc-tag" data-state="on"><%= selectedDomain %></span> Only this domain. A field it doesn't override follows the global value.
-					<% } else { -%>
-					<span class="nc-tag">Global</span> Every domain, unless it overrides the field.
-					<% } -%>
-				</p>
-				<% } -%>
-				<% if (moduleOff) { -%>
-				<p class="nc-set-note" data-tone="info">The <strong><%= moduleOff.module %></strong> module is off. These settings are kept and apply once it is on, in <a href="/settings/modules<%= selectedDomain ? `?domain=${encodeURIComponent(selectedDomain)}` : '' %>">Modules</a>.</p>
-				<% } -%>
-			</header>
+		<div class="nc-set" data-settings data-base-title="<%= locals.baseTitle || '' %>">
 			<form class="nc-set-form" autocomplete="off" novalidate data-settings-form>
-				<%- include(`./components/admin/settings/${section.slug}`) %>
+				<% for (const section of locals.sections) { -%>
+				<%- include('./components/admin/section', { section, current, domain }) -%>
+				<% } -%>
 			</form>
-			<div class="nc-set-bar" data-island="settings" data-props="<%= islandProps %>"></div>
+			<div class="nc-set-bar" data-island="settings" data-props="<%= JSON.stringify({ domain }) %>"></div>
 		</div>
 	<%- include('./layout/admin-foot') %>
 </body>

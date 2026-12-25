@@ -1,5 +1,5 @@
 import { describe, it, expect, afterAll } from "vitest";
-import { configStore, getConfig, isConfigList, toConfigList } from "../src/lib/config/core.js";
+import { configStore, getConfig, toConfigList } from "../src/lib/config/core.js";
 
 describe("toConfigList", () => {
 	it("keeps an array, trimmed and without empty items", () => {
@@ -13,16 +13,6 @@ describe("toConfigList", () => {
 		expect(toConfigList(undefined)).toEqual([]);
 		expect(toConfigList(null)).toEqual([]);
 		expect(toConfigList(5)).toEqual([]);
-	});
-});
-
-describe("isConfigList", () => {
-	it("is true only for keys whose default is an array", () => {
-		expect(isConfigList(["relay", "tags"])).toBe(true);
-		expect(isConfigList(["relay", "language_tags"])).toBe(true);
-		expect(isConfigList(["relay", "description"])).toBe(false);
-		expect(isConfigList(["relay"])).toBe(false);
-		expect(isConfigList(["nope", "tags"])).toBe(false);
 	});
 });
 

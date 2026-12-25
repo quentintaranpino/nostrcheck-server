@@ -1,109 +1,94 @@
 <%#
-	One setting: what it is on the left, its control on the right. The renderer
-	every settings section goes through.
-	Params: type        - text | number | textarea | password | checkbox | select | file
-	        name        - dotted config path; it is what /admin/updatesettings receives
-	        label, description, placeholder, rows (textarea)
-	        value       - value in the scope being edited (tenant or global)
-	        globalValue - value every domain inherits
-	        overridable - false keeps the field global: read-only while a tenant is selected
-	        options     - select: [{ value, label }]
-	        alert       - { type: danger | warning | info, message } shown under the control (trusted HTML)
-	        required    - can't be saved empty. A number never can, unless required is false
-	        min         - number: the smallest one, 0 if not said
-	        pattern, rule - text: what it has to match, and that in words
-	        previewSrc, previewSize, previewDark - file: the image being replaced
-	        noBadge     - no inherited/overridden tag
-	Locals: hasOverride(name) - optional; true when the tenant holds its own value for that key
-	The client (islands/settings) reads data-initial, data-type, data-global and data-own; nothing here
-	depends on it to render.
+	One setting: what it is on the left, its control on the right.
+	Params: field - FieldView (lib/frontend/settings/view.ts)
+	The row carries what the browser needs to follow it (client/lib/settings-form.ts):
+	data-initial what the page loaded with, data-global what "Back to global" shows,
+	data-own that the domain holds its own value, data-when when it is there.
+	A secret never travels to the page: it opens empty, and empty keeps what is stored.
 -%>
 <%
-	const {
-		type, name, label, description, value, options, alert, globalValue,
-		overridable, placeholder, previewSrc, previewSize, previewDark, noBadge, pattern, rule, min,
-	} = locals;
-
-	const text = (v) => v == null ? "" : String(v);
-	const esc = (v) => text(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-	const tenant = locals.selectedDomain || null;
-	const isOverridable = overridable !== false;
-	const locked = tenant != null && !isOverridable;
-	const effective = value !== undefined ? value : globalValue;
-	const showInherit = tenant != null && isOverridable && !noBadge;
-	const descId = description ? `desc-${name}` : "";
-
-	// A stored value the list doesn't have stays selectable, or opening the page would change it.
-	const choices = type == "select" ? (options || []).map(opt => ({ value: text(opt.value), label: opt.label })) : [];
-	if (type == "select" && !choices.some(opt => opt.value == text(effective))) {
-		choices.unshift({ value: text(effective), label: text(effective) == "" ? "Not set" : `${text(effective)} (current)` });
-	}
-
-	// Asked to the server when it can tell; else a value that differs from the global one counts as overridden.
-	const own = (key) => tenant != null && typeof locals.hasOverride == "function" && locals.hasOverride(key) == true;
-	const overridden = own(name) || (type == "checkbox" ? !!effective != !!globalValue : text(effective) != text(globalValue));
-	const checks = `${type == "number" ? ` min="${min ?? 0}" step="any"` : ""}${(type == "number" ? locals.required !== false : locals.required) ? " required" : ""}${pattern ? ` pattern="${esc(pattern)}" title="${esc(rule)}"` : ""} aria-errormessage="problem-${name}"`;
-
-	// data-initial is what the page loaded with; data-global what Reset goes back to;
-	// data-own marks a value the tenant holds itself, which Reset removes.
-	// data-type keeps a number a number and a list a list when the field is saved.
-	const stored = (v) => Array.isArray(v) ? "list" : typeof v == "number" ? "number" : "";
-	// A secret never travels to the page: the field opens empty and empty keeps what is stored.
-	const hasSecret = type == "password" && text(effective) != "";
-	const track = (initial, global, key = name) => `data-initial="${esc(initial)}"${stored(initial) ? ` data-type="${stored(initial)}"` : ""}${showInherit ? ` data-global="${esc(global)}"` : ""}${own(key) ? " data-own" : ""}`;
+	const { key, type, value, locked } = field;
+	const secret = type == "password";
+	const tracked = type != "fixed";
+	const described = [field.helpId, `problem-${key}`].filter(Boolean).join(" ");
+	const off = locked ? " disabled" : "";
 -%>
-<div class="nc-set-row" data-field="<%= name %>" data-kind="<%= type %>"<%= locked ? " data-locked" : "" %>>
+<div class="nc-set-row" data-field="<%= key %>" data-kind="<%= type %>"<% if (tracked) { %> data-initial="<%= type == 'file' ? '' : value %>"<% } %><% if (field.inheritable && !secret) { %> data-global="<%= type == 'file' ? '' : field.globalValue %>"<% } %><%= field.inheritable ? " data-inheritable" : "" %><%= field.own ? " data-own" : "" %><%= field.stored ? " data-stored" : "" %><%= field.globalStored ? " data-global-stored" : "" %><%= locked ? " data-locked" : "" %><% if (field.conditions) { %> data-when="<%= field.conditions %>"<% } %><%= field.hidden ? " hidden" : "" %>>
 	<div class="nc-set-what">
-		<label class="nc-set-label" for="<%= name %>"><%= label %></label>
-		<code class="nc-set-key"><%= name %></code>
-		<% if (description) { %><p class="nc-set-desc" id="<%= descId %>"><%= description %></p><% } %>
+		<% if (type == "choice" || type == "fixed") { -%>
+		<span class="nc-set-label" id="label-<%= key %>"><%= field.label %></span>
+		<% } else { -%>
+		<label class="nc-set-label" for="<%= key %>"><%= field.label %></label>
+		<% } -%>
+		<code class="nc-set-key"><%= key %></code>
+		<% if (field.help) { %><p class="nc-set-desc" id="<%= field.helpId %>"><%= field.help %></p><% } %>
+		<% if (field.more) { %><details class="nc-set-more"><summary>More<span class="nc-sr"> about <%= field.label %></span></summary><p><%= field.more %></p></details><% } %>
 	</div>
 	<div class="nc-set-control">
-		<% if (type == "text" || type == "number") { -%>
-		<input type="<%= type %>" class="nc-input" name="<%= name %>" id="<%= name %>" value="<%= text(effective) %>" placeholder="<%= text(placeholder) %>"<% if (type == "number") { %> inputmode="numeric"<% } %><% if (descId) { %> aria-describedby="<%= descId %>"<% } %> spellcheck="false"<%- checks %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>>
+		<% if (type == "text" || type == "list") { -%>
+		<input type="text" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>" spellcheck="false"<%= field.needed ? " required" : "" %><% if (field.pattern) { %> pattern="<%= field.pattern %>" data-rule="<%= field.rule %>"<% } %><%= off %>>
+		<% } else if (type == "number") { -%>
+		<input type="number" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" inputmode="decimal" step="any" min="<%= field.min ?? 0 %>"<% if (field.max !== undefined) { %> max="<%= field.max %>"<% } %> aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>
 		<% } else if (type == "textarea") { -%>
-		<textarea class="nc-input nc-set-textarea" name="<%= name %>" id="<%= name %>" rows="<%= locals.rows || 3 %>" placeholder="<%= text(placeholder) %>"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %><%- checks %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>><%= text(effective) %></textarea>
-		<% } else if (type == "password") { -%>
+		<textarea class="nc-input nc-set-textarea" name="<%= key %>" id="<%= key %>" rows="<%= field.rows || 3 %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>
+<%= value %></textarea>
+		<% } else if (secret) { -%>
 		<div class="nc-input-group">
-			<input type="password" class="nc-input nc-mono" name="<%= name %>" id="<%= name %>" value="" placeholder="<%= hasSecret ? 'Unchanged' : text(placeholder) %>" autocomplete="new-password" spellcheck="false"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> data-initial="" data-secret<%= hasSecret ? " data-stored" : "" %><%= showInherit && text(globalValue) != "" ? " data-global-stored" : "" %><%= own(name) ? " data-own" : "" %><%= locked ? " disabled" : "" %>>
-			<button type="button" class="nc-button nc-set-reveal" data-reveal="<%= name %>" aria-pressed="false">Show</button>
+			<input type="password" class="nc-input nc-mono" name="<%= key %>" id="<%= key %>" value="" placeholder="<%= field.stored ? 'Unchanged' : field.placeholder || '' %>" data-placeholder="<%= field.placeholder || '' %>" autocomplete="new-password" spellcheck="false" aria-describedby="<%= described %>"<%= off %>>
+			<button type="button" class="nc-button nc-set-reveal" data-reveal aria-pressed="false">Show</button>
 		</div>
 		<% } else if (type == "checkbox") { -%>
 		<span class="nc-set-switch">
-			<input type="checkbox" role="switch" class="nc-switch" name="<%= name %>" id="<%= name %>"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> <%- track(effective ? "true" : "false", globalValue ? "true" : "false") %><%= effective ? " checked" : "" %><%= locked ? " disabled" : "" %>>
+			<input type="checkbox" role="switch" class="nc-switch" name="<%= key %>" id="<%= key %>" aria-describedby="<%= described %>"<%= value == "true" ? " checked" : "" %><%= off %>>
 			<span class="nc-set-switch-text" aria-hidden="true" data-on="On" data-off="Off"></span>
 		</span>
 		<% } else if (type == "select") { -%>
-		<select class="nc-input nc-select" name="<%= name %>" id="<%= name %>"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> <%- track(effective, globalValue) %><%= locked ? " disabled" : "" %>>
-			<% for (const opt of choices) { -%>
-			<option value="<%= opt.value %>"<%= opt.value == text(effective) ? " selected" : "" %>><%= opt.label %></option>
+		<select class="nc-input nc-select" name="<%= key %>" id="<%= key %>" aria-describedby="<%= described %>"<%= off %>>
+			<% for (const option of field.options) { -%>
+			<option value="<%= option.value %>"<%= option.value == value ? " selected" : "" %>><%= option.label %></option>
 			<% } -%>
 		</select>
+		<% } else if (type == "choice") { -%>
+		<div class="nc-choice" role="radiogroup" id="<%= key %>" aria-labelledby="label-<%= key %>" aria-describedby="<%= described %>"<%= field.cards ? " data-cards" : "" %>>
+			<% for (const option of field.options) { -%>
+			<label class="nc-choice-option">
+				<input type="radio" name="<%= key %>" value="<%= option.value %>"<%= option.value == value ? " checked" : "" %><%= off %>>
+				<span class="nc-choice-face">
+					<% if (field.cards) { %><span class="nc-choice-art" data-art="<%= option.art || option.value %>" aria-hidden="true"></span><% } -%>
+					<span><%= option.label %></span>
+					<% if (option.help) { %><small><%= option.help %></small><% } -%>
+				</span>
+			</label>
+			<% } -%>
+		</div>
+		<% } else if (type == "color") { -%>
+		<div class="nc-color" data-color<% if (field.swatches) { %> data-swatches="<%= field.swatches.join(' ') %>"<% } %>>
+			<button type="button" class="nc-color-open" data-color-open aria-haspopup="dialog" aria-expanded="false" aria-label="Pick the <%= field.label.toLowerCase() %>" disabled><span></span></button>
+			<input type="text" class="nc-input nc-mono" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || 'Default' %>" maxlength="7" autocomplete="off" spellcheck="false" aria-describedby="<%= described %>" pattern="#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})" data-rule="It has to be a hex color, like #a575ff"<%= off %>>
+		</div>
 		<% } else if (type == "file") { -%>
 		<div class="nc-set-file">
-			<span class="nc-set-preview"<%= previewDark ? " data-dark" : "" %>>
-				<img id="<%= name %>-preview" src="<%= previewSrc %>" alt="Current <%= text(label).toLowerCase() %>" width="<%= (previewSize && previewSize.width) || 100 %>" height="<%= (previewSize && previewSize.height) || 100 %>" loading="lazy">
+			<span class="nc-set-preview"<%= field.preview.dark ? " data-dark" : "" %>>
+				<img src="<%= field.preview.src %>" alt="<%= field.label %>, the one in use" width="<%= field.preview.width %>" height="<%= field.preview.height %>" loading="lazy">
 			</span>
 			<div class="nc-set-file-pick">
-				<label class="nc-button nc-button-small nc-set-file-button">Choose a file<input type="file" class="nc-sr" name="<%= name %>" id="<%= name %>" accept="image/png,image/jpeg,image/webp"<% if (descId) { %> aria-describedby="<%= descId %>"<% } %> data-initial=""<%= showInherit ? ' data-global=""' : "" %><%= locked ? " disabled" : "" %>></label>
+				<label class="nc-button nc-button-small nc-set-file-button">Choose a file<input type="file" class="nc-sr" name="<%= key %>" id="<%= key %>" accept="image/png,image/jpeg,image/webp" aria-describedby="<%= described %>"<%= off %>></label>
 				<span class="nc-set-kept" data-file-name>No file chosen</span>
-				<button type="button" class="nc-linkbutton" data-file-restore="<%= name %>"<%= locked ? " disabled" : "" %>>Restore the default</button>
+				<button type="button" class="nc-linkbutton" data-file-restore<%= off %>>Use the default</button>
 			</div>
 		</div>
+		<% } else { -%>
+		<p class="nc-set-fixed"><code><%= value || "Not set" %></code></p>
 		<% } -%>
-		<p class="nc-set-state" data-state-line>
-			<% if (locked) { -%>
-			<span class="nc-tag">Global only</span>
-			<% } else if (showInherit) { -%>
-			<span class="nc-tag" data-inherit data-state="<%= overridden ? 'on' : '' %>"<%= type == "file" ? " hidden" : "" %>><%= overridden ? "Overridden" : "Inherited" %></span>
-			<% if (type != "file") { %><button type="button" class="nc-linkbutton" data-reset="<%= name %>"<%= overridden ? "" : " hidden" %>>Back to global</button><% } %>
-			<% } -%>
-			<% if (type == "password" && !locked) { %><span class="nc-set-kept" data-kept><%= hasSecret ? "A value is stored. Leave it empty to keep it." : "Not set." %></span><% } %>
+		<p class="nc-set-state">
+			<% if (locked) { %><span class="nc-tag">Same for every domain</span><% } -%>
+			<% if (field.inheritable) { %><span class="nc-tag" data-inherit data-state="<%= field.overridden ? 'on' : '' %>"<%= type == "file" ? " hidden" : "" %>><%= field.overridden ? "Own value" : "Global value" %></span><% } -%>
+			<% if (field.inheritable && type != "file") { %><button type="button" class="nc-linkbutton" data-reset<%= field.overridden ? "" : " hidden" %>>Back to global</button><% } -%>
+			<% if (secret && !locked) { %><span class="nc-set-kept" data-kept><%= field.stored ? "Stored" : "Not set" %></span><% } -%>
+			<% if (secret && !locked && !field.inheritable && !field.required) { %><button type="button" class="nc-linkbutton" data-clear<%= field.stored ? "" : " hidden" %>>Remove</button><% } -%>
 			<span class="nc-set-edited" data-edited hidden>Edited</span>
 		</p>
-		<p class="nc-set-problem" id="problem-<%= name %>" data-problem role="status"></p>
-		<% if (alert) { -%>
-		<p class="nc-set-note" data-tone="<%= alert.type || 'warning' %>"><%- alert.message %></p>
-		<% } -%>
+		<p class="nc-set-problem" id="problem-<%= key %>" data-problem role="status"></p>
+		<% if (field.note) { %><p class="nc-set-note" data-tone="<%= field.note.tone %>"><%= field.note.text %></p><% } %>
 	</div>
 </div>

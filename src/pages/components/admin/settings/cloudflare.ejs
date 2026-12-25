@@ -1,0 +1,14 @@
+<%# The button that puts this server's rules in every Cloudflare zone (behaviors/settings.ts). -%>
+<% if (!domain) { -%>
+<div class="nc-set-row">
+	<div class="nc-set-what">
+		<span class="nc-set-label">Blocking rule</span>
+		<p class="nc-set-desc">Adds the blocking rule to every domain. Your other rules stay as they are.</p>
+	</div>
+	<div class="nc-set-control">
+		<button type="button" class="nc-button nc-button-small" data-waf-run>Create the rules</button>
+		<p class="nc-set-problem" data-waf-msg role="status"></p>
+		<ul class="nc-set-waf" data-waf-rows></ul>
+	</div>
+</div>
+<% } -%>

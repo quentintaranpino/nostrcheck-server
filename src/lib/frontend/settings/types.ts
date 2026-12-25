@@ -1,0 +1,87 @@
+// What a setting is. Every section of /settings is a list of these, and the page,
+// the changes bar, the search and the checks of updateSettings are built from it.
+// Free of project imports, like the rest of this folder: the client and the tests
+// load it too.
+
+type SettingType =
+	"text" | "textarea" | "number" | "password" | "list"	// a list is typed separated by commas
+	| "checkbox"
+	| "select" | "choice"	// choice: a few options in sight, as buttons or as cards
+	| "color"
+	| "file"
+	| "fixed";		// shown, not editable: it is set in config/local.json
+
+interface SettingOption {
+	value: string;
+	label: string;
+	help?: string;
+	// cards: name of the drawing, styled as .nc-choice-art[data-art="<name>"]
+	art?: string;
+}
+
+// The setting is there only while another one has (or hasn't) one of these values.
+// The condition of that other one counts too, so chains don't repeat it.
+interface When {
+	key: string;
+	is?: string | boolean | number | (string | boolean | number)[];
+	not?: string | boolean | number | (string | boolean | number)[];
+}
+
+interface SettingNote {
+	tone: "danger" | "warning" | "info";
+	text: string;
+}
+
+interface Setting {
+	// Dotted path in the config.
+	key: string;
+	type: SettingType;
+	label: string;
+	// One short sentence, or nothing when the label says it.
+	help?: string;
+	// What few people need: behind "More".
+	more?: string;
+	note?: SettingNote;
+	placeholder?: string;
+	// Can't be empty. A number never can, unless this is false.
+	required?: boolean;
+	// The same for every domain: read-only while one is being edited.
+	global?: boolean;
+	// number: 0 is the smallest if not said.
+	min?: number;
+	max?: number;
+	// Regular expression for the whole value, and what it asks for in words.
+	pattern?: string;
+	rule?: string;
+	options?: SettingOption[];
+	cards?: boolean;
+	// color: a few to start from.
+	swatches?: string[];
+	rows?: number;
+	// file: the picture in use, its size, and whether it goes on a dark ground.
+	preview?: { src: string; width: number; height: number; dark?: boolean };
+	when?: When;
+}
+
+interface SettingGroup {
+	label?: string;
+	id?: string;
+	help?: string;
+	when?: When;
+	fields: Setting[];
+	// What a list of fields can't say: components/admin/settings/<partial>.ejs, after the fields.
+	partial?: string;
+}
+
+interface SettingSection {
+	help?: string;
+	note?: SettingNote;
+	// Links to the groups at the top, for a long section.
+	jump?: boolean;
+	groups: SettingGroup[];
+}
+
+// A section can depend on the config: the modules and the pages it has.
+type SectionDefinition = SettingSection | ((config: any) => SettingSection);
+
+export type { SettingType, SettingOption, When, SettingNote, Setting, SettingGroup, SettingSection, SectionDefinition };

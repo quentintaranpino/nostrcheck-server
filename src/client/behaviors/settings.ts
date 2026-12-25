@@ -1,20 +1,17 @@
 /**
- * What the controls of a settings page do on their own, before anything is
- * saved: show a secret, list the plugins, create the rules in Cloudflare. Tracking and saving the changes is the "settings" island.
+ * What the settings page does before anything is saved: moving between its
+ * sections, finding a setting, showing a secret, picking a colour, listing the
+ * plugins, creating the rules in Cloudflare. Following and saving the changes
+ * is the "settings" island.
  */
 import { el } from '../lib/dom.js';
-import { refusal } from '../lib/dash-api.js';
+import { getJson, postJson, refusal } from '../lib/dash-api.js';
+import { initNavigation } from '../lib/settings-nav.js';
 
-const byName = <T extends HTMLElement>(root: ParentNode, name: string): T | null => {
-	return root.querySelector<T>(`[name="${CSS.escape(name)}"]`);
-};
-
-// Show / hide for password fields. The field stays a secret for the review list.
 const initReveal = (root: HTMLElement): void => {
 	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-reveal]')) {
-		const input = byName<HTMLInputElement>(root, button.dataset.reveal || '');
+		const input = button.parentElement?.querySelector<HTMLInputElement>('input');
 		if (!input) continue;
-		input.dataset.secret = '';
 		button.addEventListener('click', () => {
 			const show = input.type == 'password';
 			input.type = show ? 'text' : 'password';
@@ -24,7 +21,7 @@ const initReveal = (root: HTMLElement): void => {
 	}
 };
 
-// A tenant's image is "overridden" when its bytes differ from the global one.
+// A domain's image is its own when its bytes differ from the global one.
 const initFileTags = (root: HTMLElement): void => {
 	const digest = async (url: string): Promise<string> => {
 		const bytes = await (await fetch(url)).arrayBuffer();
@@ -37,7 +34,7 @@ const initFileTags = (root: HTMLElement): void => {
 		const compare = async (): Promise<void> => {
 			try {
 				const [own, global] = await Promise.all([digest(preview.src), digest(preview.src.split('?')[0])]);
-				tag.textContent = own != global ? 'Overridden' : 'Inherited';
+				tag.textContent = own != global ? 'Own value' : 'Global value';
 				tag.dataset.state = own != global ? 'on' : '';
 				tag.hidden = false;
 			} catch { tag.hidden = true; }
@@ -47,58 +44,82 @@ const initFileTags = (root: HTMLElement): void => {
 	}
 };
 
-// Installed plugins, read-only, and the button that loads them again.
+interface Plugin { name?: string; module?: string; order?: number; enabled?: boolean }
+
+const MODULES: { [name: string]: string } = { media: 'uploads', relay: 'relay events' };
+
+// The module of a plugin is known once it has been enabled: its code isn't read before.
+const pluginHelp = (plugin: Plugin): string => {
+	if (plugin.module) return `Checks ${MODULES[plugin.module] || plugin.module}. Order: ${plugin.order ?? 0}.`;
+	return plugin.enabled ? `Checks all: uploads and relay events. Order: ${plugin.order ?? 0}.` : '';
+};
+
+// The plugins of the folder, one row each. The rows are like any other setting for the changes bar.
 const initPlugins = (root: HTMLElement): void => {
 	const box = root.querySelector<HTMLElement>('[data-plugins]');
-	if (!box) return;
-	const rows = box.querySelector<HTMLElement>('[data-plugins-rows]');
-	const msg = box.querySelector<HTMLElement>('[data-plugins-msg]');
-	const button = box.querySelector<HTMLButtonElement>('[data-plugins-reload]');
-	if (!rows) return;
+	const rows = box?.querySelector<HTMLElement>('[data-plugins-rows]');
+	const msg = box?.querySelector<HTMLElement>('[data-plugins-msg]');
+	const button = box?.querySelector<HTMLButtonElement>('[data-plugins-reload]');
+	const model = box?.querySelector<HTMLTemplateElement>('template')?.content.firstElementChild;
+	if (!box || !rows || !msg || !button || !model) return;
 
-	const note = (text: string): void => {
-		const row = el('tr');
-		const cell = el('td', 'nc-set-table-empty', text);
-		cell.colSpan = 4;
-		row.append(cell);
-		rows.replaceChildren(row);
+	const states: { [name: string]: boolean } = JSON.parse(box.dataset.states || '{}');
+	const say = (text: string): void => { msg.textContent = text; };
+
+	const newRow = (name: string): HTMLElement => {
+		const row = model.cloneNode(true) as HTMLElement;
+		const key = `plugins.list.${name}.enabled`;
+		const input = row.querySelector('input') as HTMLInputElement;
+		row.dataset.field = key;
+		row.dataset.initial = String(states[name] == true);
+		input.id = input.name = key;
+		input.checked = states[name] == true;
+		input.setAttribute('aria-describedby', `help-${key} problem-${key}`);
+		const label = row.querySelector('label') as HTMLLabelElement;
+		label.htmlFor = key;
+		label.textContent = name;
+		(row.querySelector('.nc-set-key') as HTMLElement).textContent = key;
+		(row.querySelector('.nc-set-desc') as HTMLElement).id = `help-${key}`;
+		(row.querySelector('[data-problem]') as HTMLElement).id = `problem-${key}`;
+		return row;
 	};
 
 	const load = async (): Promise<void> => {
+		let plugins: Plugin[];
 		try {
-			const response = await fetch('/api/v2/plugins');
-			const data = await response.json();
-			if (data.status != 'success') return note(String(data.message || 'The plugin list is not available.'));
-			const plugins: { name?: string; module?: string; order?: number; enabled?: boolean }[] = Array.isArray(data.plugins) ? data.plugins : [];
-			if (plugins.length == 0) return note('No plugins installed. Drop one in the plugins folder and reload.');
-			rows.replaceChildren(...plugins
-				.sort((a, b) => Number(a.order || 0) - Number(b.order || 0))
-				.map(plugin => {
-					const row = el('tr');
-					row.append(el('td', '', String(plugin.order ?? 0)), el('td', '', String(plugin.name || '')), el('td', '', String(plugin.module || '')), el('td', '', plugin.enabled ? 'Enabled' : 'Disabled'));
-					return row;
-				}));
-		} catch {
-			note('The plugin list is not available.');
+			plugins = (await getJson<{ plugins?: Plugin[] }>('/api/v2/plugins')).plugins || [];
+		} catch (e) {
+			say(e instanceof Error ? e.message : 'The list is not available');
+			return;
 		}
+		for (const plugin of plugins.sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name).localeCompare(String(b.name)))) {
+			const name = String(plugin.name || '');
+			// A row that is there keeps what is being edited in it.
+			let row = rows.querySelector<HTMLElement>(`[data-field="${CSS.escape(`plugins.list.${name}.enabled`)}"]`);
+			if (!row) rows.append(row = newRow(name));
+			(row.querySelector('.nc-set-desc') as HTMLElement).textContent = pluginHelp({ ...plugin, enabled: row.dataset.initial == 'true' });
+		}
+		say(plugins.length == 0 ? 'The folder is empty. Put a plugin in it and reload.' : '');
 	};
 
-	button?.addEventListener('click', async () => {
+	button.addEventListener('click', async () => {
 		button.disabled = true;
-		if (msg) { msg.textContent = 'Reloading…'; msg.dataset.state = ''; }
-		try {
-			const response = await fetch('/api/v2/plugins/reload', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
-			const data = await response.json();
-			const ok = data.status == 'success';
-			if (msg) { msg.textContent = ok ? 'Plugins reloaded' : String(data.message || 'Reload failed'); msg.dataset.state = ok ? 'ok' : 'bad'; }
-			if (ok) await load();
-		} catch {
-			if (msg) { msg.textContent = 'No answer from the server'; msg.dataset.state = 'bad'; }
-		}
+		say('Reloading…');
+		const answer = await postJson('/api/v2/plugins/reload', {});
+		if (answer.ok) await load();
+		else say(answer.message);
 		button.disabled = false;
 	});
 
-	load();
+	// Enabled for the first time, a plugin says what it checks.
+	root.addEventListener('settings-saved', () => { if (rows.children.length > 0) load(); });
+	// Asked for when the section is opened, not in every visit to the settings.
+	const seen = new IntersectionObserver(items => {
+		if (!items.some(item => item.isIntersecting)) return;
+		seen.disconnect();
+		load();
+	});
+	seen.observe(box);
 };
 
 interface WafRow { domain?: string; banRule?: string; relayRule?: string; error?: string; cachePurge?: string }
@@ -137,11 +158,12 @@ const initWaf = (root: HTMLElement): void => {
 };
 
 /**
- * Wires the controls of the settings page in view.
+ * Wires the settings page.
  */
 const initSettings = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-settings]');
 	if (!root) return;
+	initNavigation();
 	initReveal(root);
 	initFileTags(root);
 	initPlugins(root);

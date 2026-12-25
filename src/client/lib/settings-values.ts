@@ -4,46 +4,63 @@
  * in the review list.
  */
 
-type ControlKind = 'text' | 'checkbox' | 'file';
+// data-kind of a row: the type of the setting (lib/frontend/settings/types.ts).
+type FieldKind = 'text' | 'textarea' | 'number' | 'password' | 'list' | 'checkbox' | 'select' | 'choice' | 'color' | 'file' | 'fixed';
 
-// How the config holds a value that the form shows as text.
-type StoredType = '' | 'number' | 'list';
-
-// How a change is applied: a config value, a new file, a file back to its default
-// or a tenant value removed so the global one applies again.
-type ChangeAction = 'value' | 'file' | 'restore' | 'inherit';
+// How a change is applied: a config value, a stored secret removed, a new file, a file
+// back to its default, or a domain's value removed so the global one applies again.
+type ChangeAction = 'value' | 'clear' | 'file' | 'restore' | 'inherit';
 
 interface Change {
 	name: string;
 	label: string;
+	// Slug and name of the section it is in.
+	section: string;
+	sectionLabel: string;
 	action: ChangeAction;
 	from: string;
 	to: string;
-	secret: boolean;
 	// Why it can't be saved as it is, "" when it can.
 	problem: string;
-	// What /admin/updatesettings receives as "value". Unused for files.
+	// What the server receives. Unused for files.
 	value: string | boolean | number | string[];
 }
 
 // Saving one of these changes what the server renders around the form
-// (the tenant picker, the logo, the side bar), so the page loads again.
+// (the domain picker, the logo, the side bar), so the page loads again.
 const RELOAD_ON_CHANGE = ['multiTenancy', 'appearance.server.logo.light', 'appearance.server.logo.dark', 'server.availableModules'];
 
+// The ones that can cut the access of whoever is saving go after the rest.
+const SAVE_LAST = ['redis.expireTime', 'environment', 'autoLogin', 'server.availableModules.frontend', 'server.availableModules.admin'];
+
+const under = (name: string, key: string): boolean => name == key || name.startsWith(`${key}.`);
+
+const listItems = (text: string): string[] => text.split(',').map(item => item.trim()).filter(item => item != '');
+
 /**
- * Value sent to the server for a control, in the type the config already
- * holds it in, so saving a field never turns a number or a list into text.
- * @param kind - Kind of control.
- * @param current - Current value as a string ("true" / "false" for a switch).
- * @param stored - Type of the value in the config: "number", "list" or "" for text.
+ * Value sent to the server for a field, in the type the config holds it in.
+ * @param kind - Kind of field.
+ * @param current - Current value as text ("true" / "false" for a switch).
  * @returns The value for the request body.
  */
-const wireValue = (kind: ControlKind, current: string, stored: StoredType = ''): string | boolean | number | string[] => {
+const wireValue = (kind: FieldKind, current: string): string | boolean | number | string[] => {
 	if (kind == 'checkbox') return current == 'true';
-	// Not a number after all: send what was typed and let the server keep it.
-	if (stored == 'number' && current.trim() != '' && Number.isFinite(Number(current))) return Number(current);
-	if (stored == 'list') return current.split(',').map(item => item.trim()).filter(item => item != '');
+	// Not a number after all: sent as typed, and the server says so.
+	if (kind == 'number' && current.trim() != '' && Number.isFinite(Number(current))) return Number(current);
+	if (kind == 'list') return listItems(current);
 	return current;
+};
+
+/**
+ * Whether two values of a field are the same one, written the same way or not.
+ * @param kind - Kind of field.
+ * @param a - A value as text.
+ * @param b - The other one.
+ */
+const sameValue = (kind: FieldKind, a: string, b: string): boolean => {
+	if (kind == 'color') return a.trim().replace(/^#/, '').toLowerCase() == b.trim().replace(/^#/, '').toLowerCase();
+	if (kind == 'list') return listItems(a).join(',') == listItems(b).join(',');
+	return a == b;
 };
 
 /**
@@ -51,23 +68,26 @@ const wireValue = (kind: ControlKind, current: string, stored: StoredType = ''):
  * @param name - Dotted config path of the field.
  * @returns True for the fields in RELOAD_ON_CHANGE and anything under them.
  */
-const needsReload = (name: string): boolean => {
-	return RELOAD_ON_CHANGE.some(key => name == key || name.startsWith(`${key}.`));
+const needsReload = (name: string): boolean => RELOAD_ON_CHANGE.some(key => under(name, key));
+
+/**
+ * The changes in the order they are sent: those of SAVE_LAST at the end.
+ * @param changes - The pending changes.
+ */
+const saveOrder = <T extends { name: string }>(changes: T[]): T[] => {
+	const place = (change: T): number => SAVE_LAST.findIndex(key => under(change.name, key));
+	return [...changes].sort((a, b) => place(a) - place(b));
 };
 
 /**
- * A value as the review list shows it.
- * @param kind - Kind of control.
- * @param value - The value as a string.
- * @param secret - True for password fields: the value is never printed.
- * @param fresh - True for the value being saved, false for the one it replaces.
+ * A value as the review list shows it. Never called with a secret.
+ * @param kind - Kind of field.
+ * @param value - The value as text.
  * @returns Text for the list.
  */
-const displayValue = (kind: ControlKind, value: string, secret: boolean, fresh: boolean = false): string => {
+const displayValue = (kind: FieldKind, value: string): string => {
 	if (kind == 'checkbox') return value == 'true' ? 'On' : 'Off';
-	if (value == '') return 'empty';
-	if (secret) return fresh ? 'new value, hidden' : 'current value, hidden';
-	return value;
+	return value == '' ? 'empty' : value;
 };
 
 /**
@@ -75,12 +95,14 @@ const displayValue = (kind: ControlKind, value: string, secret: boolean, fresh: 
  * @param validity - The flags of the control.
  * @param rule - What the field takes, for a pattern ("A colour like #a575ff").
  * @param min - The smallest number it takes, "" for none.
+ * @param max - The largest one.
  * @returns The reason, "" when nothing is wrong.
  */
-const problemOf = (validity: { valueMissing: boolean; badInput: boolean; patternMismatch: boolean; rangeUnderflow: boolean }, rule: string, min: string): string => {
+const problemOf = (validity: { valueMissing: boolean; badInput: boolean; patternMismatch: boolean; rangeUnderflow: boolean; rangeOverflow: boolean }, rule: string, min: string, max: string): string => {
 	if (validity.badInput) return 'This has to be a number';
 	if (validity.valueMissing) return 'This can\'t be empty';
 	if (validity.rangeUnderflow) return `The smallest value is ${min}`;
+	if (validity.rangeOverflow) return `The largest value is ${max}`;
 	if (validity.patternMismatch) return rule || 'This is not in the right format';
 	return '';
 };
@@ -94,5 +116,20 @@ const countLabel = (count: number): string => {
 	return `${count} ${count == 1 ? 'change' : 'changes'}`;
 };
 
-export { wireValue, needsReload, displayValue, problemOf, countLabel, RELOAD_ON_CHANGE };
-export type { Change, ChangeAction, ControlKind, StoredType };
+/**
+ * The changes by section, in the order of the page.
+ * @param changes - The pending changes.
+ * @returns One group per section that has any.
+ */
+const bySection = (changes: Change[]): { slug: string; label: string; changes: Change[] }[] => {
+	const groups: { slug: string; label: string; changes: Change[] }[] = [];
+	for (const change of changes) {
+		let group = groups.find(item => item.slug == change.section);
+		if (!group) groups.push(group = { slug: change.section, label: change.sectionLabel, changes: [] });
+		group.changes.push(change);
+	}
+	return groups;
+};
+
+export { wireValue, sameValue, needsReload, saveOrder, displayValue, problemOf, countLabel, bySection };
+export type { Change, ChangeAction, FieldKind };
