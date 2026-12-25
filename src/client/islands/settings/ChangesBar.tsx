@@ -3,27 +3,28 @@ import { commit, form, paint, pendingChanges, resetToGlobal, revert, stageClear,
 import { openSection, openSetting, paintNav } from '../../lib/settings-nav.js';
 import { sendChange } from '../../lib/settings-save.js';
 import { bySection, countLabel, needsReload, saveOrder } from '../../lib/settings-values.js';
+import { keepToast, showKept, toast } from '../../lib/toast.js';
+import type { Toast } from '../../lib/toast.js';
 import type { Change } from '../../lib/settings-values.js';
 
 type ChangesBarProps = { domain: string | null };
 type Result = { state: 'saving' | 'ok' | 'bad'; message: string };
-type Summary = { state: 'ok' | 'bad'; text: string };
 
 /**
  * The bar under the settings, one for all the sections: how many fields
  * changed, a review of each one with its old and new value, and the button
  * that saves them.
- * Nothing is sent until Apply; leaving with changes pending asks first.
+ * How it went is said in a balloon. Nothing is sent until Apply; leaving with changes pending asks first.
  */
 const ChangesBar = ({ domain }: ChangesBarProps) => {
 	const [changes, setChanges] = useState<Change[]>([]);
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [results, setResults] = useState<Record<string, Result>>({});
-	const [summary, setSummary] = useState<Summary | null>(null);
 	const apply = useRef<HTMLButtonElement>(null);
 	const live = useRef({ changes, open, saving });
 	live.current = { changes, open, saving };
+	const balloon = useRef<Toast | null>(null);
 	const failed = useRef(new Set<string>());
 
 	const refresh = (): void => {
@@ -39,7 +40,8 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		const todo = saveOrder(pendingChanges());
 		if (todo.length == 0 || todo.some(change => change.problem != '')) return;
 		setSaving(true);
-		setSummary(null);
+		balloon.current?.close();
+		balloon.current = null;
 		let saved = 0;
 		let reload = false;
 		const outcome: Record<string, Result> = {};
@@ -63,13 +65,13 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		if (saved > 0) form()?.dispatchEvent(new Event('settings-saved', { bubbles: true }));
 		const left = todo.length - saved;
 		if (left == 0 && reload) {
+			keepToast(`${countLabel(saved)} saved`);
 			location.reload();
 			return;
 		}
-		setSummary(left == 0
-			? { state: 'ok', text: `${countLabel(saved)} saved` }
-			: { state: 'bad', text: `${left} of ${todo.length} not saved` });
-		if (left == 0) setTimeout(() => setSummary(null), 6000);
+		balloon.current = left == 0
+			? toast(`${countLabel(saved)} saved`, { tone: 'ok' })
+			: toast(`${left} of ${todo.length} not saved. ${Object.values(outcome).find(result => result.state == 'bad')?.message || ''}`.trim(), { tone: 'bad' });
 	};
 
 	const discard = (): void => {
@@ -77,7 +79,8 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		for (const change of pendingChanges(true)) revert(change.name);
 		failed.current.clear();
 		setResults({});
-		setSummary(null);
+		balloon.current?.close();
+		balloon.current = null;
 		refresh();
 	};
 
@@ -85,7 +88,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		const root = form();
 		if (!root) return;
 
-		const onEdit = (): void => { setSummary(null); refresh(); };
+		const onEdit = (): void => refresh();
 		root.addEventListener('input', onEdit);
 		root.addEventListener('change', onEdit);
 
@@ -118,6 +121,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		window.addEventListener('beforeunload', onLeave);
 
 		refresh();
+		showKept();
 		return () => {
 			root.removeEventListener('input', onEdit);
 			root.removeEventListener('change', onEdit);
@@ -130,13 +134,13 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 
 	useEffect(() => { if (open) apply.current?.focus(); }, [open]);
 
-	if (changes.length == 0 && !summary) return null;
+	if (changes.length == 0) return null;
 	const wrong = changes.filter(change => change.problem != '');
 	const single = bySection(changes).length == 1;
 
 	return (
 		<section class="nc-chg" aria-label="Pending changes">
-			{open && changes.length > 0 && (
+			{open && (
 				<div class="nc-chg-review" id="chg-review">
 					<h2>Review before applying{domain ? `, for ${domain} only` : ''}</h2>
 					{bySection(changes).map(group => (
@@ -161,16 +165,14 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 				</div>
 			)}
 			<div class="nc-chg-strip">
-				<p class="nc-chg-count" role="status" data-state={changes.length == 0 || summary?.state == 'bad' ? summary?.state : ''}>
-					{changes.length > 0 ? countLabel(changes.length) : ''}
-					{changes.length > 0 && !summary && <span> not saved{wrong.length > 0 ? `, ${wrong.length} to fix` : ''}</span>}
+				<p class="nc-chg-count" role="status">
+					{countLabel(changes.length)}<span> not saved{wrong.length > 0 ? `, ${wrong.length} to fix` : ''}</span>
 					{wrong.length > 0 && <> <button type="button" class="nc-linkbutton" onClick={() => openSetting(wrong[0].name)}>Show</button></>}
-					{summary && <span>{changes.length > 0 ? ` · ${summary.text}` : summary.text}</span>}
 				</p>
-				{changes.length > 0 && <button type="button" class="nc-button nc-button-small" disabled={saving} onClick={discard}>Discard</button>}
-				{changes.length > 0 && !open && <button type="button" class="nc-button nc-button-small nc-button-primary" aria-expanded="false" aria-controls="chg-review" onClick={() => setOpen(true)}>Review and apply</button>}
-				{changes.length > 0 && open && <button type="button" class="nc-button nc-button-small" disabled={saving} aria-expanded="true" aria-controls="chg-review" onClick={() => setOpen(false)}>Keep editing</button>}
-				{changes.length > 0 && open && <button type="button" class="nc-button nc-button-small nc-button-primary" ref={apply} disabled={saving || wrong.length > 0} onClick={run}>{saving ? 'Applying…' : `Apply ${countLabel(changes.length)}`}</button>}
+				<button type="button" class="nc-button nc-button-small" disabled={saving} onClick={discard}>Discard</button>
+				{!open && <button type="button" class="nc-button nc-button-small nc-button-primary" aria-expanded="false" aria-controls="chg-review" onClick={() => setOpen(true)}>Review and apply</button>}
+				{open && <button type="button" class="nc-button nc-button-small" disabled={saving} aria-expanded="true" aria-controls="chg-review" onClick={() => setOpen(false)}>Keep editing</button>}
+				{open && <button type="button" class="nc-button nc-button-small nc-button-primary" ref={apply} disabled={saving || wrong.length > 0} onClick={run}>{saving ? 'Applying…' : `Apply ${countLabel(changes.length)}`}</button>}
 			</div>
 		</section>
 	);

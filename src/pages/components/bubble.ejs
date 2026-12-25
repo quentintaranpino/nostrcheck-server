@@ -1,0 +1,6 @@
+<%#
+	A help bubble: the round button and the text it opens (behaviors/bubble.ts).
+	Params: id - of the text, one in the page; about - what it explains; text - plain text
+-%>
+<button type="button" class="nc-bubble-open" popovertarget="<%= id %>" aria-label="More about <%= about %>"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#info"></use></svg></button>
+<div class="nc-bubble" id="<%= id %>" popover data-bubble><%= text %></div>

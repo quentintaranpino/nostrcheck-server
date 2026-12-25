@@ -180,10 +180,6 @@
 .nc-set-label { font-weight: 600; overflow-wrap: anywhere; }
 .nc-set-key { font-size: var(--text-xs); color: var(--ink-muted); overflow-wrap: anywhere; }
 .nc-set-desc { flex-basis: 100%; margin: var(--space-1) 0 0; max-width: 52ch; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-snug); text-wrap: pretty; }
-.nc-set-more { flex-basis: 100%; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-set-more summary { width: fit-content; padding-block: var(--space-1); font-size: var(--text-xs); cursor: pointer; }
-.nc-set-more summary:hover { color: var(--ink); }
-.nc-set-more p { margin: 0; max-width: 52ch; line-height: var(--leading-snug); text-wrap: pretty; overflow-wrap: anywhere; }
 .nc-set-fixed { margin: 0; line-height: 40px; overflow-wrap: anywhere; }
 .nc-set-control { min-width: 0; }
 .nc-set-control .nc-input { min-height: 40px; }
@@ -332,17 +328,16 @@
 }
 
 /* ── The changes bar ───────────────────────────────────────── */
-/* Stuck to the bottom of the main column while something is pending; the
-   review opens above it, in the page, not in a dialog. */
-.nc-set-bar { position: sticky; bottom: 0; z-index: var(--z-sticky); margin-top: var(--space-6); }
-.nc-set-bar:empty { display: none; }
-.nc-chg { background: var(--surface-raised); border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: 0 -8px 24px oklch(0 0 0 / 0.12); }
+/* A balloon over the bottom of the column while something is pending; the
+   review opens upwards in it. It takes no room: the page keeps a gap at the
+   end for it, so nothing moves when it comes and goes. */
+.nc-set-bar { position: sticky; bottom: calc(var(--space-4) + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-sticky); height: 0; margin: 7rem 0 var(--space-4); }
+.nc-chg { position: absolute; inset: auto 0 0; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-menu); overflow: hidden; animation: nc-chg-in var(--dur-base) var(--ease-out); }
+@keyframes nc-chg-in { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .nc-chg { animation: none; } }
 .nc-chg-strip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-3) var(--space-4); }
 .nc-chg-count { margin: 0 auto 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nc-chg-count span { font-weight: 400; color: var(--ink-muted); }
-.nc-chg-count[data-state] span { color: inherit; }
-.nc-chg-count[data-state="ok"] { color: var(--success); }
-.nc-chg-count[data-state="bad"] { color: var(--danger); }
 .nc-chg .nc-button { min-height: 40px; }
 .nc-chg-review { max-height: min(50vh, 26rem); overflow-y: auto; border-bottom: 1px solid var(--border-subtle); }
 .nc-chg-review h2 { margin: 0; padding: var(--space-3) var(--space-4) var(--space-2); font-family: var(--font-ui); font-stretch: normal; letter-spacing: 0; font-size: var(--text-sm); font-weight: 600; }
@@ -363,8 +358,7 @@
 .nc-chg-undo:hover { color: var(--ink); }
 .nc-chg-name .nc-linkbutton { font-weight: inherit; text-align: left; }
 @media (max-width: 920px) {
-	.nc-set-bar { margin-inline: calc(-1 * var(--space-4)); }
-	.nc-chg { border-inline: 0; border-radius: 0; }
+	.nc-set-bar { margin-top: 9rem; }
 	.nc-chg-strip .nc-button { flex: 1 1 auto; }
 	.nc-chg-count { flex-basis: 100%; }
 }

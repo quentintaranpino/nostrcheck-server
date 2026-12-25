@@ -10,6 +10,7 @@
 @import "./components/tabbar.css";
 @import "./components/prose.css";
 @import "./components/dialog.css";
+@import "./components/balloon.css";
 @import "./components/button.css";
 @import "./components/viewer.css";
 @import "./components/note-view.css";

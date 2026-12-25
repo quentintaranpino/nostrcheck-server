@@ -1,0 +1,78 @@
+/* What floats over the page to say something: the balloons that come and go
+   (lib/toast.ts) and the help bubbles a button opens (components/bubble.ejs). */
+.nc-toasts {
+	position: fixed;
+	inset: calc(68px + var(--space-3)) var(--space-4) auto auto;
+	z-index: var(--z-toast);
+	display: grid;
+	gap: var(--space-2);
+	width: min(23rem, calc(100vw - 2 * var(--space-4)));
+	margin: 0;
+	padding: 0;
+	overflow: visible;
+	background: none;
+	border: 0;
+	color: var(--ink);
+	pointer-events: none;
+}
+.nc-toast {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: start;
+	gap: var(--space-3);
+	padding: var(--space-3);
+	background: var(--surface-raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-menu);
+	font-size: var(--text-sm);
+	line-height: var(--leading-snug);
+	pointer-events: auto;
+	animation: nc-toast-in var(--dur-base) var(--ease-out);
+}
+.nc-toast p { margin: 0; padding-block: 2px; overflow-wrap: anywhere; }
+.nc-toast-mark { display: grid; place-items: center; width: 24px; height: 24px; color: var(--ink-muted); }
+.nc-toast-mark .nc-icon { width: 18px; height: 18px; }
+.nc-toast[data-tone="ok"] .nc-toast-mark { color: var(--success); }
+.nc-toast[data-tone="bad"] { border-color: var(--danger); }
+.nc-toast[data-tone="bad"] .nc-toast-mark { color: var(--danger); }
+.nc-toast[data-tone="busy"] .nc-toast-mark::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--border-subtle); border-top-color: var(--accent); border-radius: 50%; animation: nc-toast-turn 0.8s linear infinite; }
+.nc-toast-close { position: relative; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; background: none; border: 0; border-radius: var(--radius-sm); color: var(--ink-muted); cursor: pointer; }
+.nc-toast-close::after { content: ""; position: absolute; inset: -10px; }
+.nc-toast-close:hover { color: var(--ink); }
+.nc-toast-close .nc-icon { width: 14px; height: 14px; }
+.nc-toast[data-leaving] { opacity: 0; transform: translateY(-6px); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+@keyframes nc-toast-in { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes nc-toast-turn { to { transform: rotate(1turn); } }
+
+.nc-bubble-open { position: relative; display: inline-grid; place-items: center; align-self: center; width: 20px; height: 20px; padding: 0; background: none; border: 0; border-radius: 50%; color: var(--ink-muted); cursor: pointer; }
+.nc-bubble-open::after { content: ""; position: absolute; inset: -8px; }
+.nc-bubble-open:hover, .nc-bubble-open:has(+ :popover-open) { color: var(--accent); }
+.nc-bubble-open .nc-icon { width: 16px; height: 16px; }
+.nc-bubble {
+	position: absolute;
+	inset: auto;
+	width: max-content;
+	max-width: min(20rem, calc(100vw - 2 * var(--space-4)));
+	margin: 0;
+	padding: var(--space-3) var(--space-4);
+	background: var(--surface-raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	box-shadow: var(--shadow-menu);
+	color: var(--ink);
+	font-size: var(--text-sm);
+	line-height: var(--leading-normal);
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+/* In sight once it is in its place. */
+.nc-bubble:not([data-placed]) { visibility: hidden; }
+.nc-bubble[data-placed] { animation: nc-toast-in var(--dur-fast) var(--ease-out); }
+
+@media (max-width: 920px) { .nc-toasts { inset: calc(60px + var(--space-2)) var(--space-4) auto; width: auto; } }
+@media (prefers-reduced-motion: reduce) {
+	.nc-toast, .nc-bubble[data-placed] { animation: none; }
+	.nc-toast[data-leaving] { transform: none; }
+	.nc-toast[data-tone="busy"] .nc-toast-mark::before { animation-duration: 3s; }
+}

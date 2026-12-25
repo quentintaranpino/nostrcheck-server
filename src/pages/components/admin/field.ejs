@@ -20,9 +20,9 @@
 		<% } else { -%>
 		<label class="nc-set-label" for="<%= key %>"><%= field.label %></label>
 		<% } -%>
+		<% if (field.more) { %><%- include('../bubble', { id: `more-${key}`, about: field.label, text: field.more }) %><% } %>
 		<code class="nc-set-key"><%= key %></code>
 		<% if (field.help) { %><p class="nc-set-desc" id="<%= field.helpId %>"><%= field.help %></p><% } %>
-		<% if (field.more) { %><details class="nc-set-more"><summary>More<span class="nc-sr"> about <%= field.label %></span></summary><p><%= field.more %></p></details><% } %>
 	</div>
 	<div class="nc-set-control">
 		<% if (type == "text" || type == "list") { -%>

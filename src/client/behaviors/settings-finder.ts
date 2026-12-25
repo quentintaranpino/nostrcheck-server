@@ -18,7 +18,7 @@ const entries = (): Entry[] => {
 		const section = row.closest<HTMLElement>('[data-section]')?.dataset.title || '';
 		const group = row.closest('.nc-set-cluster')?.querySelector('.nc-set-group')?.textContent || '';
 		const place = [section, group].filter(Boolean).join(', ');
-		const words = [...row.querySelectorAll('.nc-set-desc, .nc-set-more p')].map(item => item.textContent).join(' ');
+		const words = [...row.querySelectorAll('.nc-set-desc, .nc-bubble')].map(item => item.textContent).join(' ');
 		return { name, label, place, text: `${label} ${place} ${name} ${words}`.toLowerCase() };
 	});
 };

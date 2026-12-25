@@ -6,7 +6,9 @@
  */
 import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
+import { toast } from '../lib/toast.js';
 import { initNavigation } from '../lib/settings-nav.js';
+import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
 import { initFinder } from './settings-finder.js';
 
@@ -93,14 +95,14 @@ const initPlugins = (root: HTMLElement): void => {
 		return row;
 	};
 
-	const load = async (): Promise<void> => {
+	const load = async (): Promise<boolean> => {
 		let plugins: Plugin[];
 		try {
 			plugins = (await getJson<{ plugins?: Plugin[] }>('/api/v2/plugins')).plugins || [];
 		} catch (e) {
 			const why = e instanceof Error ? e.message : 'The list is not available';
 			say(why == 'Module is not enabled' ? 'Turn the module on to see them.' : why);
-			return;
+			return false;
 		}
 		for (const plugin of plugins.sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name).localeCompare(String(b.name)))) {
 			const name = String(plugin.name || '');
@@ -110,14 +112,16 @@ const initPlugins = (root: HTMLElement): void => {
 			(row.querySelector('.nc-set-desc') as HTMLElement).textContent = pluginHelp({ ...plugin, enabled: row.dataset.initial == 'true' });
 		}
 		say(plugins.length == 0 ? 'The folder is empty. Put a plugin in it and reload.' : '');
+		return true;
 	};
 
 	button.addEventListener('click', async () => {
 		button.disabled = true;
-		say('Reloading…');
+		const balloon = toast('Reloading the plugins…', { tone: 'busy' });
 		const answer = await postJson('/api/v2/plugins/reload', {});
-		if (answer.ok) await load();
-		else say(answer.message);
+		if (!answer.ok) balloon.update(answer.message, 'bad');
+		else if (await load()) balloon.update('Plugins reloaded', 'ok');
+		else balloon.close();
 		button.disabled = false;
 	});
 
@@ -137,11 +141,9 @@ interface WafRow { domain?: string; banRule?: string; relayRule?: string; error?
 // Asks the server to put its rules in every Cloudflare zone, and lists how it went in each.
 const initWaf = (root: HTMLElement): void => {
 	const button = root.querySelector<HTMLButtonElement>('[data-waf-run]');
-	const msg = root.querySelector<HTMLElement>('[data-waf-msg]');
 	const rows = root.querySelector<HTMLElement>('[data-waf-rows]');
-	if (!button || !msg || !rows) return;
+	if (!button || !rows) return;
 
-	const say = (text: string, state: string): void => { msg.textContent = text; msg.dataset.state = state; };
 	const line = (row: WafRow): HTMLElement => {
 		const rules = row.error || (row.banRule ? `ban rule ${row.banRule}, relay rule ${row.relayRule}` : '');
 		const purge = row.cachePurge == undefined ? '' : row.cachePurge == 'ok' ? 'can purge the cache' : `can't purge the cache (${row.cachePurge})`;
@@ -153,15 +155,15 @@ const initWaf = (root: HTMLElement): void => {
 	button.addEventListener('click', async () => {
 		button.disabled = true;
 		rows.replaceChildren();
-		say('Talking to Cloudflare…', '');
+		const balloon = toast('Talking to Cloudflare…', { tone: 'busy' });
 		try {
 			const response = await fetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
 			const data: { status?: string; message?: string; results?: WafRow[] } = await response.json().catch(() => ({}));
 			rows.replaceChildren(...(data.results || []).map(line));
 			const ok = data.status == 'success';
-			say(ok ? data.message || 'Rules created' : data.message || refusal(response.status), ok ? 'ok' : 'bad');
+			balloon.update(ok ? data.message || 'Rules created' : data.message || refusal(response.status), ok ? 'ok' : 'bad');
 		} catch {
-			say('No answer from the server. Try again in a moment', 'bad');
+			balloon.update('No answer from the server. Try again in a moment', 'bad');
 		}
 		button.disabled = false;
 	});
@@ -174,6 +176,7 @@ const initSettings = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-settings]');
 	if (!root) return;
 	initNavigation();
+	initBubbles();
 	initFinder();
 	initReveal(root);
 	initColorPickers(root);
