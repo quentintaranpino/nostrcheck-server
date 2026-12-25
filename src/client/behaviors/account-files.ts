@@ -289,7 +289,9 @@ const initAccountFiles = (): void => {
 	// ── Loading ────────────────────────────────────────────────────────
 	const load = async (): Promise<void> => {
 		const id = ++loadId;
-		state.textContent = 'Loading your files…';
+		state.replaceChildren(el('span', 'nc-sr', 'Loading your files…'));
+		// The page before stays, dimmed, until the next one is here.
+		items.setAttribute('aria-busy', 'true');
 		writeUrl();
 		try {
 			const q = new URLSearchParams({ sort: view.sort, page: String(view.page), limit: String(LIMIT) });
@@ -304,6 +306,7 @@ const initAccountFiles = (): void => {
 			if (data.files.length == 0 && total > 0 && view.page > 0) { view.page = Math.floor((total - 1) / LIMIT); load(); return; }
 			files = data.files;
 			loaded = true;
+			items.removeAttribute('aria-busy');
 			state.replaceChildren();
 			if (files.length == 0) {
 				const empty = el('div', 'nc-af-empty');
@@ -325,6 +328,7 @@ const initAccountFiles = (): void => {
 			render();
 		} catch {
 			if (id != loadId) return;
+			items.removeAttribute('aria-busy');
 			if (!loaded) items.replaceChildren();
 			state.replaceChildren(el('span', '', 'Could not load your files. '));
 			const retry = el('button', 'nc-linkbutton', 'Try again');

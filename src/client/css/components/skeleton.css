@@ -1,0 +1,29 @@
+/* What is still on its way, drawn in grey with a slow sheen: a line of text or
+   a block (.nc-skel), a figure (.nc-wait), the rows of a list (lib/skeleton.ts)
+   and anything with data-wait: a field, a picture, a banner. */
+:root { --sheen: linear-gradient(100deg, color-mix(in oklch, var(--ink) 9%, transparent) 35%, color-mix(in oklch, var(--ink) 18%, transparent) 50%, color-mix(in oklch, var(--ink) 9%, transparent) 65%) 100% 0 / 300% 100%; }
+.nc-skel { display: inline-block; max-width: 100%; border-radius: var(--radius-sm); background: var(--sheen); color: transparent; user-select: none; }
+
+/* A figure: a slim bar in the line where the number will be. The box keeps its
+   text, transparent, so the line is as tall as with the number. */
+.nc-wait { position: relative; display: inline-block; min-width: 4ch; color: transparent !important; user-select: none; }
+.nc-wait::after { content: ""; position: absolute; top: 50%; left: 0; width: min(100%, 2.75em); height: clamp(6px, 0.4em, 10px); border-radius: 999px; background: var(--sheen); transform: translateY(-50%); }
+
+.nc-sk-row { display: flex; gap: var(--space-3); padding: var(--space-4) 0; list-style: none; }
+.nc-sk-row:not([data-shape="relay"], [data-shape="result"]) { border-bottom: 1px solid var(--border-subtle); }
+.nc-sk-lines { flex: 1; display: grid; gap: var(--space-3); align-content: start; min-width: 0; }
+.nc-sk-line { height: 0.75rem; }
+.nc-sk-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; }
+.nc-sk-row:is([data-shape="row"], [data-shape="line"], [data-shape="result"]) { padding-block: var(--space-3); }
+.nc-sk-row[data-shape="result"] { padding-inline: var(--space-3); }
+.nc-sk-row[data-shape="relay"] { padding: var(--space-3) var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+
+[data-wait] { position: relative; }
+[data-wait]:not(:is(input, textarea))::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--sheen); pointer-events: none; }
+:is(input, textarea)[data-wait] { background-image: none; background: var(--sheen), var(--surface); color: transparent; }
+:is(input, textarea)[data-wait]::placeholder { color: transparent; }
+
+@media (prefers-reduced-motion: no-preference) {
+	.nc-skel, .nc-wait::after, [data-wait]::after, :is(input, textarea)[data-wait] { animation: nc-sheen 1.8s ease-in-out infinite; }
+}
+@keyframes nc-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }

@@ -12,6 +12,7 @@
 import { el } from './dom.js';
 import { STARTER_RELAYS, normRelay, query, reachable, relayInfo, signer, type NostrEvent } from './nostr.js';
 import { hostKey } from './nostr-lists.js';
+import { waiting } from './skeleton.js';
 import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 interface Relay { url: string; read: boolean; write: boolean; inbox: boolean; removed: boolean; name: string; description: string; nips: number[]; ping: number | null; online: boolean | null }
@@ -72,12 +73,13 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 	if (!list || !state) return;
 	const { owner } = options;
 
-	state.textContent = 'Loading relays…';
+	const arrived = waiting(list, 'relay', 6, { state, text: 'Loading relays…' });
 	// The owner's copy is checked: publishing replaces it.
 	const read = () => readLatest(options.pubkey, [10002, 10050], options.readRelays());
 	const version = (events: Map<number, NostrEvent>): string => [10002, 10050].map(kind => events.get(kind)?.id || '').join();
 	const current = owner ? await read() : null;
 	let { relays, fromUser } = current ? { relays: mergeLists(current.events.get(10002), current.events.get(10050)), fromUser: current.events.size > 0 } : await fetchRelayList(options.pubkey, options.readRelays());
+	arrived();
 	if (!fromUser) {
 		if (current && !current.sure) {
 			state.textContent = 'Your relays did not answer, so your list can\'t be shown or changed now. Reload the page to try again.';

@@ -6,6 +6,6 @@
 <div data-plugins data-states="<%= JSON.stringify(locals.pluginStates || {}) %>">
 	<template><%- include('../field', { field: { key: "", type: "checkbox", label: "", help: " ", helpId: "help-", value: "false", options: [] } }).trim() %></template>
 	<div data-plugins-rows></div>
-	<p class="nc-set-lede" data-plugins-msg role="status">Loading…</p>
+	<p class="nc-set-lede" data-plugins-msg role="status"></p>
 	<button type="button" class="nc-button nc-button-small" data-plugins-reload>Reload plugins</button>
 </div>

@@ -17,6 +17,7 @@ import { paintProfile } from '../lib/profile-head.js';
 import { fillMentions, renderBody } from '../lib/note-body.js';
 import { COUNT_RELAYS, DEFAULT_RELAYS, clean, countFollowers, countFollowing, countNotes, newest, now, query, safeUrl, signer, type Kind0, type NostrEvent } from '../lib/nostr.js';
 import { follows, readList, setFollow } from '../lib/follow.js';
+import { waiting } from '../lib/skeleton.js';
 import { wireTabs } from '../lib/tabs.js';
 import { fetchRelayList, mountRelayList } from '../lib/relay-list.js';
 
@@ -53,7 +54,10 @@ const initProfile = (): void => {
 	} catch { /* no cache */ }
 
 	const loadProfile = async (): Promise<void> => {
+		const banner = $('[data-pf-banner]');
+		if (banner && !banner.classList.contains('has-media')) banner.dataset.wait = '';
 		const event = await newest(readRelays(), 0, pubkey);
+		if (banner) delete banner.dataset.wait;
 		if (!event) return;
 		try {
 			const content = JSON.parse(event.content);
@@ -201,11 +205,13 @@ const initProfile = (): void => {
 		const more = async (): Promise<void> => {
 			if (loading || done) return;
 			loading = true;
+			const arrived = waiting(list, 'note', seen.size ? 1 : 4, { state, text: 'Loading notes from relays…' });
 			if (!sources.length) {
 				const { relays } = await relayList;
 				sources = [...new Set([...relays.filter(r => r.write).map(r => r.url).slice(0, 8), ...readRelays()])];
 			}
 			const events = (await query(sources, { kinds: [1], authors: [pubkey], until, limit: PAGE })).filter(e => e.pubkey == pubkey && !seen.has(e.id));
+			arrived();
 			if (events.length == 0) {
 				done = true;
 				state.textContent = seen.size ? 'No more notes.' : 'No notes found on these relays.';

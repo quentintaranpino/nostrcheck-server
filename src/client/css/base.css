@@ -56,25 +56,6 @@ code, kbd, .nc-mono { font-family: var(--font-mono); }
 
 [hidden] { display: none !important; }
 
-/* A figure still on its way: a slim bar in the line where the number will be.
-   The box keeps its text, transparent, so the line is as tall as with the number. */
-.nc-wait { position: relative; display: inline-block; min-width: 4ch; color: transparent !important; user-select: none; }
-.nc-wait::after {
-	content: "";
-	position: absolute;
-	top: 50%;
-	left: 0;
-	width: min(100%, 2.75em);
-	height: clamp(6px, 0.4em, 10px);
-	border-radius: 999px;
-	background: linear-gradient(100deg, color-mix(in oklch, var(--ink) 11%, transparent) 35%, color-mix(in oklch, var(--ink) 22%, transparent) 50%, color-mix(in oklch, var(--ink) 11%, transparent) 65%) 100% 0 / 300% 100%;
-	transform: translateY(-50%);
-}
-@media (prefers-reduced-motion: no-preference) {
-	.nc-wait::after { animation: nc-wait 1.8s ease-in-out infinite; }
-}
-@keyframes nc-wait { from { background-position: 100% 0; } to { background-position: 0 0; } }
-
 .nc-icon {
 	width: 1em;
 	height: 1em;

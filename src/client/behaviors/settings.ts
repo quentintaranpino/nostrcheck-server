@@ -7,6 +7,7 @@
 import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
 import { toast } from '../lib/toast.js';
+import { waiting } from '../lib/skeleton.js';
 import { initNavigation } from '../lib/settings-nav.js';
 import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
@@ -97,13 +98,16 @@ const initPlugins = (root: HTMLElement): void => {
 
 	const load = async (): Promise<boolean> => {
 		let plugins: Plugin[];
+		const arrived = waiting(rows, 'row', rows.children.length ? 0 : 3, { state: msg, text: 'Loading the plugins…' });
 		try {
 			plugins = (await getJson<{ plugins?: Plugin[] }>('/api/v2/plugins')).plugins || [];
 		} catch (e) {
+			arrived();
 			const why = e instanceof Error ? e.message : 'The list is not available';
 			say(why == 'Module is not enabled' ? 'Turn the module on to see them.' : why);
 			return false;
 		}
+		arrived();
 		for (const plugin of plugins.sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name).localeCompare(String(b.name)))) {
 			const name = String(plugin.name || '');
 			// A row that is there keeps what is being edited in it.

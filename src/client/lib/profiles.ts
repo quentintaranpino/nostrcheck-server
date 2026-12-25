@@ -51,13 +51,13 @@ const fetchProfiles = (url: string, authors: string[]): Promise<Map<string, Prof
 
 const known = new Map<string, Profile>();
 
-// Calls onProfile for each author as its best profile so far arrives.
-const loadProfiles = (hexes: string[], onProfile: (hex: string, profile: Profile) => void): void => {
+// Calls onProfile for each author as its best profile so far arrives. Resolves once every relay has answered or given up.
+const loadProfiles = async (hexes: string[], onProfile: (hex: string, profile: Profile) => void): Promise<void> => {
 	const authors = [...new Set(hexes.filter(hex => /^[a-f0-9]{64}$/.test(hex)))];
 	for (const hex of authors) { const hit = known.get(hex); if (hit) onProfile(hex, hit); }
 	const wanted = authors.filter(hex => !known.has(hex));
 	if (wanted.length == 0) return;
-	for (const url of RELAYS) {
+	await Promise.all(RELAYS.map(url =>
 		fetchProfiles(url, wanted).then(found => {
 			for (const [hex, profile] of found) {
 				const current = known.get(hex);
@@ -65,8 +65,7 @@ const loadProfiles = (hexes: string[], onProfile: (hex: string, profile: Profile
 				known.set(hex, profile);
 				onProfile(hex, profile);
 			}
-		}).catch(() => undefined);
-	}
+		}).catch(() => undefined)));
 };
 
 export { loadProfiles };

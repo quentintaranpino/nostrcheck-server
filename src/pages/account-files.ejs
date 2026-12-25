@@ -62,9 +62,9 @@
 				<button type="button" class="nc-button nc-button-small" data-af-done>Done</button>
 			</div>
 
-			<p class="nc-af-state" data-af-state aria-live="polite">Loading your files…</p>
+			<p class="nc-af-state" data-af-state aria-live="polite"><span class="nc-sr">Loading your files…</span></p>
 			<div data-af-items>
-				<% if (storage.files > 0) { %><ul class="nc-af-grid" aria-hidden="true"><% for (let i = 0; i < Math.min(storage.files, 24); i++) { %><li class="nc-af-tile"><div class="nc-af-thumb"></div><p class="nc-af-label"><b>&nbsp;</b><span>&nbsp;</span></p></li><% } %></ul><% } %>
+				<% if (storage.files > 0) { %><ul class="nc-af-grid" aria-hidden="true"><% for (let i = 0; i < Math.min(storage.files, 24); i++) { %><li class="nc-af-tile"><div class="nc-af-thumb nc-skel"></div><p class="nc-af-label"><b class="nc-skel">WEBP · 1280×800</b><span><i class="nc-skel">200 KB · 1 Jan 2026</i></span></p></li><% } %></ul><% } %>
 			</div>
 
 			<nav class="nc-af-pager" data-af-pager aria-label="Pages" hidden>

@@ -57,7 +57,8 @@ const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement 
 	return row;
 };
 
-const renderWho = (item: NoteItem, name: string, picture: string): void => {
+// `known`: the relays have been asked, so no name means there is none.
+const renderWho = (item: NoteItem, name: string, picture: string, known = true): void => {
 	const link = el('a', 'nc-view-uploader');
 	link.href = `/u/${item.pubkey}`;
 	const avatar = el('span', 'nc-view-avatar');
@@ -69,7 +70,7 @@ const renderWho = (item: NoteItem, name: string, picture: string): void => {
 		avatar.append(img);
 	}
 	const text = el('span', 'nc-view-uploader-text');
-	text.append(el('span', 'nc-nv-name', name || 'Unknown author'), el('span', 'nc-view-npub', shortNpub(item.pubkey)));
+	text.append(name || known ? el('span', 'nc-nv-name', name || 'Unknown author') : el('span', 'nc-nv-name nc-wait', 'Name'), el('span', 'nc-view-npub', shortNpub(item.pubkey)));
 	link.append(avatar, text);
 	const time = el('time', 'nc-nv-time', item.created_at ? relative(item.created_at) : '');
 	if (item.created_at) {
@@ -90,12 +91,14 @@ const show = (index: number): void => {
 	next.disabled = index >= items.length - 1;
 	prev.hidden = next.hidden = items.length < 2;
 
-	renderWho(item, item.authorName || '', item.authorPicture || '');
+	renderWho(item, item.authorName || '', item.authorPicture || '', false);
 	if (!item.authorName) {
+		let named = false;
 		loadProfiles([item.pubkey], (hex, profile) => {
 			if (viewing != index || hex != item.pubkey) return;
+			named = true;
 			renderWho(item, profile.name, profile.picture);
-		});
+		}).then(() => { if (!named && viewing == index && items[index] == item) renderWho(item, '', ''); });
 	}
 
 	body.replaceChildren(renderBody(String(item.content || '').trim()));

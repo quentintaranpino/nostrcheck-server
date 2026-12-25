@@ -61,12 +61,20 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 	});
 	field('nip05')?.addEventListener('input', suggest);
 
+	// Nothing to type over until what there is has been read.
+	const inputs = FIELDS.map(field).filter(input => input != null);
+	const wait = (on: boolean): void => {
+		for (const input of inputs) { input.toggleAttribute('data-wait', on); input.readOnly = on; }
+		form.setAttribute('aria-busy', String(on));
+	};
+	wait(true);
 	setState('Reading your profile from your relays…');
 	readLatest(options.pubkey, [0], options.readRelays()).then(({ events, sure }) => {
 		const event = events.get(0);
 		let profile: Kind0 = {};
 		try { profile = event ? JSON.parse(event.content) : {}; } catch { profile = {}; }
 		if (!profile || typeof profile != 'object') profile = {};
+		wait(false);
 		fill(profile);
 		options.onLoaded?.(profile);
 		setState(event ? '' : !sure ? 'Your relays did not answer. Reload the page to try again.' : 'No profile found on your relays yet. Fill it in and publish to create one.');

@@ -67,8 +67,10 @@ const readBytes = async (url: string, signal: AbortSignal): Promise<ArrayBuffer>
 const mountPreview = (host: HTMLElement, url: string, kind: DocKind): (() => void) => {
 	const abort = new AbortController();
 	const undo: (() => void)[] = [() => abort.abort()];
-	const note = el('p', 'nc-fp-note', 'Loading…');
-	host.replaceChildren(note);
+	const note = el('p', 'nc-fp-note');
+	const wait = el('div', 'nc-skel nc-fp-wait');
+	wait.append(el('span', 'nc-sr', 'Loading the preview…'));
+	host.replaceChildren(wait);
 
 	const draw = async (): Promise<void> => {
 		if (kind == 'text') {

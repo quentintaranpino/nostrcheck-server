@@ -109,7 +109,7 @@ const mount: Mount = (root, props) => {
 			skeleton.setAttribute('aria-hidden', 'true');
 			skeleton.style.setProperty('--cols', String(state.cols));
 			const cells = state.cols * (state.items.length == 0 ? 3 : 1);
-			for (let i = 0; i < cells; i++) skeleton.append(el('span', 'nc-gal-skel'));
+			for (let i = 0; i < cells; i++) skeleton.append(el('span', 'nc-skel nc-gal-skel'));
 			status.append(skeleton, el('span', 'nc-sr', 'Loading files…'));
 		}
 		if (kind == 'empty') status.append(el('p', '', 'No public files yet.'));

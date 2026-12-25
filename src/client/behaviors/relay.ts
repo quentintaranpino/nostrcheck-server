@@ -7,6 +7,7 @@
  * them the same way (data-note-item + data-event, delegated on the list).
  */
 import { robotNode } from '../lib/dom.js';
+import { waiting } from '../lib/skeleton.js';
 import { fillProfiles } from './profile-fill.js';
 
 interface RelayNote { id: number; event_id: string; pubkey: string; created_at: number; content: string; kind: number; tags: string | string[][] }
@@ -117,12 +118,13 @@ const initFeed = (feed: HTMLElement): void => {
 		if (!before) { exhausted = true; return; }
 
 		loading = true;
-		if (status) status.textContent = 'Loading older notes…';
+		const arrived = waiting(feed, 'post', 3, { state: status, text: 'Loading older notes…' });
 		try {
 			const response = await fetch(`/api/v2/relay/notes?before=${encodeURIComponent(before)}&limit=${PAGE}`);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const data = await response.json();
 			const notes: RelayNote[] = data && Array.isArray(data.notes) ? data.notes : [];
+			arrived();
 			if (notes.length == 0) {
 				exhausted = true;
 				if (status) status.textContent = 'That is everything from the last 30 days.';
@@ -135,6 +137,7 @@ const initFeed = (feed: HTMLElement): void => {
 			fillProfiles(added);
 			if (status) status.textContent = '';
 		} catch {
+			arrived();
 			failed = true;
 			if (status) {
 				const retry = el('button', 'nc-button nc-button-small', 'Try again');

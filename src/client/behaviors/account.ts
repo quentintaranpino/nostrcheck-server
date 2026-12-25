@@ -256,7 +256,10 @@ const initAccount = (): void => {
 		const cached = JSON.parse(localStorage.getItem('profileData') || 'null');
 		if (cached && typeof cached == 'object' && cached.pubkey == pubkey) showProfile(cached);
 	} catch { /* no cache */ }
+	const banner = $('[data-pf-banner]');
+	if (banner && !banner.classList.contains('has-media')) banner.dataset.wait = '';
 	if ($('[data-acct-avatar]')) newest(readRelays(), 0, pubkey).then(event => {
+		if (banner) delete banner.dataset.wait;
 		if (!event) return;
 		try {
 			const profile = JSON.parse(event.content);

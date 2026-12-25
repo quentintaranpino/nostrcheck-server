@@ -6,6 +6,7 @@
  *  - notes open in the shared note viewer (lib/note-viewer.ts).
  * Arrow keys move through the results, Enter opens, Esc closes.
  */
+import { waiting } from './skeleton.js';
 import { robotNode } from './dom.js';
 import { openViewer, extOf } from './viewer.js';
 import type { ViewerItem } from './viewer.js';
@@ -148,15 +149,23 @@ const run = async (q: string): Promise<void> => {
 	aborter?.abort();
 	aborter = new AbortController();
 	results.dataset.state = 'loading';
+	// With results on screen they stay, dimmed: only an empty list gets the grey rows.
+	let arrived = (): void => undefined;
+	if (!results.querySelector('[data-option]')) {
+		results.replaceChildren();
+		arrived = waiting(results, 'result', 5);
+	}
 	try {
 		const response = await fetch(`/api/v2/search?q=${encodeURIComponent(q)}`, { signal: aborter.signal });
 		const data = await response.json() as SearchResult;
 		if (q != input.value.trim()) return;
+		arrived();
 		render(q, data);
 	} catch (error) {
 		if ((error as Error).name == 'AbortError') return;
 		results.replaceChildren(el('p', 'nc-pal-empty', 'The search failed. Try again in a moment.'));
 	} finally {
+		arrived();
 		delete results.dataset.state;
 	}
 };

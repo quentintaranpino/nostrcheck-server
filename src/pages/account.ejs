@@ -58,43 +58,7 @@
 					</div>
 					<% if (first) { %><a class="nc-button nc-button-small" href="/u/<%= encodeURIComponent(first.username) %>">View public profile</a><% } %>
 				</div>
-				<p class="nc-pf-about" data-pf-about hidden></p>
-				<ul class="nc-pf-links" data-pf-links<% if (!own) { %> hidden<% } %>>
-					<% for (const a of addresses.filter(a => a.active)) { -%>
-					<li class="nc-pf-link" data-kind="nip05" title="Nostr address, registered here"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#check-circle"/></svg><span><span class="nc-sr">Nostr address: </span><%= a.username %>@<%= a.domain %></span></li>
-					<% } -%>
-				</ul>
 			</header>
-
-			<div class="nc-acct-intro">
-			<% if (locals.month) { -%>
-			<section class="nc-acct-month" aria-labelledby="acct-month">
-				<div class="nc-acct-head"><h2 id="acct-month">Last 30 days</h2><a class="nc-acct-more" href="/account/stats">Statistics</a></div>
-				<dl>
-					<div><dt><%= locals.month.uploads == 1 ? 'upload' : 'uploads' %></dt><dd><%= count(locals.month.uploads) %></dd></div>
-					<div><dt>added</dt><dd><%= bytes(locals.month.bytes) %></dd></div>
-					<div><dt><%= locals.month.downloads == 1 ? 'download' : 'downloads' %></dt><dd><%= count(locals.month.downloads) %></dd></div>
-				</dl>
-				<% if (locals.month.top) { %><%- include('./components/account-file-list', { files: [locals.month.top], figure: (m) => 'Most downloaded, ' + count(m.downloads) }) %><% } %>
-			</section>
-			<% } -%>
-
-			<% if (connect.blossom || connect.relay || own) { -%>
-			<section class="nc-acct-connect" aria-labelledby="acct-connect">
-				<h2 id="acct-connect">Use it in your apps</h2>
-				<dl>
-					<% if (connect.blossom) { -%>
-					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><%- include('./components/copy', { value: connect.blossom, label: 'Copy the Blossom address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
-					<% } if (connect.relay) { -%>
-					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><%- include('./components/copy', { value: connect.relay, label: 'Copy the relay address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
-					<% } if (own) { -%>
-					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><%- include('./components/copy', { value: own, label: 'Copy your address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
-					<% } -%>
-				</dl>
-			</section>
-			<% } -%>
-
-			</div>
 
 			<% if (showStorage || showBalance) { -%>
 			<section class="nc-acct-plan" aria-label="Storage and balance" data-acct-plan<% if (plan) { %> data-tone="<%= plan.tone %>" data-due="<%= quota.due %>"<% if (plan.canPay) { %> data-can-pay<% } %><% } %>>
@@ -218,6 +182,36 @@
 				<p class="nc-acct-plan-state" data-plan-state aria-live="polite"></p>
 			</section>
 			<% } -%>
+
+			<div class="nc-acct-intro">
+			<% if (locals.month) { -%>
+			<section class="nc-acct-month" aria-labelledby="acct-month">
+				<div class="nc-acct-head"><h2 id="acct-month">Last 30 days</h2><a class="nc-acct-more" href="/account/stats">Statistics</a></div>
+				<dl>
+					<div><dt><%= locals.month.uploads == 1 ? 'upload' : 'uploads' %></dt><dd><%= count(locals.month.uploads) %></dd></div>
+					<div><dt>added</dt><dd><%= bytes(locals.month.bytes) %></dd></div>
+					<div><dt><%= locals.month.downloads == 1 ? 'download' : 'downloads' %></dt><dd><%= count(locals.month.downloads) %></dd></div>
+				</dl>
+				<% if (locals.month.top) { %><%- include('./components/account-file-list', { files: [locals.month.top], figure: (m) => 'Most downloaded, ' + count(m.downloads) }) %><% } %>
+			</section>
+			<% } -%>
+
+			<% if (connect.blossom || connect.relay || own) { -%>
+			<section class="nc-acct-connect" aria-labelledby="acct-connect">
+				<h2 id="acct-connect">Use it in your apps</h2>
+				<dl>
+					<% if (connect.blossom) { -%>
+					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><%- include('./components/copy', { value: connect.blossom, label: 'Copy the Blossom address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
+					<% } if (connect.relay) { -%>
+					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><%- include('./components/copy', { value: connect.relay, label: 'Copy the relay address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
+					<% } if (own) { -%>
+					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><%- include('./components/copy', { value: own, label: 'Copy your address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
+					<% } -%>
+				</dl>
+			</section>
+			<% } -%>
+
+			</div>
 
 			<% if (showStorage && locals.latest.length) { -%>
 			<section class="nc-acct-section" aria-labelledby="acct-latest">

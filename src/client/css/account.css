@@ -173,14 +173,15 @@
 .nc-acct :is(.nc-acct-lede, .nc-acct-note, .nc-acct-warn, .nc-acct-empty p, .nc-af-empty p, .nc-dialog-body p, .nc-field-hint) { text-wrap: pretty; }
 
 /* ── Who: a small key circle, the name, the npub ─────────────── */
-.nc-acct-who { margin-bottom: var(--space-6); }
-.nc-acct-who .nc-pf-banner { aspect-ratio: auto; height: clamp(7rem, 14cqw, 11rem); max-height: none; }
-.nc-acct-id { position: relative; display: flex; align-items: flex-end; gap: var(--space-4); margin-top: -2.5rem; padding-inline: var(--space-5); }
-.nc-person-avatar.nc-acct-avatar { align-self: flex-start; width: 6.5rem; height: 6.5rem; flex: none; box-shadow: 0 0 0 4px var(--bg); }
-.nc-acct-id .nc-acct-names { flex: 1; padding-top: 3.25rem; }
-.nc-acct-id > .nc-button { flex: none; }
-.nc-acct-who .nc-pf-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: var(--space-4); }
-.nc-acct-who .nc-pf-about[hidden] { display: none; }
+/* One band: the banner is its ground, faded so the words read over any picture. */
+.nc-acct-who { position: relative; overflow: hidden; margin-bottom: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.nc-acct-who .nc-pf-banner { position: absolute; inset: 0; aspect-ratio: auto; max-height: none; border-radius: 0; }
+.nc-acct-who::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, var(--bg) 45%, color-mix(in oklch, var(--bg) 25%, transparent)); }
+.nc-acct-id { position: relative; z-index: 2; display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-5); }
+.nc-person-avatar.nc-acct-avatar { width: 4.5rem; height: 4.5rem; flex: none; }
+.nc-acct-id .nc-acct-names { flex: 1; }
+.nc-acct-id .nc-acct-names h1 { font-size: var(--text-2xl); line-height: var(--leading-tight); }
+.nc-acct-id > .nc-button { flex: none; background: var(--bg); }
 .nc-acct-names { min-width: 0; }
 .nc-acct-names h1 { margin: 0; overflow-wrap: anywhere; }
 .nc-acct-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin: var(--space-2) 0 0; font-size: var(--text-sm); }
@@ -200,7 +201,7 @@
 .nc-acct-num[data-state="owed"] { color: var(--danger); }
 
 /* The line above is already there: the frame of the band, the last row of a list. */
-.nc-acct-plan + .nc-acct-section { padding-top: 0; border-top: 0; }
+:is(.nc-acct-plan, .nc-acct-intro) + .nc-acct-section { padding-top: 0; border-top: 0; }
 .nc-acct-addrs li:last-child { border-bottom: 0; }
 
 /* ── Addresses ─────────────────────────────────────────────── */
@@ -492,6 +493,9 @@
 	cursor: zoom-in;
 }
 .nc-af-thumb img, .nc-af-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+[data-af-items][aria-busy]:has([data-sha]) { opacity: 0.55; transition: opacity var(--dur-base) var(--ease-out); }
+.nc-af-thumb.nc-skel { display: block; border-color: transparent; }
+.nc-af-label .nc-skel { font-size: 0.7em; }
 .nc-af-thumb .nc-file-ext { position: static; }
 /* No picture to show: what kind of file it is, and its format. */
 .nc-af-grid .nc-af-thumb:has(> .nc-icon) { align-content: center; gap: var(--space-2); }
@@ -586,10 +590,10 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
 @media (max-width: 760px) {
-	.nc-acct-id { flex-wrap: wrap; gap: var(--space-3); margin-top: -2rem; padding-inline: var(--space-3); }
-	.nc-person-avatar.nc-acct-avatar { width: 5rem; height: 5rem; }
-	.nc-acct-id .nc-acct-names { flex: 1 0 100%; padding-top: 0; }
-	.nc-acct-who :is(.nc-pf-about, .nc-pf-links) { margin-inline: var(--space-3); }
+	.nc-acct-who::before { background: color-mix(in oklch, var(--bg) 88%, transparent); }
+	.nc-acct-id { flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3); }
+	.nc-person-avatar.nc-acct-avatar { width: 3.5rem; height: 3.5rem; }
+	.nc-acct-id .nc-acct-names { flex: 1 1 12rem; }
 	.nc-acct-addr { align-items: start; }
 	.nc-af-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
 	.nc-af-list .nc-af-col-hide { display: none; }

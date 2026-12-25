@@ -10,6 +10,7 @@
 import { el } from './dom.js';
 import { hostKey, isPublicHost, serverUrls, setServers } from './nostr-lists.js';
 import { signer } from './nostr.js';
+import { waiting } from './skeleton.js';
 import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 const mountServerList = async (root: HTMLElement, options: { pubkey: string, readRelays: () => string[], nsec: () => string, needKey: () => void }): Promise<void> => {
@@ -18,8 +19,13 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 	if (!list || !state || !save || !saveState || !edit) return;
 
 	const read = () => readLatest(options.pubkey, [10063], options.readRelays());
-	state.textContent = 'Reading your list from your relays…';
+	// The list and its form stay hidden until it is known what there is to change.
+	const box = el('div');
+	state.before(box);
+	const arrived = waiting(box, 'row', 3, { state, text: 'Reading your list from your relays…' });
 	const current = await read();
+	arrived();
+	box.remove();
 	if (!current.sure && !current.events.has(10063)) {
 		state.textContent = 'Your relays did not answer, so your list can\'t be shown or changed now. Reload the page to try again.';
 		return;

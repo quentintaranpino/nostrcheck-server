@@ -84,14 +84,7 @@
 	grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
 	gap: 4px;
 }
-.nc-gal-skel {
-	aspect-ratio: 1;
-	border-radius: var(--radius-sm);
-	background: linear-gradient(100deg, var(--surface) 40%, color-mix(in oklch, var(--surface) 70%, var(--bg)) 50%, var(--surface) 60%) 0 0 / 300% 100%;
-	animation: nc-gal-sheen 1.6s var(--ease-out) infinite;
-}
-@keyframes nc-gal-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
-@media (prefers-reduced-motion: reduce) { .nc-gal-skel { animation: none; } }
+.nc-gal-skel { aspect-ratio: 1; border-radius: var(--radius-sm); }
 
 @media (max-width: 480px) {
 	.nc-main.nc-gal { padding-inline: var(--space-2); }

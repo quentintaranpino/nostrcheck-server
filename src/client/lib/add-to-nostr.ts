@@ -7,6 +7,7 @@
  * Markup: [data-nostr-add="blossom|relay|address"] buttons with data-value,
  * and the dialog of components/account-add.ejs.
  */
+import { waiting } from './skeleton.js';
 import { el } from './dom.js';
 import { addRelay, addServer, hostKey, isPublicHost, readAddress, relayUrls, serverUrls, setAddress, type Next } from './nostr-lists.js';
 import { signer, type NostrEvent } from './nostr.js';
@@ -93,7 +94,9 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 			if (!/^[0-9a-f]{64}$/.test(pubkey)) { intro.textContent = ''; go.hidden = true; say('Your extension did not share your public key, so your lists can\'t be read. Close this and try again, or sign in.', signIn, 'Sign in'); return; }
 			intro.textContent = 'Reading what you have on Nostr…';
 		}
+		const arrived = waiting(list, 'line', what == 'address' ? 1 : 3);
 		const found = await read([KINDS[what]]);
+		arrived();
 		if (from != button || !dialog.open) return;
 		const event = found.events.get(KINDS[what]);
 		if (!found.sure) { intro.textContent = ''; say(NOT_SURE); return; }
