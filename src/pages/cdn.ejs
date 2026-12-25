@@ -60,6 +60,7 @@
 				</table>
 				<div class="nc-up-actions">
 					<button type="button" class="nc-button nc-button-primary" data-up-start disabled><%= loggedIn ? 'Upload' : 'Upload with browser extension' %></button>
+					<p class="nc-up-total" data-up-total hidden></p>
 					<p class="nc-up-status" data-up-status aria-live="polite"></p>
 				</div>
 			</div>
@@ -93,11 +94,12 @@
 				<div class="nc-up-pay-body">
 					<div class="nc-up-pay-qr" data-up-pay-qr></div>
 					<p class="nc-up-pay-amount" data-up-pay-amount></p>
-					<div class="nc-up-pay-links" data-up-pay-links>
+					<div class="nc-up-pay-links">
 						<a class="nc-button nc-button-primary" data-up-pay-open href="#">Open in wallet</a>
 						<button type="button" class="nc-button" data-up-pay-copy>Copy invoice</button>
 					</div>
-					<p class="nc-up-pay-state" data-up-pay-state aria-live="polite">Waiting for payment…</p>
+					<p class="nc-up-pay-state">Waiting for payment…</p>
+					<p class="nc-up-pay-state" data-up-pay-note hidden></p>
 				</div>
 			</dialog>
 

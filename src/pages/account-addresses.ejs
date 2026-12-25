@@ -28,7 +28,7 @@
 								<span class="nc-acct-tag" data-state="<%= a.active ? 'ok' : 'wait' %>"><%= a.active ? 'Active' : 'Pending' %></span>
 								<% if (a.current) { %><span class="nc-acct-tag">This site</span><% } %>
 								<% if (a.registered) { %><span>Since <time datetime="<%= new Date(a.registered * 1000).toISOString() %>"><%= day(a.registered) %></time></span><% } %>
-								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"<% if (a.balance < 0) { %> data-state="owed"<% } %>><%= a.balance < 0 ? sats(-a.balance) + ' owed' : sats(a.balance) %></span><% } %>
+								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"><%= sats(a.balance) %></span><% } %>
 							</span>
 						</div>
 						<button type="button" class="nc-button nc-button-small" data-copy="<%= full %>" aria-label="Copy <%= full %>">Copy</button>

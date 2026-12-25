@@ -37,6 +37,17 @@
 	overridable: true
 }) %>
 <%- include('../field', {
+	type: "number",
+	name: "payments.satoshi.balanceMaxSatoshi",
+	label: "User balance (max sats)",
+	description: "The most a user can hold here. People add funds over Lightning and spend them on uploads and storage; there are no refunds. 0 turns it off.",
+	value: globalCfg.satoshi?.balanceMaxSatoshi,
+	globalValue: globalCfg.satoshi?.balanceMaxSatoshi,
+	placeholder: "ex. 50000",
+	required: true,
+	overridable: false
+}) %>
+<%- include('../field', {
 	type: "checkbox",
 	name: "payments.allowUnpaidUploads",
 	label: "Allow unpaid uploads",

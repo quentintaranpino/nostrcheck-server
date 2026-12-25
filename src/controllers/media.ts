@@ -24,7 +24,8 @@ import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { emptyTransaction, Transaction } from "../interfaces/payments.js";
-import { checkTransaction, claimTransaction, getUnpaidInvoices, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
+import { checkTransaction, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
+import { areDepositsOpen } from "../lib/payments/deposit.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
@@ -2624,6 +2625,15 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const converts = getConfig(req.hostname, ["media", "transform", "enabled"]) != false && /^(image|video)\//.test(type)
 		&& (transform != "" ? transform != "0" : headEndpoint == "media");
 	const ownInvoice = (await dbMultiSelect(["transactionid"], "mediafiles", `${converts ? "original_hash" : "hash"} = ? AND pubkey = ?`, [hash, eventHeader.pubkey], true))[0]?.transactionid;
+
+	// Our upload page adds up its files and pays them from the balance: it wants the price, not an invoice for each.
+	if (req.headers["x-upload-quote"] == "1" && areDepositsOpen(req.hostname) && await isPubkeyRegistered(eventHeader.pubkey)) {
+		const quote = await priceUpload(req.hostname, hasInvoice(ownInvoice) ? ownInvoice.toString() : "", converts ? size / 3 : size, maxBytes, getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]), eventHeader.pubkey);
+		res.setHeader("X-Upload-Price", quote.satoshi);
+		res.setHeader("X-Upload-Balance", quote.balance);
+		res.setHeader("X-Reason", "Upload allowed");
+		return res.status(200).send();
+	}
 
 	const transaction : Transaction = await quoteTransaction(
 		req.hostname,

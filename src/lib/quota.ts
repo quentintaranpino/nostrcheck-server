@@ -1,7 +1,7 @@
 import { logger } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
-import { formatAccountNumber, getSpendableBalance, payFromBalance } from "./payments/core.js";
+import { formatAccountNumber, getKeyBalance, payFromBalance } from "./payments/core.js";
 import { initRedis } from "./redis/client.js";
 import { StorageQuota } from "../interfaces/account.js";
 import { acquireLock } from "./storage/locks.js";
@@ -185,8 +185,7 @@ const payStorageFromBalance = async (pubkey: string, host: string, amount: numbe
 
 		const rows = await dbMultiSelect(["id"], "registered", "hex = ? ORDER BY id ASC", [pubkey], false);
 		const accounts = rows.map(row => formatAccountNumber(Number(row.id)));
-		let total = 0;
-		for (const account of accounts) total += Math.max(0, await getSpendableBalance(host, account));
+		const total = await getKeyBalance(host, pubkey);
 		if (total < quota.due) return { status: "error", code: 402, message: `Not enough balance: ${quota.due} sats needed, ${total} available` };
 
 		// The sats and the storage go together: without one there is no other.

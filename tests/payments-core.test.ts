@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 
 // checkTransaction over a real SQL engine, with a wallet that says what each test needs.
-const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0 }));
+const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0, max: 5000 }));
 
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: vi.fn(async () => true) }));
 vi.mock("../src/lib/nostr/NIP47.js", () => ({ generateNwcInvoice: vi.fn(), isInvoicePaidNwc: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
-	getConfig: (_tenant: string | null, path: string[]) => ({ LNAddress: "me@wallet.test", paymentProvider: "lnbits", invoicePaidInterval: 100000 } as any)[path[1]],
+	getConfig: (_tenant: string | null, path: string[]) => path[2] == "balanceMaxSatoshi" ? state.max : ({ LNAddress: "me@wallet.test", paymentProvider: "lnbits", invoicePaidInterval: 100000 } as any)[path[1]],
 	getTenants: () => [],
 	// Off for the pollers, which start with the module.
 	isModuleEnabled: (_name: string, tenant: string) => tenant == "site.test",
@@ -39,7 +39,8 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbUpdateByIds: async (table: string, fields: any, ids: number[]) => { for (const id of ids) await state.db.execute(`UPDATE ${table} SET transactionid = NULL WHERE id = ?`, [id]); return ids; },
 }));
 
-import { addBalance, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, payFromBalance, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
+import { addBalance, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
+import { createDeposit } from "../src/lib/payments/deposit.js";
 import { emptyTransaction } from "../src/interfaces/payments.js";
 
 const USER = 1100000001;
@@ -208,6 +209,90 @@ describe.skipIf(!hasSqlite)("quotes", () => {
 		expect(await left()).toEqual([60, 60]);
 		expect(await pay(100)).toBe(true);
 		expect(await left()).toEqual([0, 20]);
+	});
+});
+
+describe.skipIf(!hasSqlite)("deposits", () => {
+
+	const deposit = (amount: number, cover = false, key = "a") => createDeposit("site.test", key, amount, cover);
+	const arrive = async (hash: string) => await collectInvoice("site.test", await getInvoice("site.test", hash));
+	const balance = () => getSpendableBalance("site.test", USER);
+	const revenue = () => Number(state.db.all("SELECT COALESCE(SUM(credit) - SUM(debit), 0) AS n FROM ledger WHERE accountid = 4000")[0].n);
+
+	beforeEach(() => {
+		state.db = createPaymentsDb();
+		state.db.run("INSERT INTO registered (id, hex, active) VALUES (1, 'a', 1), (2, 'a', 1), (3, 'b', 0)");
+		for (let i = 1; i <= 15; i++) state.db.run("INSERT INTO mediafiles (id, pubkey) VALUES (?, 'a')", i);
+		Object.assign(state, { wallet: "unpaid", issued: 0, takes: 0, asked: 0, max: 5000 });
+	});
+
+	it("credits the sats when they arrive, once, and they are revenue when spent", async () => {
+		expect(await deposit(1000)).toMatchObject({ code: 200, amount: 1000, paymentRequest: "lnbc1" });
+		expect(await balance()).toBe(0);
+		expect(await getUnpaidTransactionsBalance()).toBe("0");
+		await Promise.all([arrive("hash1"), arrive("hash1"), arrive("hash1")]);
+		expect(await balance()).toBe(1000);
+		expect(revenue()).toBe(0);
+		expect((await check()).isPaid).toBe(true);
+		expect(await balance()).toBe(900);
+		expect(revenue()).toBe(100);
+	});
+
+	it("pays fifteen files with one invoice, for what the balance lacks", async () => {
+		await addBalance("site.test", USER + 1, 300);
+		expect(await deposit(1500, true)).toMatchObject({ code: 200, amount: 1200 });
+		await arrive("hash1");
+		for (let i = 1; i <= 15; i++) expect((await check("", String(i))).isPaid).toBe(true);
+		expect(state.issued).toBe(1);
+		expect(await deposit(100, true)).toMatchObject({ code: 200, amount: 100 });
+	});
+
+	it("asks for nothing when the balance covers it", async () => {
+		await addBalance("site.test", USER, 300);
+		expect(await deposit(300, true)).toMatchObject({ code: 200, amount: 0, paymentRequest: "" });
+		expect(state.asked).toBe(0);
+	});
+
+	it("a file is paid once, also with two requests at the same time and the wallet down", async () => {
+		await addBalance("site.test", USER, 1000);
+		state.wallet = "down";
+		await Promise.all([check(), check()]);
+		expect((await check()).isPaid).toBe(true);
+		expect(await balance()).toBe(900);
+	});
+
+	it("refuses more than a balance can hold, bad amounts and keys without an active address", async () => {
+		await addBalance("site.test", USER, 4000);
+		expect((await deposit(1001)).code).toBe(400);
+		expect((await deposit(1000)).code).toBe(200);
+		for (const amount of [0, -5, 1.5, NaN, Infinity]) expect((await deposit(amount)).code).toBe(400);
+		expect((await deposit(100, false, "b")).code).toBe(403);
+		expect((await deposit(100, false, "c")).code).toBe(403);
+		state.max = 0;
+		expect((await deposit(100)).code).toBe(403);
+	});
+
+	it("gives the same invoice again, and only a few open ones", async () => {
+		await deposit(10);
+		expect((await deposit(10)).paymentRequest).toBe("lnbc1");
+		for (const amount of [11, 12, 13, 14]) expect((await deposit(amount)).code).toBe(200);
+		expect((await deposit(15)).code).toBe(429);
+		expect(state.issued).toBe(5);
+	});
+
+	it("without a wallet there is no invoice and nothing is written", async () => {
+		state.wallet = "down";
+		expect((await deposit(100)).code).toBe(503);
+		expect(state.db.all("SELECT id FROM transactions")).toHaveLength(0);
+	});
+
+	it("prices an upload without making an invoice", async () => {
+		await addBalance("site.test", USER, 150);
+		const price = (id = "") => priceUpload("site.test", id, 1000, 1000, 100, "a");
+		expect(await price()).toEqual({ satoshi: 100, balance: 150 });
+		expect(state.asked).toBe(0);
+		const { transactionid } = await check();
+		expect(await price(String(transactionid))).toEqual({ satoshi: 0, balance: 50 });
 	});
 });
 

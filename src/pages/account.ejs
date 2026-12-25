@@ -11,6 +11,8 @@
 	// Deposits and paying from the balance need the payments module as well as the endpoint.
 	const caps = acct.capabilities || {};
 	const canDeposit = !!acct.payments && !!caps.deposit;
+	const presets = [5000, 10000, 21000, 50000].filter(n => n <= acct.maxBalance);
+	const firstPreset = presets.includes(10000) ? 10000 : presets[0] || 0;
 	const canPayBalance = !!acct.payments && !!caps.payWithBalance;
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const icons = asset('icons.svg');
@@ -133,8 +135,8 @@
 				<% if (showBalance) { -%>
 				<div class="nc-acct-plan-cell" data-acct-swap="balance">
 					<div class="nc-acct-head"><h2 id="acct-balance">Balance</h2></div>
-					<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-acct-balance="<%= Number(acct.balance || 0) %>" data-state="<%= acct.balance < 0 ? 'owed' : 'ok' %>"><%= sats(acct.balance) %></span></p>
-					<p class="nc-acct-note">Pays for extra storage and paid uploads, only when you press Pay.<% if (acct.balance < 0) { %> A negative balance is an amount still owed.<% } %></p>
+					<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-acct-balance="<%= Number(acct.balance || 0) %>"><%= sats(acct.balance) %></span></p>
+					<p class="nc-acct-note">Pays for your uploads, and for extra storage when you press Pay.</p>
 					<% if (canDeposit) { %><div class="nc-acct-actions"><button type="button" class="nc-button" data-plan-open aria-controls="acct-flow" aria-expanded="false">Add funds</button></div><% } %>
 				</div>
 				<% } -%>
@@ -161,18 +163,18 @@
 							<div>
 								<span class="nc-field-label" id="acct-amount-label">Amount</span>
 								<div class="nc-acct-presets" role="group" aria-labelledby="acct-amount-label">
-									<% for (const preset of [5000, 10000, 21000, 50000]) { %><button type="button" class="nc-acct-preset" data-flow-preset="<%= preset %>" aria-pressed="<%= preset == 10000 %>"><%= preset.toLocaleString('en') %></button><% } %>
+									<% for (const preset of presets) { %><button type="button" class="nc-acct-preset" data-flow-preset="<%= preset %>" aria-pressed="<%= preset == firstPreset %>"><%= preset.toLocaleString('en') %></button><% } %>
 								</div>
 							</div>
 							<div>
 								<label class="nc-field-label" for="acct-amount-other">Other amount</label>
-								<div class="nc-acct-custom"><input id="acct-amount-other" class="nc-input" type="text" inputmode="numeric" autocomplete="off" placeholder="1,000 minimum" data-flow-custom><span>sats</span></div>
+								<div class="nc-acct-custom"><input id="acct-amount-other" class="nc-input" type="text" inputmode="numeric" autocomplete="off" placeholder="Up to <%= Number(acct.maxBalance || 0).toLocaleString('en') %>" data-flow-custom><span>sats</span></div>
 							</div>
 						</div>
 						<p class="nc-field-hint nc-acct-flow-error" data-flow-error aria-live="polite"></p>
-						<p class="nc-acct-note">Credit stays on this server and pays for extra storage and paid uploads. Nothing is charged until you press Pay.</p>
+						<p class="nc-acct-note">Funds pay for uploads and extra storage on this server. <strong>They can't be withdrawn or refunded.</strong></p>
 						<div class="nc-acct-actions">
-							<button type="submit" class="nc-button nc-button-primary" data-flow-create><span>Create invoice for <span data-flow-amount>10,000</span> sats</span></button>
+							<button type="submit" class="nc-button nc-button-primary" data-flow-create><span>Create invoice for <span data-flow-amount><%= firstPreset ? firstPreset.toLocaleString('en') : '…' %></span> sats</span></button>
 							<button type="button" class="nc-button" data-plan-close>Cancel</button>
 						</div>
 					</form>

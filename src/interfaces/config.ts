@@ -246,6 +246,7 @@ const defaultConfig = {
 		"satoshi" : {
 				"mediaMaxSatoshi": 1000,
 				"registerMaxSatoshi": 1000,
+				"balanceMaxSatoshi": 50000,
 		},
 		"allowUnpaidUploads": true,
 		"sendMessageToPubkey": false,

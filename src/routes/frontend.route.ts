@@ -19,7 +19,7 @@ import { 	loadDashboardPage,
 			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
-import { loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage } from "../controllers/account.js";
+import { loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
 import { limiter } from "../lib/security/core.js";
@@ -180,6 +180,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.get(`/api/${version}/account/tags`, limiter(), getAccountTags);
 	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);
+	app.post(`/api/${version}/account/deposit`, limiter(), express.json({ limit: "4kb" }), depositToAccount);
 	app.post(`/api/${version}/account/storage/pay`, limiter(), express.json({ limit: "4kb" }), payAccountStorage);
 
 	// Public profile. Your own, without a name in the URL, is your account page now.

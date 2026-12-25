@@ -5,8 +5,12 @@
  *     whether the server takes it and what it costs: 2xx free, 402 with an
  *     invoice in X-Lightning / X-Lightning-amount, anything else refused
  *     (X-Reason). X-Content-Transform tells it whether the file will be resized;
- *  3. a due invoice is paid in a dialog (QR, wallet link, polled every 3 s);
- *     the preimage goes back in X-Lightning on the upload;
+ *     Keys with an address here get the price in X-Upload-Price instead, with
+ *     what their balance has in X-Upload-Balance;
+ *  3. those files are paid together from the balance: Upload asks first for one
+ *     invoice with what it lacks (POST /api/v2/account/deposit). For the rest, each due
+ *     invoice is paid in the same dialog (QR, wallet link, polled every 3 s)
+ *     and its preimage goes back in X-Lightning on the upload;
  *  4. resize on: NIP-96 POST /api/v2/media (NIP-98, kind 27235, payload = hash),
  *     then the processing_url is polled until it's done. Resize off: Blossom
  *     PUT /api/v2/media/upload with the raw file.
@@ -22,7 +26,8 @@ interface NostrSigner {
 }
 declare global { interface Window { nostr?: NostrSigner } }
 
-type PriceState = 'checking' | 'free' | 'due' | 'paid' | 'failed';
+// balance: has a price, and Upload takes it from the balance.
+type PriceState = 'checking' | 'free' | 'due' | 'balance' | 'paid' | 'failed';
 type RunState = 'idle' | 'uploading' | 'done' | 'failed';
 
 interface Item {
@@ -74,6 +79,8 @@ const sha256 = async (file: File): Promise<string> => {
 
 // Long videos take their time.
 const PROCESSING_LIMIT = 30 * 60 * 1000;
+// How long a file waits for the server's limit of uploads per minute.
+const LIMITED_FOR = 10 * 60 * 1000;
 
 const now = (): number => Math.floor(Date.now() / 1000);
 
@@ -105,6 +112,7 @@ const initUpload = (): void => {
 	const items: Item[] = [];
 	let counter = 0;
 	let busy = false;
+	let balance = 0;
 
 	const say = (text: string, error = false): void => {
 		status.textContent = text;
@@ -112,8 +120,24 @@ const initUpload = (): void => {
 		else delete status.dataset.state;
 	};
 
-	const ready = (item: Item): boolean => item.run == 'idle' && (item.price == 'free' || item.price == 'paid');
-	const refreshStart = (): void => { start.disabled = busy || !items.some(ready); };
+	const sats = (n: number): string => `${n.toLocaleString('en')} sats`;
+	const total = root.querySelector<HTMLElement>('[data-up-total]');
+	const startText = start.textContent || 'Upload';
+	const ready = (item: Item): boolean => item.run == 'idle' && (item.price == 'free' || item.price == 'balance' || item.price == 'paid');
+	const cost = (): number => items.filter(item => item.price == 'balance' && ready(item)).reduce((sum, item) => sum + item.sats, 0);
+	// The button says what pressing it takes.
+	const refreshStart = (): void => {
+		start.disabled = busy || !items.some(ready);
+		if (busy) return;
+		const price = cost();
+		const missing = Math.max(0, price - balance);
+		start.textContent = missing ? `Pay ${sats(missing)} and upload` : startText;
+		if (!total) return;
+		total.hidden = price == 0;
+		if (price == 0) { total.textContent = ''; return; }
+		const paying = items.filter(item => item.price == 'balance' && ready(item)).length;
+		total.textContent = `${paying} ${paying == 1 ? 'file costs' : 'files cost'} ${sats(price)}. ` + (missing ? `Your balance has ${sats(balance)}.` : `Taken from your balance of ${sats(balance)}.`);
+	};
 
 	// ── One row per file ───────────────────────────────────────
 	const paint = (item: Item): void => {
@@ -155,10 +179,11 @@ const initUpload = (): void => {
 		price.dataset.state = item.price;
 		if (item.price == 'checking') price.textContent = 'Checking…';
 		else if (item.price == 'free') price.textContent = 'Free';
-		else if (item.price == 'paid') price.textContent = `${item.sats.toLocaleString('en')} sats, paid`;
+		else if (item.price == 'balance') price.textContent = item.run == 'done' ? `${sats(item.sats)}, paid` : sats(item.sats);
+		else if (item.price == 'paid') price.textContent = `${sats(item.sats)}, paid`;
 		else if (item.price == 'failed') price.textContent = !window.nostr ? 'Not signed' : item.reason ? 'Refused' : 'Failed';
 		else {
-			price.textContent = `${item.sats.toLocaleString('en')} sats`;
+			price.textContent = sats(item.sats);
 			const pay = el('button', 'nc-button nc-button-small', 'Pay');
 			pay.type = 'button';
 			pay.addEventListener('click', () => payFor(item));
@@ -216,10 +241,14 @@ const initUpload = (): void => {
 					'X-SHA-256': item.hash,
 					// Not in BUD-06: tells the server whether the file will be resized.
 					'X-Content-Transform': item.transform ? '1' : '0',
+					// Not in BUD-06 either: the price alone, without an invoice for each file.
+					'X-Upload-Quote': '1',
 				},
 			});
 			if (response.ok) {
-				item.price = 'free';
+				item.sats = Number(response.headers.get('X-Upload-Price')) || 0;
+				item.price = item.sats ? 'balance' : 'free';
+				if (response.headers.has('X-Upload-Balance')) balance = Number(response.headers.get('X-Upload-Balance')) || 0;
 			} else if (response.status == 402) {
 				item.price = 'due';
 				item.invoice = response.headers.get('X-Lightning') || '';
@@ -260,48 +289,69 @@ const initUpload = (): void => {
 
 	// ── Lightning ──────────────────────────────────────────────
 	const dialog = root.querySelector<HTMLDialogElement>('[data-up-pay]');
-	const payFor = async (item: Item): Promise<void> => {
-		if (!dialog || !item.invoice) return;
+	// Shows an invoice until it is paid or closed. Gives its preimage, null when it wasn't paid.
+	const askPayment = async (invoice: string, price: number, note: string): Promise<string | null> => {
+		if (!dialog || !invoice) return null;
 		const qr = dialog.querySelector<HTMLElement>('[data-up-pay-qr]');
 		const amount = dialog.querySelector<HTMLElement>('[data-up-pay-amount]');
-		const links = dialog.querySelector<HTMLElement>('[data-up-pay-links]');
+		const about = dialog.querySelector<HTMLElement>('[data-up-pay-note]');
 		const open = dialog.querySelector<HTMLAnchorElement>('[data-up-pay-open]');
 		const copy = dialog.querySelector<HTMLButtonElement>('[data-up-pay-copy]');
-		const state = dialog.querySelector<HTMLElement>('[data-up-pay-state]');
 		const close = dialog.querySelector<HTMLButtonElement>('[data-up-pay-close]');
 
-		if (amount) amount.textContent = `${item.sats.toLocaleString('en')} sats`;
-		if (open) open.href = `lightning:${item.invoice}`;
-		if (links) links.hidden = false;
-		if (state) { state.textContent = 'Waiting for payment…'; delete state.dataset.state; }
-		if (qr) await drawInvoice(qr, item.invoice);
+		if (amount) amount.textContent = sats(price);
+		if (about) { about.textContent = note; about.hidden = !note; }
+		if (open) open.href = `lightning:${invoice}`;
+		if (qr) await drawInvoice(qr, invoice);
 		if (copy) copy.onclick = async () => {
-			try { await navigator.clipboard.writeText(item.invoice); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
+			try { await navigator.clipboard.writeText(invoice); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
 			window.setTimeout(() => { copy.textContent = 'Copy invoice'; }, 1600);
 		};
 		if (close) close.onclick = () => dialog.close();
 
-		let paid = false;
-		const poll = window.setInterval(async () => {
-			try {
-				const response = await fetch(`/api/v2/payments/invoices/${encodeURIComponent(item.invoice)}`);
-				const data = await response.json();
-				if (data && data.invoice && data.invoice.isPaid == true) {
-					paid = true;
-					window.clearInterval(poll);
-					item.preimage = String(data.invoice.preimage || '');
-					if (qr) qr.hidden = true;
-					if (links) links.hidden = true;
-					if (state) { state.textContent = 'Paid. You can upload the file now.'; state.dataset.state = 'paid'; }
-				}
-			} catch { /* next tick tries again */ }
-		}, 3000);
+		return new Promise(resolve => {
+			let preimage: string | null = null;
+			const poll = window.setInterval(async () => {
+				try {
+					const response = await fetch(`/api/v2/payments/invoices/${encodeURIComponent(invoice)}`);
+					const data = await response.json();
+					if (data && data.invoice && data.invoice.isPaid == true && dialog.open) {
+						preimage = String(data.invoice.preimage || '');
+						dialog.close();
+					}
+				} catch { /* next tick tries again */ }
+			}, 3000);
+			dialog.addEventListener('close', () => { window.clearInterval(poll); resolve(preimage); }, { once: true });
+			dialog.showModal();
+		});
+	};
 
-		dialog.addEventListener('close', () => {
-			window.clearInterval(poll);
-			if (paid) { item.price = 'paid'; paint(item); }
-		}, { once: true });
-		dialog.showModal();
+	const payFor = async (item: Item): Promise<void> => {
+		const preimage = await askPayment(item.invoice, item.sats, '');
+		if (preimage == null) return;
+		item.preimage = preimage;
+		item.price = 'paid';
+		paint(item);
+	};
+
+	/**
+	 * One invoice for what the balance lacks to pay every file. Signed with the key of
+	 * the files, which may not be the one signed in here.
+	 * @returns False when it wasn't paid: nothing is uploaded.
+	 */
+	const payTogether = async (): Promise<boolean> => {
+		const price = cost();
+		if (price <= balance) return true;
+		const url = '/api/v2/account/deposit';
+		const auth = await sign(27235, [['u', `${window.location.protocol}//${window.location.hostname}${url}`], ['method', 'POST']], 'Pay for the files to upload');
+		const response = await fetch(url, { method: 'POST', credentials: 'omit', headers: { 'Authorization': 'Nostr ' + auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ cover: price }) });
+		const data = await response.json().catch(() => ({}));
+		if (data.status != 'success') throw new Error(data.message || `The server answered ${response.status}`);
+		if (data.payment_request) {
+			if (await askPayment(data.payment_request, data.amount, "It goes to your balance, and each file takes its price from there as it uploads. It can't be refunded.") == null) return false;
+		}
+		balance = Math.max(balance, price);
+		return true;
 	};
 
 	// ── Upload ─────────────────────────────────────────────────
@@ -311,20 +361,37 @@ const initUpload = (): void => {
 		paint(item);
 		try {
 			const post = item.transform;
-			const auth = post
-				? await sign(27235, [['u', nip96Absolute()], ['method', 'POST'], ['payload', item.hash]], 'NIP98 authorization event for file upload')
-				: await blossomAuth(item.hash);
-			const headers: Record<string, string> = { 'Authorization': 'Nostr ' + auth };
-			if (!post) headers['Content-Type'] = item.type;
-			if (item.preimage) headers['X-Lightning'] = item.preimage;
-			let body: BodyInit = item.file;
-			if (post) {
-				const form = new FormData();
-				form.append('file', item.file);
-				body = form;
-			}
+			let response: Response;
+			for (const limit = Date.now() + LIMITED_FOR; ;) {
+				const auth = post
+					? await sign(27235, [['u', nip96Absolute()], ['method', 'POST'], ['payload', item.hash]], 'NIP98 authorization event for file upload')
+					: await blossomAuth(item.hash);
+				const headers: Record<string, string> = { 'Authorization': 'Nostr ' + auth };
+				if (!post) headers['Content-Type'] = item.type;
+				if (item.preimage) headers['X-Lightning'] = item.preimage;
+				let body: BodyInit = item.file;
+				if (post) {
+					const form = new FormData();
+					form.append('file', item.file);
+					body = form;
+				}
 
-			const response = await fetch(post ? nip96Url() : blossomUrl(), { method: post ? 'POST' : 'PUT', headers, body });
+				response = await fetch(post ? nip96Url() : blossomUrl(), { method: post ? 'POST' : 'PUT', headers, body });
+				if (response.status != 429 || Date.now() > limit) break;
+				// Servers take a few files per minute: a long queue waits for its turn.
+				const seconds = Math.min(120, Number(response.headers.get('Retry-After')) || 30) + 1;
+				// By the clock: timers run late in a tab nobody is looking at.
+				for (const until = Date.now() + seconds * 1000; Date.now() < until;) {
+					const left = Math.ceil((until - Date.now()) / 1000);
+					item.reason = `Waits ${left} s`;
+					say(`This server takes a few files per minute. The rest follow in ${left} s, keep this page open.`);
+					paint(item);
+					await new Promise(resolve => window.setTimeout(resolve, 1000));
+				}
+				item.reason = '';
+				say('');
+				paint(item);
+			}
 			const data = await response.json().catch(() => ({}));
 			if (!response.ok) throw new Error(data.message || response.headers.get('X-Reason') || `Upload failed (${response.status})`);
 
@@ -357,6 +424,7 @@ const initUpload = (): void => {
 			if (!url) throw new Error('The server did not return a URL');
 			item.url = url;
 			item.run = 'done';
+			if (item.price == 'balance') balance = Math.max(0, balance - item.sats);
 			paint(item);
 			document.dispatchEvent(new CustomEvent('fileUploaded', { detail: { url, file: item.file, instance: 'cdn-' } }));
 		} catch (error) {
@@ -372,6 +440,15 @@ const initUpload = (): void => {
 		busy = true;
 		refreshStart();
 		say('');
+		try {
+			if (!await payTogether()) { busy = false; refreshStart(); say('Not paid. Nothing was uploaded.'); return; }
+		} catch (error) {
+			busy = false;
+			refreshStart();
+			say(error instanceof Error ? error.message : String(error), true);
+			return;
+		}
+		start.textContent = 'Uploading…';
 		for (const item of items.filter(ready)) await send(item);
 		busy = false;
 		refreshStart();

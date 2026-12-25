@@ -122,7 +122,7 @@
 .nc-up-resize input:disabled + span { color: var(--ink-muted); }
 .nc-up-price { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .nc-up-price[data-state="free"] { color: var(--success); }
-.nc-up-price[data-state="due"] { color: var(--warning); }
+.nc-up-price[data-state="due"], .nc-up-price[data-state="balance"] { color: var(--warning); }
 .nc-up-price[data-state="paid"] { color: var(--success); }
 .nc-up-price[data-state="failed"] { color: var(--danger); }
 .nc-up-price .nc-button { margin-left: var(--space-2); }
@@ -146,6 +146,7 @@
 .nc-up-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .nc-up-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
+.nc-up-total { margin: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .nc-up-status { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-up-status[data-state="error"] { color: var(--danger); }
 
@@ -173,7 +174,6 @@
 .nc-up-pay-amount { margin: 0; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
 .nc-up-pay-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .nc-up-pay-state { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-up-pay-state[data-state="paid"] { color: var(--success); }
 
 @media (max-width: 760px) {
 	/* Each file is a block: name and reason on top, its controls under. */

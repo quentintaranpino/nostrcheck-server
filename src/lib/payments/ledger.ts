@@ -16,6 +16,7 @@ type PaymentSource = "payment" | "expenses" | "balance";
 type SettleResult = "settled" | "already" | "missing" | "insufficient";
 
 const PENDING_PAYMENT = "Pending payment";
+const DEPOSIT = "deposit";
 const ANONYMOUS_ACCOUNT = 1100000000;
 
 // User accounts are "1100" + the registered id in six digits; the server's own have four.
@@ -68,6 +69,16 @@ const lockAccount = async (conn: LedgerConnection, accountid: number): Promise<b
 	return (await select(conn, "SELECT id FROM registered WHERE id = ? FOR UPDATE", [formatRegisteredId(accountid)])).length > 0;
 };
 
+// The sats of a deposit go to the balance whole. They are revenue later, when they are spent.
+const settleDeposit = async (conn: LedgerConnection, row: Record<string, unknown>, source: PaymentSource, paidDate: unknown, preimage: string): Promise<SettleResult> => {
+	if (source == "balance") return "insufficient";
+	const [id, accountid, amount] = [Number(row.id), Number(row.accountid), Number(row.satoshi)];
+	await conn.execute("UPDATE transactions SET paid = 1, paiddate = ?, preimage = ? WHERE id = ? AND paid = 0", [toPaidDate(paidDate), (preimage || "").slice(0, 64), id]);
+	await addEntry(conn, accounts[source == "expenses" ? 4 : 0].accountid, id, amount, 0, "Deposit to account: " + accountid);
+	await addEntry(conn, accountid, id, 0, amount, "Deposit: " + id);
+	return "settled";
+};
+
 /**
  * Marks an invoice as paid and writes its entries, once: a second call for the
  * same invoice finds it paid and writes nothing.
@@ -80,9 +91,10 @@ const lockAccount = async (conn: LedgerConnection, accountid: number): Promise<b
  */
 const settleTransaction = async (conn: LedgerConnection, transactionid: number, source: PaymentSource, paidDate: unknown = null, preimage: string = ""): Promise<SettleResult> => {
 
-	const [row] = await select(conn, "SELECT id, accountid, satoshi, paid FROM transactions WHERE id = ? FOR UPDATE", [transactionid]);
+	const [row] = await select(conn, "SELECT id, type, accountid, satoshi, paid FROM transactions WHERE id = ? FOR UPDATE", [transactionid]);
 	if (!row) return "missing";
 	if (Number(row.paid) == 1) return "already";
+	if (row.type == DEPOSIT) return await settleDeposit(conn, row, source, paidDate, preimage);
 
 	const accountid = Number(row.accountid);
 	if (source == "balance" && !await lockAccount(conn, accountid)) return "insufficient";
@@ -140,6 +152,11 @@ const addInvoice = async (conn: LedgerConnection, accountid: number, satoshi: nu
 	if (origin) await conn.execute(`UPDATE ${originTable} SET transactionid = ? WHERE id = ?`, [transactionid, originId]);
 	return transactionid;
 };
+
+// The invoice of a deposit. No entries until it is paid: nobody owes it.
+const addDeposit = async (conn: LedgerConnection, accountid: number, satoshi: number,
+	invoice: { paymentRequest: string, paymentHash: string, createdDate: any, expiryDate: any }): Promise<number> =>
+	await addTransactionRow(conn, DEPOSIT, accountid, satoshi, "Deposit to account: " + accountid, invoice);
 
 /**
  * Gives an invoice asked for in advance to the row it was for. Once: the reference
@@ -217,18 +234,23 @@ const spendBalance = async (conn: LedgerConnection, accountid: number, amount: n
 /**
  * Takes an amount from the accounts of one key, as much as each has, in order.
  * Throws when together they don't have enough, so the transaction undoes it all.
+ * @returns The id of the first payment written.
  */
-const spendFromAccounts = async (conn: LedgerConnection, accountids: number[], amount: number, comments: string): Promise<void> => {
+const spendFromAccounts = async (conn: LedgerConnection, accountids: number[], amount: number, comments: string): Promise<number> => {
 	let left = amount;
+	let first = 0;
 	for (const accountid of [...accountids].sort((a, b) => a - b)) {
 		if (left <= 0) break;
 		if (!await lockAccount(conn, accountid)) continue;
 		const take = Math.min(left, await getSpendable(conn, accountid));
 		if (take <= 0) continue;
-		if (!await spendBalance(conn, accountid, take, comments)) throw new Error(`account ${accountid} could not pay ${take}`);
+		const transactionid = await spendBalance(conn, accountid, take, comments);
+		if (!transactionid) throw new Error(`account ${accountid} could not pay ${take}`);
+		first = first || transactionid;
 		left -= take;
 	}
 	if (left > 0) throw new Error(`${left} sats short`);
+	return first;
 };
 
-export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };
+export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, DEPOSIT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, addDeposit, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };

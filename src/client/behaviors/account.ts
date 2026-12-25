@@ -17,7 +17,6 @@ import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, safeUrl,
 // POST /api/v2/account/storage/pay { amount } -> { status, message }; amount is the due the page showed, so a stale page can't pay a different sum.
 interface Deposit { status: string; message?: string; payment_request: string; payment_hash: string; expires_at: number }
 
-const MIN_DEPOSIT = 1000;
 const POLL_MS = 3000;
 
 const mountPlan = (plan: HTMLElement): void => {
@@ -179,9 +178,9 @@ const mountPlan = (plan: HTMLElement): void => {
 	form?.addEventListener('submit', async event => {
 		event.preventDefault();
 		if (!create) return;
-		if (!(amount >= MIN_DEPOSIT)) {
+		if (!(amount > 0)) {
 			custom?.setAttribute('aria-invalid', 'true');
-			sayFlow(`The minimum is ${sats(MIN_DEPOSIT)}.`);
+			sayFlow('Write how many sats to add.');
 			custom?.focus();
 			return;
 		}

@@ -9,7 +9,7 @@ interface StorageQuota {
 	due: number;				// what it costs to cover the current excess
 }
 
-// What the account page may offer. Off until the server side exists.
+// What the account page may offer.
 interface AccountCapabilities {
 	deposit: boolean;			// POST /api/v2/account/deposit
 	payWithBalance: boolean;	// POST /api/v2/account/storage/pay
@@ -21,7 +21,8 @@ interface AccountSummary {
 	addresses: AccountAddress[];
 	lightning: { enabled: boolean; redirect: string };
 	storage: { bytes: number; files: number; quota: StorageQuota | null };
-	balance: number;
+	balance: number;			// what it can spend
+	maxBalance: number;
 	payments: boolean;
 	capabilities: AccountCapabilities;
 }

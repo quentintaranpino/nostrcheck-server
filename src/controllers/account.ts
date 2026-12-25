@@ -8,7 +8,8 @@ import { getLightningAddress, isLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
-import { formatAccountNumber, getBalance, getUnpaidInvoices } from "../lib/payments/core.js";
+import { formatAccountNumber, getSpendableBalance, getUnpaidInvoices } from "../lib/payments/core.js";
+import { areDepositsOpen, createDeposit, maxBalance } from "../lib/payments/deposit.js";
 import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
 import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
@@ -46,7 +47,7 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 			domain: String(row.domain),
 			active: Number(row.active) == 1,
 			registered: row.date ? Math.floor(new Date(row.date).getTime() / 1000) : 0,
-			balance: payments ? await getBalance(host, formatAccountNumber(Number(row.id))) : 0,
+			balance: payments ? await getSpendableBalance(host, formatAccountNumber(Number(row.id))) : 0,
 			current: String(row.domain) == host,
 		});
 	}
@@ -67,8 +68,8 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 		storage: { bytes, files, quota: quota ? { free: quota.free, extra: quota.extra, paidUntil: quota.paidUntil, pricePerGbMonth: quota.pricePerGbMonth, due: quota.due } : null },
 		balance: addresses.reduce((sum, address) => sum + address.balance, 0),
 		payments,
-		// Deposits have no endpoint yet; the page hides them.
-		capabilities: { deposit: false, payWithBalance: payments && !!quota },
+		maxBalance: maxBalance(),
+		capabilities: { deposit: areDepositsOpen(host) && addresses.some(address => address.active), payWithBalance: payments && !!quota },
 	};
 };
 
@@ -362,4 +363,21 @@ const payAccountStorage = async (req: Request, res: Response): Promise<Response>
 	return res.status(result.code).send({ status: result.status, message: result.message });
 };
 
-export { accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage };
+/**
+ * POST /api/v2/account/deposit { amount } or { cover }
+ * A Lightning invoice that adds `amount` sats to the balance, or what the balance
+ * lacks to reach `cover` (no invoice when it already does). Not refundable.
+ */
+const depositToAccount = async (req: Request, res: Response): Promise<Response> => {
+	const pubkey = await accountKey(req, res, "accountDeposit");
+	if (!pubkey) return res;
+
+	const cover = req.body?.cover !== undefined;
+	const deposit = await createDeposit(req.hostname, pubkey, Number(cover ? req.body.cover : req.body?.amount), cover);
+	logger.info(`depositToAccount - ${deposit.code} ${deposit.message} | ${pubkey}`, "|", getClientInfo(req).ip);
+	if (deposit.code == 503) res.setHeader("Retry-After", "60");
+	return res.status(deposit.code).send({ status: deposit.code == 200 ? "success" : "error", message: deposit.message, amount: deposit.amount,
+		payment_request: deposit.paymentRequest, payment_hash: deposit.paymentHash, expires_at: deposit.expiresAt });
+};
+
+export { accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };
