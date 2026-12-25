@@ -276,6 +276,7 @@ const initAccount = (): void => {
 	const showCount = (selector: string, count: number | null): void => {
 		const target = $(selector);
 		if (!target) return;
+		target.classList.remove('nc-wait');
 		if (count == null) target.parentElement?.remove();
 		else target.textContent = count.toLocaleString('en');
 	};

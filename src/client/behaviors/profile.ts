@@ -117,15 +117,15 @@ const initProfile = (): void => {
 	};
 
 	// The author's relay list, once: the relay count in the header and the notes' sources.
-	const relayCount = $('[data-pf-relays]');
 	const relayList = fetchRelayList(pubkey, readRelays());
-	relayList.then(({ relays }) => { if (relayCount) relayCount.textContent = String(relays.length); });
+	relayList.then(({ relays }) => showFigure('[data-pf-relays]', relays.length));
 	const writeRelays = async (): Promise<string[]> => (await relayList).relays.filter(r => r.write).map(r => r.url).slice(0, 8);
 
 	// No relay answered: a dash, which is not the same as zero.
 	const showFigure = (selector: string, count: number | null): void => {
 		const target = $(selector);
 		if (!target) return;
+		target.classList.remove('nc-wait');
 		target.textContent = count == null ? '—' : count.toLocaleString('en');
 		if (count == null) target.title = 'No relay answered'; else target.removeAttribute('title');
 	};

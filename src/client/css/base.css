@@ -54,6 +54,13 @@ code, kbd, .nc-mono { font-family: var(--font-mono); }
 
 [hidden] { display: none !important; }
 
+/* A figure still on its way: a bar where the number will be. */
+.nc-wait { display: inline-block; min-width: 3ch; border-radius: var(--radius-sm); background: color-mix(in oklch, var(--ink) 12%, transparent); color: transparent !important; user-select: none; }
+@media (prefers-reduced-motion: no-preference) {
+	.nc-wait { animation: nc-wait 1.1s ease-in-out infinite alternate; }
+}
+@keyframes nc-wait { from { opacity: 1; } to { opacity: 0.4; } }
+
 .nc-icon {
 	width: 1em;
 	height: 1em;
