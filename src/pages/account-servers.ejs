@@ -2,7 +2,8 @@
 <html lang="en">
 <%
 	// /account/servers: the media server list of the signed-in key (kind 10063,
-	// BUD-03), read, signed and published in the browser (lib/server-list.ts).
+	// BUD-03), read, signed and published in the browser (lib/server-list.ts). Below, copying here the
+	// files kept on the others (lib/bring-files.ts).
 	const ours = locals.connect.blossom;
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
@@ -30,6 +31,29 @@
 					</div>
 				</div>
 			</div>
+			<% if (ours) { -%>
+			<section class="nc-acct-section nc-bring" aria-labelledby="acct-bring" data-bring-files data-ours="<%= ours %>">
+				<div class="nc-acct-head"><h2 id="acct-bring">Bring your files here</h2></div>
+				<p class="nc-acct-lede">Copies to this server the files you have on your other servers. They stay where they are too, and you see how many there are and how much space they take before anything is copied.</p>
+				<form class="nc-acct-relay-add" data-bf-add>
+					<label class="nc-sr" for="acct-bring-url">Address of another server</label>
+					<input id="acct-bring-url" class="nc-input nc-mono" type="text" inputmode="url" placeholder="Another server" autocomplete="off" spellcheck="false" required>
+					<button type="submit" class="nc-button">Look there too</button>
+				</form>
+				<div class="nc-acct-save">
+					<button type="button" class="nc-button nc-button-primary" data-bf-look>Look for my files</button>
+				</div>
+				<ul class="nc-sl-list nc-sl-edit" data-bf-list></ul>
+				<p class="nc-acct-note" data-bf-sum aria-live="polite"></p>
+				<div class="nc-acct-save">
+					<button type="button" class="nc-button nc-button-primary" data-bf-start hidden>Bring files</button>
+					<button type="button" class="nc-button" data-bf-stop hidden>Stop</button>
+				</div>
+				<progress class="nc-bring-bar" aria-label="Bringing your files" data-bf-progress hidden></progress>
+				<p class="nc-acct-note nc-acct-num" data-bf-count></p>
+				<p class="nc-acct-note" data-bf-state aria-live="polite"></p>
+			</section>
+			<% } -%>
 		<%- include('./layout/account-foot'); %>
 	</body>
 </html>
