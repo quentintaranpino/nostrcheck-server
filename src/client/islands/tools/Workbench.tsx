@@ -106,7 +106,7 @@ const Workbench = () => {
 	useEffect(() => {
 		const fromHash = (): boolean => { if (location.hash != '#generate') return false; generate(); return true; };
 		addEventListener('hashchange', fromHash);
-		if (!fromHash() && (window.matchMedia('(hover: hover)').matches) box.current?.focus({ preventScroll: true });
+		if (!fromHash() && window.matchMedia('(hover: hover)').matches) box.current?.focus({ preventScroll: true });
 		return () => removeEventListener('hashchange', fromHash);
 	}, []);
 
