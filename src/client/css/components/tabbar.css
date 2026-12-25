@@ -14,7 +14,7 @@
 		justify-content: space-around;
 		align-items: stretch;
 		padding-bottom: env(safe-area-inset-bottom, 0px);
-		background: color-mix(in oklch, var(--bg) 92%, transparent);
+		background: color-mix(in srgb, var(--bg) 92%, transparent);
 		backdrop-filter: blur(12px);
 		-webkit-backdrop-filter: blur(12px);
 		border-top: 1px solid var(--border-subtle);
@@ -40,7 +40,7 @@
 	.nc-tab:active .nc-tab-icon { transform: scale(0.92); }
 	.nc-tab-icon { display: grid; place-items: center; transition: transform 120ms ease-out; }
 
-	/* The current page and the upload action take the brand purple. */
+	/* The current page and the upload action take the accent of the page. */
 	.nc-tab[aria-current="page"] { color: var(--accent); }
 	.nc-tab[data-primary] .nc-tab-icon {
 		width: 40px;

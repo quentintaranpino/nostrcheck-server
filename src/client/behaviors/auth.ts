@@ -28,14 +28,6 @@ const postJson = async (url: string, body: unknown, headers: Record<string, stri
 	}
 };
 
-// "Copied" on the button itself, then its own label again.
-const copyFrom = async (button: HTMLButtonElement, text: string): Promise<void> => {
-	const before = button.dataset.label || button.textContent || '';
-	button.dataset.label = before;
-	try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; } catch { button.textContent = 'Copy failed'; }
-	window.setTimeout(() => { button.textContent = before; }, 1600);
-};
-
 const busy = async (button: HTMLButtonElement | null, label: string, work: () => Promise<void>): Promise<void> => {
 	if (!button) { await work(); return; }
 	const before = button.textContent || '';
@@ -272,7 +264,7 @@ const initRegister = (root: HTMLElement): void => {
 		const wallet = payStep.querySelector<HTMLAnchorElement>('[data-reg-wallet]');
 		if (wallet) wallet.href = `lightning:${invoice}`;
 		const copy = payStep.querySelector<HTMLButtonElement>('[data-reg-copy]');
-		copy?.addEventListener('click', () => copyFrom(copy, invoice));
+		if (copy) copy.dataset.copy = invoice;
 		const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
 		if (box) await drawInvoice(box, invoice, 1);
 		polling = window.setInterval(async () => {
@@ -327,6 +319,8 @@ const initRegister = (root: HTMLElement): void => {
 		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
 
 		address = `${username}@${dom}`;
+		const copyAddress = root.querySelector<HTMLButtonElement>('[data-reg-copy-address]');
+		if (copyAddress) copyAddress.dataset.copy = address;
 		if (form) form.hidden = true;
 		if (intro) intro.hidden = true;
 		if (next) next.hidden = false;
@@ -363,8 +357,6 @@ const initRegister = (root: HTMLElement): void => {
 		else sayOtc(String(data.message || 'That code did not work.'));
 	}); });
 
-	const copyAddress = root.querySelector<HTMLButtonElement>('[data-reg-copy-address]');
-	copyAddress?.addEventListener('click', () => copyFrom(copyAddress, address));
 };
 
 const initAuth = (): void => {

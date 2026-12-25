@@ -66,7 +66,7 @@ const announce = (field: Field): void => {
 	control?.dispatchEvent(new Event('change', { bubbles: true }));
 };
 
-const write = (field: Field, value: string): void => {
+const put = (field: Field, value: string): void => {
 	for (const control of field.controls) {
 		if (control instanceof HTMLInputElement && control.type == 'radio') control.checked = control.value == value;
 		else if (control instanceof HTMLInputElement && control.type == 'checkbox') control.checked = value == 'true';
@@ -74,12 +74,36 @@ const write = (field: Field, value: string): void => {
 	}
 	restores.delete(field.name);
 	clears.delete(field.name);
+};
+
+const write = (field: Field, value: string): void => {
+	put(field, value);
 	announce(field);
+};
+
+/**
+ * Fills several fields at once, heard as one edit.
+ * @param values - Text of each value, by field name. The ones that can't be edited here are left.
+ */
+const fillFields = (values: { [name: string]: string }): void => {
+	const filled = fields().filter(field => field.name in values);
+	for (const field of filled) {
+		inherits.delete(field.name);
+		put(field, values[field.name]);
+		// Not heard by the form: only for what is drawn around the control, as the color picker.
+		field.controls[0]?.dispatchEvent(new Event('input'));
+	}
+	if (filled.length > 0) announce(filled[0]);
 };
 
 const conditionsOf = (el: HTMLElement): Condition[] => el.dataset.when ? JSON.parse(el.dataset.when) as Condition[] : [];
 
-const readKey = (key: string): string => {
+/**
+ * Value of a setting as the page has it now.
+ * @param key - Its dotted path.
+ * @returns The value as text, "" when there is no such setting.
+ */
+const valueOf = (key: string): string => {
 	const field = find(key);
 	return field ? read(field) : '';
 };
@@ -89,7 +113,7 @@ const readKey = (key: string): string => {
  * @param row - A `[data-field]` row or a group.
  * @returns Its key, or "" when the row is there.
  */
-const hiddenBy = (row: HTMLElement): string => failing(conditionsOf(row), readKey)?.key || '';
+const hiddenBy = (row: HTMLElement): string => failing(conditionsOf(row), valueOf)?.key || '';
 
 const isSecret = (field: Field): boolean => field.kind == 'password';
 const isStored = (field: Field): boolean => field.row.dataset.stored != undefined;
@@ -316,5 +340,5 @@ const paint = (failed: Set<string> = new Set()): Change[] => {
 	return changes;
 };
 
-export { form, find, labelOf, hiddenBy, pendingChanges, revert, resetToGlobal, stageRestore, stageClear, pickedFile, commit, paint };
+export { form, find, labelOf, valueOf, fillFields, hiddenBy, pendingChanges, revert, resetToGlobal, stageRestore, stageClear, pickedFile, commit, paint };
 export type { Field };

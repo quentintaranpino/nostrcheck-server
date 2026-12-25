@@ -39,6 +39,8 @@ describe('needsReload', () => {
 	it('the fields that change the page around the form, and nothing else', () => {
 		expect(needsReload('multiTenancy')).toBe(true);
 		expect(needsReload('appearance.server.logo.dark')).toBe(true);
+		expect(needsReload('appearance.corners')).toBe(true);
+		expect(needsReload('appearance.pages.home.title')).toBe(false);
 		expect(needsReload('server.availableModules.relay.enabled')).toBe(true);
 		expect(needsReload('server.host')).toBe(false);
 		expect(needsReload('multiTenancyish')).toBe(false);

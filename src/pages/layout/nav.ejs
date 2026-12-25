@@ -24,8 +24,8 @@
 <header class="nc-nav" data-nav data-width="<%= navWidth %>">
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand">
-			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
-			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
+			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
+			<img class="nc-nav-logo nc-nav-logo-dark" src="/static/resources/appearance-server-logo-dark.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">
 		</a>
 
 		<nav class="nc-nav-links" aria-label="Primary">

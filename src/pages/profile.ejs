@@ -18,7 +18,7 @@
 	const props = JSON.stringify({ source: 'vanity', pubkey: meta.pubkey }).replace(/</g, '\\u003c');
 -%>
 	<%- include('./layout/head', { styles: ['gallery.css', 'profile.css'], islands: ['gallery'] }); %>
-	<body>
+	<body data-section="identity">
 		<%- include('./layout/nav', { active: '', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-pf" data-width="wide" data-profile
 			data-pubkey="<%= meta.pubkey %>"

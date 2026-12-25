@@ -2,6 +2,7 @@
    signed-in key. A working page, so plain sections on hairline
    rules, not cards; the numbers in tabular figures; one primary action per
    section. Loaded by every account page. */
+@import "./components/nostr-add.css";
 @import "./components/relay-list.css";
 
 
@@ -378,19 +379,14 @@
 .nc-sl-what b { font-weight: 600; overflow-wrap: anywhere; }
 .nc-sl-what span { font-size: var(--text-sm); color: var(--ink-muted); }
 
+/* ── Bringing notes and files here ─────────────────────────── */
+.nc-bring { margin-top: var(--space-6); }
+.nc-bring-file { cursor: pointer; }
+.nc-bring-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-bring-file:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.nc-bring-bar { display: block; width: 100%; max-width: 48rem; margin-top: var(--space-4); }
+
 /* ── Add to Nostr ──────────────────────────────────────────── */
-.nc-na-order { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-3); padding: 0; border: 0; }
-.nc-na-order[hidden] { display: none; }
-.nc-na-order label { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; cursor: pointer; }
-.nc-na-order input { accent-color: var(--accent); }
-.nc-na-list { max-height: 16rem; overflow-y: auto; margin: 0 0 var(--space-3); padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
-.nc-na-list:empty { display: none; }
-.nc-na-list li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); color: var(--ink-muted); overflow-wrap: anywhere; }
-.nc-na-list li[data-mine] { color: var(--ink); font-weight: 600; }
-.nc-na-list li[data-old] { text-decoration: line-through; }
-.nc-na-list span { font-weight: 400; font-size: var(--text-sm); }
-.nc-na-state:empty { display: none; }
-.nc-na-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 
 /* ── Your files (/account/files) ───────────────────────────── */
 .nc-af-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--space-3) var(--space-5); margin-bottom: var(--space-5); }

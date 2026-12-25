@@ -70,9 +70,10 @@
 		<div class="nc-set-file">
 			<span class="nc-set-preview"<%= field.preview.dark ? " data-dark" : "" %>>
 				<img src="<%= field.preview.src %>" alt="<%= field.label %>, the one in use" width="<%= field.preview.width %>" height="<%= field.preview.height %>" loading="lazy">
+				<span class="nc-set-kept" data-no-picture hidden>None yet</span>
 			</span>
 			<div class="nc-set-file-pick">
-				<label class="nc-button nc-button-small nc-set-file-button">Choose a file<input type="file" class="nc-sr" name="<%= key %>" id="<%= key %>" accept="image/png,image/jpeg,image/webp" aria-describedby="<%= described %>"<%= off %>></label>
+				<label class="nc-button nc-button-small nc-set-file-button">Choose a file<input type="file" class="nc-sr" name="<%= key %>" id="<%= key %>" accept="<%= field.accept || '.png,.jpg,.jpeg,.webp' %>" aria-describedby="<%= described %>"<%= off %>></label>
 				<span class="nc-set-kept" data-file-name>No file chosen</span>
 				<button type="button" class="nc-linkbutton" data-file-restore<%= off %>>Use the default</button>
 			</div>

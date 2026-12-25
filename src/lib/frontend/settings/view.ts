@@ -12,6 +12,8 @@ interface SettingsContext {
 	// Value of a key in the scope being edited, and whether the domain holds its own.
 	read: (key: string) => unknown;
 	own: (key: string) => boolean;
+	// Goes in the address of the pictures: they are cached for hours under a fixed name.
+	picturesVersion?: string;
 }
 
 interface FieldView extends Setting {
@@ -74,14 +76,14 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		options.unshift({ value, label: value == "" ? "Not set" : `${value} (current)` });
 	}
 
-	const domain = inheritable ? `?domain=${encodeURIComponent(context.domain as string)}` : "";
+	const query = [inheritable ? `domain=${encodeURIComponent(context.domain as string)}` : "", (context.picturesVersion || "").replace(/^\?/, "")].filter(Boolean).join("&");
 	return {
 		...setting,
 		helpId: setting.help ? `help-${setting.key}` : "",
 		value: secret ? "" : value,
 		globalValue: secret ? "" : globalValue,
 		options,
-		...(setting.preview ? { preview: { ...setting.preview, src: setting.preview.src + domain } } : {}),
+		...(setting.preview ? { preview: { ...setting.preview, src: setting.preview.src + (query ? `?${query}` : "") } } : {}),
 		locked: context.domain != null && setting.global == true,
 		inheritable,
 		own,

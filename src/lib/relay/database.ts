@@ -602,6 +602,40 @@ const getEventsByIdDB = async (ids: string[], tenantid?: number): Promise<Metada
   return selectEventsDB(where, params, validIds.length, ARCHIVE_STATEMENT_SECONDS);
 };
 
+// Kinds read by one query of a download; a key with more takes several.
+const OWN_KINDS_PER_QUERY = 32;
+const OWN_STATEMENT_SECONDS = 15;
+
+/** The kinds of the events stored for a pubkey. Throws on a DB error. */
+const getAuthorKindsDB = async (pubkey: string): Promise<number[]> => {
+  const pool = await connect("getAuthorKindsDB", "relay");
+  const [rows] = await pool.execute("SELECT kind FROM events WHERE pubkey = ? GROUP BY kind", [pubkey]);
+  return (rows as { kind: number }[]).map(row => Number(row.kind));
+};
+
+/**
+ * One page of everything a pubkey has stored, whatever its age: the newest `limit` events up
+ * to `until`, that second included. Read kind by kind, so a page costs the same at the
+ * beginning and at the end of a big account. Throws on a DB error.
+ */
+const getAuthorEventsDB = async (pubkey: string, kinds: number[], until: number, limit: number, tenantid?: number): Promise<MetadataEvent[]> => {
+  const found: MetadataEvent[] = [];
+  for (let i = 0; i < kinds.length; i += OWN_KINDS_PER_QUERY) {
+    const filter: Filter = { authors: [pubkey], kinds: kinds.slice(i, i + OWN_KINDS_PER_QUERY), until };
+    const branches = buildAuthorKindQuery(filter, 0x100000000, limit, tenantid, OWN_KINDS_PER_QUERY);
+    if (!branches) continue;
+    try {
+      found.push(...await selectEventsDB("", branches.params, limit, OWN_STATEMENT_SECONDS, { evQuery: branches.query, throwOnError: true }));
+    } catch (error) {
+      // The index those queries name is still being built: slower, the same events.
+      if ((error as { errno?: number })?.errno !== ER_KEY_DOES_NOT_EXIST) throw error;
+      const clause = buildArchiveWhere(filter, 0x100000000, tenantid);
+      if (clause) found.push(...await selectEventsDB(clause.where, clause.params, limit, OWN_STATEMENT_SECONDS, { throwOnError: true }));
+    }
+  }
+  return found.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1)).slice(0, limit);
+};
+
 const isEventStoredDB = async (id: string): Promise<boolean> => {
   if (!isHex64(id)) return false;
   const result = await dbSimpleSelect("events", "SELECT 1 AS found FROM events WHERE event_id = ? LIMIT 1", "", [id]);
@@ -1111,4 +1145,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, isEventStoredDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };
+export { applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, getAuthorKindsDB, getAuthorEventsDB, isEventStoredDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

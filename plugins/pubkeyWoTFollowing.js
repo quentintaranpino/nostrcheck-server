@@ -6,7 +6,7 @@ function plugin() {
         execute: async (input, globals) => {
             try {
                 const serverPubkey = globals.config.server.pubkey;
-                let followingList = JSON.parse(await globals.redis.get(`pubkeyFollowing-${serverPubkey}`));
+                let followingList = JSON.parse(await globals.redis.get(`pubkeyWoTFollowing-${serverPubkey}`));
 
                 if (!followingList) {
                     followingList = await globals.nostr.NIP01.getPubkeyFollowing(serverPubkey);
@@ -15,7 +15,7 @@ function plugin() {
                         followingList.push(...await globals.nostr.NIP01.getPubkeyFollowing(followingList[i]));
                     }
 
-                    await globals.redis.set(`pubkeyFollowing-${serverPubkey}`, JSON.stringify(followingList), { EX: 3600 });
+                    await globals.redis.set(`pubkeyWoTFollowing-${serverPubkey}`, JSON.stringify(followingList), { EX: 3600 });
                 }
 
                 return followingList.includes(input.pubkey);

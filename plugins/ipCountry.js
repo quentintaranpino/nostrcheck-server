@@ -21,7 +21,9 @@ function plugin() {
       try {
         let geoData = JSON.parse(await globals.redis.get(`ipCountry - ${provider} - ${input.ip}`));
         if (!geoData) {
-          const geoResponse = await fetch(providers[provider].url(input.ip));
+          const geoResponse = await fetch(providers[provider].url(input.ip), { signal: AbortSignal.timeout(5000) });
+          // Refused or rate limited: ask again next time instead of keeping it an hour.
+          if (!geoResponse.ok) throw new Error(`${provider} answered ${geoResponse.status}`);
           geoData = await geoResponse.json();
           await globals.redis.set(`ipCountry - ${provider} - ${input.ip}`, JSON.stringify(geoData), { EX: 3600 });
         }

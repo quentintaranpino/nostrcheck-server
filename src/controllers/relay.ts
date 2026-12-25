@@ -31,6 +31,7 @@ import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
 import { initRelayStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
+import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
@@ -352,8 +353,8 @@ const isAuthForRelay = (relayUrl: unknown, domain: string): boolean => {
   return host !== "" && getRelayServiceUrls(domain).some(url => url !== "" && hostOf(url) === host);
 };
 
-// Handle EVENT
-const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
+// Handle EVENT. `announce` false: open subscriptions are not told about it.
+const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, announce: boolean = true) => {
 
   // Check if the event pubkey is banned. A request to vanish is taken from anyone (NIP-62).
   if (event.kind !== 62 && await isEntityBanned(event.pubkey, "registered")) {
@@ -819,10 +820,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
 
   // Notify all clients about the new event, once it is accepted.
   const liveEvent = { ...event };
-  const broadcast = (): void => subscriptions.forEach((clientSubs, ws) => {
-    if (isIsolated && ws.reqInfo.domainId !== liveEvent.tenantid) return;
-    clientSubs.forEach(listener => listener(liveEvent));
-  });
+  const broadcast = (): void => {
+    if (!announce) return;
+    subscriptions.forEach((clientSubs, ws) => {
+      if (isIsolated && ws.reqInfo.domainId !== liveEvent.tenantid) return;
+      clientSubs.forEach(listener => listener(liveEvent));
+    });
+  };
 
   event = await fillEventMetadata(event);
 
@@ -904,6 +908,31 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent) => {
 
   return;
   
+};
+
+/**
+ * Takes an event its author brings over HTTP (importing their history): the same path as an
+ * EVENT message, on a connection where they are the authenticated key (NIP-42). Subscribers
+ * are not told: thousands of old notes in a row would flood whoever has the feed open.
+ * @returns The OK the relay answers with.
+ */
+const takeOwnEvent = async (event: Event, reqInfo: IpInfo): Promise<{ accepted: boolean, message: string }> => {
+  let answer: { accepted: boolean, message: string } | null = null;
+  const socket = {
+    readyState: WebSocket.OPEN,
+    bufferedAmount: 0,
+    reqInfo,
+    send: (data: string, sent?: () => void) => {
+      const [type, id, accepted, message] = JSON.parse(data);
+      if (type === "OK" && id === event.id) answer = { accepted, message: String(message || "") };
+      sent?.();
+    },
+    close: () => {},
+    terminate: () => {},
+  } as unknown as ExtendedWebSocket;
+  authSessions.set(socket, new Set([event.pubkey]));
+  await enqueueRelayTask({ fn: handleEvent, args: [socket, event, false] });
+  return answer ?? { accepted: false, message: "error: could not process the event, try again later" };
 };
 
 const handleMembershipRequest = async (socket: ExtendedWebSocket, event: Event): Promise<void> => {
@@ -1591,4 +1620,4 @@ const getRelayStatus = async (req: Request, res: Response, wss: WebSocketServer)
   return res.status(200).send(result);
 };
 
-export { handleWebSocketMessage, getRelayStatus, sendAuthChallenge };
+export { handleWebSocketMessage, getRelayStatus, sendAuthChallenge, takeOwnEvent };

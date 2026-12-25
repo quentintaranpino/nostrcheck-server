@@ -254,8 +254,34 @@
 .nc-choice-option:has(input:disabled) { cursor: not-allowed; }
 .nc-choice:has(input:disabled) { background: none; border-style: dashed; }
 .nc-choice[data-cards] { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: var(--space-2); width: 100%; padding: 0; background: none; border: 0; }
-.nc-choice[data-cards] .nc-choice-face { place-content: start; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); text-align: left; }
-.nc-choice-art { display: block; aspect-ratio: 16 / 10; border-radius: var(--radius-sm); background: var(--surface); }
+.nc-choice[data-cards] .nc-choice-option { min-width: 0; }
+.nc-choice[data-cards] .nc-choice-face { grid-template-columns: minmax(0, 1fr); place-content: start stretch; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--border); text-align: left; }
+.nc-choice[data-cards] .nc-choice-option input:checked + .nc-choice-face { border-color: var(--accent); }
+.nc-choice[data-cards] small { font-weight: 400; color: var(--ink-muted); line-height: var(--leading-snug); }
+.nc-choice-art { display: block; aspect-ratio: 16 / 10; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); }
+/* The themes take the whole width: they are the start of the section. */
+.nc-set-row[data-field="appearance.theme"] { grid-template-columns: minmax(0, 1fr); }
+.nc-set-row[data-field="appearance.theme"] .nc-choice { grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); }
+/* A page in small, in the look of the theme (behaviors/settings-appearance.ts sets the tokens). */
+[data-field="appearance.theme"] .nc-choice-art { display: grid; grid-template-columns: repeat(3, 14px) 1fr; align-content: center; gap: 6px 5px; padding: var(--space-3); }
+[data-field="appearance.theme"] .nc-choice-art > :is(b, i, em) { grid-column: 1 / -1; }
+.nc-choice-art b { font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-lg); font-weight: 700; line-height: 1; }
+.nc-choice-art i { width: 85%; height: 4px; border-radius: var(--radius-sm); background: var(--ink-muted); opacity: 0.6; }
+.nc-choice-art i + i { width: 60%; }
+.nc-choice-art em { width: 38%; height: 12px; border-radius: var(--radius-md); background: var(--accent); }
+.nc-choice-art u { height: 4px; border-radius: var(--radius-sm); }
+.nc-art-media { background: var(--line-media); }
+.nc-art-relay { background: var(--line-relay); }
+.nc-art-identity { background: var(--line-identity); }
+[data-field="appearance.fonts"] .nc-choice-art { display: grid; place-content: center; aspect-ratio: 16 / 7; font-size: var(--text-xl); font-weight: 700; line-height: 1; }
+[data-field="appearance.fonts"] .nc-choice-art::before { content: "Aa"; }
+.nc-choice-art[data-art="geist"] { font-family: 'Archivo Variable', var(--font-ui); font-stretch: 112%; }
+.nc-choice-art[data-art="plain"] { font-family: 'Geist Variable', system-ui, sans-serif; }
+.nc-choice-art[data-art="condensed"] { font-family: 'Archivo Variable', var(--font-ui); font-stretch: 75%; }
+.nc-choice-art[data-art="serif"] { font-family: ui-serif, Georgia, serif; }
+.nc-choice-art[data-art="mono"] { font-family: 'Geist Mono Variable', ui-monospace, monospace; }
+.nc-choice-art[data-art="system"] { font-family: system-ui, sans-serif; }
+.nc-set-changed { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
 
 /* The colour picker (behaviors/color-picker.ts). */
 .nc-color { position: relative; display: flex; gap: var(--space-2); max-width: 14rem; }
@@ -283,7 +309,7 @@
 .nc-set-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
 .nc-set-preview { display: inline-flex; align-items: center; justify-content: center; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: oklch(0.97 0.004 var(--hue)); }
 .nc-set-preview[data-dark] { background: oklch(0.2 0.01 var(--hue)); }
-.nc-set-preview img { display: block; max-width: 100%; max-height: 140px; width: auto; height: auto; }
+.nc-set-preview img { display: block; max-width: 100%; max-height: 140px; width: auto; height: auto; min-width: 3rem; }
 .nc-set-file-pick { display: grid; gap: var(--space-2); justify-items: start; min-width: 0; flex: 1 1 12rem; }
 .nc-set-file-button { position: relative; }
 .nc-set-file-button:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

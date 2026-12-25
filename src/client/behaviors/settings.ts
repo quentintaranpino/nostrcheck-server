@@ -26,13 +26,20 @@ const initReveal = (root: HTMLElement): void => {
 // A domain's image is its own when its bytes differ from the global one.
 const initFileTags = (root: HTMLElement): void => {
 	const digest = async (url: string): Promise<string> => {
-		const bytes = await (await fetch(url)).arrayBuffer();
+		const bytes = await (await fetch(url, { cache: 'no-cache' })).arrayBuffer();
 		return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
 	};
 	for (const row of root.querySelectorAll<HTMLElement>('[data-field][data-kind="file"]')) {
 		const tag = row.querySelector<HTMLElement>('[data-inherit]');
 		const preview = row.querySelector<HTMLImageElement>('img');
-		if (!tag || !preview) continue;
+		if (!preview) continue;
+		// A cover nobody has uploaded has no picture to show.
+		const none = row.querySelector<HTMLElement>('[data-no-picture]');
+		const seen = (there: boolean): void => { preview.hidden = !there; if (none) none.hidden = there; };
+		preview.addEventListener('load', () => seen(true));
+		preview.addEventListener('error', () => { seen(false); if (tag) tag.hidden = true; });
+		if (preview.complete && preview.naturalWidth == 0 && preview.loading != 'lazy') seen(false);
+		if (!tag) continue;
 		const compare = async (): Promise<void> => {
 			try {
 				const [own, global] = await Promise.all([digest(preview.src), digest(preview.src.split('?')[0])]);
@@ -91,7 +98,8 @@ const initPlugins = (root: HTMLElement): void => {
 		try {
 			plugins = (await getJson<{ plugins?: Plugin[] }>('/api/v2/plugins')).plugins || [];
 		} catch (e) {
-			say(e instanceof Error ? e.message : 'The list is not available');
+			const why = e instanceof Error ? e.message : 'The list is not available';
+			say(why == 'Module is not enabled' ? 'Turn the module on to see them.' : why);
 			return;
 		}
 		for (const plugin of plugins.sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name).localeCompare(String(b.name)))) {
@@ -172,6 +180,16 @@ const initSettings = (): void => {
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);
+
+	// Its colours and samples are more code than the rest of the page: fetched by whoever opens it.
+	const appearance = root.querySelector<HTMLElement>('[data-section="appearance"]');
+	const wire = (): void => {
+		if (!appearance || appearance.hidden) return;
+		document.removeEventListener('settings-section', wire);
+		import('./settings-appearance.js').then(m => m.initAppearance(root)).catch(e => console.error('appearance settings script failed', e));
+	};
+	document.addEventListener('settings-section', wire);
+	wire();
 };
 
 export { initSettings };

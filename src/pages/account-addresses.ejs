@@ -31,7 +31,7 @@
 								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"><%= sats(a.balance) %></span><% } %>
 							</span>
 						</div>
-						<button type="button" class="nc-button nc-button-small" data-copy="<%= full %>" aria-label="Copy <%= full %>">Copy</button>
+						<%- include('./components/copy', { value: full, label: 'Copy ' + full }) %>
 					</li>
 					<% } -%>
 				</ul>

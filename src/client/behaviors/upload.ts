@@ -18,6 +18,7 @@
  * Every finished file fires a `fileUploaded` event on document, as before.
  */
 
+import { copyButton } from '../lib/copy-button.js';
 import { drawInvoice } from '../lib/qr.js';
 
 interface NostrSigner {
@@ -194,13 +195,7 @@ const initUpload = (): void => {
 		state.dataset.state = item.run;
 		if (item.run == 'uploading') state.textContent = item.reason || 'Uploading…';
 		else if (item.run == 'done') {
-			const copy = el('button', 'nc-button nc-button-small', 'Copy link');
-			copy.type = 'button';
-			copy.addEventListener('click', async () => {
-				try { await navigator.clipboard.writeText(item.url); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
-				window.setTimeout(() => { copy.textContent = 'Copy link'; }, 1600);
-			});
-			state.append(copy);
+			state.append(copyButton(`Copy the link to ${item.file.name}`, item.url));
 		} else {
 			if (item.run == 'failed') state.append(el('span', '', 'Failed '));
 			if (item.run == 'failed' || item.price == 'failed') {
@@ -303,10 +298,7 @@ const initUpload = (): void => {
 		if (about) { about.textContent = note; about.hidden = !note; }
 		if (open) open.href = `lightning:${invoice}`;
 		if (qr) await drawInvoice(qr, invoice);
-		if (copy) copy.onclick = async () => {
-			try { await navigator.clipboard.writeText(invoice); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
-			window.setTimeout(() => { copy.textContent = 'Copy invoice'; }, 1600);
-		};
+		if (copy) copy.dataset.copy = invoice;
 		if (close) close.onclick = () => dialog.close();
 
 		return new Promise(resolve => {

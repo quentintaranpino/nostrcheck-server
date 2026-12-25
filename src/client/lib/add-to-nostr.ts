@@ -1,7 +1,8 @@
 /**
- * "Add to Nostr" on the account home: puts this server on the person's media
- * server list (kind 10063) or relay list (10002), or its address on their
- * profile (kind 0). The dialog shows the result before anything is signed.
+ * "Add to Nostr", on the account home and on the public one: puts this server
+ * on the person's media server list (kind 10063) or relay list (10002), or its
+ * address on their profile (kind 0). The dialog shows the result before
+ * anything is signed.
  *
  * Markup: [data-nostr-add="blossom|relay|address"] buttons with data-value,
  * and the dialog of components/account-add.ejs.
@@ -24,21 +25,30 @@ const has = (what: What, event: NostrEvent | undefined, value: string): boolean 
 	what == 'address' ? readAddress(event).toLowerCase() == value.toLowerCase()
 		: (what == 'blossom' ? serverUrls(event) : relayUrls(event)).some(url => hostKey(url) == hostKey(value));
 
-const mountAddToNostr = (root: HTMLElement, options: { pubkey: string, readRelays: () => string[] }): void => {
+interface AddOptions {
+	// The key of whoever is signed in. Without it, the browser extension is asked for one on the first click.
+	pubkey: string;
+	readRelays: () => string[];
+	// Look at once whether the server is already there. Otherwise nobody's relays are read until a click.
+	lookFirst?: boolean;
+}
+
+const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 	const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-nostr-add]')];
 	const dialog = root.querySelector<HTMLDialogElement>('[data-na-dialog]');
 	if (!buttons.length || !dialog) return;
 	const $ = <T extends HTMLElement = HTMLElement>(name: string): T => dialog.querySelector(`[data-na-${name}]`) as T;
 	const [title, intro, list, order, state, go] = [$('title'), $('intro'), $('list'), $('order'), $('state'), $<HTMLButtonElement>('go')];
-	const say = (text: string, link = ''): void => {
+	const say = (text: string, link = '', linkText = 'Open that page'): void => {
 		state.replaceChildren(text);
-		if (link) { const a = el('a', '', 'Open that page'); a.href = link; state.append(' ', a); }
+		if (link) { const a = el('a', '', linkText); a.href = link; state.append(' ', a); }
 	};
-	const read = (kinds: number[]): Promise<Current> => readLatest(options.pubkey, kinds, options.readRelays());
+	let pubkey = options.pubkey;
+	const read = (kinds: number[]): Promise<Current> => readLatest(pubkey, kinds, options.readRelays());
 	const markDone = (button: HTMLButtonElement): void => { button.textContent = 'Added'; button.disabled = true; };
 	const whatOf = (button: HTMLButtonElement): What => button.dataset.nostrAdd as What;
 
-	read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events }) => {
+	if (options.lookFirst && pubkey) read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events }) => {
 		for (const button of buttons) if (has(whatOf(button), events.get(KINDS[whatOf(button)]), button.dataset.value || '')) markDone(button);
 	});
 
@@ -67,11 +77,22 @@ const mountAddToNostr = (root: HTMLElement, options: { pubkey: string, readRelay
 		from = button; current = null; next = null;
 		const what = whatOf(button), value = button.dataset.value || '';
 		title.textContent = TEXTS[what].title;
-		intro.textContent = 'Reading what you have on Nostr…';
+		intro.textContent = options.pubkey ? 'Reading what you have on Nostr…' : 'Your browser extension will ask to share your public key.';
 		list.replaceChildren();
 		order.hidden = true; go.hidden = false; go.disabled = true;
 		say('');
 		dialog.showModal();
+		if (!options.pubkey) {
+			const extension = signer();
+			const signIn = `/login?next=${encodeURIComponent(TEXTS[what].page)}`;
+			if (!extension) { intro.textContent = ''; go.hidden = true; say('This browser has no Nostr extension (Alby or nos2x, for example), and your lists can only change with your signature. You can also sign in and do it from your account.', signIn, 'Sign in'); return; }
+			// Asked on every click: extensions hold several keys.
+			pubkey = '';
+			try { pubkey = String(await extension.getPublicKey()).toLowerCase(); } catch { /* refused, or closed */ }
+			if (from != button || !dialog.open) return;
+			if (!/^[0-9a-f]{64}$/.test(pubkey)) { intro.textContent = ''; go.hidden = true; say('Your extension did not share your public key, so your lists can\'t be read. Close this and try again, or sign in.', signIn, 'Sign in'); return; }
+			intro.textContent = 'Reading what you have on Nostr…';
+		}
 		const found = await read([KINDS[what]]);
 		if (from != button || !dialog.open) return;
 		const event = found.events.get(KINDS[what]);
@@ -97,7 +118,7 @@ const mountAddToNostr = (root: HTMLElement, options: { pubkey: string, readRelay
 		go.disabled = true;
 		say('Signing…');
 		try {
-			if (!await publishNext(options.pubkey, { kind: KINDS[whatOf(button)], ...next }, current, '')) throw new Error('No relay accepted it. Nothing changed.');
+			if (!await publishNext(pubkey, { kind: KINDS[whatOf(button)], ...next }, current, '')) throw new Error('No relay accepted it. Nothing changed.');
 			markDone(button);
 			dialog.close();
 		} catch (error) {

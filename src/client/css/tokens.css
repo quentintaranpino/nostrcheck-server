@@ -1,10 +1,10 @@
 /* nostrcheck v8 design tokens. Variables only.
    Dark is the base; [data-theme="light"] overrides it.
-   --hue and --accent are the two knobs a tenant moves: /static/css/theme.css
-   overrides them from appearance.accentColor.
+   /static/css/theme.css overrides what the appearance settings change
+   (lib/frontend/theme.ts); as they come, only --hue and --accent.
    Every pair here is gated by scripts/check-contrast.mjs, for every hue. */
 :root {
-	/* tenant knobs (defaults = nostrcheck purple) */
+	/* the accent of the site (default = nostrcheck purple) */
 	--hue: 300;
 	--accent: oklch(0.6736 0.1977 296.8);
 
@@ -37,6 +37,12 @@
 	--line-media: oklch(0.76 0.12 262);
 	--line-relay: oklch(0.72 0.12 195);
 	--line-pay: oklch(0.78 0.15 75);
+	/* The same colours as the accent of a section's pages: links, buttons,
+	   focus. These do carry text, so they are gated like --accent. */
+	--accent-identity: oklch(0.68 0.17 296);
+	--accent-media: oklch(0.76 0.12 262);
+	--accent-relay: oklch(0.72 0.12 195);
+	--accent-pay: oklch(0.78 0.15 75);
 
 	/* stacking: named steps, so nothing has to guess a number later */
 	--z-sticky: 100;
@@ -49,6 +55,7 @@
 	/* Display: h1 and h2 only. Archivo pushed wide on its width axis. */
 	--font-display: 'Archivo Variable', var(--font-ui);
 	--display-stretch: 112%;
+	--display-words: normal;
 	--font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
 
 	/* Type scale. Small steps at roughly 1.2 for the UI, wide jumps at
@@ -93,6 +100,13 @@
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* A page of a section takes its colour as the accent: one attribute on <body>.
+   The hover is mixed again here, or it would keep the one of the site. */
+body[data-section] { --accent-hover: color-mix(in oklch, var(--accent) 92%, black); }
+body[data-section="identity"] { --accent: var(--accent-identity); }
+body[data-section="media"] { --accent: var(--accent-media); }
+body[data-section="relay"] { --accent: var(--accent-relay); }
+
 /* Light: the neutrals stay tinted toward the tenant hue. The accent goes
    darker than its dark-mode twin because the primary button paints --bg over
    it, and near-white needs a dark enough field. */
@@ -113,5 +127,9 @@ html[data-theme="light"] {
 	--line-media: oklch(0.55 0.17 262);
 	--line-relay: oklch(0.6 0.12 195);
 	--line-pay: oklch(0.7 0.16 70);
+	--accent-identity: oklch(0.51 0.2 296);
+	--accent-media: oklch(0.51 0.17 262);
+	--accent-relay: oklch(0.48 0.082 195);
+	--accent-pay: oklch(0.5 0.112 70);
 	--shadow-menu: 0 12px 32px oklch(0.3 0.03 var(--hue) / 0.14);
 }

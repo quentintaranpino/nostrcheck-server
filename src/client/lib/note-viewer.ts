@@ -9,6 +9,7 @@
  */
 import { neventEncode, noteEncode } from 'nostr-tools/nip19';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
+import { copyButton } from './copy-button.js';
 import { fillMentions, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
 
@@ -43,18 +44,12 @@ let next: HTMLButtonElement;
 let items: NoteItem[] = [];
 let viewing = -1;
 
-const copyTo = async (button: HTMLButtonElement, text: string): Promise<void> => {
-	const label = button.querySelector('span');
-	const before = label?.textContent || '';
-	try { await navigator.clipboard.writeText(text); if (label) label.textContent = 'Copied'; } catch { if (label) label.textContent = 'Copy failed'; }
-	setTimeout(() => { if (label) label.textContent = before; }, 1500);
-};
-
-const fact = (label: string, value: string | Node): HTMLElement => {
+const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
 	const row = el('div', 'nc-view-fact');
 	const dd = el('dd');
 	if (typeof value == 'string') dd.textContent = value || '—';
 	else dd.append(value);
+	if (copyValue) dd.append(copyButton(`Copy the ${label}`, copyValue, 'nc-view-copy'));
 	row.append(el('dt', '', label), dd);
 	return row;
 };
@@ -111,28 +106,18 @@ const show = (index: number): void => {
 		link.target = '_blank'; link.rel = 'noopener noreferrer';
 		list.append(fact('In reply to', link));
 	}
-	list.append(fact('Event ID', el('code', 'nc-view-hash', item.event_id)));
-	facts.replaceChildren(list);
-
 	const nevent = safe(() => neventEncode({ id: item.event_id, author: item.pubkey }), '');
 	const noteId = safe(() => noteEncode(item.event_id), '');
+	const npub = npubOf(item.pubkey);
+	list.append(fact('Note ID', el('code', 'nc-view-hash', noteId || item.event_id), noteId || item.event_id));
+	if (npub) list.append(fact('Author', el('code', 'nc-view-hash', npub), npub));
+	facts.replaceChildren(list);
+
 	const open = el('a', 'nc-button nc-button-primary nc-view-open');
 	open.href = `https://njump.me/${nevent || noteId || item.event_id}`;
 	open.target = '_blank'; open.rel = 'noopener noreferrer';
 	open.append(icon('external'), el('span', '', 'Open in a Nostr client'));
-	const quiet = el('div', 'nc-view-quiet');
-	if (noteId) {
-		const copyId = iconButton('nc-view-action', '', 'copy', 'Copy note ID');
-		copyId.addEventListener('click', () => copyTo(copyId, noteId));
-		quiet.append(copyId);
-	}
-	const npub = npubOf(item.pubkey);
-	if (npub) {
-		const copyAuthor = iconButton('nc-view-action', '', 'link', 'Copy author npub');
-		copyAuthor.addEventListener('click', () => copyTo(copyAuthor, npub));
-		quiet.append(copyAuthor);
-	}
-	act.replaceChildren(open, quiet);
+	act.replaceChildren(open);
 
 	if (!dialog.open) dialog.showModal();
 };

@@ -43,6 +43,7 @@ const show = (slug: string): boolean => {
 	// Another domain opens on the section being read.
 	document.querySelector('[data-adm-scope]')?.setAttribute('action', `/settings/${slug}`);
 	foldSide(label);
+	document.dispatchEvent(new Event('settings-section'));
 	return true;
 };
 
@@ -130,4 +131,4 @@ const initNavigation = (): void => {
 	});
 };
 
-export { initNavigation, openSection, openSetting, paintNav };
+export { initNavigation, shownSection, openSection, openSetting, paintNav };

@@ -9,6 +9,7 @@
  * The filter, sort, view and page live in the URL, so a reload or the back
  * button lands on the same page.
  */
+import { copyButton } from '../lib/copy-button.js';
 import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
@@ -139,22 +140,7 @@ const initAccountFiles = (): void => {
 		return line;
 	};
 
-	const copyButton = (file: OwnFile): HTMLButtonElement => {
-		const button = el('button', 'nc-af-copy');
-		button.type = 'button';
-		button.setAttribute('aria-label', 'Copy link');
-		button.title = 'Copy link';
-		button.append(icon('copy'));
-		button.addEventListener('click', async () => {
-			try {
-				await navigator.clipboard.writeText(file.url);
-				button.setAttribute('data-copied', '');
-				button.setAttribute('aria-label', 'Link copied');
-				window.setTimeout(() => { button.removeAttribute('data-copied'); button.setAttribute('aria-label', 'Copy link'); }, 1600);
-			} catch { button.title = 'Copy blocked by the browser'; }
-		});
-		return button;
-	};
+	const copyLink = (file: OwnFile): HTMLButtonElement => copyButton('Copy link', file.url, 'nc-af-copy');
 
 	// Hide / show and delete for one file, as icon buttons in its list row.
 	const rowActions = (file: OwnFile): HTMLButtonElement[] => {
@@ -209,7 +195,7 @@ const initAccountFiles = (): void => {
 		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')), el('span', '', `${formatSize(file.size)} · ${dateText(file.uploaded)}`));
 		const tags = tagLine(file);
 		if (tags) label.append(tags);
-		meta.append(label, copyButton(file));
+		meta.append(label, copyLink(file));
 		li.append(media, meta);
 		return li;
 	};
@@ -229,7 +215,7 @@ const initAccountFiles = (): void => {
 		what.append(label, badges(file));
 		const size = el('td', 'nc-af-num', formatSize(file.size));
 		const date = el('td', 'nc-af-num nc-af-col-hide', dateText(file.uploaded));
-		const act = el('td', 'nc-af-col-act'); act.append(copyButton(file), ...rowActions(file));
+		const act = el('td', 'nc-af-col-act'); act.append(copyLink(file), ...rowActions(file));
 		tr.append(check, preview, what, size, date, act);
 		return tr;
 	};

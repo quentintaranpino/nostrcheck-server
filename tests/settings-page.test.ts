@@ -57,7 +57,10 @@ const BEFORE = [
 ];
 // They could be edited, without any effect.
 const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.description', 'appearance.pages.dashboard.noindex', 'appearance.pages.settings.noindex'];
-const ADDED = ['relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes'];
+const ADDED = [
+	'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
+	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover site.icon home.cover'),
+];
 
 describe('the definition of the settings', () => {
 	it('has the settings of before, those added and nothing else', () => {

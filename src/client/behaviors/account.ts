@@ -6,7 +6,8 @@
  *   - the name and picture from the key's Nostr profile (kind 0);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
  *   - what lives on Nostr: the profile, relay and media server editors, signed with the browser
- *     extension or an nsec typed in the page, and "Add to Nostr" on the home (lib/add-to-nostr.ts).
+ *     extension or an nsec typed in the page, and "Add to Nostr" on the home (lib/add-to-nostr.ts);
+ *   - bringing notes and files here from elsewhere (lib/bring-notes.ts, lib/bring-files.ts).
  */
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
@@ -363,9 +364,13 @@ const initAccount = (): void => {
 		if (relays) (await import('../lib/relay-list.js')).mountRelayList(relays, { pubkey, owner: true, readRelays, nsec, needKey });
 		const servers = $('[data-acct-servers]');
 		if (servers) (await import('../lib/server-list.js')).mountServerList(servers, { pubkey, readRelays, nsec, needKey });
+		const notes = $('[data-bring-notes]');
+		if (notes) (await import('../lib/bring-notes.js')).mountBringNotes(notes, { pubkey, ours: [notes.dataset.ours || '', serverRelay], readRelays });
+		const files = $('[data-bring-files]');
+		if (files) (await import('../lib/bring-files.js')).mountBringFiles(files, { pubkey, ours: files.dataset.ours || '', readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
-	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays }));
+	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays, lookFirst: true }));
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };

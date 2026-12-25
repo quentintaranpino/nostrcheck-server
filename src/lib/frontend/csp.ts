@@ -1,17 +1,20 @@
 import { createHash } from "crypto";
 
 // The only inline script of the pages. It runs before any stylesheet, so the
-// saved theme is there from the first paint. The two colours mirror --bg; the
-// build fails if they drift.
+// theme is there from the first paint. What each site sets (light or dark to
+// start with, its colours) is in the meta tag: the script never changes, and
+// neither does its hash.
 const themeScript = `
 		(function () {
-			var dark = true;
+			var meta = document.querySelector('meta[name="theme-color"]');
+			var pick = meta.getAttribute('data-mode');
 			try {
 				var saved = localStorage.getItem('theme');
-				dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-			} catch (e) { /* private mode: follow the default */ }
+				if (saved === 'dark' || saved === 'light') pick = saved;
+			} catch (e) { /* private mode: follow the site */ }
+			var dark = pick === 'dark' || (pick !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 			document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-			if (!dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#fcfbfe');
+			if (!dark) meta.setAttribute('content', meta.getAttribute('data-light'));
 		})();
 	`;
 
@@ -53,4 +56,8 @@ const plainPolicy = policy(false);
  */
 const pagePolicy = (secure: boolean): string => secure ? securePolicy : plainPolicy;
 
-export { pagePolicy, themeScript };
+// An uploaded SVG opened on its own is a document: a drawing, and nothing that
+// runs or loads. On top of refusing the ones that try (lib/frontend/svg.ts).
+const DRAWING_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+
+export { DRAWING_POLICY, pagePolicy, themeScript };

@@ -1,4 +1,4 @@
-import { Application } from "express";
+import { Application, RequestHandler } from "express";
 import express from "express";
 
 import { 	loadDashboardPage,
@@ -20,6 +20,7 @@ import { 	loadDashboardPage,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
 import { loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
+import { downloadAccountEvents, importAccountEvents, missingAccountFiles } from "../controllers/accounthistory.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
 import { limiter } from "../lib/security/core.js";
@@ -30,6 +31,15 @@ import { NIP11Data } from "../controllers/nostr.js";
 import { isModuleEnabled } from "../lib/config/core.js";
 import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
 import { getNavAvatar } from "../lib/frontend/avatar.js";
+
+// A body that can't be read answers in JSON, as the rest of the API does.
+const parseBody = (parser: RequestHandler): RequestHandler => (req, res, next) => {
+	parser(req, res, (err?: any) => {
+		if (!err) return next();
+		const status = err.status == 413 ? 413 : 400;
+		res.status(status).send({ status: "error", message: status == 413 ? "Too much at once" : "The request could not be read" });
+	});
+};
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
 
@@ -180,6 +190,10 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.get(`/api/${version}/account/tags`, limiter(), getAccountTags);
 	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);
+	app.post(`/api/${version}/account/files/missing`, limiter(30), parseBody(express.json({ limit: "1mb" })), missingAccountFiles);
+	// The notes: out as a file, in by batches. Checking 500 signatures keeps the server busy for about a second.
+	app.get(`/api/${version}/account/events`, limiter(10), downloadAccountEvents);
+	app.post(`/api/${version}/account/events`, limiter(30), parseBody(express.text({ type: ["application/x-ndjson", "application/json"], limit: "2mb" })), importAccountEvents);
 	app.post(`/api/${version}/account/deposit`, limiter(), express.json({ limit: "4kb" }), depositToAccount);
 	app.post(`/api/${version}/account/storage/pay`, limiter(), express.json({ limit: "4kb" }), payAccountStorage);
 

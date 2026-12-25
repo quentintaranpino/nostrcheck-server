@@ -60,6 +60,8 @@ interface Setting {
 	rows?: number;
 	// file: the picture in use, its size, and whether it goes on a dark ground.
 	preview?: { src: string; width: number; height: number; dark?: boolean };
+	// file: what can be chosen. PNG, JPG and WebP if not said.
+	accept?: string;
 	when?: When;
 }
 

@@ -27,8 +27,8 @@ interface Change {
 }
 
 // Saving one of these changes what the server renders around the form
-// (the domain picker, the logo, the side bar), so the page loads again.
-const RELOAD_ON_CHANGE = ['multiTenancy', 'appearance.server.logo.light', 'appearance.server.logo.dark', 'server.availableModules'];
+// (the domain picker, the side bar, how the site looks), so the page loads again.
+const RELOAD_ON_CHANGE = ['multiTenancy', 'server.availableModules', 'appearance'];
 
 // The ones that can cut the access of whoever is saving go after the rest.
 const SAVE_LAST = ['redis.expireTime', 'environment', 'autoLogin', 'server.availableModules.frontend', 'server.availableModules.admin'];
@@ -66,9 +66,9 @@ const sameValue = (kind: FieldKind, a: string, b: string): boolean => {
 /**
  * Whether saving a field needs the page to load again.
  * @param name - Dotted config path of the field.
- * @returns True for the fields in RELOAD_ON_CHANGE and anything under them.
+ * @returns True for the fields in RELOAD_ON_CHANGE and anything under them, but not the texts of the pages.
  */
-const needsReload = (name: string): boolean => RELOAD_ON_CHANGE.some(key => under(name, key));
+const needsReload = (name: string): boolean => RELOAD_ON_CHANGE.some(key => under(name, key)) && !under(name, 'appearance.pages');
 
 /**
  * The changes in the order they are sent: those of SAVE_LAST at the end.
