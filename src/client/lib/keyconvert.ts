@@ -8,10 +8,14 @@ type ConversionRow = { label: string; value: string };
 type Detection = {
 	type: 'npub' | 'nsec' | 'note' | 'nevent' | 'nprofile' | 'naddr' | 'hex' | 'empty' | 'unknown';
 	rows: ConversionRow[];
+	// The person it is or belongs to, as hex, when it says so.
+	pubkey?: string;
 	warning?: string;
 };
 
 const HEX64 = /^[0-9a-f]{64}$/i;
+// As they travel: alone, after "nostr:" or at the end of a link of some client.
+const BECH32 = /^(?:nostr:|https?:\/\/\S*\/)?((?:npub|nsec|note|nevent|nprofile|naddr)1[a-z0-9]+)(?:[?#]\S*)?$/i;
 
 /**
  * Works out what kind of Nostr entity a pasted string is and returns every
@@ -36,20 +40,21 @@ const detectAndConvert = (raw: string): Detection => {
 
 	let decoded: ReturnType<typeof nip19.decode>;
 	try {
-		decoded = nip19.decode(input.toLowerCase());
+		decoded = nip19.decode((BECH32.exec(input)?.[1] || input).toLowerCase());
 	} catch {
 		return { type: 'unknown', rows: [] };
 	}
 
 	switch (decoded.type) {
 		case 'npub':
-			return { type: 'npub', rows: [{ label: 'hex public key', value: decoded.data }] };
+			return { type: 'npub', pubkey: decoded.data, rows: [{ label: 'hex public key', value: decoded.data }] };
 		case 'note':
 			return { type: 'note', rows: [{ label: 'hex event id', value: decoded.data }] };
 		case 'nsec': {
 			const skHex = bytesToHex(decoded.data);
 			return {
 				type: 'nsec',
+				pubkey: getPublicKey(decoded.data),
 				rows: [
 					{ label: 'hex secret key', value: skHex },
 					{ label: 'npub (derived public key)', value: nip19.npubEncode(getPublicKey(decoded.data)) },
@@ -61,7 +66,7 @@ const detectAndConvert = (raw: string): Detection => {
 			const rows: ConversionRow[] = [{ label: 'hex event id', value: decoded.data.id }];
 			if (decoded.data.author) rows.push({ label: 'author (hex)', value: decoded.data.author });
 			for (const r of decoded.data.relays ?? []) rows.push({ label: 'relay hint', value: r });
-			return { type: 'nevent', rows };
+			return { type: 'nevent', rows, pubkey: decoded.data.author };
 		}
 		case 'nprofile': {
 			const rows: ConversionRow[] = [
@@ -69,7 +74,7 @@ const detectAndConvert = (raw: string): Detection => {
 				{ label: 'npub', value: nip19.npubEncode(decoded.data.pubkey) },
 			];
 			for (const r of decoded.data.relays ?? []) rows.push({ label: 'relay hint', value: r });
-			return { type: 'nprofile', rows };
+			return { type: 'nprofile', rows, pubkey: decoded.data.pubkey };
 		}
 		case 'naddr': {
 			// Addressable events (long-form posts, lists): the coordinate is
@@ -81,7 +86,7 @@ const detectAndConvert = (raw: string): Detection => {
 				{ label: 'author (npub)', value: nip19.npubEncode(decoded.data.pubkey) },
 			];
 			for (const r of decoded.data.relays ?? []) rows.push({ label: 'relay hint', value: r });
-			return { type: 'naddr', rows };
+			return { type: 'naddr', rows, pubkey: decoded.data.pubkey };
 		}
 		default:
 			return { type: 'unknown', rows: [] };
