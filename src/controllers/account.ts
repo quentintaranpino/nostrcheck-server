@@ -11,7 +11,8 @@ import { getFileUrl, getMimeType } from "../lib/media.js";
 import { checkTransaction, formatAccountNumber, getBalance } from "../lib/payments/core.js";
 import { Transaction } from "../interfaces/payments.js";
 import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
-import { changeFileTags, cleanTag, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
+import { fileSearch, KINDS } from "../lib/filesearch.js";
+import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -28,12 +29,6 @@ import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, c
 const FILES_PAGE = 60;
 const FILES_MAX = 100;
 const BULK_MAX = 100;
-const FILE_TYPES: Record<string, string> = {
-	image: "mimetype LIKE 'image/%'",
-	video: "mimetype LIKE 'video/%'",
-	audio: "mimetype LIKE 'audio/%'",
-	other: "mimetype NOT LIKE 'image/%' AND mimetype NOT LIKE 'video/%' AND mimetype NOT LIKE 'audio/%'",
-};
 
 /**
  * What the server holds for a key: its addresses on every domain (the one
@@ -81,7 +76,7 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 // How the key's files split by kind.
 const accountKinds = async (pubkey: string): Promise<AccountKind[]> => {
 	const rows = await dbMultiSelect(
-		[`CASE WHEN ${FILE_TYPES.image} THEN 'image' WHEN ${FILE_TYPES.video} THEN 'video' WHEN ${FILE_TYPES.audio} THEN 'audio' ELSE 'other' END AS kind`, "COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"],
+		[`CASE WHEN ${KINDS.image} THEN 'image' WHEN ${KINDS.video} THEN 'video' WHEN ${KINDS.audio} THEN 'audio' ELSE 'other' END AS kind`, "COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"],
 		"mediafiles", "pubkey = ? AND active = '1' GROUP BY kind", [pubkey], false);
 	return fillKinds(rows.map(row => ({ kind: String(row.kind), files: Number(row.files), bytes: Number(row.bytes) })));
 };
@@ -254,7 +249,8 @@ const getAccount = async (req: Request, res: Response): Promise<Response> => {
 };
 
 /**
- * GET /api/v2/account/files?sort=date|size&type=image|video|audio|other&page=0&limit=60
+ * GET /api/v2/account/files?q=&type=&tag=&from=&to=&min=&max=&shape=&is=&sort=date|oldest|size|smallest&page=0&limit=60
+ * What each filter takes is in lib/filesearch.ts.
  * The signed-in key's active files, with what the owner needs to manage them:
  * size, type, dimensions, date, whether they hid it, whether it waits for
  * review, whether it is marked sensitive and whether it is unpaid.
@@ -263,23 +259,17 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 	const pubkey = await accountKey(req, res, "accountFiles");
 	if (!pubkey) return res;
 
-	const sort = req.query.sort == "size" ? "size" : "date";
-	const type = String(req.query.type || "");
 	const page = Math.max(0, Math.floor(Number(req.query.page) || 0));
 	const limit = Math.min(FILES_MAX, Math.max(1, Math.floor(Number(req.query.limit) || FILES_PAGE)));
 
-	let where = "pubkey = ? AND active = '1' AND original_hash IS NOT NULL";
-	if (FILE_TYPES[type]) where += ` AND ${FILE_TYPES[type]}`;
-	const params = [pubkey];
-	const tag = cleanTag(req.query.tag);
-	if (tag) { where += " AND id IN (SELECT fileid FROM mediatags WHERE tag = ?)"; params.push(tag); }
-	const total = Number(await dbSelect(`SELECT COUNT(*) AS count FROM mediafiles WHERE ${where}`, "count", params)) || 0;
-	const order = sort == "size" ? "filesize DESC, id DESC" : "date DESC, id DESC";
+	const search = fileSearch(pubkey, req.query);
+	const [count] = await dbMultiSelect(["COUNT(*) AS files"], "mediafiles", search.where, search.params, false);
+	const total = Number(count?.files) || 0;
 	const rows = await dbMultiSelect(
 		["id", "filename", "mimetype", "original_hash", "filesize", "dimensions", "date", "blurhash", "transactionid", "visibility", "nsfw", "held", "checked"],
 		"mediafiles",
-		`${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
-		[...params, limit, page * limit],
+		`${search.where} ORDER BY ${search.order} LIMIT ? OFFSET ?`,
+		[...search.params, limit, page * limit],
 		false
 	);
 	const tags = await tagsOfFiles(rows.map(row => Number(row.id)));
@@ -315,14 +305,19 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 		});
 	}
 
-	return res.status(200).send({ status: "success", total, page, limit, sort, type: FILE_TYPES[type] ? type : "", tag, files });
+	return res.status(200).send({ status: "success", total, page, limit, sort: search.sort, files });
 };
 
-/** GET /account/tags: the tags the signed-in key uses on its files, with how many have each. */
+/** GET /account/tags: the tags and the formats among the signed-in key's files, with how many have each. */
 const getAccountTags = async (req: Request, res: Response): Promise<Response> => {
 	const pubkey = await accountKey(req, res, "accountFiles");
 	if (!pubkey) return res;
-	return res.status(200).send({ status: "success", tags: await tagsOfAccount(pubkey) });
+	const [tags, formats] = await Promise.all([
+		tagsOfAccount(pubkey),
+		dbMultiSelect(["SUBSTRING_INDEX(mimetype, '/', -1) AS format", "COUNT(*) AS files"], "mediafiles",
+			"pubkey = ? AND active = '1' AND original_hash IS NOT NULL AND mimetype LIKE '%/%' GROUP BY format ORDER BY files DESC LIMIT 30", [pubkey], false),
+	]);
+	return res.status(200).send({ status: "success", tags, formats: formats.map(row => ({ format: String(row.format).toLowerCase(), files: Number(row.files) || 0 })) });
 };
 
 /**

@@ -23,23 +23,24 @@
 				<a class="nc-button" href="/media"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#upload"/></svg>Upload</a>
 			</header>
 
+			<div class="nc-af-find" role="search">
+				<div class="nc-af-box" data-af-box>
+					<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#search"/></svg>
+					<ul class="nc-af-active" data-af-active aria-label="Filters in use" hidden></ul>
+					<input class="nc-af-q" type="text" data-af-q role="combobox" aria-label="Search your files" aria-expanded="false" aria-controls="af-suggest" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="200" placeholder="Search tags, formats, dates, sizes…">
+					<button type="button" class="nc-af-clear" data-af-clear aria-label="Clear the search and its filters" title="Clear" hidden><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#x"/></svg></button>
+				</div>
+				<ul class="nc-af-suggest" id="af-suggest" role="listbox" aria-label="Suggested filters" data-af-suggest hidden></ul>
+			</div>
+
 			<div class="nc-af-bar" role="toolbar" aria-label="Filter and view">
-				<label class="nc-sr" for="af-type">Type</label>
-				<select id="af-type" class="nc-input nc-select" data-af-type>
-					<option value="">All types</option>
-					<option value="image">Images</option>
-					<option value="video">Videos</option>
-					<option value="audio">Audio</option>
-					<option value="other">Other</option>
-				</select>
+				<button type="button" class="nc-button nc-button-small" data-af-filters aria-expanded="false" aria-controls="af-panel"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg><span data-af-filters-label>Filters</span></button>
 				<label class="nc-sr" for="af-sort">Sort</label>
 				<select id="af-sort" class="nc-input nc-select" data-af-sort>
 					<option value="date">Newest first</option>
+					<option value="oldest">Oldest first</option>
 					<option value="size">Largest first</option>
-				</select>
-				<label class="nc-sr" for="af-tag">Tag</label>
-				<select id="af-tag" class="nc-input nc-select" data-af-tag hidden>
-					<option value="">All tags</option>
+					<option value="smallest">Smallest first</option>
 				</select>
 				<span class="nc-af-spacer"></span>
 				<div class="nc-segmented nc-af-seg" role="group" aria-label="View">
@@ -48,6 +49,8 @@
 				</div>
 				<button type="button" class="nc-button nc-button-small" data-af-select aria-pressed="false">Select</button>
 			</div>
+
+			<div class="nc-af-panel" id="af-panel" data-af-panel role="group" aria-label="Filters" hidden></div>
 
 			<div class="nc-af-sel" data-af-sel hidden>
 				<span class="nc-af-sel-count" data-af-sel-count aria-live="polite">0 selected</span>

@@ -1,6 +1,7 @@
 /**
  * Your files (/account/files): pages of 60 from GET /api/v2/account/files,
- * filtered by type or by your own tag and sorted by date or size, as a grid or a list. A file
+ * found with one search box (words, or the filters it suggests) or the filter
+ * panel, sorted by date or size, as a grid or a list. A file
  * opens in the shared viewer; its link copies in one click. One file is
  * hidden, shown or deleted from the viewer or its list row; many at once by
  * selecting them: "Select", a tile's checkbox, or a long press on a tile
@@ -11,6 +12,8 @@
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
+import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
+import type { Facets, Patch, Suggestion } from '../lib/file-search.js';
 
 interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; payment_request: string; tags: string[] }
 interface Page { total: number; page: number; limit: number; files: OwnFile[] }
@@ -30,22 +33,28 @@ const initAccountFiles = (): void => {
 	const range = $('[data-af-range]');
 	const prev = $<HTMLButtonElement>('[data-af-prev]');
 	const next = $<HTMLButtonElement>('[data-af-next]');
-	const typeSelect = $<HTMLSelectElement>('[data-af-type]');
 	const sortSelect = $<HTMLSelectElement>('[data-af-sort]');
-	const tagSelect = $<HTMLSelectElement>('[data-af-tag]');
+	const box = $('[data-af-box]');
+	const query = $<HTMLInputElement>('[data-af-q]');
+	const active = $('[data-af-active]');
+	const clear = $<HTMLButtonElement>('[data-af-clear]');
+	const options = $('[data-af-suggest]');
+	const panel = $('[data-af-panel]');
+	const panelToggle = $<HTMLButtonElement>('[data-af-filters]');
 	const tagDialog = $<HTMLDialogElement>('[data-af-tags]');
 	const tagInput = $<HTMLInputElement>('[data-af-tags-input]');
 	const selectToggle = $<HTMLButtonElement>('[data-af-select]');
 	const selBar = $('[data-af-sel]');
 	const selCount = $('[data-af-sel-count]');
 	const confirm = $<HTMLDialogElement>('[data-af-confirm]');
-	if (!items || !state || !pager || !range || !prev || !next || !typeSelect || !sortSelect || !tagSelect || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
+	if (!items || !state || !pager || !range || !prev || !next || !sortSelect || !box || !query || !active || !clear || !options || !panel || !panelToggle || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
 
 	// What is on screen, from the URL first.
 	const params = new URLSearchParams(location.search);
-	const view = { type: params.get('type') || '', tag: params.get('tag') || '', sort: params.get('sort') == 'size' ? 'size' : 'date', page: Math.max(0, Number(params.get('page')) || 0), mode: params.get('view') == 'list' ? 'list' : 'grid' };
-	typeSelect.value = ['image', 'video', 'audio', 'other'].includes(view.type) ? view.type : '';
+	const sort = [...sortSelect.options].find(o => o.value == params.get('sort'))?.value || 'date';
+	const view = { filter: readFilter(params), sort, page: Math.max(0, Number(params.get('page')) || 0), mode: params.get('view') == 'list' ? 'list' : 'grid' };
 	sortSelect.value = view.sort;
+	query.value = view.filter.q;
 	let files: OwnFile[] = [];
 	let total = 0;
 	let selecting = false;
@@ -56,8 +65,7 @@ const initAccountFiles = (): void => {
 
 	const writeUrl = (): void => {
 		const q = new URLSearchParams();
-		if (view.type) q.set('type', view.type);
-		if (view.tag) q.set('tag', view.tag);
+		writeFilter(view.filter, q);
 		if (view.sort != 'date') q.set('sort', view.sort);
 		if (view.page) q.set('page', String(view.page));
 		if (view.mode != 'grid') q.set('view', view.mode);
@@ -256,8 +264,7 @@ const initAccountFiles = (): void => {
 		writeUrl();
 		try {
 			const q = new URLSearchParams({ sort: view.sort, page: String(view.page), limit: String(LIMIT) });
-			if (view.type) q.set('type', view.type);
-			if (view.tag) q.set('tag', view.tag);
+			writeFilter(view.filter, q);
 			const response = await fetch(`/api/v2/account/files?${q}`, { credentials: 'include' });
 			if (response.status == 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return; }
 			const data: Page = await response.json();
@@ -271,12 +278,11 @@ const initAccountFiles = (): void => {
 			state.replaceChildren();
 			if (files.length == 0) {
 				const empty = el('div', 'nc-af-empty');
-				if (view.type || view.tag) {
-					const what = view.type ? typeSelect.selectedOptions[0]?.textContent?.toLowerCase() || 'files' : 'files';
-					empty.append(el('p', '', view.tag ? `No ${what} tagged “${view.tag}”.` : `No ${what} here.`));
+				if (isFiltered(view.filter)) {
+					empty.append(el('p', '', 'No files match this search.'));
 					const all = el('button', 'nc-button', 'Show all files');
 					all.type = 'button';
-					all.addEventListener('click', () => { typeSelect.value = ''; tagSelect.value = ''; view.type = ''; view.tag = ''; view.page = 0; load(); });
+					all.addEventListener('click', () => { clearSearch(); query.focus(); });
 					empty.append(all);
 				} else {
 					empty.append(el('p', '', 'No files yet. What you upload with this key, here or from a Nostr client, shows up here.'));
@@ -285,7 +291,7 @@ const initAccountFiles = (): void => {
 					empty.append(upload);
 				}
 				state.append(empty);
-			}
+			} else if (isFiltered(view.filter)) state.textContent = `${total.toLocaleString('en')} ${total == 1 ? 'file matches' : 'files match'}.`;
 			render();
 		} catch {
 			if (id != loadId) return;
@@ -322,18 +328,16 @@ const initAccountFiles = (): void => {
 	};
 
 	// ── Tags ───────────────────────────────────────────────────────────
-	let known: { tag: string; files: number }[] = [];
+	let known: Facets['tags'] = [];
+	let formats: Facets['formats'] = [];
 	const loadTags = async (): Promise<void> => {
 		try {
 			const data = await (await fetch('/api/v2/account/tags', { credentials: 'include' })).json();
 			if (!Array.isArray(data.tags)) return;
 			known = data.tags;
-		} catch { return; /* the list stays as it was */ }
-		// The one in the URL stays selectable even when its last file is gone.
-		const shown = view.tag && !known.some(k => k.tag == view.tag) ? [...known, { tag: view.tag, files: 0 }] : known;
-		tagSelect.replaceChildren(new Option('All tags', ''), ...shown.map(k => new Option(`${k.tag} (${k.files.toLocaleString('en')})`, k.tag)));
-		tagSelect.value = view.tag;
-		tagSelect.hidden = shown.length == 0;
+			formats = Array.isArray(data.formats) ? data.formats : [];
+		} catch { return; /* the ones it had stay */ }
+		drawPanel();
 	};
 	// One tag on one file, from the viewer. Resolves to what went wrong, or ''.
 	const tagOne = async (file: OwnFile, text: string, add: boolean): Promise<string> => {
@@ -521,10 +525,172 @@ const initAccountFiles = (): void => {
 		} catch { /* the old figures stay until a reload */ }
 	};
 
-	// ── Filter, sort, view, pages ──────────────────────────────────────
-	typeSelect.addEventListener('change', () => { view.type = typeSelect.value; view.page = 0; selected.clear(); updateSelection(); load(); });
-	tagSelect.addEventListener('change', () => { view.tag = tagSelect.value; view.page = 0; selected.clear(); updateSelection(); load(); });
-	sortSelect.addEventListener('change', () => { view.sort = sortSelect.value == 'size' ? 'size' : 'date'; view.page = 0; load(); });
+	// ── Search ─────────────────────────────────────────────────────────
+	let typing = 0;
+	let shown: Suggestion[] = [];
+	let at = -1;
+	const search = (): void => {
+		window.clearTimeout(typing);
+		view.page = 0;
+		if (selecting) setSelecting(false);
+		drawFilters();
+		load();
+	};
+	const clearSearch = (): void => { view.filter = emptyFilter(); query.value = ''; closeOptions(); search(); };
+	const toggleFilter = (patch: Patch): void => { if (hasPatch(view.filter, patch)) removePatch(view.filter, patch); else applyPatch(view.filter, patch); search(); };
+
+	const closeOptions = (): void => { shown = []; at = -1; options.hidden = true; query.setAttribute('aria-expanded', 'false'); query.removeAttribute('aria-activedescendant'); };
+	const pick = (suggestion: Suggestion): void => {
+		applyPatch(view.filter, suggestion.patch);
+		view.filter.q = query.value = '';
+		closeOptions();
+		search();
+		query.focus();
+	};
+	const point = (to: number): void => {
+		at = to;
+		[...options.children].forEach((node, i) => node.setAttribute('aria-selected', i == at ? 'true' : 'false'));
+		if (at < 0) query.removeAttribute('aria-activedescendant');
+		else { query.setAttribute('aria-activedescendant', `af-option-${at}`); options.children[at].scrollIntoView({ block: 'nearest' }); }
+	};
+	const openOptions = (): void => {
+		shown = suggest(query.value, { tags: known, formats }, view.filter);
+		if (shown.length == 0) { closeOptions(); return; }
+		options.replaceChildren(...shown.map((s, i) => {
+			const li = el('li', 'nc-af-option');
+			li.id = `af-option-${i}`;
+			li.setAttribute('role', 'option');
+			li.append(el('span', 'nc-af-option-group', s.group), el('span', 'nc-af-option-label', s.label));
+			if (s.note) li.append(el('span', 'nc-af-option-note', s.note));
+			// Before the field loses the focus, which closes the list.
+			li.addEventListener('mousedown', event => event.preventDefault());
+			li.addEventListener('click', () => pick(s));
+			return li;
+		}));
+		options.hidden = false;
+		query.setAttribute('aria-expanded', 'true');
+		point(-1);
+	};
+	const searchWords = (): void => {
+		// "tag:" and the like are for the suggestions, not words to look for.
+		const words = hasPrefix(query.value) ? '' : query.value.trim();
+		if (words != view.filter.q) { view.filter.q = words; search(); }
+	};
+	query.addEventListener('input', () => {
+		openOptions();
+		window.clearTimeout(typing);
+		typing = window.setTimeout(searchWords, 300);
+		clear.hidden = !query.value && !isFiltered(view.filter);
+	});
+	query.addEventListener('focus', () => { if (query.value) openOptions(); });
+	query.addEventListener('blur', closeOptions);
+	query.addEventListener('keydown', event => {
+		if (event.isComposing) return;
+		if (event.key == 'ArrowDown' || event.key == 'ArrowUp') {
+			if (!shown.length) openOptions();
+			if (!shown.length) return;
+			event.preventDefault();
+			// Round the list, with a stop at the text itself.
+			const to = at + (event.key == 'ArrowDown' ? 1 : -1);
+			point(to >= shown.length ? -1 : to < -1 ? shown.length - 1 : to);
+		} else if (event.key == 'Enter') {
+			event.preventDefault();
+			// "tag:beach" can only mean a filter, so Enter takes the first one.
+			if (at >= 0) pick(shown[at]);
+			else if (hasPrefix(query.value) && shown.length) pick(shown[0]);
+			else { searchWords(); closeOptions(); }
+		} else if (event.key == 'Escape' && shown.length) {
+			event.stopPropagation();
+			closeOptions();
+		} else if (event.key == 'Backspace' && query.value == '') {
+			const last = filterChips(view.filter).pop();
+			if (last) { removePatch(view.filter, last.patch); search(); }
+		}
+	});
+	box.addEventListener('mousedown', event => { if (!(event.target as Element).closest('button, input')) { event.preventDefault(); query.focus(); } });
+	clear.addEventListener('click', () => { clearSearch(); query.focus(); });
+
+	// The filters in force, in the box.
+	const drawFilters = (): void => {
+		const chips = filterChips(view.filter);
+		active.hidden = chips.length == 0;
+		active.replaceChildren(...chips.map(chip => {
+			const li = el('li', 'nc-af-filter');
+			const drop = el('button', 'nc-af-drop');
+			drop.type = 'button';
+			drop.setAttribute('aria-label', `Remove the filter ${chip.label}`);
+			drop.append(icon('x'));
+			drop.addEventListener('click', () => { removePatch(view.filter, chip.patch); search(); query.focus(); });
+			li.append(el('span', '', chip.label), drop);
+			return li;
+		}));
+		clear.hidden = !isFiltered(view.filter);
+		query.placeholder = chips.length ? 'Add another filter' : 'Search tags, formats, dates, sizes…';
+		const label = $('[data-af-filters-label]');
+		if (label) label.textContent = chips.length ? `Filters (${chips.length})` : 'Filters';
+		drawPanel();
+	};
+
+	// Every filter at sight, for whoever doesn't know what to type.
+	const drawPanel = (): void => {
+		if (panel.hidden) return;
+		const had = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : '';
+		const ago = (days: number): string => { const d = new Date(); d.setDate(d.getDate() - days); return isoDay(d); };
+		const group = (title: string, chips: { label: string; note?: number; patch: Patch }[], ...more: HTMLElement[]): HTMLElement => {
+			const set = el('div', 'nc-af-group');
+			set.setAttribute('role', 'group');
+			set.setAttribute('aria-label', title);
+			const row = el('div', 'nc-af-chips');
+			row.append(...chips.map(chip => {
+				const button = el('button', 'nc-af-chip', chip.label);
+				button.type = 'button';
+				button.dataset.key = `${title} ${chip.label}`;
+				button.setAttribute('aria-pressed', hasPatch(view.filter, chip.patch) ? 'true' : 'false');
+				if (chip.note !== undefined) button.append(el('span', 'nc-af-chip-note', chip.note.toLocaleString('en')));
+				button.addEventListener('click', () => toggleFilter(chip.patch));
+				return button;
+			}), ...more);
+			set.append(el('p', 'nc-af-group-title', title), row);
+			return set;
+		};
+		const dayField = (key: 'from' | 'to', text: string): HTMLElement => {
+			const label = el('label', 'nc-af-day');
+			const input = el('input', 'nc-input');
+			input.type = 'date';
+			input.value = view.filter[key];
+			input.dataset.key = key;
+			// On leaving it: while a date is typed every keystroke is a change.
+			input.addEventListener('blur', () => { if (input.isConnected && input.value != view.filter[key]) { view.filter[key] = input.value; search(); } });
+			input.addEventListener('keydown', event => { if (event.key == 'Enter') input.blur(); });
+			label.append(el('span', '', text), input);
+			return label;
+		};
+		panel.replaceChildren(
+			group('Tags', [...known.map(k => ({ label: k.tag, note: k.files, patch: { tag: k.tag } })), { label: 'No tags', patch: { is: 'untagged' } }]),
+			group('Type', TYPES.map(([type, label]) => ({ label, patch: { type } }))),
+			group('Uploaded', [
+				{ label: 'Last 7 days', patch: { from: ago(6), to: '' } },
+				{ label: 'Last 30 days', patch: { from: ago(29), to: '' } },
+				{ label: 'This year', patch: { from: `${new Date().getFullYear()}-01-01`, to: '' } },
+			], dayField('from', 'From'), dayField('to', 'To')),
+			group('Size', [
+				{ label: 'Under 1 MB', patch: { min: '', max: String(MB) } },
+				{ label: '1 to 10 MB', patch: { min: String(MB), max: String(10 * MB) } },
+				{ label: 'Over 10 MB', patch: { min: String(10 * MB), max: '' } },
+			]),
+			group('Shape', SHAPES.map(([shape, label]) => ({ label, patch: { shape } }))),
+			group('Status', STATES.filter(([is]) => is != 'untagged').map(([is, label]) => ({ label, patch: { is } }))),
+		);
+		if (had) [...panel.querySelectorAll<HTMLElement>('[data-key]')].find(node => node.dataset.key == had)?.focus();
+	};
+	panelToggle.addEventListener('click', () => {
+		panel.hidden = !panel.hidden;
+		panelToggle.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+		drawPanel();
+	});
+
+	// ── Sort, view, pages ──────────────────────────────────────
+	sortSelect.addEventListener('change', () => { view.sort = sortSelect.value; view.page = 0; load(); });
 	const viewButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-af-view]')];
 	const setMode = (mode: string): void => {
 		view.mode = mode == 'list' ? 'list' : 'grid';
@@ -534,11 +700,12 @@ const initAccountFiles = (): void => {
 		updateSelection();
 	};
 	for (const b of viewButtons) b.addEventListener('click', () => setMode(b.dataset.afView || 'grid'));
-	const goTo = (page: number): void => { view.page = page; load().then(() => root.querySelector('.nc-af-bar')?.scrollIntoView({ block: 'start' })); };
+	const goTo = (page: number): void => { view.page = page; load().then(() => root.querySelector('.nc-af-find')?.scrollIntoView({ block: 'start' })); };
 	prev.addEventListener('click', () => goTo(Math.max(0, view.page - 1)));
 	next.addEventListener('click', () => goTo(view.page + 1));
 
 	setMode(view.mode);
+	drawFilters();
 	load();
 	loadTags();
 };

@@ -366,6 +366,41 @@
 .nc-af-head h1 { margin: 0; }
 .nc-af-sum { margin: var(--space-2) 0 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
+/* The search: filters in force and the words in one box, suggestions under it. */
+.nc-af-find { position: relative; margin-bottom: var(--space-3); }
+.nc-af-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); min-height: 48px; padding: 6px var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); cursor: text; }
+.nc-af-box:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nc-af-box > .nc-icon { flex: none; color: var(--ink-muted); }
+.nc-af-active { display: contents; list-style: none; margin: 0; padding: 0; }
+.nc-af-active[hidden] { display: none; }
+.nc-af-filter { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; padding-left: var(--space-2); border: 1px solid var(--accent); border-radius: var(--radius-sm); background: color-mix(in oklch, var(--accent) 12%, var(--surface)); font-size: var(--text-sm); }
+.nc-af-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-af-drop, .nc-af-clear { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--ink-muted); cursor: pointer; }
+.nc-af-drop:hover, .nc-af-clear:hover { color: var(--ink); }
+.nc-af-clear[hidden] { display: none; }
+.nc-af-drop .nc-icon { width: 14px; height: 14px; }
+.nc-af-q { flex: 1 1 8rem; min-width: 0; min-height: 32px; padding: 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; }
+/* The box shows the focus. */
+.nc-af-box input.nc-af-q:focus-visible { outline: 0; }
+.nc-af-q::placeholder { color: var(--ink-muted); opacity: 1; }
+.nc-af-suggest { position: absolute; inset: calc(100% + 4px) 0 auto; z-index: var(--z-dropdown); max-width: 40rem; max-height: min(26rem, 60vh); margin: 0; padding: var(--space-1); overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-menu); }
+.nc-af-suggest[hidden] { display: none; }
+.nc-af-option { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); cursor: pointer; }
+.nc-af-option:hover, .nc-af-option[aria-selected="true"] { background: color-mix(in oklch, var(--accent) 12%, transparent); }
+.nc-af-option-group, .nc-af-option-note { color: var(--ink-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.nc-af-option-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Every filter at sight. */
+.nc-af-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--space-4) var(--space-6); padding: var(--space-4) 0; border-bottom: 1px solid var(--border-subtle); }
+.nc-af-panel[hidden] { display: none; }
+.nc-af-group { min-width: 0; }
+.nc-af-group:first-child { grid-column: 1 / -1; }
+.nc-af-group-title { margin: 0 0 var(--space-2); font-size: var(--text-sm); font-weight: 600; }
+.nc-af-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-height: 11rem; overflow-y: auto; padding: 2px; }
+.nc-af-chip-note { margin-left: var(--space-2); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-af-day { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-af-day .nc-input { width: auto; min-height: 32px; padding-block: 0; font-size: var(--text-sm); }
+
 .nc-af-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); }
 .nc-af-bar .nc-select { min-height: 36px; width: auto; font-size: var(--text-sm); }
 .nc-af-spacer { flex: 1; }
@@ -508,7 +543,13 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 	.nc-af-bar .nc-af-spacer { display: none; }
 	.nc-af-bar { gap: var(--space-2); }
 	.nc-af-bar .nc-select { flex: 1 1 8rem; min-height: 44px; font-size: 16px; }
-	.nc-af-bar > .nc-button { margin-left: auto; }
+	.nc-af-bar > .nc-button { flex: 1 1 8rem; min-height: 44px; }
+	.nc-af-bar .nc-af-seg { order: 1; }
+	.nc-af-bar [data-af-select] { order: 2; }
+	.nc-af-q { font-size: 16px; }
+	.nc-af-drop, .nc-af-clear { width: 40px; height: 40px; }
+	.nc-af-option { grid-template-columns: 4.25rem minmax(0, 1fr) auto; min-height: 44px; }
+	.nc-af-day .nc-input { min-height: 44px; font-size: 16px; }
 	/* The actions sit over the tab bar, under the thumb. */
 	.nc-af-sel { position: fixed; inset: auto 0 calc(var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px)) 0; gap: var(--space-2) 5px; margin: 0; padding: var(--space-3) 10px; overflow-x: auto; border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -8px 24px oklch(0 0 0 / 0.12); }
 	.nc-af-sel[hidden] { display: none; }
