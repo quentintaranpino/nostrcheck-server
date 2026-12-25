@@ -267,8 +267,8 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
         }
     }
 
-    // No match → don't propagate undefined to hextoNpub / dbMultiSelect downstream.
-    if (!identifier) {
+    // No match, or something that isn't a key → nothing to look up downstream.
+    if (!identifier || !/^[0-9a-f]{64}$/i.test(identifier)) {
         logger.debug(`loadProfilePage - No user found for ${req.params.param1 || req.session.identifier}`, "|", getClientInfo(req).ip);
         return loadNotFoundPage(req, res, String(req.params.param1 || ""));
     }
@@ -291,27 +291,30 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     res.locals.isPublic = true;
     res.locals.isOwner = identifier == req.session.identifier;
 
-    if (req.session.metadata.usernames.length == 0){
-        return loadRegisterPage(req,res,version);
-    }
+    // A key without an address here has a profile too: the notes, the viewer and the search link to it.
+    const banned = await isPubkeyBanned(identifier);
+    const registered = req.session.metadata.usernames.length > 0;
+    if (!registered && !req.params.param1) return loadRegisterPage(req,res,version);
+    if (!registered && banned) return loadNotFoundPage(req, res);
 
     // What search engines and link previews get: the person's own name, bio and
     // picture from the newest kind 0 this relay holds, and /u/<name> as the address.
     const card = (await profilesFor([identifier])).get(identifier) || { name: "", about: "", picture: "" };
     const names = req.session.metadata.usernames as any[];
     const main = names.find(u => u.domain == req.hostname) || names[0];
-    const address = `${main.username}@${main.domain}`;
-    const shown = card.name || main.username;
-    // A banned key keeps its page reachable for appeals, but out of search results.
-    if (await isPubkeyBanned(identifier)) res.locals.noindex = true;
-    res.locals.title = `${shown} (${address}) — ${res.locals.siteName}`;
+    const npub = String(req.session.metadata.npub || "");
+    const address = registered ? `${main.username}@${main.domain}` : `${npub.slice(0, 14)}…${npub.slice(-6)}`;
+    const shown = card.name || (registered ? main.username : address);
+    // A banned key keeps its page reachable for appeals, but out of search results. Neither do they list keys from elsewhere.
+    if (banned || !registered) res.locals.noindex = true;
+    res.locals.title = `${shown}${shown != address ? ` (${address})` : ""} — ${res.locals.siteName}`;
     res.locals.description = card.about
-        || `${shown} on ${res.locals.siteName}: Nostr address ${address}, ${req.session.metadata.hostedFiles} hosted files.`;
+        || `${shown} on ${res.locals.siteName}: ${registered ? `Nostr address ${address}, ` : ""}${req.session.metadata.hostedFiles} hosted files.`;
     if (card.picture) { res.locals.socialImage = card.picture; res.locals.socialCard = "summary"; }
     res.locals.ogType = "profile";
     // In development the browser reaches the server as it typed it (localhost:3000), not as server.host.
     if (getConfig(null, ["environment"]) == "development") res.locals.serverRelay = `ws://${req.get("host")}/relay`;
-    res.locals.canonicalPath = `/u/${encodeURIComponent(main.domain == req.hostname ? main.username : address)}`;
+    res.locals.canonicalPath = `/u/${registered ? encodeURIComponent(main.domain == req.hostname ? main.username : address) : npub}`;
     res.locals.jsonLdExtra = {
         "@type": "ProfilePage",
         "mainEntity": { "@type": "Person", "name": shown, "alternateName": address, ...(card.picture ? { "image": card.picture } : {}), ...(card.about ? { "description": card.about } : {}) },
