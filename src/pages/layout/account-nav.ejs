@@ -16,11 +16,14 @@
 	};
 -%>
 <div class="nc-acs">
-	<nav class="nc-acs-side" aria-label="Your account">
+	<div class="nc-acs-side"><div class="nc-acs-stick">
+	<nav class="nc-acs-nav" aria-label="Your account">
 		<ul>
 			<% for (const item of locals.accountNav) { -%>
 			<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= item.icon %>"/></svg><%= item.label %></a></li>
 			<% } -%>
 		</ul>
 	</nav>
+	<%- include('../components/account-plan'); %>
+	</div></div>
 	<main id="main" class="nc-acs-main nc-acct<%= locals.cls ? ' ' + locals.cls : '' %>"<% for (const name of Object.keys(mainAttrs)) { %> <%= name %>="<%= mainAttrs[name] %>"<% } %>>

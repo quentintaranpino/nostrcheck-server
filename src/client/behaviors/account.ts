@@ -8,6 +8,7 @@
  *   - the kind 0 editor and the relay list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
  *     browser extension or an nsec typed in the page.
  */
+import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
 import { el } from '../lib/dom.js';
 import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
@@ -38,6 +39,7 @@ const mountPlan = (plan: HTMLElement): void => {
 		const response = await fetch(location.pathname + location.search, { credentials: 'include' });
 		if (!response.ok) throw new Error(`The server answered ${response.status}`);
 		const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+		swapAccountSide(doc);
 		const fresh = doc.querySelector<HTMLElement>('[data-acct-plan]');
 		if (!fresh) return;
 		for (const name of ['tone', 'due', 'canPay'] as const) {
@@ -215,6 +217,14 @@ const mountPlan = (plan: HTMLElement): void => {
 			setAmount(Number(button.dataset.flowPreset));
 		}
 	});
+	// "Add funds" in the side menu, from any page of the account.
+	const fromHash = (): void => {
+		if (location.hash != '#funds') return;
+		history.replaceState(history.state, '', location.pathname + location.search);
+		if (flow?.hidden) openFlow(); else title?.focus();
+	};
+	window.addEventListener('hashchange', fromHash);
+	fromHash();
 	flow?.addEventListener('keydown', event => { if (event.key == 'Escape' && flow.querySelector('[data-flow-pane="amount"]:not([hidden])')) closeFlow(); });
 };
 

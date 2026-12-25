@@ -25,31 +25,16 @@
 	const connect = locals.connect;
 
 	// Quota state, only when the server sends one (StorageQuota in interfaces/account.ts).
-	// The meter runs to whichever is larger, the limit or what is used, so an
-	// excess shows as its own segment past the free tier tick.
 	const quota = storage.quota;
-	const plan = quota ? (() => {
-		const limit = quota.free + quota.extra;
-		const used = Number(storage.bytes || 0);
-		const scale = Math.max(limit, used) || 1;
-		const pct = (n) => Math.round(Math.max(0, n) / scale * 1000) / 10;
-		const over = used > limit;
-		return {
-			limit, used, over,
-			short: over && quota.due > acct.balance,
-			canPay: over && canPayBalance && quota.due > 0 && quota.due <= acct.balance,
-			// Near the limit warns on the free tier only: right after paying for extra it would be noise.
-			tone: over ? 'over' : !quota.extra && used >= limit * 0.8 ? 'near' : 'ok',
-			now: Math.min(100, Math.round(used / (limit || 1) * 100)),
-			base: pct(Math.min(used, quota.free)),
-			extra: pct(Math.min(used, limit) - quota.free),
-			excess: pct(used - limit),
-			tick: scale > quota.free ? pct(quota.free) : null,
-			// A payment covers the whole extra the use needs (lib/quota.ts), not only what is past the current limit.
-			buyGb: Math.ceil((used - quota.free) / GB),
-			of: quota.extra ? 'your ' + size(limit) : 'the free ' + size(quota.free),
-		};
-	})() : null;
+	const meter = locals.meter;
+	const plan = quota && meter ? {
+		...meter,
+		short: meter.over && quota.due > acct.balance,
+		canPay: meter.over && canPayBalance && quota.due > 0 && quota.due <= acct.balance,
+		// A payment covers the whole extra the use needs (lib/quota.ts), not only what is past the current limit.
+		buyGb: Math.ceil((meter.used - quota.free) / GB),
+		of: quota.extra ? 'your ' + size(meter.limit) : 'the free ' + size(quota.free),
+	} : null;
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
 	<body>

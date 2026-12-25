@@ -9,6 +9,7 @@
  * The filter, sort, view and page live in the URL, so a reload or the back
  * button lands on the same page.
  */
+import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
@@ -514,14 +515,16 @@ const initAccountFiles = (): void => {
 		return true;
 	};
 
-	// The count and size in the header, after deleting.
+	// The count and size in the header and the side menu, after deleting.
 	const refreshSummary = async (): Promise<void> => {
 		const summary = $('[data-af-sum]');
 		if (!summary) return;
 		try {
-			const data = await (await fetch('/api/v2/account', { credentials: 'include' })).json();
-			const count = Number(data.storage?.files) || 0;
-			summary.textContent = `${count.toLocaleString('en')} ${count == 1 ? 'file' : 'files'} · ${formatSize(Number(data.storage?.bytes) || 0)}`;
+			const response = await fetch(location.pathname, { credentials: 'include' });
+			if (!response.ok) return;
+			const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+			swapAccountSide(doc);
+			summary.textContent = doc.querySelector('[data-af-sum]')?.textContent || summary.textContent;
 		} catch { /* the old figures stay until a reload */ }
 	};
 

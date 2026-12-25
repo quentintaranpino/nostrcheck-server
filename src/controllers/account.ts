@@ -15,7 +15,7 @@ import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
-import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
+import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 
 /**
  * The signed-in account: /account (what to put in the apps, storage, balance,
@@ -193,6 +193,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	res.locals.noindex = true;
 	res.locals.account = await accountSummary(pubkey, req.hostname);
 	res.locals.accountNav = accountNav(view, res.locals.activeModules.map((mod: { name: string }) => mod.name));
+	res.locals.meter = storageMeter(res.locals.account.storage);
 	res.locals.fmt = accountFormat;
 
 	const media = isModuleEnabled("media", req.hostname);

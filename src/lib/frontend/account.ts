@@ -1,4 +1,4 @@
-import { AccountKind, AccountUploads } from "../../interfaces/account.js";
+import { AccountKind, AccountSummary, AccountUploads } from "../../interfaces/account.js";
 
 // What the account pages share: their side menu, how they write sizes and
 // sums, and the figures of Statistics. No database here, so it can be tested.
@@ -6,7 +6,7 @@ import { AccountKind, AccountUploads } from "../../interfaces/account.js";
 const GB = 1024 * 1024 * 1024;
 
 const ACCOUNT_VIEWS = [
-	{ key: "overview", label: "Overview", href: "/account", icon: "gauge", title: "Your account", module: "" },
+	{ key: "overview", label: "Home", href: "/account", icon: "home", title: "Your account", module: "" },
 	{ key: "files", label: "Files", href: "/account/files", icon: "image", title: "Your files", module: "media" },
 	{ key: "stats", label: "Statistics", href: "/account/stats", icon: "chart", title: "Statistics", module: "" },
 	{ key: "addresses", label: "Addresses", href: "/account/addresses", icon: "at", title: "Your addresses", module: "" },
@@ -39,6 +39,31 @@ const accountFormat = {
 	sats: (n: number): string => `${Number(n || 0).toLocaleString("en")} sats`,
 	count: (n: number): string => Number(n || 0).toLocaleString("en"),
 	day: (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" }) : "",
+};
+
+/**
+ * How full the storage of a key is, for the meters: null without quotas. The
+ * scale runs to whichever is larger, the limit or what is used, so an excess
+ * shows as its own segment past the free tier tick.
+ */
+const storageMeter = (storage: AccountSummary["storage"]) => {
+	const quota = storage.quota;
+	if (!quota) return null;
+	const limit = quota.free + quota.extra;
+	const used = Number(storage.bytes || 0);
+	const scale = Math.max(limit, used) || 1;
+	const pct = (n: number): number => Math.round(Math.max(0, n) / scale * 1000) / 10;
+	const over = used > limit;
+	return {
+		limit, used, over,
+		// Near the limit warns on the free tier only: right after paying for extra it would be noise.
+		tone: over ? "over" : !quota.extra && used >= limit * 0.8 ? "near" : "ok",
+		now: Math.min(100, Math.round(used / (limit || 1) * 100)),
+		base: pct(Math.min(used, quota.free)),
+		extra: pct(Math.min(used, limit) - quota.free),
+		excess: pct(used - limit),
+		tick: scale > quota.free ? pct(quota.free) : null,
+	};
 };
 
 const KINDS = [
@@ -105,5 +130,5 @@ const chartTop = (max: number): number => {
 	return [1, 2, 4, 6, 8, 10, 20].map(n => n * step).find(n => n >= max && n % 2 == 0) || max;
 };
 
-export { ACCOUNT_VIEWS, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange };
+export { ACCOUNT_VIEWS, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageMeter, uploadsByRange };
 export type { AccountView, Range };

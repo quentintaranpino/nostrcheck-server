@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountFormat, accountNav, chartTop, fillKinds, readRange, uploadsByRange } from "../src/lib/frontend/account.js";
+import { accountFormat, accountNav, chartTop, fillKinds, readRange, storageMeter, uploadsByRange } from "../src/lib/frontend/account.js";
 
 const now = new Date(2026, 11, 24, 15, 30);
 
@@ -36,6 +36,15 @@ describe("account statistics", () => {
 	it("marks the current page and hides files without the media module", () => {
 		expect(accountNav("stats", ["media"]).filter(item => item.current).map(item => item.key)).toEqual(["stats"]);
 		expect(accountNav("overview", []).some(item => item.key == "files")).toBe(false);
+	});
+	it("draws the storage meter: free, paid extra and what is over", () => {
+		const GB = 1024 ** 3;
+		const quota = { free: 5 * GB, extra: 0, paidUntil: null, pricePerGbMonth: 500, due: 0 };
+		expect(storageMeter({ bytes: GB, files: 1, quota: null })).toBeNull();
+		expect(storageMeter({ bytes: GB, files: 1, quota })).toMatchObject({ tone: "ok", now: 20, base: 20, extra: 0, excess: 0, tick: null });
+		expect(storageMeter({ bytes: 4.5 * GB, files: 1, quota })?.tone).toBe("near");
+		expect(storageMeter({ bytes: 10 * GB, files: 1, quota })).toMatchObject({ tone: "over", over: true, now: 100, base: 50, excess: 50, tick: 50 });
+		expect(storageMeter({ bytes: 9 * GB, files: 1, quota: { ...quota, extra: 5 * GB } })).toMatchObject({ tone: "ok", base: 50, extra: 40, excess: 0 });
 	});
 	it("writes sizes the way the pages show them", () => {
 		expect(accountFormat.size(5 * 1024 ** 3)).toBe("5 GB");

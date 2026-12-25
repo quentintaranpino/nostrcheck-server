@@ -1,0 +1,37 @@
+<%#
+	Storage and balance in the side menu of the account, on every page of it.
+	client/lib/account-side.ts swaps it for a fresh one after a payment or a deletion.
+-%>
+<%
+	const acct = locals.account || {};
+	const storage = acct.storage || { bytes: 0, files: 0, quota: null };
+	const meter = locals.meter;
+	const { bytes, size, sats } = locals.fmt;
+	const showStorage = (locals.activeModules || []).some(mod => mod.name == 'media');
+	const canDeposit = !!acct.payments && !!(acct.capabilities || {}).deposit;
+	const home = (locals.accountNav || []).some(item => item.current && item.key == 'overview');
+-%>
+<% if (showStorage || acct.payments) { -%>
+<dl class="nc-acs-plan" data-acs-plan<% if (home) { %> data-home<% } %><% if (meter) { %> data-tone="<%= meter.tone %>"<% } %>>
+	<% if (showStorage) { -%>
+	<div class="nc-acs-storage">
+		<dt>Storage</dt>
+		<dd><%= bytes(storage.bytes) %><% if (meter) { %> <span>of <%= size(meter.limit) %></span><% } %></dd>
+		<% if (meter) { -%>
+		<dd class="nc-acs-use">
+			<div class="nc-acct-meter" role="meter" aria-label="Storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= meter.now %>" aria-valuetext="<%= bytes(meter.used) %> of <%= size(meter.limit) %>" data-tone="<%= meter.tone %>">
+				<span class="nc-acct-meter-base" style="inline-size: <%= meter.base %>%"></span><span class="nc-acct-meter-extra" style="inline-size: <%= meter.extra %>%"></span><span class="nc-acct-meter-over" style="inline-size: <%= meter.excess %>%"></span>
+			</div>
+			<% if (meter.over) { %><a href="/account"><%= bytes(meter.used - meter.limit) %> over, uploads paused</a><% } %>
+		</dd>
+		<% } -%>
+	</div>
+	<% } if (acct.payments) { -%>
+	<div class="nc-acs-balance">
+		<dt>Balance</dt>
+		<dd><%= sats(acct.balance) %></dd>
+		<% if (canDeposit) { %><dd class="nc-acs-add"><a href="/account#funds">Add funds</a></dd><% } %>
+	</div>
+	<% } -%>
+</dl>
+<% } -%>
