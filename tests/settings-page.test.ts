@@ -145,7 +145,7 @@ const html = async (over: any = {}, domain: string | null = null, own: any = {})
 	const merged = clone(config);
 	for (const key of Object.keys(over)) put(merged, key, over[key]);
 	const sections = settingsView({ domain, config: merged, read: key => own[key] ?? at(merged, key), own: key => key in own });
-	const parts = await Promise.all(sections.map(section => ejs.renderFile(path.join(PAGES_DIR, 'components/admin/section.ejs'), { section, current: 'server', domain, multiTenancy: domain != null })));
+	const parts = await Promise.all(sections.map(section => ejs.renderFile(path.join(PAGES_DIR, 'components/admin/section.ejs'), { section, current: 'server', domain, multiTenancy: domain != null, asset: (name: string) => `/static/${name}` })));
 	return parts.join('\n');
 };
 
