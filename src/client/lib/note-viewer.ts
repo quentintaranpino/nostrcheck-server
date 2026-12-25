@@ -4,7 +4,7 @@
  *   head  - position in the list, previous / next, close;
  *   who   - the author: picture, name, npub, and when it was published;
  *   body  - the text, with pictures and videos shown and links live;
- *   facts - "Technical data", folded: kind, hashtags, event id, author, the
+ *   facts - "Event details", folded: kind, hashtags, event id, author, the
  *           event as JSON. It stays open or closed from one note to the next;
  *   act   - open in a Nostr client.
  */
@@ -44,7 +44,7 @@ let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
 let items: NoteItem[] = [];
 let viewing = -1;
-// Whether the technical data is unfolded: kept while stepping and for the next note opened.
+// Whether the details are unfolded: kept while stepping and for the next note opened.
 let unfolded = false;
 
 const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
@@ -126,7 +126,7 @@ const show = (index: number): void => {
 	if (npub) list.append(fact('Author', el('code', 'nc-view-hash', npub), npub));
 	const event = { id: item.event_id, pubkey: item.pubkey, created_at: item.created_at, kind: item.kind, tags, content: item.content };
 	list.append(fact('Event', 'JSON', JSON.stringify(event, null, 2)));
-	more.append(el('summary', '', 'Technical data'), list);
+	more.append(el('summary', '', 'Event details'), list);
 	facts.replaceChildren(...(reply.childNodes.length ? [reply] : []), more);
 
 	const open = el('a', 'nc-button nc-button-primary nc-view-open');
