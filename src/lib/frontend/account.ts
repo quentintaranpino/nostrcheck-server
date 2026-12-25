@@ -5,12 +5,15 @@ import { AccountKind, AccountSummary, AccountUploads } from "../../interfaces/ac
 
 const GB = 1024 * 1024 * 1024;
 
+// `group` heads the pages whose data lives on Nostr, signed by the person, not on this server.
 const ACCOUNT_VIEWS = [
-	{ key: "overview", label: "Home", href: "/account", icon: "home", title: "Your account", module: "" },
-	{ key: "files", label: "Files", href: "/account/files", icon: "image", title: "Your files", module: "media" },
-	{ key: "stats", label: "Statistics", href: "/account/stats", icon: "chart", title: "Statistics", module: "" },
-	{ key: "addresses", label: "Addresses", href: "/account/addresses", icon: "at", title: "Your addresses", module: "" },
-	{ key: "profile", label: "Profile", href: "/account/profile", icon: "user", title: "Your Nostr profile", module: "" },
+	{ key: "overview", label: "Home", href: "/account", icon: "home", title: "Your account", module: "", group: "" },
+	{ key: "files", label: "Files", href: "/account/files", icon: "image", title: "Your files", module: "media", group: "" },
+	{ key: "stats", label: "Statistics", href: "/account/stats", icon: "chart", title: "Statistics", module: "", group: "" },
+	{ key: "addresses", label: "Addresses", href: "/account/addresses", icon: "at", title: "Your addresses", module: "", group: "" },
+	{ key: "profile", label: "Profile", href: "/account/profile", icon: "user", title: "Your Nostr profile", module: "", group: "On Nostr" },
+	{ key: "relays", label: "Relays", href: "/account/relays", icon: "relay", title: "Your relays", module: "", group: "On Nostr" },
+	{ key: "servers", label: "Media servers", href: "/account/servers", icon: "server", title: "Your media servers", module: "", group: "On Nostr" },
 ] as const;
 
 type AccountView = typeof ACCOUNT_VIEWS[number]["key"];

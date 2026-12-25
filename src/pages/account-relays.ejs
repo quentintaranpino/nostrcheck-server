@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account/relays: the relay lists of the signed-in key (kinds 10002 and
+	// 10050), read, signed and published in the browser (lib/relay-list.ts).
+	const ours = locals.connect.relay;
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/account-nav', { attrs: { 'data-account': '' } }); %>
+
+			<header class="nc-acct-top">
+				<h1>Your relays</h1>
+				<p class="nc-acct-lede">Where your notes and messages travel. Apps read this list to know where to publish for you and where others can find you.</p>
+			</header>
+			<div data-acct-nostr data-acct-relays>
+				<%- include('./components/account-signer'); %>
+				<div data-rl-edit>
+					<dl class="nc-acct-roles">
+						<div><dt>Write</dt><dd>your notes are published here</dd></div>
+						<div><dt>Read</dt><dd>replies and mentions reach you here</dd></div>
+						<div><dt>Inbox</dt><dd>private messages reach you here</dd></div>
+					</dl>
+					<form class="nc-acct-relay-add" data-rl-add>
+						<label class="nc-sr" for="acct-relay-url">Relay address</label>
+						<input id="acct-relay-url" class="nc-input nc-mono" type="text" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" required>
+						<button type="submit" class="nc-button">Add relay</button>
+						<% if (ours) { %><button type="button" class="nc-button" data-rl-ours="<%= ours %>" hidden>Add this server's relay</button><% } %>
+					</form>
+				</div>
+				<p class="nc-acct-note" data-rl-state aria-live="polite"></p>
+				<ul class="nc-rl-list" data-rl-list></ul>
+				<div class="nc-acct-save nc-acct-save-list" data-rl-edit>
+					<button type="button" class="nc-button nc-button-primary" data-rl-save>Publish relay list</button>
+					<p class="nc-acct-save-state" data-rl-save-state aria-live="polite">Replaces your list on Nostr with this one.</p>
+				</div>
+			</div>
+		<%- include('./layout/account-foot'); %>
+	</body>
+</html>

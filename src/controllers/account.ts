@@ -197,13 +197,14 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	res.locals.fmt = accountFormat;
 
 	const media = isModuleEnabled("media", req.hostname);
+	// This server as the apps know it.
+	res.locals.connect = {
+		blossom: media ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "",
+		relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
+	};
 	if (view == "overview") {
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 24) : [];
-		res.locals.connect = {
-			blossom: media ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "",
-			relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
-		};
 	}
 	if (view == "stats") {
 		const range = readRange(req.query.range);

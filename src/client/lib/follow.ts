@@ -1,14 +1,11 @@
 /**
- * Following and unfollowing a key. In Nostr the whole contact list (kind 3) is
- * one event that replaces the one before, so a change made on an old or missing
- * list would drop everyone else. Hence: the list is read again from the
- * viewer's own relays right before each change, its signature is checked, only
- * one entry changes, and without enough answers nothing is published.
+ * Following and unfollowing a key: one entry of the contact list (kind 3)
+ * changes and the rest stays, see replaceable.ts.
  */
-import { DEFAULT_RELAYS, ask, now, publish, signEvent, type NostrEvent } from './nostr.js';
-import { fetchRelayList } from './relay-list.js';
+import { DEFAULT_RELAYS, type NostrEvent } from './nostr.js';
+import { publishNext, readLatest, type Current } from './replaceable.js';
 
-interface ContactList { event: NostrEvent | null; relays: string[]; sure: boolean }
+interface ContactList extends Current { event: NostrEvent | null }
 
 const follows = (event: NostrEvent | null, target: string): boolean => !!event?.tags.some(t => t[0] == 'p' && t[1] == target);
 
@@ -19,24 +16,10 @@ const changeList = (event: NostrEvent | null, target: string, on: boolean): { ta
 	return { tags, content: event?.content || '' };
 };
 
-// The last one published from this page: relays can take a while to serve it.
-let latest: NostrEvent | null = null;
-
-/** The newest valid contact list of a key, and whether enough relays answered to trust it. */
+/** The newest contact list of a key, and whether enough relays answered to trust it. */
 const readList = async (viewer: string, serverRelay: string): Promise<ContactList> => {
-	const usual = [...new Set([...(serverRelay ? [serverRelay] : []), ...DEFAULT_RELAYS])];
-	const own = (await fetchRelayList(viewer, usual)).relays.filter(r => r.write).map(r => r.url).slice(0, 10);
-	const relays = [...new Set([...own, ...usual])];
-	const answers = await Promise.all(relays.map(async url => ({ url, ...await ask(url, { kinds: [3], authors: [viewer], limit: 1 }) })));
-	const { verifyEvent } = await import('nostr-tools/pure');
-	const found = [...answers.flatMap(a => a.events), ...(latest ? [latest] : [])]
-		.filter(e => e.kind == 3 && e.pubkey == viewer && e.created_at <= now() + 600)
-		.sort((a, b) => b.created_at - a.created_at);
-	const event = found.find(e => { try { return verifyEvent(e as Parameters<typeof verifyEvent>[0]); } catch { return false; } }) || null;
-	const answered = answers.filter(a => a.answered).map(a => a.url);
-	// One of the relays the viewer writes to has to be among those that answered.
-	const sure = answered.length >= 2 && (own.length == 0 || own.some(url => answered.includes(url)));
-	return { event, relays, sure };
+	const current = await readLatest(viewer, [3], [...(serverRelay ? [serverRelay] : []), ...DEFAULT_RELAYS]);
+	return { ...current, event: current.events.get(3) || null };
 };
 
 /**
@@ -45,13 +28,12 @@ const readList = async (viewer: string, serverRelay: string): Promise<ContactLis
  * Resolves to the problem, or '' when a relay took it.
  */
 const setFollow = async (viewer: string, target: string, on: boolean, serverRelay: string, start: () => Promise<boolean>): Promise<string> => {
-	const { event, relays, sure } = await readList(viewer, serverRelay);
-	if (!sure) return 'Your relays did not answer, so your follow list was left as it is. Try again in a moment.';
+	const list = await readList(viewer, serverRelay);
+	const { event } = list;
+	if (!list.sure) return 'Your relays did not answer, so your follow list was left as it is. Try again in a moment.';
 	if (follows(event, target) == on) return '';
 	if (!event && !await start()) return 'Nothing was changed.';
-	const signed = await signEvent({ kind: 3, ...changeList(event, target, on), created_at: Math.max(now(), (event?.created_at || 0) + 1) }, viewer, '');
-	if (!await publish(relays, signed)) return 'No relay accepted the change. Your follow list is as it was.';
-	latest = signed;
+	if (!await publishNext(viewer, { kind: 3, ...changeList(event, target, on) }, list, '')) return 'No relay accepted the change. Your follow list is as it was.';
 	return '';
 };
 

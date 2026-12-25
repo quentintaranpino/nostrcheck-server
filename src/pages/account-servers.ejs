@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account/servers: the media server list of the signed-in key (kind 10063,
+	// BUD-03), read, signed and published in the browser (lib/server-list.ts).
+	const ours = locals.connect.blossom;
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/account-nav', { attrs: { 'data-account': '' } }); %>
+
+			<header class="nc-acct-top">
+				<h1>Your media servers</h1>
+				<p class="nc-acct-lede">Where your pictures and videos go. Apps that read this list upload to the first server and look for your files on the others when it is down.</p>
+			</header>
+			<div data-acct-nostr data-acct-servers>
+				<%- include('./components/account-signer'); %>
+				<p class="nc-acct-note" data-sl-state aria-live="polite"></p>
+				<div class="nc-sl-edit" data-sl-edit hidden>
+					<ol class="nc-sl-list" data-sl-list></ol>
+					<form class="nc-acct-relay-add" data-sl-add>
+						<label class="nc-sr" for="acct-server-url">Server address</label>
+						<input id="acct-server-url" class="nc-input nc-mono" type="text" inputmode="url" placeholder="https://media.example.com" autocomplete="off" spellcheck="false" required>
+						<button type="submit" class="nc-button">Add server</button>
+						<% if (ours) { %><button type="button" class="nc-button" data-sl-ours="<%= ours %>" hidden>Add this server</button><% } %>
+					</form>
+					<div class="nc-acct-save nc-acct-save-list">
+						<button type="button" class="nc-button nc-button-primary" data-sl-save>Publish media servers</button>
+						<p class="nc-acct-save-state" data-sl-save-state aria-live="polite">Replaces your list on Nostr with this one.</p>
+					</div>
+				</div>
+			</div>
+		<%- include('./layout/account-foot'); %>
+	</body>
+</html>

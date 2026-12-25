@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <%
-	// /account/profile: the kind 0 and the relay lists of the signed-in key.
+	// /account/profile: the kind 0 of the signed-in key.
 	// Filled, signed and published in the browser (behaviors/account.ts with
-	// lib/profile-form.ts and lib/relay-list.ts).
+	// lib/profile-form.ts).
 	const acct = locals.account || {};
 	const lightningOn = acct.lightning && acct.lightning.enabled && (acct.addresses || []).length > 0;
 -%>
@@ -13,16 +13,11 @@
 
 			<header class="nc-acct-top">
 				<h1>Your Nostr profile</h1>
-				<p class="nc-acct-lede">Name, picture, banner, about, links and relays. Lives on Nostr, not on this server.</p>
+				<p class="nc-acct-lede">Name, picture, banner, about and links. Lives on Nostr, not on this server.</p>
 			</header>
 			<div data-acct-nostr>
 				<p class="nc-acct-warn">Publishing signs a new profile with your key and sends it to your relays, so every Nostr client shows it. Only the fields you change are replaced.</p>
-				<p class="nc-acct-signer" data-acct-signer aria-live="polite"></p>
-				<div class="nc-field" data-acct-nsec-row hidden>
-					<label for="acct-nsec">Private key (nsec)</label>
-					<input id="acct-nsec" class="nc-input nc-mono" type="password" autocomplete="off" spellcheck="false" placeholder="nsec1…">
-					<p class="nc-field-hint">Signs here, in this page, and is never sent anywhere. A browser extension (NIP-07) is safer.</p>
-				</div>
+				<%- include('./components/account-signer'); %>
 
 				<form class="nc-acct-form" data-pf-form novalidate>
 					<div class="nc-acct-form-grid">
@@ -57,22 +52,6 @@
 						<p class="nc-acct-save-state" data-pf-save-state aria-live="polite"></p>
 					</div>
 				</form>
-
-				<details class="nc-acct-adv" data-acct-relays>
-					<summary>Advanced: your relay list</summary>
-					<p class="nc-acct-note">The relays clients read your notes from and send your messages to (NIP-65 and NIP-17 inbox). Publishing replaces both lists.</p>
-					<form class="nc-acct-relay-add" data-rl-add>
-						<label class="nc-sr" for="acct-relay-url">Relay address</label>
-						<input id="acct-relay-url" class="nc-input nc-mono" type="text" placeholder="wss://relay.example.com" autocomplete="off" spellcheck="false" required>
-						<button type="submit" class="nc-button">Add relay</button>
-					</form>
-					<ul class="nc-rl-list" data-rl-list></ul>
-					<p class="nc-acct-note" data-rl-state aria-live="polite"></p>
-					<div class="nc-acct-save">
-						<button type="button" class="nc-button nc-button-primary" data-rl-save>Publish relay list</button>
-						<p class="nc-acct-save-state" data-rl-save-state aria-live="polite"></p>
-					</div>
-				</details>
 			</div>
 		<%- include('./layout/account-foot'); %>
 	</body>

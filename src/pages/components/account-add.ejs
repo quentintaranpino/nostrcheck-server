@@ -1,0 +1,18 @@
+<%# What "Add to Nostr" is about to publish. lib/add-to-nostr.ts fills it. -%>
+<dialog class="nc-dialog nc-na" data-na-dialog aria-labelledby="na-title">
+				<div class="nc-dialog-head"><h2 id="na-title" data-na-title>Add to Nostr</h2></div>
+				<div class="nc-dialog-body">
+					<p data-na-intro aria-live="polite"></p>
+					<fieldset class="nc-na-order" data-na-order hidden>
+						<legend class="nc-sr">Use this server as</legend>
+						<label><input type="radio" name="na-order" value="last" checked> As a backup</label>
+						<label><input type="radio" name="na-order" value="first"> As the main one</label>
+					</fieldset>
+					<ol class="nc-na-list" data-na-list></ol>
+					<p class="nc-na-state" data-na-state aria-live="polite"></p>
+					<div class="nc-na-actions">
+						<button type="button" class="nc-button" data-na-cancel>Cancel</button>
+						<button type="button" class="nc-button nc-button-primary" data-na-go>Sign and publish</button>
+					</div>
+				</div>
+			</dialog>

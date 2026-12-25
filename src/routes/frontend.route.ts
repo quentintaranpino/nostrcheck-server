@@ -175,7 +175,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Your account: addresses, Lightning, storage, balance, Nostr profile; and your files
 	app.get("/account", limiter(), (req, res) => { loadAccountPage(req, res, "overview"); });
-	for (const view of ["files", "stats", "addresses", "profile"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
+	for (const view of ["files", "stats", "addresses", "profile", "relays", "servers"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
 	app.get(`/api/${version}/account`, limiter(), getAccount);
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.get(`/api/${version}/account/tags`, limiter(), getAccountTags);

@@ -23,6 +23,8 @@
 	const showStorage = hasModule('media');
 	const showBalance = !!acct.payments;
 	const connect = locals.connect;
+	const active = addresses.find(a => a.active);
+	const own = active ? active.username + '@' + active.domain : '';
 
 	// Quota state, only when the server sends one (StorageQuota in interfaces/account.ts).
 	const quota = storage.quota;
@@ -55,14 +57,16 @@
 				</div>
 			</header>
 
-			<% if (connect.blossom || connect.relay) { -%>
+			<% if (connect.blossom || connect.relay || own) { -%>
 			<section class="nc-acct-connect" aria-labelledby="acct-connect">
 				<h2 id="acct-connect">Use it in your apps</h2>
 				<dl>
 					<% if (connect.blossom) { -%>
-					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.blossom %>" aria-label="Copy the Blossom address">Copy</button></dd></div>
+					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.blossom %>" aria-label="Copy the Blossom address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
 					<% } if (connect.relay) { -%>
-					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.relay %>" aria-label="Copy the relay address">Copy</button></dd></div>
+					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.relay %>" aria-label="Copy the relay address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
+					<% } if (own) { -%>
+					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= own %>" aria-label="Copy your address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
 					<% } -%>
 				</dl>
 			</section>
@@ -204,6 +208,7 @@
 				<%- include('./components/account-no-address'); %>
 			</section>
 			<% } -%>
+			<%- include('./components/account-add'); %>
 		<%- include('./layout/account-foot'); %>
 	</body>
 </html>

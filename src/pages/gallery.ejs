@@ -6,11 +6,14 @@
 		<main id="main" class="nc-main nc-gal" data-width="bleed">
 
 			<header class="nc-gal-head">
-				<h1>Gallery</h1>
-				<p class="nc-gal-lede">
-					Public files on <strong><%= locals.siteName || locals.serverHost %></strong>, newest first.
-					Only files that passed moderation appear here.
-				</p>
+				<div>
+					<h1>Gallery</h1>
+					<p class="nc-gal-lede">
+						Public files on <strong><%= locals.siteName || locals.serverHost %></strong>, newest first.
+						Only files that passed moderation appear here.
+					</p>
+				</div>
+				<a class="nc-button nc-button-primary" href="/media"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#upload"/></svg>Upload</a>
 			</header>
 
 			<div data-island="gallery" data-props='<%- JSON.stringify({ source: "public" }).replace(/</g, "\\u003c") %>'>

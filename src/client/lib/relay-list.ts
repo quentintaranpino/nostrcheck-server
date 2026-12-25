@@ -7,10 +7,12 @@
  * Markup it fills, inside `root`:
  *   [data-rl-list]  the <ul> of cards          [data-rl-state]       status line
  *   [data-rl-add]   form with an <input> (owner) [data-rl-save]        publish button (owner)
- *                                               [data-rl-save-state]  publish status (owner)
+ *   [data-rl-ours]  adds this server's relay (owner)  [data-rl-save-state]  publish status (owner)
  */
 import { el } from './dom.js';
-import { DEFAULT_RELAYS, normRelay, publish, query, reachable, relayInfo, signEvent } from './nostr.js';
+import { STARTER_RELAYS, normRelay, query, reachable, relayInfo, signer, type NostrEvent } from './nostr.js';
+import { hostKey } from './nostr-lists.js';
+import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 interface Relay { url: string; read: boolean; write: boolean; inbox: boolean; removed: boolean; name: string; description: string; nips: number[]; ping: number | null; online: boolean | null }
 
@@ -28,10 +30,8 @@ interface RelayListOptions {
 
 const blank = (url: string): Relay => ({ url, read: false, write: false, inbox: false, removed: false, name: '', description: '', nips: [], ping: null, online: null });
 
-/** The newest 10002 and 10050 of a key, merged by relay address. */
-const fetchRelayList = async (pubkey: string, sources: string[]): Promise<{ relays: Relay[], fromUser: boolean }> => {
-	const events = await query(sources, { kinds: [10002, 10050], authors: [pubkey], limit: 4 });
-	const [general, inbox] = [10002, 10050].map(kind => events.filter(e => e.kind == kind && e.pubkey == pubkey).sort((a, b) => b.created_at - a.created_at)[0]);
+/** A 10002 and a 10050 merged by relay address. */
+const mergeLists = (general?: NostrEvent, inbox?: NostrEvent): Relay[] => {
 	const byUrl = new Map<string, Relay>();
 	const add = (url: string): Relay => {
 		const key = normRelay(url);
@@ -47,7 +47,14 @@ const fetchRelayList = async (pubkey: string, sources: string[]): Promise<{ rela
 		else { relay.read = true; relay.write = true; }
 	}
 	for (const tag of inbox?.tags || []) if (tag[0] == 'relay' && /^wss?:\/\//.test(tag[1] || '')) add(tag[1]).inbox = true;
-	const relays = [...byUrl.values()];
+	return [...byUrl.values()];
+};
+
+/** The newest relay lists of a key, to show them. */
+const fetchRelayList = async (pubkey: string, sources: string[]): Promise<{ relays: Relay[], fromUser: boolean }> => {
+	const events = await query(sources, { kinds: [10002, 10050], authors: [pubkey], limit: 4 });
+	const [general, inbox] = [10002, 10050].map(kind => events.filter(e => e.kind == kind && e.pubkey == pubkey).sort((a, b) => b.created_at - a.created_at)[0]);
+	const relays = mergeLists(general, inbox);
 	return { relays, fromUser: relays.length > 0 };
 };
 
@@ -66,10 +73,19 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 	const { owner } = options;
 
 	state.textContent = 'Loading relays…';
-	let { relays, fromUser } = await fetchRelayList(options.pubkey, options.readRelays());
+	// The owner's copy is checked: publishing replaces it.
+	const read = () => readLatest(options.pubkey, [10002, 10050], options.readRelays());
+	const version = (events: Map<number, NostrEvent>): string => [10002, 10050].map(kind => events.get(kind)?.id || '').join();
+	const current = owner ? await read() : null;
+	let { relays, fromUser } = current ? { relays: mergeLists(current.events.get(10002), current.events.get(10050)), fromUser: current.events.size > 0 } : await fetchRelayList(options.pubkey, options.readRelays());
 	if (!fromUser) {
+		if (current && !current.sure) {
+			state.textContent = 'Your relays did not answer, so your list can\'t be shown or changed now. Reload the page to try again.';
+			for (const part of root.querySelectorAll<HTMLElement>('[data-rl-edit]')) part.hidden = true;
+			return;
+		}
 		if (owner) {
-			relays = DEFAULT_RELAYS.map(url => ({ ...blank(url), read: true, write: true }));
+			relays = STARTER_RELAYS.map(url => ({ ...blank(url), read: true, write: true }));
 			state.textContent = 'No relay list published yet. These defaults are a start: edit them and publish to make them yours.';
 		} else state.textContent = 'This account has not published a relay list.';
 	} else state.textContent = '';
@@ -127,8 +143,24 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 
 	if (!owner) return;
 
+	const ours = root.querySelector<HTMLButtonElement>('[data-rl-ours]');
+	const syncOurs = (): void => { if (ours) ours.hidden = relays.some(r => !r.removed && hostKey(r.url) == hostKey(ours.dataset.rlOurs || '')); };
+	const addRelay = async (value: string): Promise<void> => {
+		const known = relays.find(r => r.url == value);
+		if (known) { known.removed = false; render(); syncOurs(); return; }
+		const relay: Relay = { ...blank(value), read: true, write: true };
+		relays.unshift(relay);
+		render();
+		syncOurs();
+		await describe(relay);
+		render();
+	};
+	ours?.addEventListener('click', () => addRelay(normRelay(ours.dataset.rlOurs || '')));
+	list.addEventListener('click', () => window.setTimeout(syncOurs));
+	syncOurs();
+
 	const addForm = root.querySelector<HTMLFormElement>('[data-rl-add]');
-	addForm?.addEventListener('submit', async event => {
+	addForm?.addEventListener('submit', event => {
 		event.preventDefault();
 		const input = addForm.querySelector<HTMLInputElement>('input');
 		if (!input) return;
@@ -137,18 +169,14 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 		if (!/^wss?:\/\//.test(value)) value = `wss://${value}`;
 		try { new URL(value); } catch { input.setCustomValidity('Not a relay address'); input.reportValidity(); return; }
 		input.setCustomValidity('');
-		value = normRelay(value);
-		if (relays.some(r => r.url == value)) { input.value = ''; return; }
-		const relay: Relay = { ...blank(value), read: true, write: true };
-		relays.unshift(relay);
 		input.value = '';
-		render();
-		await describe(relay);
-		render();
+		addRelay(normRelay(value));
 	});
+	addForm?.querySelector('input')?.addEventListener('input', event => (event.target as HTMLInputElement).setCustomValidity(''));
 
 	const save = root.querySelector<HTMLButtonElement>('[data-rl-save]');
 	const saveState = root.querySelector<HTMLElement>('[data-rl-save-state]');
+	let shown = version(current?.events || new Map());
 	save?.addEventListener('click', async () => {
 		if (!saveState) return;
 		const keep = relays.filter(r => !r.removed);
@@ -156,24 +184,32 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 		const inbox = keep.filter(r => r.inbox).map(r => ['relay', r.url]);
 		if (general.length == 0) { saveState.textContent = 'Keep at least one relay to read from or write to.'; return; }
 		const nsec = options.nsec?.() || '';
-		if (!(window as unknown as { nostr?: unknown }).nostr && !nsec) {
+		if (!signer() && !nsec) {
 			options.needKey?.();
 			saveState.textContent = 'Publishing needs your signer: a Nostr browser extension, or your nsec in the field above.';
 			return;
 		}
 		save.disabled = true;
-		saveState.textContent = 'Signing…';
+		saveState.textContent = 'Checking your current list…';
 		try {
-			const targets = [...new Set([...keep.filter(r => r.write).map(r => r.url), ...options.readRelays()])];
-			const events = [await signEvent({ kind: 10002, tags: general, content: '' }, options.pubkey, nsec)];
-			if (inbox.length) events.push(await signEvent({ kind: 10050, tags: inbox, content: '' }, options.pubkey, nsec));
-			saveState.textContent = 'Publishing…';
-			const results = await Promise.all(events.map(e => publish(targets, e)));
-			if (!results.every(Boolean)) throw new Error('No relay accepted the list. Nothing changed.');
+			const latest = await read();
+			if (!latest.sure) throw new Error(NOT_SURE);
+			if (version(latest.events) != shown) throw new Error('Your list changed in another app. Reload the page to see it before publishing.');
+			latest.relays = [...new Set([...keep.filter(r => r.write).map(r => r.url), ...latest.relays])];
+			const next = async (kind: number, name: string, tags: string[][]): Promise<boolean> => {
+				const before = latest.events.get(kind);
+				const done = await publishNext(options.pubkey, { kind, tags: [...tags, ...(before?.tags || []).filter(t => t[0] != name)], content: before?.content || '' }, latest, nsec);
+				if (done) { latest.events.set(kind, done); shown = version(latest.events); }
+				return !!done;
+			};
+			saveState.textContent = 'Signing…';
+			if (!await next(10002, 'r', general)) throw new Error('No relay accepted the list. Nothing changed.');
+			const inboxDone = !inbox.length && !latest.events.has(10050) || await next(10050, 'relay', inbox);
 			relays = keep;
 			fromUser = true;
+			state.textContent = '';
 			render();
-			saveState.textContent = 'Relay list published.';
+			saveState.textContent = inboxDone ? 'Relay list published.' : 'Relay list published, but no relay accepted the inbox part. Publish again to retry.';
 		} catch (error) {
 			saveState.textContent = error instanceof Error ? error.message : 'Could not publish the list.';
 		} finally { save.disabled = false; }

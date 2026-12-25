@@ -12,6 +12,8 @@ interface Kind0 { name?: string; display_name?: string; picture?: string; banner
 interface Signer { getPublicKey: () => Promise<string>; signEvent: (event: object) => Promise<object> }
 
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://nos.lol', 'wss://purplepag.es'];
+// A first relay list for who has none. purplepag.es stays out: it only takes profiles and lists.
+const STARTER_RELAYS = DEFAULT_RELAYS.filter(url => !url.includes('purplepag'));
 // The ones with the widest view among those that answer NIP-45 COUNT.
 const COUNT_RELAYS = ['wss://relay.ditto.pub', 'wss://relay.primal.net', 'wss://nos.lol'];
 const TIMEOUT_MS = 5000;
@@ -160,4 +162,4 @@ const signEvent = async (template: { kind: number, tags: string[][], content: st
 };
 
 export type { NostrEvent, Filter, Kind0 };
-export { ask, COUNT_RELAYS, DEFAULT_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };
+export { ask, COUNT_RELAYS, DEFAULT_RELAYS, STARTER_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };

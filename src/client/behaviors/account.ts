@@ -1,12 +1,12 @@
 /**
- * Your account (/account, /account/addresses, /account/profile). The server
+ * Your account (/account and its pages, but the files). The server
  * renders the addresses, storage and balance; this adds what each page has of:
  *   - the plan band: adding funds over Lightning (amount, invoice, paid) and
  *     paying extra storage from the balance, both behind a button press;
  *   - the name and picture from the key's Nostr profile (kind 0);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
- *   - the kind 0 editor and the relay list editor (lib/profile-form.ts, lib/relay-list.ts), signed with the
- *     browser extension or an nsec typed in the page.
+ *   - what lives on Nostr: the profile, relay and media server editors, signed with the browser
+ *     extension or an nsec typed in the page, and "Add to Nostr" on the home (lib/add-to-nostr.ts).
  */
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
@@ -239,6 +239,10 @@ const initAccount = (): void => {
 	const readRelays = (): string[] => [...new Set([...(serverRelay ? [serverRelay] : []), ...DEFAULT_RELAYS])];
 	const $ = <T extends Element = HTMLElement>(selector: string): T | null => root.querySelector<T>(selector);
 
+	// On a phone the menu is a row wider than the screen: start at the current page.
+	const tab = document.querySelector<HTMLElement>('.nc-acs-nav [aria-current]');
+	if (tab?.offsetParent) tab.closest('nav')?.scrollTo({ left: tab.offsetLeft - 48 });
+
 	// ── Name and picture from Nostr ────────────────────────────────────
 	const showProfile = (profile: Kind0): void => {
 		const name = clean(profile.display_name, 64) || clean(profile.name, 64);
@@ -333,7 +337,7 @@ const initAccount = (): void => {
 	const plan = $('[data-acct-plan]');
 	if (plan) mountPlan(plan);
 
-	// ── Your Nostr profile (/account/profile) ──────────────────────────
+	// ── What lives on Nostr: profile, relays, media servers ──────────────────────────
 	const nsecRow = $('[data-acct-nsec-row]');
 	const nsecInput = $<HTMLInputElement>('#acct-nsec');
 	const signerState = $('[data-acct-signer]');
@@ -347,22 +351,20 @@ const initAccount = (): void => {
 			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (Alby, nos2x).'; if (nsecRow) nsecRow.hidden = false; }
 		}, 600);
 		const form = $<HTMLFormElement>('[data-pf-form]');
-		const [{ mountProfileForm }, { mountRelayList }] = await Promise.all([import('../lib/profile-form.js'), import('../lib/relay-list.js')]);
-		if (form) mountProfileForm(form, { pubkey, readRelays, addresses, nsec, needKey, onSaved: profile => {
-			showProfile(profile);
-			try { localStorage.setItem('profileData', JSON.stringify({ ...profile, pubkey })); } catch { /* blocked */ }
-		} });
-		const relays = $<HTMLDetailsElement>('[data-acct-relays]');
-		let relaysStarted = false;
-		const startRelays = (): void => {
-			if (relaysStarted || !relays) return;
-			relaysStarted = true;
-			mountRelayList(relays, { pubkey, owner: true, readRelays, nsec, needKey });
-		};
-		relays?.addEventListener('toggle', () => { if (relays.open) startRelays(); });
-		if (relays?.open) startRelays();
+		if (form) {
+			const { mountProfileForm } = await import('../lib/profile-form.js');
+			mountProfileForm(form, { pubkey, readRelays, addresses, nsec, needKey, onSaved: profile => {
+				showProfile(profile);
+				try { localStorage.setItem('profileData', JSON.stringify({ ...profile, pubkey })); } catch { /* blocked */ }
+			} });
+		}
+		const relays = $('[data-acct-relays]');
+		if (relays) (await import('../lib/relay-list.js')).mountRelayList(relays, { pubkey, owner: true, readRelays, nsec, needKey });
+		const servers = $('[data-acct-servers]');
+		if (servers) (await import('../lib/server-list.js')).mountServerList(servers, { pubkey, readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
+	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays }));
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };

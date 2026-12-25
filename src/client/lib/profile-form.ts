@@ -9,8 +9,8 @@
  * one hidden [data-pf-file] input; [data-pf-save] and [data-pf-save-state];
  * [data-pf-nip05-suggest] to offer an address registered here.
  */
-import { clean, newest, publish, signEvent, signer, now, type Kind0 } from './nostr.js';
-import { fetchRelayList } from './relay-list.js';
+import { clean, signEvent, signer, now, type Kind0 } from './nostr.js';
+import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 interface ProfileFormOptions {
 	pubkey: string;
@@ -30,13 +30,6 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 	const stateEl = form.querySelector<HTMLElement>('[data-pf-save-state]');
 	const setState = (text: string): void => { if (stateEl) stateEl.textContent = text; };
 	const dirty = (): boolean => FIELDS.some(name => { const input = field(name); return !!input && input.value != input.defaultValue; });
-
-	// Where the profile gets published: the relays the person writes to, else the usual ones.
-	const writeRelays = async (): Promise<string[]> => {
-		const { relays } = await fetchRelayList(options.pubkey, options.readRelays());
-		const own = relays.filter(r => r.write).map(r => r.url);
-		return [...new Set([...own, ...options.readRelays()])];
-	};
 
 	const fill = (profile: Kind0): void => {
 		if (dirty()) return;
@@ -69,13 +62,14 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 	field('nip05')?.addEventListener('input', suggest);
 
 	setState('Reading your profile from your relays…');
-	newest(options.readRelays(), 0, options.pubkey).then(event => {
+	readLatest(options.pubkey, [0], options.readRelays()).then(({ events, sure }) => {
+		const event = events.get(0);
 		let profile: Kind0 = {};
 		try { profile = event ? JSON.parse(event.content) : {}; } catch { profile = {}; }
 		if (!profile || typeof profile != 'object') profile = {};
 		fill(profile);
 		options.onLoaded?.(profile);
-		setState(event ? '' : 'No profile found on your relays yet. Fill it in and publish to create one.');
+		setState(event ? '' : !sure ? 'Your relays did not answer. Reload the page to try again.' : 'No profile found on your relays yet. Fill it in and publish to create one.');
 	});
 
 	window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
@@ -132,15 +126,14 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 		save.disabled = true;
 		try {
 			setState('Reading your current profile…');
-			const targets = await writeRelays();
-			const latest = await newest(targets, 0, options.pubkey);
+			const latest = await readLatest(options.pubkey, [0], options.readRelays());
+			if (!latest.sure) throw new Error(NOT_SURE);
+			const before = latest.events.get(0);
 			let current: Kind0 = {};
-			try { current = latest ? JSON.parse(latest.content) : {}; } catch { current = {}; }
+			try { current = before ? JSON.parse(before.content) : {}; } catch { current = {}; }
 			const content = { ...current, ...changed };
 			setState('Signing…');
-			const signed = await signEvent({ kind: 0, tags: [], content: JSON.stringify(content) }, options.pubkey, nsec);
-			setState('Publishing…');
-			if (!await publish(targets, signed)) throw new Error('No relay accepted the profile. Nothing changed.');
+			if (!await publishNext(options.pubkey, { kind: 0, tags: before?.tags || [], content: JSON.stringify(content) }, latest, nsec)) throw new Error('No relay accepted the profile. Nothing changed.');
 			for (const name of FIELDS) { const input = field(name); if (input) input.defaultValue = input.value; }
 			options.onSaved?.(content);
 			setState('Profile published to your relays.');

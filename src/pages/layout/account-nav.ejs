@@ -19,7 +19,9 @@
 	<div class="nc-acs-side"><div class="nc-acs-stick">
 	<nav class="nc-acs-nav" aria-label="Your account">
 		<ul>
-			<% for (const item of locals.accountNav) { -%>
+			<% let group = ''; for (const item of locals.accountNav) { if (item.group != group) { group = item.group; -%>
+			<li class="nc-acs-group"><%= group %></li>
+			<% } -%>
 			<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= item.icon %>"/></svg><%= item.label %></a></li>
 			<% } -%>
 		</ul>

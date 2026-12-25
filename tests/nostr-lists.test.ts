@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { addRelay, addServer, hostKey, isPublicHost, readAddress, setAddress } from "../src/client/lib/nostr-lists.js";
+import { publishNext, readLatest } from "../src/client/lib/replaceable.js";
+
+const sk = generateSecretKey();
+const me = getPublicKey(sk);
+const at = Math.floor(Date.now() / 1000) - 1000;
+const event = (kind: number, tags: string[][], content = "", when = at) => finalizeEvent({ kind, created_at: when, tags, content }, sk);
+
+describe("lists on Nostr", () => {
+	it("adds a media server first or last and keeps the rest", () => {
+		const list = event(10063, [["server", "https://a.com/"], ["alt", "x"], ["server", "https://b.com"]]);
+		expect(addServer(list, "https://cdn.c.com", false).tags).toEqual([["server", "https://a.com/"], ["server", "https://b.com"], ["server", "https://cdn.c.com"], ["alt", "x"]]);
+		expect(addServer(list, "https://cdn.c.com", true).tags[0]).toEqual(["server", "https://cdn.c.com"]);
+		// The same server under its other name moves, it isn't listed twice.
+		expect(addServer(list, "https://cdn.a.com", false).tags.filter(t => t[0] == "server").map(t => t[1])).toEqual(["https://b.com", "https://cdn.a.com"]);
+	});
+	it("adds a relay to the list, or starts one that isn't alone", () => {
+		const list = event(10002, [["r", "wss://a.com", "write"], ["r", "wss://b.com"]]);
+		expect(addRelay(list, "wss://relay.c.com").tags).toEqual([...list.tags, ["r", "wss://relay.c.com"]]);
+		expect(addRelay(list, "wss://a.com").tags).toEqual([["r", "wss://b.com"], ["r", "wss://a.com"]]);
+		const first = addRelay(null, "wss://relay.c.com").tags;
+		expect(first.length).toBeGreaterThan(2);
+		expect(first.at(-1)).toEqual(["r", "wss://relay.c.com"]);
+	});
+	it("changes only the address of the profile, never a broken one", () => {
+		const next = setAddress(event(0, [["i", "github"]], '{"name":"ana","nip05":"old@x.com","other":1}'), "ana@y.com");
+		expect(JSON.parse(next!.content)).toEqual({ name: "ana", nip05: "ana@y.com", other: 1 });
+		expect(next!.tags).toEqual([["i", "github"]]);
+		expect(setAddress(event(0, [], "not json"), "ana@y.com")).toBeNull();
+		expect(readAddress(event(0, [], "null"))).toBe("");
+	});
+	it("tells hosts apart", () => {
+		expect(hostKey("https://cdn.Nostrcheck.me/")).toBe(hostKey("wss://relay.nostrcheck.me"));
+		for (const host of ["localhost:3000", "relay.localhost", "192.168.1.4", "10.0.0.2:80", "umbrel.local", "[::1]"]) expect(isPublicHost(host)).toBe(false);
+		for (const host of ["nostrcheck.me", "cdn.nostrcheck.me", "8.8.8.8", "10.example.com"]) expect(isPublicHost(host)).toBe(true);
+	});
+});
+
+describe("reading before replacing", () => {
+	afterEach(() => { vi.unstubAllGlobals(); });
+	const fakeRelays = (held: (url: string) => object[] | null) => {
+		const sent: any[] = [];
+		vi.stubGlobal("window", { setTimeout, nostr: { signEvent: async (e: any) => finalizeEvent(e, sk) } });
+		vi.stubGlobal("WebSocket", class {
+			on: Record<string, ((e: any) => void)[]> = {};
+			constructor(private url: string) { setTimeout(() => this.emit(held(url) ? "open" : "error", {})); }
+			addEventListener(type: string, fn: (e: any) => void) { (this.on[type] ||= []).push(fn); }
+			emit(type: string, e: object) { for (const fn of this.on[type] || []) fn(e); }
+			send(text: string) {
+				const [type, id, filter] = JSON.parse(text);
+				const reply = (...data: unknown[]) => this.emit("message", { data: JSON.stringify(data) });
+				if (type == "EVENT") { sent.push({ url: this.url, event: id }); reply("OK", id.id, true, ""); return; }
+				for (const e of (held(this.url) || []) as any[]) if (filter.kinds.includes(e.kind)) reply("EVENT", id, e);
+				reply("EOSE", id);
+			}
+			close() { /* nothing */ }
+		});
+		return sent;
+	};
+	const usual = ["wss://one", "wss://two"];
+
+	it("reads the relays of the person too, and isn't sure without them", async () => {
+		const mine = event(10002, [["r", "wss://mine"]]);
+		const servers = event(10063, [["server", "https://a.com"]]);
+		fakeRelays(url => url == "wss://mine" ? [servers] : [mine]);
+		const found = await readLatest(me, [10063], usual);
+		expect([found.sure, found.events.get(10063)?.id]).toEqual([true, servers.id]);
+		fakeRelays(url => url == "wss://mine" ? null : [mine]);
+		expect((await readLatest(me, [10063], usual)).sure).toBe(false);
+		fakeRelays(url => url == "wss://one" ? [] : null);
+		expect((await readLatest(me, [10063], usual)).sure).toBe(false);
+	});
+	it("publishes a newer event, everywhere the person writes", async () => {
+		const before = event(10063, [], "", at + 1300);
+		const sent = fakeRelays(url => url == "wss://one" ? [event(10002, [["r", "wss://mine"], ["r", "wss://ro", "read"]]), before] : []);
+		const current = await readLatest(me, [10063], usual);
+		expect(await publishNext(me, { kind: 10063, tags: [["server", "https://a.com"]], content: "" }, current, "")).toMatchObject({ kind: 10063, pubkey: me });
+		expect(sent.map(s => s.url).sort()).toEqual(["wss://mine", "wss://one", "wss://two"]);
+		expect(sent[0].event.created_at).toBeGreaterThan(before.created_at);
+	});
+});

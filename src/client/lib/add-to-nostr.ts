@@ -1,0 +1,112 @@
+/**
+ * "Add to Nostr" on the account home: puts this server on the person's media
+ * server list (kind 10063) or relay list (10002), or its address on their
+ * profile (kind 0). The dialog shows the result before anything is signed.
+ *
+ * Markup: [data-nostr-add="blossom|relay|address"] buttons with data-value,
+ * and the dialog of components/account-add.ejs.
+ */
+import { el } from './dom.js';
+import { addRelay, addServer, hostKey, isPublicHost, readAddress, relayUrls, serverUrls, setAddress, type Next } from './nostr-lists.js';
+import { signer, type NostrEvent } from './nostr.js';
+import { NOT_SURE, publishNext, readLatest, type Current } from './replaceable.js';
+
+type What = 'blossom' | 'relay' | 'address';
+
+const KINDS: Record<What, number> = { blossom: 10063, relay: 10002, address: 0 };
+const TEXTS: Record<What, { title: string, page: string, intro: (event?: NostrEvent) => string }> = {
+	blossom: { title: 'Add to your media servers', page: '/account/servers', intro: event => serverUrls(event).length ? 'Your list will look like this. Apps upload to the first and look for your files on the rest.' : 'You have no media server list yet. This starts it.' },
+	relay: { title: 'Add to your relays', page: '/account/relays', intro: event => relayUrls(event).length ? 'Your list will look like this. Your apps will read from and write to this relay too.' : 'You have no relay list yet. This starts it with the usual relays and ours, so people keep finding you.' },
+	address: { title: 'Use this address on your profile', page: '/account/profile', intro: event => !event ? 'You have no Nostr profile yet. This creates one with only your address.' : readAddress(event) ? 'It replaces the address you have now. The rest of your profile stays as it is.' : 'It is added to your profile. The rest stays as it is.' },
+};
+
+const has = (what: What, event: NostrEvent | undefined, value: string): boolean =>
+	what == 'address' ? readAddress(event).toLowerCase() == value.toLowerCase()
+		: (what == 'blossom' ? serverUrls(event) : relayUrls(event)).some(url => hostKey(url) == hostKey(value));
+
+const mountAddToNostr = (root: HTMLElement, options: { pubkey: string, readRelays: () => string[] }): void => {
+	const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-nostr-add]')];
+	const dialog = root.querySelector<HTMLDialogElement>('[data-na-dialog]');
+	if (!buttons.length || !dialog) return;
+	const $ = <T extends HTMLElement = HTMLElement>(name: string): T => dialog.querySelector(`[data-na-${name}]`) as T;
+	const [title, intro, list, order, state, go] = [$('title'), $('intro'), $('list'), $('order'), $('state'), $<HTMLButtonElement>('go')];
+	const say = (text: string, link = ''): void => {
+		state.replaceChildren(text);
+		if (link) { const a = el('a', '', 'Open that page'); a.href = link; state.append(' ', a); }
+	};
+	const read = (kinds: number[]): Promise<Current> => readLatest(options.pubkey, kinds, options.readRelays());
+	const markDone = (button: HTMLButtonElement): void => { button.textContent = 'Added'; button.disabled = true; };
+	const whatOf = (button: HTMLButtonElement): What => button.dataset.nostrAdd as What;
+
+	read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events }) => {
+		for (const button of buttons) if (has(whatOf(button), events.get(KINDS[whatOf(button)]), button.dataset.value || '')) markDone(button);
+	});
+
+	let from: HTMLButtonElement | null = null;
+	let current: Current | null = null;
+	let next: Next | null = null;
+
+	const preview = (): void => {
+		if (!from || !current) return;
+		const what = whatOf(from), value = from.dataset.value || '', event = current.events.get(KINDS[what]);
+		const first = order.querySelector<HTMLInputElement>('input:checked')?.value == 'first';
+		next = what == 'blossom' ? addServer(event, value, first) : what == 'relay' ? addRelay(event, value) : setAddress(event, value);
+		intro.textContent = TEXTS[what].intro(event);
+		const lines = what == 'address' ? [value] : (next?.tags || []).filter(t => t[0] == (what == 'blossom' ? 'server' : 'r')).map(t => t[1]);
+		list.replaceChildren(...lines.map((line, i) => {
+			const li = el('li', '', line.replace(/^(https?|wss?):\/\//, '').replace(/\/+$/, ''));
+			if (line == value) li.dataset.mine = '';
+			if (what == 'blossom') li.append(el('span', '', i == 0 ? 'Main' : 'Backup'));
+			return li;
+		}));
+		if (what == 'address' && readAddress(event)) { const old = el('li', '', readAddress(event)); old.dataset.old = ''; list.prepend(old); }
+	};
+	order.addEventListener('change', preview);
+
+	const open = async (button: HTMLButtonElement): Promise<void> => {
+		from = button; current = null; next = null;
+		const what = whatOf(button), value = button.dataset.value || '';
+		title.textContent = TEXTS[what].title;
+		intro.textContent = 'Reading what you have on Nostr…';
+		list.replaceChildren();
+		order.hidden = true; go.hidden = false; go.disabled = true;
+		say('');
+		dialog.showModal();
+		const found = await read([KINDS[what]]);
+		if (from != button || !dialog.open) return;
+		const event = found.events.get(KINDS[what]);
+		if (!found.sure) { intro.textContent = ''; say(NOT_SURE); return; }
+		if (has(what, event, value)) { markDone(button); intro.textContent = 'It is already there. Nothing to do.'; go.hidden = true; return; }
+		current = found;
+		// A backup unless they say otherwise: where someone's apps upload is theirs to change.
+		const last = order.querySelector<HTMLInputElement>('[value="last"]');
+		if (last) last.checked = true;
+		order.hidden = what != 'blossom' || !serverUrls(event).length;
+		preview();
+		if (!next) { say('Your current profile can\'t be read, so it was left as it is.'); return; }
+		const host = what == 'address' ? value.split('@')[1] || '' : new URL(value).host;
+		if (!isPublicHost(host)) { say('This server only answers on this computer or network, so it can\'t go on your public Nostr lists.'); return; }
+		if (!signer()) { say('This needs a Nostr browser extension to sign. With your nsec you can do it by hand.', TEXTS[what].page); return; }
+		go.disabled = false;
+	};
+	for (const button of buttons) button.addEventListener('click', () => open(button));
+
+	go.addEventListener('click', async () => {
+		if (!from || !current || !next) return;
+		const button = from;
+		go.disabled = true;
+		say('Signing…');
+		try {
+			if (!await publishNext(options.pubkey, { kind: KINDS[whatOf(button)], ...next }, current, '')) throw new Error('No relay accepted it. Nothing changed.');
+			markDone(button);
+			dialog.close();
+		} catch (error) {
+			say(error instanceof Error ? error.message : 'It could not be published.');
+			go.disabled = false;
+		}
+	});
+	$('cancel').addEventListener('click', () => dialog.close());
+	dialog.addEventListener('close', () => { from = null; });
+};
+
+export { mountAddToNostr };
