@@ -5,6 +5,7 @@
 	        areaLabel - what the side bar lists, e.g. "Settings"
 	        groups    - side bar groups: [{ label, items: [{ label, href, current, off }] }]
 	        scope     - optional tenant picker: { action, domains, selected }
+	        finder    - true for the box that finds a setting (behaviors/settings-finder.ts)
 -%>
 <%
 	const icons = asset('icons.svg');
@@ -77,6 +78,15 @@
 				<%# Without JavaScript the select doesn't submit by itself. -%>
 				<button type="submit" class="nc-button nc-button-small" data-adm-scope-go>Switch</button>
 			</form>
+			<% } -%>
+			<% if (locals.finder) { -%>
+			<%# Only with JavaScript, which shows it. -%>
+			<div class="nc-adm-find" data-finder hidden>
+				<label class="nc-sr" for="adm-find">Find a setting</label>
+				<input type="search" class="nc-input" id="adm-find" placeholder="Find a setting" autocomplete="off" spellcheck="false" aria-controls="adm-found">
+				<p class="nc-adm-found-count" role="status" data-finder-count></p>
+				<ul class="nc-adm-found" id="adm-found" data-finder-list></ul>
+			</div>
 			<% } -%>
 			<nav aria-label="<%= locals.areaLabel || 'Sections' %>" data-adm-sections>
 				<% for (const group of groups) { -%>

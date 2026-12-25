@@ -7,6 +7,7 @@
 import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
 import { initNavigation } from '../lib/settings-nav.js';
+import { initFinder } from './settings-finder.js';
 
 const initReveal = (root: HTMLElement): void => {
 	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-reveal]')) {
@@ -164,6 +165,7 @@ const initSettings = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-settings]');
 	if (!root) return;
 	initNavigation();
+	initFinder();
 	initReveal(root);
 	initFileTags(root);
 	initPlugins(root);

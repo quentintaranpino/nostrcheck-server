@@ -14,6 +14,7 @@
 		area: 'settings',
 		areaLabel: 'Settings',
 		groups: locals.adminNav || [],
+		finder: true,
 		scope: locals.multiTenancy ? { action: `/settings/${current}`, domains: locals.domainsList || [], selected: domain } : null
 	}) %>
 		<div class="nc-set" data-settings data-base-title="<%= locals.baseTitle || '' %>">
