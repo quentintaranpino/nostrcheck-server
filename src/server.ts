@@ -123,13 +123,8 @@ const startServer = async () => {
     await cleanStuckModeration();
 
     // Initialise plugins
-    const { initPlugins } = await import("./lib/plugins/core.js");
-    await initPlugins("");
-    const { getTenants } = await import("./lib/config/core.js");
-    const tenants = getTenants();
-    for (const tenant of tenants) {
-        await initPlugins(tenant.domain);
-    }
+    const { initAllPlugins } = await import("./lib/plugins/core.js");
+    await initAllPlugins();
 
     // Show server startup message
     const { serverBanner } = await import("./lib/utils.js");

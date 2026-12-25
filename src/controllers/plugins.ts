@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { logger } from "../lib/logger.js";
-import { initPlugins, listPlugins } from "../lib/plugins/core.js";
+import { initAllPlugins, listPlugins } from "../lib/plugins/core.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
@@ -28,7 +28,7 @@ const getPlugins = async (req: Request, res: Response): Promise<Response> => {
 
     const plugins = await listPlugins(req.hostname);
 
-    logger.info(`getPlugins - Response:`, plugins.join(", "), "|", reqInfo.ip);
+    logger.info(`getPlugins - Response:`, plugins.map((p) => p.name).join(", "), "|", reqInfo.ip);
     return res.status(200).send({"status": "success", "plugins": plugins});
 }
 
@@ -52,7 +52,7 @@ const reloadPlugins = async (req: Request, res: Response): Promise<Response> => 
 
     logger.info(`reloadPlugins - Request from:`, reqInfo.ip);
 
-    const init = await initPlugins(req.hostname);
+    const init = await initAllPlugins();
     if (!init) {
         const result = {
             "status": "error",
