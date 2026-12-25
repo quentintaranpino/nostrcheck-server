@@ -10,9 +10,12 @@
  * button lands on the same page.
  */
 import { copyButton } from '../lib/copy-button.js';
+import { openContextMenu } from '../lib/context-menu.js';
 import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
+import { toast } from '../lib/toast.js';
+import { videoTile } from '../lib/video-tile.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
 import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
 import type { Facets, Patch, Suggestion } from '../lib/file-search.js';
@@ -85,6 +88,10 @@ const initAccountFiles = (): void => {
 			img.src = /svg/.test(file.type) ? file.url : thumbUrl(file.url, view.mode == 'list' ? 48 : 190); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
 			img.addEventListener('error', () => { img.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
 			button.append(img);
+		} else if (/^video\//.test(file.type)) {
+			const video = videoTile(file.url, button, () => { video.remove(); mark.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
+			const mark = el('span', 'nc-file-kind', 'Video');
+			button.append(video, ...(view.mode == 'list' ? [] : [mark]));
 		} else button.append(el('span', 'nc-file-ext', kind(file.type)));
 		// Long press selects (and enters selection); moving cancels it, as a
 		// scroll does, and the click that follows a long press is swallowed.
@@ -109,7 +116,7 @@ const initAccountFiles = (): void => {
 		});
 		button.addEventListener('pointermove', event => { if (timer && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel(); });
 		for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, cancel);
-		// No callout menu on a touch hold; right click with a mouse stays.
+		// No menu on a touch hold: it selects. The right button has its own (menuOf).
 		button.addEventListener('contextmenu', event => { if (touch || held) event.preventDefault(); });
 		button.addEventListener('click', event => {
 			if (held) { held = false; event.preventDefault(); return; }
@@ -183,6 +190,25 @@ const initAccountFiles = (): void => {
 		return box;
 	};
 
+	// The right button over a file: all that can be done to it, without opening it.
+	const menuOf = (node: HTMLElement, file: OwnFile, index: number): void => node.addEventListener('contextmenu', event => {
+		const hidden = file.visibility != 1;
+		openContextMenu(event, 'Actions on this file', [
+			{ label: 'Open', run: () => openViewer(index) },
+			{ label: 'Open in a new tab', run: () => window.open(file.url, '_blank', 'noopener') },
+			{ label: 'Copy link', run: () => navigator.clipboard.writeText(file.url).then(() => toast('Link copied', { tone: 'ok' }), () => toast('The browser did not allow it', { tone: 'bad' })) },
+			{ label: 'Tags…', run: async () => {
+				const answer = await askTags(1);
+				if (!answer) return;
+				const problem = await tagOne(file, answer.tags.join(','), answer.action == 'tag');
+				if (problem) toast(problem, { tone: 'bad' });
+			} },
+			{ label: hidden ? 'Show in public listings' : 'Hide from public listings', run: () => { actOne(file, hidden ? 'show' : 'hide'); } },
+			{ label: selected.has(file.sha256) ? 'Unselect' : 'Select', run: () => { if (!selecting) setSelecting(true, false); toggle(file); } },
+			{ label: 'Delete', danger: true, run: () => { actOne(file, 'delete'); } },
+		]);
+	});
+
 	const tile = (file: OwnFile, index: number): HTMLLIElement => {
 		const li = el('li', 'nc-af-tile');
 		li.dataset.sha = file.sha256;
@@ -197,6 +223,7 @@ const initAccountFiles = (): void => {
 		if (tags) label.append(tags);
 		meta.append(label, copyLink(file));
 		li.append(media, meta);
+		menuOf(li, file, index);
 		return li;
 	};
 
@@ -217,6 +244,7 @@ const initAccountFiles = (): void => {
 		const date = el('td', 'nc-af-num nc-af-col-hide', dateText(file.uploaded));
 		const act = el('td', 'nc-af-col-act'); act.append(copyLink(file), ...rowActions(file));
 		tr.append(check, preview, what, size, date, act);
+		menuOf(tr, file, index);
 		return tr;
 	};
 
