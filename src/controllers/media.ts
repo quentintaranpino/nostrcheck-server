@@ -23,8 +23,8 @@ import { acquireLock } from "../lib/storage/locks.js";
 import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
-import { Transaction } from "../interfaces/payments.js";
-import { checkTransaction, updateAccountId } from "../lib/payments/core.js";
+import { emptyTransaction, Transaction } from "../interfaces/payments.js";
+import { checkTransaction, claimTransaction, getUnpaidInvoices, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
 import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
@@ -61,6 +61,12 @@ const blobLookup = (hash: string): { where: string, values: string[] } => {
 
 // Rows of one blob looked at per request. A blob has a handful (one per uploader).
 const BLOB_ROWS_LIMIT = 20;
+
+// What an invoice given before the upload is for (HEAD /upload): these bytes, from this key.
+const uploadReference = (hash: string, pubkey: string): string => `Quote for: mediafiles:${hash}:${pubkey.slice(0, 16)}`;
+
+// Reading a file never makes its first invoice: one uploaded for free stays free.
+const hasInvoice = (transactionid: unknown): boolean => Number(transactionid) > 0;
 
 // Waiting for payment: the row has an invoice and it isn't paid.
 const isRowUnpaid = async (row: any, tenant: string): Promise<boolean> => {
@@ -903,9 +909,18 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		// Only this uploader's rows: another uploader's invoice for the same bytes is not theirs.
 		filedata.transaction_id = (await dbMultiSelect(["transactionid"], "mediafiles", filedata.no_transform ? "hash = ? and pubkey = ?" : "original_hash = ? and pubkey = ?", [filedata.no_transform ? filedata.hash : filedata.originalhash, filedata.pubkey], true))[0]?.transactionid || "";
 
-		// If not exist, find an existing transaction with the same paymenthash and get the transaction_id
-		if (filedata.transaction_id == "" && preimage != undefined) filedata.transaction_id  = (await dbMultiSelect(["id"], "transactions", "paymenthash = ?", [await hashString(preimage, "preimage")], true))[0]?.id || "";
-		
+		const price: [number, number, number] = [
+			filedata.no_transform ? Number(filedata.filesize) : Number(filedata.filesize) / 3,
+			getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024,
+			getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]),
+		];
+
+		// If not exist, the invoice HEAD /upload gave for this file, when the proof is for that one
+		if (!hasInvoice(filedata.transaction_id) && preimage != undefined) {
+			const claimed = await claimTransaction(await hashString(preimage, "preimage"), uploadReference(filedata.originalhash, filedata.pubkey), "mediafiles", filedata.fileid, ...price);
+			filedata.transaction_id = claimed ? claimed.toString() : "";
+		}
+
 		// If we have a transaction_id, we update the mediafiles table with the transaction_id and update the transaction table with the mediafiles id
 		if (filedata.transaction_id != "") {
 			await dbUpdate("mediafiles", {"transactionid" : filedata.transaction_id}, ["id"], [filedata.fileid]);
@@ -917,12 +932,25 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 									filedata.transaction_id,
 									filedata.fileid,
 									"mediafiles",
-									filedata.no_transform ? (Number(Number(filedata.filesize))) : (Number(filedata.filesize)/3),
+									price[0],
 									0,
-									getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024,
-									getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]),
+									price[1],
+									price[2],
 									filedata.pubkey
 									);
+
+		// It has a price and the wallet gave no invoice. Without unpaid uploads there is nothing to
+		// do but try later; with them, the file is stored for free.
+		if (transaction.transactionid == 0 && transaction.satoshi > 0) {
+			logger.warn(`uploadMedia - No invoice for file ${filedata.fileid} (${transaction.satoshi} sats), the wallet did not give one`, "|", reqInfo.ip);
+			if (getConfig(req.hostname, ["payments", "allowUnpaidUploads"]) == false) {
+				await dropTmpFiles();
+				if (processFile) await dbUpdate("mediafiles", {"status": "unpaid"}, ["id"], [filedata.fileid]);
+				res.setHeader("Retry-After", "60");
+				res.setHeader("X-Reason", "Payments are not available right now, try again later");
+				return res.status(503).send({"status": "error", "message": "Payments are not available right now, try again later"});
+			}
+		}
 
 		// If we have a preimage, compare the paymenthash with the transaction paymenthash and update the invoice status.
 		// BUD-07: a proof that can't be accepted gets a 400 with X-Reason, not another 402.
@@ -1147,10 +1175,10 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	}
 
 	// Payment required ?
-	if (isModuleEnabled("payments", req.hostname)) {
+	if (isModuleEnabled("payments", req.hostname) && hasInvoice(fileData[0].transactionid)) {
 		const transaction = await checkTransaction(
 			req.hostname,
-			fileData[0].transactionid || "",
+			fileData[0].transactionid,
 			"",
 			"mediafiles",
 			fileData[0].hash != fileData[0].original_hash ? (Number(fileData[0].filesize)/3) : (Number(fileData[0].filesize)),
@@ -1386,6 +1414,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 		);
 	}
 	
+	const unpaid = await getUnpaidInvoices(req.hostname, result.map(e => e.transactionid));
 	const files : (BlobDescriptor | NIP94_data)[] = [];
 	for (const e of result) {
 
@@ -1426,22 +1455,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 		};
 
 		// Return payment_request if the file is not paid
-		if (isModuleEnabled("payments", req.hostname)) {
-			
-			const transaction : Transaction = await checkTransaction(
-				listedFile.tenant,
-				listedFile.transaction_id,
-				listedFile.fileid,
-				"mediafiles",
-				listedFile.filesize,
-				0,
-				getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024,
-				getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]),
-				listedFile.pubkey
-			);
-			
-			if (transaction.isPaid == false) listedFile.payment_request = transaction.paymentRequest;
-		}
+		listedFile.payment_request = unpaid.get(Number(e.transactionid))?.paymentRequest || "";
 
 		listedFile.url = pubkey != "" ? getFileUrl(listedFile.filename, undefined, req.hostname) : getFileUrl(listedFile.filename, listedFile.pubkey, req.hostname);
 	
@@ -1616,8 +1630,8 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 		return res.status(202).send(result);
 	}
 
-	if (isModuleEnabled("payments", req.hostname)) {
-		
+	if (isModuleEnabled("payments", req.hostname) && hasInvoice(filedata.transaction_id)) {
+
 		const transaction : Transaction = await checkTransaction(
 			req.hostname,
 			filedata.transaction_id,
@@ -1999,7 +2013,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		// Check if exist a transaction for this media file and if it is paid. Check preimage
-		const transaction : Transaction = await checkTransaction(
+		const transaction : Transaction = !hasInvoice(filedata[0].transactionid) ? {...emptyTransaction} : await checkTransaction(
 			req.hostname,
 			filedata[0].transactionid,
 			filedata[0].id,
@@ -2605,20 +2619,29 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 		return res.status(403).send();
 	}
 
-	const transactionId = (await dbMultiSelect(["transactionid"], "mediafiles", transform != '0' ? "original_hash = ?" : "hash = ?", [hash], true))[0]?.transactionid || "" ;
-	
-	const transaction : Transaction = await checkTransaction(
+	// The price the upload itself will have: whole, or a third when the server converts the file.
+	// Our upload page says which one; for the rest it is what the endpoint does.
+	const converts = getConfig(req.hostname, ["media", "transform", "enabled"]) != false && /^(image|video)\//.test(type)
+		&& (transform != "" ? transform != "0" : headEndpoint == "media");
+	const ownInvoice = (await dbMultiSelect(["transactionid"], "mediafiles", `${converts ? "original_hash" : "hash"} = ? AND pubkey = ?`, [hash, eventHeader.pubkey], true))[0]?.transactionid;
+
+	const transaction : Transaction = await quoteTransaction(
 		req.hostname,
-		transactionId,
-		"",
+		hasInvoice(ownInvoice) ? ownInvoice.toString() : "",
+		uploadReference(hash, eventHeader.pubkey),
 		"mediafiles",
-		transform != '0' ? (Number(size)/3) : (Number(size)),
-		0,
-		getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024,
+		converts ? size / 3 : size,
+		maxBytes,
 		getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]),
 		eventHeader.pubkey
 	);
-	
+
+	if (transaction.transactionid == 0 && transaction.satoshi > 0 && getConfig(req.hostname, ["payments", "allowUnpaidUploads"]) == false) {
+		res.setHeader("Retry-After", "60");
+		res.setHeader("X-Reason", "Payments are not available right now, try again later");
+		return res.status(503).send();
+	}
+
 	if (transaction.transactionid != 0 && transaction.isPaid == false && getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]) > 0) {
 		res.setHeader("X-Lightning", transaction.paymentRequest);
 		res.setHeader("X-Lightning-Amount", transaction.satoshi);

@@ -48,7 +48,7 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
                 TIMEOUT_MS,
             );
 
-            if (!response || response.invoice == "") {
+            if (!response?.invoice || !response.payment_hash) {
                 logger.error(`generateNwcInvoice - Empty response for LNAddress: ${LNAddress} amount: ${amount} (attempt ${attempt}/${MAX_ATTEMPTS})`);
                 continue;
             }
@@ -60,8 +60,9 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
                     satoshi: amount, // response.amount is in millisats
                     isPaid: false,
                     preimage: "",
-                    createdDate: new Date(response.created_at * 1000),
-                    expiryDate: new Date(response.expires_at * 1000),
+                    createdDate: response.created_at ? new Date(response.created_at * 1000) : new Date(),
+                    // Without a date from the wallet, the hour a Lightning invoice lasts by default.
+                    expiryDate: new Date((response.expires_at || (response.created_at || Date.now() / 1000) + 3600) * 1000),
                     paidDate: "",
                     description: response.description,
                     transactionid: 0,
@@ -86,33 +87,25 @@ const isInvoicePaidNwc = async (paymentHash: string): Promise<InvoiceStatus> => 
     const unknown: InvoiceStatus = { status: "unknown", paiddate: "", preimage: "" };
     if (paymentHash === "") return unknown;
 
-    for (let retries = 2; retries >= 0; retries--) {
-        try {
+    try {
+        const nwcClient = getNwc();
+        if (!nwcClient) return unknown;
 
-            const nwcClient = getNwc();
-            if (!nwcClient) return unknown;
-
-            const invoice = await nwcClient.lookupInvoice({ payment_hash: paymentHash });
-            if (!invoice) return unknown;
-            // Some wallets give the preimage of an invoice that isn't paid.
-            if (invoice.settled_at || invoice.state == "settled") {
-                const preimage = invoice.preimage && invoice.preimage !== "null" ? invoice.preimage : "";
-                return { status: "paid", paiddate: invoice.settled_at ? invoice.settled_at.toString() : "", preimage };
-            }
-            return { status: "unpaid", paiddate: "", preimage: "" };
-        } catch (e: any) {
-            // The wallet doesn't have it, so nobody paid it there.
-            if (e?.code == "NOT_FOUND") return { status: "unpaid", paiddate: "", preimage: "" };
-            const message = e?.message || String(e);
-            if (!message.includes("timeout") && !message.includes("relay connection closed")) {
-                logger.error(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}`, message);
-                return unknown;
-            }
-            logger.debug(`isInvoicePaidNwc - Error checking nwc invoice status for paymentHash: ${paymentHash}, retries left: ${retries}`, message);
+        // One try, and ours: the client waits a minute for a wallet that is off.
+        const invoice = await execWithTimeout(nwcClient.lookupInvoice({ payment_hash: paymentHash }), 5000);
+        if (!invoice) return unknown;
+        // Some wallets give the preimage of an invoice that isn't paid.
+        if (invoice.settled_at || invoice.state == "settled") {
+            const preimage = invoice.preimage && invoice.preimage !== "null" ? invoice.preimage : "";
+            return { status: "paid", paiddate: invoice.settled_at ? invoice.settled_at.toString() : "", preimage };
         }
+        return { status: "unpaid", paiddate: "", preimage: "" };
+    } catch (e: any) {
+        // The wallet doesn't have it, so nobody paid it there.
+        if (e?.code == "NOT_FOUND") return { status: "unpaid", paiddate: "", preimage: "" };
+        logger.warn(`isInvoicePaidNwc - The wallet did not say whether ${paymentHash} is paid: ${e?.message || e}`);
+        return unknown;
     }
-    logger.debug(`isInvoicePaidNwc - Failed to check nwc invoice status for paymentHash: ${paymentHash}`);
-    return unknown;
 
 };
 

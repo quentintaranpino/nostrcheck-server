@@ -1,7 +1,7 @@
 import { logger } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
-import { formatAccountNumber, getBalance, payFromBalance } from "./payments/core.js";
+import { formatAccountNumber, getSpendableBalance, payFromBalance } from "./payments/core.js";
 import { initRedis } from "./redis/client.js";
 import { StorageQuota } from "../interfaces/account.js";
 import { acquireLock } from "./storage/locks.js";
@@ -184,33 +184,18 @@ const payStorageFromBalance = async (pubkey: string, host: string, amount: numbe
 		if (Math.round(Number(amount)) != quota.due) return { status: "error", code: 409, message: "The amount changed, reload the page" };
 
 		const rows = await dbMultiSelect(["id"], "registered", "hex = ? ORDER BY id ASC", [pubkey], false);
-		const balances: { account: number; balance: number }[] = [];
-		for (const row of rows) {
-			const account = formatAccountNumber(Number(row.id));
-			balances.push({ account, balance: await getBalance(host, account) });
-		}
-		const total = balances.reduce((sum, b) => sum + Math.max(0, b.balance), 0);
+		const accounts = rows.map(row => formatAccountNumber(Number(row.id)));
+		let total = 0;
+		for (const account of accounts) total += Math.max(0, await getSpendableBalance(host, account));
 		if (total < quota.due) return { status: "error", code: 402, message: `Not enough balance: ${quota.due} sats needed, ${total} available` };
 
+		// The sats and the storage go together: without one there is no other.
 		const until = new Date(Date.now() + PERIOD_DAYS * DAY_MS);
 		const comments = `Storage: ${quota.needGb} GB extra until ${until.toISOString().slice(0, 10)}`;
-		let left = quota.due;
-		for (const b of balances) {
-			if (left <= 0) break;
-			const take = Math.min(left, Math.max(0, b.balance));
-			if (take <= 0) continue;
-			if (!await payFromBalance(host, b.account, take, comments)) {
-				logger.error(`payStorageFromBalance - Payment stopped with ${left} sats left to take | ${pubkey}`);
-				return { status: "error", code: 500, message: "The payment could not be completed" };
-			}
-			left -= take;
-		}
-
-		const saved = await dbUpsert("storagequota", { pubkey, extrabytes: quota.needGb * GB, paiduntil: localDatetime(until) }, ["pubkey"]);
-		if (!saved) {
-			logger.error(`payStorageFromBalance - Paid ${quota.due} sats but the quota row was not saved | ${pubkey}`);
-			return { status: "error", code: 500, message: "Paid, but the storage was not updated. Contact the administrator" };
-		}
+		const paid = await payFromBalance(host, accounts, quota.due, comments, conn => conn.execute(
+			"INSERT INTO storagequota (pubkey, extrabytes, paiduntil) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE extrabytes = VALUES(extrabytes), paiduntil = VALUES(paiduntil)",
+			[pubkey, quota.needGb * GB, localDatetime(until)]));
+		if (!paid) return { status: "error", code: 500, message: "The payment could not be completed. Nothing was taken from your balance" };
 
 		logger.info(`payStorageFromBalance - ${quota.due} sats for ${quota.needGb} GB until ${until.toISOString()} | ${pubkey}`);
 		return { status: "success", code: 200, message: `${quota.needGb} GB of extra storage until ${until.toISOString().slice(0, 10)}` };

@@ -59,7 +59,7 @@ vi.mock("../src/lib/security/banned.js", () => ({
 	isEntityBanned: async (id: string, table: string) => h.banned.has(`${table}:${id}`),
 	isAnyEntityBanned: async (list: any[]) => list.some(e => h.banned.has(`${e.table}:${e.id}`)),
 }));
-vi.mock("../src/lib/payments/core.js", () => ({ checkTransaction: async () => ({ paymentHash: "", isPaid: true, transactionid: 0 }), updateAccountId: vi.fn(), formatAccountNumber: vi.fn(), getBalance: vi.fn(), payFromBalance: vi.fn() }));
+vi.mock("../src/lib/payments/core.js", () => ({ checkTransaction: async () => ({ paymentHash: "", isPaid: true, transactionid: 0 }), getUnpaidInvoices: async () => new Map(), quoteTransaction: vi.fn(), claimTransaction: vi.fn(), getSpendableBalance: vi.fn(), updateAccountId: vi.fn(), formatAccountNumber: vi.fn(), getBalance: vi.fn(), payFromBalance: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD07.js", () => ({ checkLightningProof: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD09.js", () => ({ isBUD09ReportValid: vi.fn(), saveBlobReport: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD13.js", () => ({ parseMirrorSources: vi.fn(), resolveAuthorSources: vi.fn() }));

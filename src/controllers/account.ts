@@ -8,8 +8,7 @@ import { getLightningAddress, isLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
-import { checkTransaction, formatAccountNumber, getBalance } from "../lib/payments/core.js";
-import { Transaction } from "../interfaces/payments.js";
+import { formatAccountNumber, getBalance, getUnpaidInvoices } from "../lib/payments/core.js";
 import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
 import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
@@ -274,20 +273,11 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 	);
 	const tags = await tagsOfFiles(rows.map(row => Number(row.id)));
 
-	const payments = isModuleEnabled("payments", req.hostname);
+	const unpaid = await getUnpaidInvoices(req.hostname, rows.map(row => row.transactionid));
 	const files = [];
 	for (const row of rows) {
 		const size = Number(row.filesize) || 0;
-		let paymentRequest = "";
-		if (payments) {
-			const transaction: Transaction = await checkTransaction(
-				req.hostname, row.transactionid, row.id, "mediafiles", size, 0,
-				getConfig(req.hostname, ["media", "maxMBfilesize"]) * 1024 * 1024,
-				getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]),
-				pubkey
-			);
-			if (transaction.isPaid == false) paymentRequest = transaction.paymentRequest;
-		}
+		const invoice = unpaid.get(Number(row.transactionid));
 		files.push({
 			id: Number(row.id),
 			sha256: String(row.original_hash),
@@ -300,7 +290,9 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 			visibility: Number(row.visibility) == 1 ? 1 : 0,
 			review: Number(row.held) == 1 || Number(row.checked) != 1,
 			nsfw: Number(row.nsfw) == 1,
-			payment_request: paymentRequest,
+			unpaid: !!invoice,
+			// Expired: opening the file makes a new one.
+			payment_request: invoice && !invoice.expired ? invoice.paymentRequest : "",
 			tags: tags.get(Number(row.id)) || [],
 		});
 	}

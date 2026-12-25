@@ -2,7 +2,7 @@ import { accounts, emptyInvoice, emptyTransaction, Invoice, InvoiceStatus, table
 import { dbMultiSelect, dbSelect, dbTransaction, dbUpdate, dbUpdateByIds } from "../database/core.js"
 import { logger } from "../logger.js";
 import { sendMessage } from "../nostr/NIP04.js";
-import { addCredit, addInvoice, deleteUnpaid, formatRegisteredId, PaymentSource, replaceInvoice, settleTransaction, SPENDABLE_QUERY, spendBalance } from "./ledger.js";
+import { addCredit, addInvoice, claimInvoice, deleteUnpaid, formatRegisteredId, PaymentSource, replaceInvoice, LedgerConnection, settleTransaction, SPENDABLE_QUERY, spendFromAccounts } from "./ledger.js";
 import { generateNwcInvoice, isInvoicePaidNwc } from "../nostr/NIP47.js";
 import { generateLNBitsInvoice, isInvoicePaidLNbits } from "./lnbits.js";
 import { getConfig, getTenants, isModuleEnabled } from "../config/core.js";
@@ -14,6 +14,24 @@ const EXPIRY_GRACE_MS = 60 * 1000;
 const isExpired = (transaction: Transaction): boolean => {
     const expiry = transaction.expiryDate ? new Date(transaction.expiryDate).getTime() : 0;
     return isNaN(expiry) || expiry + EXPIRY_GRACE_MS < Date.now();
+}
+
+// A wallet that took this long to say nothing is left alone for a while: everyone
+// after the first gets the answer for "no wallet" at once instead of waiting too.
+const SLOW_WALLET_MS = 4000;
+const WALLET_PAUSE_MS = 30 * 1000;
+let walletPausedUntil = 0;
+
+const _askWallet = async <T>(ask: () => Promise<T>, failed: (answer: T) => boolean, noAnswer: T): Promise<T> => {
+    if (Date.now() < walletPausedUntil) return noAnswer;
+    const started = Date.now();
+    const answer = await ask();
+    if (!failed(answer)) walletPausedUntil = 0;
+    else if (Date.now() - started >= SLOW_WALLET_MS) {
+        walletPausedUntil = Date.now() + WALLET_PAUSE_MS;
+        logger.warn(`askWallet - The wallet is not answering, not asking again for ${WALLET_PAUSE_MS / 1000} seconds`);
+    }
+    return answer;
 }
 
 /**
@@ -89,6 +107,67 @@ const checkTransaction = async (tenant: string, transactionid : string, originId
 
 }
 
+/**
+ * What an upload that hasn't arrived yet will cost. It never spends the balance:
+ * the upload does, and asking first must not make it pay twice.
+ *
+ * @param transactionid - The invoice this key already has for the file, if any.
+ * @param reference - What the invoice is for. The same one comes back while it can be
+ * paid, and only the upload that gives the same reference can use it (claimTransaction).
+ * @returns As checkTransaction. isPaid too when the balance will cover it.
+ */
+const quoteTransaction = async (tenant: string, transactionid: string, reference: string, originTable: string, size: number, maxSize: number, maxSatoshi: number, pubkey: string): Promise<Transaction> => {
+
+    if (!isModuleEnabled("payments", tenant)) return {...emptyTransaction};
+    const satoshi = _calculateSatoshi(tableCalculateMode[originTable], size, 0, maxSize, maxSatoshi);
+    if (satoshi == 0) return {...emptyTransaction};
+
+    let transaction = await _getTransaction(transactionid);
+    if (transaction.transactionid != 0) {
+        if (transaction.isPaid || !isExpired(transaction)) return transaction;
+        if (await _hasBalance(transaction.accountid, transaction.satoshi)) return {...emptyTransaction};
+        return await checkTransaction(tenant, transactionid, "", originTable, size, 0, maxSize, maxSatoshi, pubkey);
+    }
+
+    const accountid = await _originAccount(originTable, "", pubkey);
+    if (await _hasBalance(accountid, satoshi)) return {...emptyTransaction};
+
+    const quotes = await dbMultiSelect(["id"], "transactions", "comments = ? AND satoshi >= ? ORDER BY id DESC", [reference, satoshi], false);
+    for (const quote of quotes) {
+        transaction = await _getTransaction(quote.id.toString());
+        if (transaction.transactionid != 0 && (transaction.isPaid || !isExpired(transaction))) return transaction;
+    }
+
+    const invoiceId = await generateInvoice(accountid, satoshi, originTable, "", {...emptyTransaction}, reference);
+    return invoiceId == 0 ? {...emptyTransaction, satoshi} : await _getTransaction(invoiceId.toString());
+}
+
+/**
+ * Links the invoice of a quote to the row that arrived, when it is for the same
+ * thing, for enough, and nothing used it before.
+ * @returns The id of the transaction, 0 if that payment isn't for this row.
+ */
+const claimTransaction = async (paymentHash: string, reference: string, originTable: string, originId: string, size: number, maxSize: number, maxSatoshi: number): Promise<number> => {
+    const [quote] = await dbMultiSelect(["id"], "transactions", "paymenthash = ?", [paymentHash], true);
+    if (!quote) return 0;
+    const satoshi = _calculateSatoshi(tableCalculateMode[originTable], size, 0, maxSize, maxSatoshi);
+    const claimed = await dbTransaction(`claim ${quote.id} for ${originTable}:${originId}`, conn => claimInvoice(conn, Number(quote.id), reference, satoshi, originTable, originId));
+    return claimed ? Number(quote.id) : 0;
+}
+
+/** The unpaid ones among some transactions, for listings: from the database only, the wallet isn't asked. */
+const getUnpaidInvoices = async (tenant: string, transactionids: unknown[]): Promise<Map<number, { paymentRequest: string, expired: boolean }>> => {
+    const unpaid = new Map<number, { paymentRequest: string, expired: boolean }>();
+    const ids = [...new Set(transactionids.map(Number).filter(id => id > 0))];
+    if (!isModuleEnabled("payments", tenant)) return unpaid;
+    for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const rows = await dbMultiSelect(["id", "paymentrequest", "expirydate"], "transactions", `paid = 0 AND id IN (${chunk.map(() => "?").join(", ")})`, chunk, false);
+        for (const row of rows) unpaid.set(Number(row.id), { paymentRequest: row.paymentrequest || "", expired: isExpired({...emptyTransaction, expiryDate: row.expirydate}) });
+    }
+    return unpaid;
+}
+
 // Each registered row has its own account. A registration pays from the row being
 // registered, anything else from the first address of the key.
 const _originAccount = async (originTable: string, originId: string, pubkey: string): Promise<number> => {
@@ -124,7 +203,7 @@ const _payFromUserBalance = async (transaction: Transaction): Promise<boolean> =
  * one of `current` when it has a transaction already.
  * @returns The id of the transaction, 0 if there is no invoice.
  */
-const generateInvoice = async (accountid: number, satoshi: number, originTable : string, originId : string, current: Transaction) : Promise<number> => {
+const generateInvoice = async (accountid: number, satoshi: number, originTable : string, originId : string, current: Transaction, reference: string = "") : Promise<number> => {
 
     const LNAddress = getConfig(null, ["payments", "LNAddress"]);
     if (!LNAddress) {
@@ -135,7 +214,8 @@ const generateInvoice = async (accountid: number, satoshi: number, originTable :
     if (satoshi == 0) return 0;
 
     const lnurl = `https://${LNAddress.split("@")[1]}/.well-known/lnurlp/${LNAddress.split("@")[0]}`
-    const invoice = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits' ? await generateLNBitsInvoice(satoshi, "") : await generateNwcInvoice(lnurl, satoshi);
+    const lnbits = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits';
+    const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, "") : generateNwcInvoice(lnurl, satoshi), answer => !answer.paymentRequest, {...emptyInvoice});
     if (!invoice.paymentRequest || !invoice.paymentHash) return 0;
 
     if (current.transactionid != 0) {
@@ -146,7 +226,7 @@ const generateInvoice = async (accountid: number, satoshi: number, originTable :
         return current.transactionid;
     }
 
-    const transactionid = await dbTransaction(`invoice for ${originTable}:${originId}`, conn => addInvoice(conn, accountid, satoshi, originTable, originId, invoice));
+    const transactionid = await dbTransaction(`invoice for ${originTable}:${originId}`, conn => addInvoice(conn, accountid, satoshi, originTable, originId, invoice, reference));
     if (!transactionid) return 0;
     logger.info(`generateInvoice - New invoice generated for account: ${accountid} satoshi: ${satoshi} transactionid: ${transactionid}, origin: ${originTable}:${originId}`);
     return transactionid;
@@ -230,22 +310,34 @@ const addBalance = async (tenant: string, accountid: number, amount: number) : P
     return await _addBalance(tenant, accountid, amount);
 }
 
-/**
- * Takes `amount` sats from a user account's balance as revenue: a paid debit
- * transaction, the user account debited and Revenue credited. All or nothing,
- * and never more than the account has.
- */
-const payFromBalance = async (tenant: string, accountid: number, amount: number, comments: string) : Promise<boolean> => {
-    if (!isModuleEnabled("payments", tenant) || !accountid || !(amount > 0)) return false;
+/** What an account can spend: unpaid invoices don't count against it, as they do in getBalance. */
+const getSpendableBalance = async (tenant: string, accountid: number): Promise<number> => {
+    if (!isModuleEnabled("payments", tenant) || accountid <= 1100000000) return 0;
+    return Number(await dbSelect(SPENDABLE_QUERY, "balance", [accountid.toString()])) || 0;
+}
 
-    const transaction = await dbTransaction(`balance payment of ${accountid}`, conn => spendBalance(conn, accountid, amount, comments));
-    if (!transaction) {
-        logger.error(`payFromBalance - ${transaction == 0 ? "Not enough balance" : "Error adding the payment"} for account: ${accountid}, amount: ${amount}`);
+/**
+ * Takes `amount` sats from the balance of a key's accounts as revenue: a paid
+ * debit transaction for each, the account debited and Revenue credited. All or
+ * nothing, together with what it pays for, and never more than they have.
+ *
+ * @param deliver - Writes what is being bought, on the same database transaction.
+ */
+const payFromBalance = async (tenant: string, accountids: number[], amount: number, comments: string, deliver: (conn: LedgerConnection) => Promise<unknown>) : Promise<boolean> => {
+    if (!isModuleEnabled("payments", tenant) || !accountids.length || !(amount > 0)) return false;
+
+    const paid = await dbTransaction(`balance payment of ${accountids.join(", ")}`, async conn => {
+        await spendFromAccounts(conn, accountids, amount, comments);
+        await deliver(conn);
+        return true;
+    });
+    if (!paid) {
+        logger.error(`payFromBalance - Nothing taken from accounts: ${accountids.join(", ")}, amount: ${amount}`);
         return false;
     }
 
-    await getBalance(tenant, accountid);
-    logger.info(`payFromBalance - ${amount} sats from account ${accountid}, transaction ${transaction}: ${comments}`);
+    for (const accountid of accountids) await getBalance(tenant, accountid);
+    logger.info(`payFromBalance - ${amount} sats from accounts ${accountids.join(", ")}: ${comments}`);
     return true;
 }
 
@@ -426,7 +518,8 @@ const _isInvoicePaid = async (paymentHash: string) : Promise<InvoiceStatus> => {
         return {status: "unknown", paiddate: "", preimage: ""};
     }
 
-    return getConfig(null, ["payments", "paymentProvider"]) == 'lnbits' ? await isInvoicePaidLNbits(paymentHash) : await isInvoicePaidNwc(paymentHash);
+    const lnbits = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits';
+    return await _askWallet<InvoiceStatus>(() => lnbits ? isInvoicePaidLNbits(paymentHash) : isInvoicePaidNwc(paymentHash), answer => answer.status == "unknown", {status: "unknown", paiddate: "", preimage: ""});
 
 }
 
@@ -460,17 +553,17 @@ const processPendingInvoices = async () => {
 
 processPendingInvoices();
 
-// Invoices nobody with an account asked for, a day old, expired and never paid.
+// Invoices nobody with an account asked for, or for an upload that never came: a day old, expired and never paid.
 const cleanTransactions = async () => {
 
     try {
         if (isPaymentsActive()) {
-            const result = await dbMultiSelect(["id"], "transactions", "accountid = ? AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000"], false);
+            const result = await dbMultiSelect(["id"], "transactions", "(accountid = ? OR comments LIKE 'Quote for: %' OR comments = 'Invoice for: mediafiles:') AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000"], false);
             let cleaned = 0;
             for (const transaction of result) {
                 if (await releaseTransaction(Number(transaction.id)) == "gone") cleaned++;
             }
-            if (cleaned > 0) logger.info(`cleanTransactions - Cleaned ${cleaned} unpaid transactions for account 1100000000 (24 hours)`);
+            if (cleaned > 0) logger.info(`cleanTransactions - Cleaned ${cleaned} unpaid transactions (24 hours)`);
         }
     } catch (error) {
         logger.error(`cleanTransactions - Error: ${error}`);
@@ -508,6 +601,10 @@ const updateAccountId = async (tenant: string, pubkey : string, transaction_id :
 }
 
 export {    checkTransaction, 
+            quoteTransaction,
+            claimTransaction,
+            getUnpaidInvoices,
+            getSpendableBalance,
             addBalance, 
             payFromBalance,
             getBalance, 

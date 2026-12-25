@@ -11,7 +11,7 @@ const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Inv
     try{
         const response = await fetch(getConfig(null , ["payments", "paymentProviders", "lnbits", "nodeUrl"]) + '/api/v1/payments', {
             method: 'POST',
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(10000),
             headers: {
                 'X-Api-Key': getConfig(null, ["payments", "paymentProviders", "lnbits", "readKey"]),
                 'Content-Type': 'application/json'
@@ -24,7 +24,7 @@ const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Inv
         });
 
         const data = await response.json();
-        if (!data || data.payment_request == "") return emptyInvoice
+        if (!data?.payment_request || !data.payment_hash) return emptyInvoice
 
         const decoded = bolt11.decode(data.payment_request);
         if (!decoded) return emptyInvoice;
@@ -58,7 +58,7 @@ const isInvoicePaidLNbits = async (paymentHash: string) : Promise<InvoiceStatus>
     try{
         const response = await fetch(getConfig(null, ["payments", "paymentProviders", "lnbits", "nodeUrl"]) + "/api/v1/payments/" + paymentHash, {
             method: 'GET',
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(5000),
             headers: {
                 'X-Api-Key': getConfig(null, ["payments", "paymentProviders", "lnbits", "readKey"]),
             }

@@ -15,7 +15,7 @@ import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as
 import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
 import type { Facets, Patch, Suggestion } from '../lib/file-search.js';
 
-interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; payment_request: string; tags: string[] }
+interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; unpaid: boolean; payment_request: string; tags: string[] }
 interface Page { total: number; page: number; limit: number; files: OwnFile[] }
 
 const LIMIT = 60;
@@ -121,9 +121,9 @@ const initAccountFiles = (): void => {
 		if (file.visibility != 1) box.append(el('span', 'nc-af-badge', 'Hidden'));
 		if (file.review) box.append(Object.assign(el('span', 'nc-af-badge', 'In review'), { title: 'Waiting for moderation: not in public listings yet' }));
 		if (file.nsfw) box.append(Object.assign(el('span', 'nc-af-badge', 'Sensitive'), { title: 'Marked sensitive: kept out of public listings, the link still works' }));
-		if (file.payment_request) {
+		if (file.unpaid) {
 			const pay = el('a', 'nc-af-badge', 'Unpaid');
-			pay.href = `lightning:${file.payment_request}`;
+			pay.href = file.payment_request ? `lightning:${file.payment_request}` : file.url;
 			pay.title = 'This file has an unpaid invoice. Pay it to keep it.';
 			box.append(pay);
 		}

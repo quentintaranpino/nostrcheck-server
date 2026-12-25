@@ -122,10 +122,11 @@ const settleTransaction = async (conn: LedgerConnection, transactionid: number, 
  * another request gave that row an invoice meanwhile, that one is kept.
  *
  * @param originTable - Must come from tableCalculateMode.
+ * @param reference - Kept as the comment of an invoice that has no row yet, see claimInvoice.
  * @returns The id of the transaction the row ends up with.
  */
 const addInvoice = async (conn: LedgerConnection, accountid: number, satoshi: number, originTable: string, originId: string,
-	invoice: { paymentRequest: string, paymentHash: string, createdDate: any, expiryDate: any }): Promise<number> => {
+	invoice: { paymentRequest: string, paymentHash: string, createdDate: any, expiryDate: any }, reference: string = ""): Promise<number> => {
 
 	const [origin] = originId ? await select(conn, `SELECT id, transactionid FROM ${originTable} WHERE id = ? FOR UPDATE`, [originId]) : [];
 	if (origin && Number(origin.transactionid) > 0) {
@@ -133,11 +134,27 @@ const addInvoice = async (conn: LedgerConnection, accountid: number, satoshi: nu
 		if (current) return Number(current.id);
 	}
 
-	const transactionid = await addTransactionRow(conn, "invoice", accountid, satoshi, "Invoice for: " + originTable + ":" + originId, invoice);
+	const transactionid = await addTransactionRow(conn, "invoice", accountid, satoshi, reference || "Invoice for: " + originTable + ":" + originId, invoice);
 	await addEntry(conn, accountid, transactionid, satoshi, 0, "invoice for " + originTable + ":" + originId);
 	await addEntry(conn, accounts[2].accountid, transactionid, 0, satoshi, "Accounts Receivable for " + originTable + ":" + originId);
 	if (origin) await conn.execute(`UPDATE ${originTable} SET transactionid = ? WHERE id = ?`, [transactionid, originId]);
 	return transactionid;
+};
+
+/**
+ * Gives an invoice asked for in advance to the row it was for. Once: the reference
+ * goes, so the same payment can't be used for a second row.
+ *
+ * @param reference - What addInvoice stored: the invoice of something else is refused.
+ * @param satoshi - The price now: an invoice for less is refused.
+ * @returns False when it can't be used; nothing changes.
+ */
+const claimInvoice = async (conn: LedgerConnection, transactionid: number, reference: string, satoshi: number, originTable: string, originId: string): Promise<boolean> => {
+	const [row] = await select(conn, "SELECT comments, satoshi FROM transactions WHERE id = ? FOR UPDATE", [transactionid]);
+	if (!row || !reference || row.comments != reference || Number(row.satoshi) < satoshi) return false;
+	await conn.execute("UPDATE transactions SET comments = ? WHERE id = ?", ["Invoice for: " + originTable + ":" + originId, transactionid]);
+	await conn.execute(`UPDATE ${originTable} SET transactionid = ? WHERE id = ?`, [transactionid, originId]);
+	return true;
 };
 
 /**
@@ -197,4 +214,21 @@ const spendBalance = async (conn: LedgerConnection, accountid: number, amount: n
 	return transactionid;
 };
 
-export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, replaceInvoice, deleteUnpaid, addCredit, spendBalance };
+/**
+ * Takes an amount from the accounts of one key, as much as each has, in order.
+ * Throws when together they don't have enough, so the transaction undoes it all.
+ */
+const spendFromAccounts = async (conn: LedgerConnection, accountids: number[], amount: number, comments: string): Promise<void> => {
+	let left = amount;
+	for (const accountid of [...accountids].sort((a, b) => a - b)) {
+		if (left <= 0) break;
+		if (!await lockAccount(conn, accountid)) continue;
+		const take = Math.min(left, await getSpendable(conn, accountid));
+		if (take <= 0) continue;
+		if (!await spendBalance(conn, accountid, take, comments)) throw new Error(`account ${accountid} could not pay ${take}`);
+		left -= take;
+	}
+	if (left > 0) throw new Error(`${left} sats short`);
+};
+
+export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };
