@@ -49,9 +49,6 @@ const preset = (name: string, label: string, help: string, changes: Partial<Appe
 
 const appearancePresets: AppearancePreset[] = [
 	preset("nostrcheck", "Nostrcheck", "Purple on near black or white, wide headings, square corners.", {}),
-	preset("paper", "Paper", "Cream paper, serif headings, brown ink. Opens in light.", {
-		accentColor: "#94591b", sectionColors: false, background: "tinted", fonts: "serif", corners: "square", colorMode: "light",
-	}),
 	preset("terminal", "Terminal", "Green on dark, headings in a code font. Opens in dark.", {
 		accentColor: "#3fbf6b", sectionColors: false, background: "tinted", fonts: "mono", corners: "square", colorMode: "dark",
 	}),
