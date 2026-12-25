@@ -4,13 +4,15 @@
  * panel, sorted by date or size, as a grid or a list. A file
  * opens in the shared viewer; its link copies in one click. One file is
  * hidden, shown or deleted from the viewer or its list row; many at once by
- * selecting them: "Select", a tile's checkbox, or a long press on a tile
+ * selecting them: "Select", a tile's checkbox, a long press on a tile, or a
+ * click with Ctrl (one more) or Shift (all up to it)
  * (POST /api/v2/account/files). Every deletion is confirmed in a dialog.
  * The filter, sort, view and page live in the URL, so a reload or the back
  * button lands on the same page.
  */
 import { copyButton } from '../lib/copy-button.js';
 import { openContextMenu } from '../lib/context-menu.js';
+import { audioButton } from '../lib/audio-tile.js';
 import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
@@ -64,6 +66,8 @@ const initAccountFiles = (): void => {
 	let total = 0;
 	let selecting = false;
 	const selected = new Set<string>();
+	// The last one picked by hand: a click with Shift goes from it to the one clicked.
+	let anchor = '';
 	let loadId = 0;
 	// Until the first page arrives, the placeholders the server drew stay.
 	let loaded = false;
@@ -92,7 +96,10 @@ const initAccountFiles = (): void => {
 			const video = videoTile(file.url, button, () => { video.remove(); mark.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
 			const mark = el('span', 'nc-file-kind', 'Video');
 			button.append(video, ...(view.mode == 'list' ? [] : [mark]));
-		} else button.append(el('span', 'nc-file-ext', kind(file.type)));
+		} else {
+			const symbol = /^audio\//.test(file.type) ? 'music' : /^model\/|stl/.test(file.type) ? 'box' : 'file';
+			button.append(...(view.mode == 'list' ? [] : [icon(symbol)]), el('span', 'nc-file-ext', kind(file.type)));
+		}
 		// Long press selects (and enters selection); moving cancels it, as a
 		// scroll does, and the click that follows a long press is swallowed.
 		let timer = 0;
@@ -120,6 +127,7 @@ const initAccountFiles = (): void => {
 		button.addEventListener('contextmenu', event => { if (touch || held) event.preventDefault(); });
 		button.addEventListener('click', event => {
 			if (held) { held = false; event.preventDefault(); return; }
+			if (event.shiftKey || event.ctrlKey || event.metaKey) { event.preventDefault(); pickMore(file, event.shiftKey); return; }
 			if (selecting) toggle(file); else openViewer(index);
 		});
 		return button;
@@ -180,12 +188,17 @@ const initAccountFiles = (): void => {
 		box.type = 'checkbox';
 		box.checked = selected.has(file.sha256);
 		box.setAttribute('aria-label', `Select ${kind(file.type)} from ${dateText(file.uploaded)}`);
+		// The click comes before the change, and only it knows of the Shift key.
+		let shift = false;
+		box.addEventListener('click', event => { shift = event.shiftKey; });
 		// Ticking one is enough to start selecting; no need for "Select" first.
 		box.addEventListener('change', () => {
 			// Read it first: entering selection repaints every checkbox from the set.
 			const on = box.checked;
 			if (on && !selecting) setSelecting(true, false);
-			toggle(file, on);
+			if (on && shift) pickMore(file, true);
+			else toggle(file, on);
+			shift = false;
 		});
 		return box;
 	};
@@ -216,6 +229,7 @@ const initAccountFiles = (): void => {
 		li.toggleAttribute('data-picked', selected.has(file.sha256));
 		const media = el('div', 'nc-af-media');
 		media.append(thumb(file, index), checkbox(file), badges(file));
+		if (/^audio\//.test(file.type)) media.append(audioButton(file.url, `Play ${kind(file.type)} from ${dateText(file.uploaded)}`));
 		const meta = el('div', 'nc-af-meta');
 		const label = el('p', 'nc-af-label');
 		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')), el('span', '', `${formatSize(file.size)} · ${dateText(file.uploaded)}`));
@@ -303,6 +317,7 @@ const initAccountFiles = (): void => {
 					empty.append(el('p', '', 'No files yet. What you upload with this key, here or from a Nostr client, shows up here.'));
 					const upload = el('a', 'nc-button nc-button-primary', 'Upload a file');
 					upload.href = '/media';
+					upload.dataset.uploadOpen = '';
 					empty.append(upload);
 				}
 				state.append(empty);
@@ -415,8 +430,18 @@ const initAccountFiles = (): void => {
 	};
 	// Unticking the last one leaves selection.
 	const toggle = (file: OwnFile, on = !selected.has(file.sha256)): void => {
+		anchor = file.sha256;
 		if (on) selected.add(file.sha256); else selected.delete(file.sha256);
 		if (!on && selected.size == 0 && selecting) { setSelecting(false); return; }
+		updateSelection();
+	};
+	// As in a file manager: Ctrl adds or takes one, Shift takes all from the last one picked.
+	const pickMore = (file: OwnFile, range: boolean): void => {
+		if (!selecting) setSelecting(true, false);
+		const from = files.findIndex(f => f.sha256 == anchor);
+		const to = files.indexOf(file);
+		if (!range || from == -1 || to == -1) { toggle(file); return; }
+		for (const f of files.slice(Math.min(from, to), Math.max(from, to) + 1)) selected.add(f.sha256);
 		updateSelection();
 	};
 	const setSelecting = (on: boolean, focus = true): void => {
@@ -424,7 +449,7 @@ const initAccountFiles = (): void => {
 		selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
 		selectToggle.hidden = on;
 		selBar.hidden = !on;
-		if (!on) selected.clear();
+		if (!on) { selected.clear(); anchor = ''; }
 		root.toggleAttribute('data-selecting', on);
 		updateSelection();
 		if (on && focus) selBar.querySelector<HTMLButtonElement>('[data-af-all]')?.focus();
@@ -720,6 +745,9 @@ const initAccountFiles = (): void => {
 	const goTo = (page: number): void => { view.page = page; load().then(() => root.querySelector('.nc-af-find')?.scrollIntoView({ block: 'start' })); };
 	prev.addEventListener('click', () => goTo(Math.max(0, view.page - 1)));
 	next.addEventListener('click', () => goTo(view.page + 1));
+
+	// Uploaded from the popup over this page.
+	document.addEventListener('files-changed', () => { load(); loadTags(); refreshSummary(); });
 
 	setMode(view.mode);
 	drawFilters();

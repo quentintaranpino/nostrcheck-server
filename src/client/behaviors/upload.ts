@@ -1,5 +1,5 @@
 /**
- * Upload page (/media). How a file goes up:
+ * Upload page (/media), and the popup of the other pages (upload-popup.ts). How a file goes up:
  *  1. each file is hashed (sha256) as it is added;
  *  2. HEAD /api/v2/media/upload with a Blossom (kind 24242) authorization says
  *     whether the server takes it and what it costs: 2xx free, 402 with an
@@ -15,7 +15,8 @@
  *     then the processing_url is polled until it's done. Resize off: Blossom
  *     PUT /api/v2/media/upload with the raw file.
  * On the cdn. host the same endpoints live at /upload and /.
- * Every finished file fires a `fileUploaded` event on document, as before.
+ * Every finished file fires a `fileUploaded` event on document, and the end of
+ * each batch `uploadsFinished` with how many went up.
  */
 
 import { copyButton } from '../lib/copy-button.js';
@@ -98,9 +99,13 @@ const blossomAuth = (hash: string): Promise<string> =>
 
 const NO_SIGNER = 'Files are signed with a Nostr browser extension, and this browser has none.';
 
-const initUpload = (): void => {
-	const root = document.querySelector<HTMLElement>('[data-upload]');
-	if (!root) return;
+/**
+ * Wires the form.
+ * @param root - Where it is; the page's own when it isn't given.
+ * @returns How to add files to the queue, null when there is no form.
+ */
+const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElement>('[data-upload]')): ((files: File[]) => void) | null => {
+	if (!root) return null;
 	const loggedIn = root.dataset.loggedIn == '1';
 	const drop = root.querySelector<HTMLElement>('[data-up-drop]');
 	const input = root.querySelector<HTMLInputElement>('[data-up-input]');
@@ -108,7 +113,7 @@ const initUpload = (): void => {
 	const rows = root.querySelector<HTMLElement>('[data-up-rows]');
 	const start = root.querySelector<HTMLButtonElement>('[data-up-start]');
 	const status = root.querySelector<HTMLElement>('[data-up-status]');
-	if (!drop || !input || !queue || !rows || !start || !status) return;
+	if (!drop || !input || !queue || !rows || !start || !status) return null;
 
 	const items: Item[] = [];
 	let counter = 0;
@@ -450,7 +455,10 @@ const initUpload = (): void => {
 			root.querySelector<HTMLElement>('[data-up-guest]')?.setAttribute('hidden', '');
 			root.querySelector<HTMLElement>('[data-up-after]')?.removeAttribute('hidden');
 		}
+		document.dispatchEvent(new CustomEvent('uploadsFinished', { detail: { done, failed: items.filter(i => i.run == 'failed').length } }));
 	});
+	// Leaving the page would cut what is going up.
+	window.addEventListener('beforeunload', event => { if (busy) event.preventDefault(); });
 
 	// Said before anyone picks a file. Extensions add window.nostr a moment after the page loads.
 	const noSigner = root.querySelector<HTMLElement>('[data-up-nosigner]');
@@ -468,6 +476,7 @@ const initUpload = (): void => {
 		delete drop.dataset.over;
 		add(Array.from(event.dataTransfer?.files || []));
 	});
+	return files => { add(files); };
 };
 
 export { initUpload };

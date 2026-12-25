@@ -6,6 +6,8 @@
 	// the work: hashes each file, asks the server what it costs (HEAD, Blossom
 	// auth), takes a Lightning payment when one is due, then uploads over NIP-96
 	// (resize on) or Blossom PUT (resize off), signed with the browser extension.
+	// The parts with data-up-part are also the popup of the "Upload" buttons of
+	// other pages (behaviors/upload-popup.ts), which reads them from here.
 	const loggedIn = !!(request.session && request.session.identifier);
 	const up = locals.upload || {};
 	const host = locals.siteName || locals.serverHost;
@@ -30,7 +32,7 @@
 					</dl>
 				</div>
 
-				<div class="nc-up-drop" data-up-drop>
+				<div class="nc-up-drop" data-up-drop data-up-part>
 					<input id="up-files" class="nc-up-input" type="file" multiple data-up-input>
 					<label for="up-files" class="nc-up-zone">
 						<span class="nc-up-zone-mark" aria-hidden="true"><svg class="nc-icon"><use href="<%= icons %>#upload"/></svg></span>
@@ -45,7 +47,7 @@
 				</div>
 			</section>
 
-			<div class="nc-up-queue" data-up-queue hidden>
+			<div class="nc-up-queue" data-up-queue data-up-part hidden>
 				<table class="nc-up-table">
 					<thead>
 						<tr>
@@ -66,15 +68,15 @@
 			</div>
 
 			<% if (!loggedIn) { -%>
-			<p class="nc-up-note" data-up-guest>
+			<p class="nc-up-note" data-up-guest data-up-part>
 				Uploads are signed with a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr browser extension</a>.
 				<a href="/login">Sign in</a> or <a href="/register">register</a> to manage your files later.
 			</p>
-			<p class="nc-up-note" data-up-after hidden>
+			<p class="nc-up-note" data-up-after data-up-part hidden>
 				Don't have an account? <a href="/register">Register</a> to manage the files you just uploaded.
 			</p>
 			<% } -%>
-			<p class="nc-up-note nc-up-tos">By uploading you agree to the <a href="/tos">terms of service</a>.</p>
+			<p class="nc-up-note nc-up-tos" data-up-part>By uploading you agree to the <a href="/tos">terms of service</a>.</p>
 
 			<% if (locals.homeMedia && locals.homeMedia.length) { -%>
 			<section class="nc-up-recent" aria-labelledby="up-recent-title">
@@ -86,7 +88,7 @@
 			</section>
 			<% } -%>
 
-			<dialog class="nc-dialog nc-up-pay" data-up-pay aria-labelledby="up-pay-title">
+			<dialog class="nc-dialog nc-up-pay" data-up-pay data-up-part aria-labelledby="up-pay-title">
 				<div class="nc-dialog-head">
 					<h2 id="up-pay-title">Lightning invoice</h2>
 					<button type="button" class="nc-up-pay-close" data-up-pay-close aria-label="Close">×</button>

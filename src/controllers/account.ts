@@ -15,7 +15,7 @@ import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
-import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
+import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 
 /**
  * The signed-in account: /account (what to put in the apps, storage, balance,
@@ -163,6 +163,21 @@ const accountStats = async (pubkey: string, host: string, range: Range): Promise
 	return stats;
 };
 
+/** What the home says of the last 30 days: the figures of Statistics, added up. */
+const accountMonth = async (pubkey: string, host: string): Promise<{ uploads: number; bytes: number; downloads: number; top: AccountStats["mostDownloaded"][number] | null }> => {
+	const now = new Date();
+	const [[added], asked] = await Promise.all([
+		dbMultiSelect(["COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"], "mediafiles", "pubkey = ? AND active = '1' AND date >= ?", [pubkey, dayKey(rangeStarts("30d", now)[0])], false),
+		accountDownloads(pubkey, host, "30d", now),
+	]);
+	return {
+		uploads: Number(added?.files) || 0,
+		bytes: Number(added?.bytes) || 0,
+		downloads: asked.downloads.reduce((sum, bar) => sum + bar.files, 0),
+		top: asked.mostDownloaded[0] || null,
+	};
+};
+
 /**
  * Renders a page of the account area for the signed-in key. Signed out, it
  * sends the visitor to the login page, which brings them back here.
@@ -203,7 +218,9 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
 	};
 	if (view == "overview") {
+		res.locals.cover = storageCover(res.locals.account.storage, res.locals.account.balance);
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
+		res.locals.month = media ? await accountMonth(pubkey, req.hostname) : null;
 		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 24) : [];
 	}
 	if (view == "stats") {

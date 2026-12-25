@@ -29,6 +29,7 @@ mountIslands();
 // Page scripts, fetched only by the page that needs them.
 if (document.querySelector('[data-relay]')) import('./behaviors/relay.js').then(m => m.initRelay()).catch(e => console.error('relay page script failed', e));
 if (document.querySelector('[data-upload]')) import('./behaviors/upload.js').then(m => m.initUpload()).catch(e => console.error('upload page script failed', e));
+if (document.querySelector('[data-upload-open]')) import('./behaviors/upload-popup.js').then(m => m.initUploadPopup()).catch(e => console.error('upload popup script failed', e));
 if (document.querySelector('[data-profile]')) import('./behaviors/profile.js').then(m => m.initProfile()).catch(e => console.error('profile page script failed', e));
 if (document.querySelector('[data-account]')) import('./behaviors/account.js').then(m => m.initAccount()).catch(e => console.error('account page script failed', e));
 if (document.querySelector('[data-account-files]')) import('./behaviors/account-files.js').then(m => m.initAccountFiles()).catch(e => console.error('files page script failed', e));

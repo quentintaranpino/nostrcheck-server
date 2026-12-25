@@ -69,6 +69,28 @@ const storageMeter = (storage: AccountSummary["storage"]) => {
 	};
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How long the storage in use is covered: what is already paid plus the months
+ * the balance reaches for, at 30 days each. Nothing is charged by itself, so
+ * this is what the sats are enough for, not a renewal.
+ * @returns `free` when the use fits in what every key gets, the day it is
+ * covered until (`balance`: thanks to the balance too), or null without quotas or
+ * over the limit, where the notice says what to pay.
+ */
+const storageCover = (storage: AccountSummary["storage"], balance: number): { free: boolean; until: Date | null; balance: boolean } | null => {
+	const quota = storage.quota;
+	if (!quota) return null;
+	const used = Number(storage.bytes || 0);
+	if (used <= quota.free) return { free: true, until: null, balance: false };
+
+	const monthly = Math.ceil((used - quota.free) / GB) * quota.pricePerGbMonth;
+	if (used > quota.free + quota.extra || !quota.paidUntil || monthly <= 0) return null;
+	const months = Math.floor(Math.max(0, balance) / monthly);
+	return { free: false, until: new Date(new Date(quota.paidUntil).getTime() + months * 30 * DAY_MS), balance: months > 0 };
+};
+
 const KINDS = [
 	{ key: "image", label: "Images" },
 	{ key: "video", label: "Videos" },
@@ -133,5 +155,5 @@ const chartTop = (max: number): number => {
 	return [1, 2, 4, 6, 8, 10, 20].map(n => n * step).find(n => n >= max && n % 2 == 0) || max;
 };
 
-export { ACCOUNT_VIEWS, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageMeter, uploadsByRange };
+export { ACCOUNT_VIEWS, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange };
 export type { AccountView, Range };

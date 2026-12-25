@@ -62,7 +62,7 @@
 					<tfoot><tr><th scope="row">All</th><td><%= count(keptFiles) %></td><td><%= bytes(kept) %></td><td class="nc-acs-share"></td></tr></tfoot>
 				</table>
 				<% } else { -%>
-				<div class="nc-acct-empty"><p>Nothing uploaded with this key yet.</p><a class="nc-button nc-button-primary" href="/media">Upload</a></div>
+				<div class="nc-acct-empty"><p>Nothing uploaded with this key yet.</p><a class="nc-button nc-button-primary" href="/media" data-upload-open>Upload</a></div>
 				<% } -%>
 			</section>
 

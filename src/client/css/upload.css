@@ -1,5 +1,6 @@
 /* Upload page (/media): a drop target, the queue of files with what each one
-   costs, and the Lightning invoice when one is due. Loaded only by /media.
+   costs, and the Lightning invoice when one is due. Loaded by /media and by
+   the popup of the other pages (behaviors/upload-popup.ts).
    Everything sits on the media line. */
 .nc-up { padding-top: var(--space-7); }
 
@@ -199,3 +200,18 @@
 	.nc-up-hero:has(+ .nc-up-queue:not([hidden])) { margin-bottom: var(--space-5); }
 	.nc-up-hero:has(+ .nc-up-queue:not([hidden])) .nc-up-facts { display: none; }
 }
+
+/* ── The popup ─────────────────────────────────────────────── */
+.nc-up-popup { width: min(46rem, calc(100vw - var(--space-5))); }
+.nc-up-popup-close { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); cursor: pointer; }
+.nc-up-popup-close:hover { color: var(--ink); background: var(--surface); }
+.nc-up-popup-body { padding: var(--space-5); }
+.nc-up-popup .nc-up-drop { margin-bottom: var(--space-4); }
+.nc-up-popup .nc-up-zone { min-height: 14rem; padding: var(--space-5); }
+.nc-up-popup .nc-up-zone-title { font-size: var(--text-xl); }
+.nc-up-popup .nc-up-note:last-of-type { margin-bottom: 0; }
+/* With files chosen the list is what matters. */
+.nc-up-popup .nc-up-drop:has(+ .nc-up-queue:not([hidden])) .nc-up-zone { min-height: 0; grid-template-columns: auto 1fr auto; justify-items: start; align-items: center; gap: 0 var(--space-3); padding: var(--space-3) var(--space-4); text-align: left; }
+.nc-up-popup .nc-up-drop:has(+ .nc-up-queue:not([hidden])) :is(.nc-up-zone-mark, .nc-up-zone-sub) { display: none; }
+.nc-up-popup .nc-up-drop:has(+ .nc-up-queue:not([hidden])) .nc-up-zone-title { grid-column: 1 / 3; font-size: var(--text-base); }
+.nc-up-popup .nc-up-drop:has(+ .nc-up-queue:not([hidden])) .nc-up-zone-pick { margin: 0; }

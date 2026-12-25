@@ -11,8 +11,8 @@
  */
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
-import { el } from '../lib/dom.js';
-import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
+import { paintProfile } from '../lib/profile-head.js';
+import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, signer, type Kind0 } from '../lib/nostr.js';
 
 // ── Plan band: add funds and pay storage from the balance ─────────────
 // POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
@@ -250,15 +250,7 @@ const initAccount = (): void => {
 		const h1 = $('[data-acct-name]');
 		// The address stays the title when there is one; the Nostr name fills in otherwise.
 		if (h1 && name && addresses.length == 0) h1.textContent = name;
-		const avatar = $('[data-acct-avatar]');
-		const picture = safeUrl(profile.picture);
-		if (avatar && picture) {
-			avatar.querySelector('img')?.remove();
-			const img = el('img');
-			img.alt = ''; img.referrerPolicy = 'no-referrer'; img.decoding = 'async'; img.src = picture;
-			img.addEventListener('error', () => img.remove());
-			avatar.append(img);
-		}
+		paintProfile(root, profile, addresses);
 	};
 	try {
 		const cached = JSON.parse(localStorage.getItem('profileData') || 'null');
@@ -334,6 +326,9 @@ const initAccount = (): void => {
 			} finally { removeButton.disabled = false; }
 		});
 	}
+
+	// Its figures are drawn by the server.
+	document.addEventListener('files-changed', () => location.reload());
 
 	// ── Plan band ─────────────────────────────────────────────────────
 	const plan = $('[data-acct-plan]');

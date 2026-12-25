@@ -2,25 +2,12 @@
    about themselves, then their notes, files and relays. Loaded only by
    profile.ejs; behaviors/profile.ts fills it. The owner's tools are on
    /account (account.css). */
+@import "./components/profile-head.css";
 @import "./components/relay-list.css";
 .nc-pf { padding-top: var(--space-5); }
 
 /* ── Head ──────────────────────────────────────────────────── */
 .nc-pf-head { margin-bottom: var(--space-6); }
-/* No banner yet: a field in the person's own hue, from their key. */
-.nc-pf-banner {
-	position: relative;
-	aspect-ratio: 3 / 1;
-	max-height: 17rem;
-	width: 100%;
-	overflow: hidden;
-	border-radius: var(--radius-lg);
-	background:
-		radial-gradient(circle at 1px 1px, oklch(1 0 0 / 0.09) 1px, transparent 0) 0 0 / 16px 16px,
-		linear-gradient(120deg, oklch(0.42 0.12 var(--pf-hue, 296)), oklch(0.26 0.08 calc(var(--pf-hue, 296) + 40)));
-}
-.nc-pf-banner img, .nc-pf-banner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-
 .nc-pf-id {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
@@ -52,32 +39,6 @@
 .nc-pf-follow-note:empty { display: none; }
 .nc-pf-start { width: min(30rem, calc(100vw - var(--space-6))); }
 .nc-pf-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
-
-.nc-pf-about {
-	max-width: 62ch;
-	margin: var(--space-5) var(--space-5) 0;
-	white-space: pre-line;
-	overflow-wrap: anywhere;
-	line-height: var(--leading-normal);
-}
-.nc-pf-links {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--space-2) var(--space-5);
-	margin: var(--space-3) var(--space-5) 0;
-	padding: 0;
-	list-style: none;
-	font-size: var(--text-sm);
-	color: var(--ink-muted);
-}
-/* Each kind has its icon in its area colour; the text stays ink. */
-.nc-pf-link { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
-.nc-pf-link .nc-icon { flex: none; width: 18px; height: 18px; color: var(--ink-muted); }
-.nc-pf-link[data-kind="nip05"] .nc-icon { color: var(--line-identity); }
-.nc-pf-link[data-kind="web"] .nc-icon { color: var(--line-media); }
-.nc-pf-link[data-kind="pay"] .nc-icon { color: var(--line-pay); }
-.nc-pf-link a { color: var(--ink); text-decoration-color: var(--border); text-underline-offset: 4px; }
-.nc-pf-link a:hover { text-decoration-color: currentColor; }
 
 .nc-pf-stats {
 	display: flex;

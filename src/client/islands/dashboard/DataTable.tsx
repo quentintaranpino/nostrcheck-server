@@ -216,7 +216,27 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		try { localStorage.setItem(`dash-columns:${table.slug}`, JSON.stringify(next)); } catch { /* not kept */ }
 	};
 
-	const toggle = (key: string): void => setSelected(current => current.includes(key) ? current.filter(item => item != key) : [...current, key]);
+	// The last row picked by hand: with Shift, all from it to the one clicked.
+	const anchor = useRef('');
+	const shift = useRef(false);
+	const toggle = (key: string, range: boolean = false): void => {
+		const keys = rows.map(rowKey);
+		const from = keys.indexOf(anchor.current);
+		const to = keys.indexOf(key);
+		if (range && from != -1 && to != -1 && from != to) {
+			setSelected(current => [...new Set([...current, ...keys.slice(Math.min(from, to), Math.max(from, to) + 1)])]);
+			return;
+		}
+		anchor.current = key;
+		setSelected(current => current.includes(key) ? current.filter(item => item != key) : [...current, key]);
+	};
+	// A click with Ctrl or Shift on the row itself picks it, as in a file manager. Links and buttons keep theirs.
+	const pickRow = (e: MouseEvent, key: string): void => {
+		if (!(e.ctrlKey || e.metaKey || e.shiftKey) || (actions.length == 0 && !canEdit)) return;
+		if (e.target instanceof Element && e.target.closest('a, button, input')) return;
+		e.preventDefault();
+		toggle(key, e.shiftKey);
+	};
 	const allPicked = rows.length > 0 && picked.length == rows.length;
 	const toggleAll = (): void => setSelected(allPicked ? [] : rows.map(rowKey));
 
@@ -454,8 +474,8 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 							const banned = Number(row.banned) == 1;
 							const isEdited = canEdit && editing != '' && text(row.id) == editing;
 							return [
-								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} data-editing={isEdited ? '' : undefined} onContextMenu={e => openMenu(e, row)}>
-									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onChange={() => toggle(key)} /></td>}
+								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} data-editing={isEdited ? '' : undefined} onClick={e => pickRow(e, key)} onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }} onContextMenu={e => openMenu(e, row)}>
+									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onClick={e => { shift.current = e.shiftKey; }} onChange={() => { toggle(key, shift.current); shift.current = false; }} /></td>}
 									<td class="nc-dt-id">
 										{text(row.id)}
 										{banned && <span class="nc-tag" data-tone="danger">banned</span>}

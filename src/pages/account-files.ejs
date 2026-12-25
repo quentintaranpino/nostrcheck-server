@@ -20,7 +20,7 @@
 					<h1>Your files</h1>
 					<p class="nc-af-sum" data-af-sum><%= Number(storage.files).toLocaleString('en') %> <%= storage.files == 1 ? 'file' : 'files' %> · <%= bytes(storage.bytes) %></p>
 				</div>
-				<a class="nc-button" href="/media"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#upload"/></svg>Upload</a>
+				<a class="nc-button nc-button-primary" href="/media" data-upload-open><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#upload"/></svg>Upload</a>
 			</header>
 
 			<div class="nc-af-find" role="search">
