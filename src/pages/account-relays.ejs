@@ -2,7 +2,8 @@
 <html lang="en">
 <%
 	// /account/relays: the relay lists of the signed-in key (kinds 10002 and
-	// 10050), read, signed and published in the browser (lib/relay-list.ts).
+	// 10050), read, signed and published in the browser (lib/relay-list.ts). Below, what
+	// this server's own relay keeps of the key, out and in (lib/bring-notes.ts).
 	const ours = locals.connect.relay;
 -%>
 	<%- include('./layout/head', { styles: ['account.css'] }); %>
@@ -35,6 +36,22 @@
 					<p class="nc-acct-save-state" data-rl-save-state aria-live="polite">Replaces your list on Nostr with this one.</p>
 				</div>
 			</div>
+			<% if (ours) { -%>
+			<section class="nc-acct-section nc-bring" aria-labelledby="acct-notes" data-bring-notes data-ours="<%= ours %>">
+				<div class="nc-acct-head"><h2 id="acct-notes">Your notes here</h2></div>
+				<p class="nc-acct-lede">This server has its own relay and can keep a copy of all you have published: notes, reactions, lists and private messages, which stay encrypted. Bring them from your other relays, or from a file you downloaded before. Doing it again only adds what is missing.</p>
+				<div class="nc-acct-save">
+					<button type="button" class="nc-button nc-button-primary" data-bn-start>Bring my notes</button>
+					<label class="nc-button nc-bring-file">Bring them from a file<input type="file" class="nc-sr" accept=".jsonl,.ndjson,.json" data-bn-file></label>
+					<a class="nc-button" href="/api/v2/account/events" download>Download my notes</a>
+					<button type="button" class="nc-button" data-bn-stop hidden>Stop</button>
+				</div>
+				<progress class="nc-bring-bar" aria-label="Bringing your notes" data-bn-progress hidden></progress>
+				<p class="nc-acct-note nc-acct-num" data-bn-count></p>
+				<p class="nc-acct-note" data-bn-state aria-live="polite"></p>
+				<ul class="nc-sl-list nc-sl-edit" data-bn-list></ul>
+			</section>
+			<% } -%>
 		<%- include('./layout/account-foot'); %>
 	</body>
 </html>
