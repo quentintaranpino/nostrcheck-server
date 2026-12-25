@@ -348,7 +348,7 @@ const initUpload = (): void => {
 		const data = await response.json().catch(() => ({}));
 		if (data.status != 'success') throw new Error(data.message || `The server answered ${response.status}`);
 		if (data.payment_request) {
-			if (await askPayment(data.payment_request, data.amount, "It goes to your balance, and each file takes its price from there as it uploads. It can't be refunded.") == null) return false;
+			if (await askPayment(data.payment_request, data.amount, "Each file takes its price from your balance as it uploads. By paying, you agree that the sats are added to your balance right away and can't be withdrawn or refunded.") == null) return false;
 		}
 		balance = Math.max(balance, price);
 		return true;
