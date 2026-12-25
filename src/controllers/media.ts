@@ -17,6 +17,7 @@ import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.j
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
 import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
+import { dropFileTags } from "../lib/filetags.js";
 import { deleteStoredFile, getFilePath, getLocalFilePath, getUploadName } from "../lib/storage/core.js";
 import { acquireLock } from "../lib/storage/locks.js";
 import { isTorExit } from "../lib/security/tor.js";
@@ -2324,6 +2325,8 @@ const deleteOwnFile = async (pubkey: string, fileRef: string, tenant: string, ip
 	if (removed.status != "success") {
 		return { status: "error", code: 404, message: "Mediafile not found on database", legacy: "Mediafile  not found on database" };
 	}
+
+	await dropFileTags(fileid);
 
 	// The mediafiles row is gone, so this entry is the only trace left of the
 	// file. It carries the filename and both hashes for that reason.

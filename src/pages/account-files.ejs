@@ -37,6 +37,10 @@
 					<option value="date">Newest first</option>
 					<option value="size">Largest first</option>
 				</select>
+				<label class="nc-sr" for="af-tag">Tag</label>
+				<select id="af-tag" class="nc-input nc-select" data-af-tag hidden>
+					<option value="">All tags</option>
+				</select>
 				<span class="nc-af-spacer"></span>
 				<div class="nc-segmented nc-af-seg" role="group" aria-label="View">
 					<button type="button" aria-pressed="true" data-af-view="grid">Grid</button>
@@ -48,6 +52,7 @@
 			<div class="nc-af-sel" data-af-sel hidden>
 				<span class="nc-af-sel-count" data-af-sel-count aria-live="polite">0 selected</span>
 				<button type="button" class="nc-button nc-button-small" data-af-all aria-label="Select every file on this page">All</button>
+				<button type="button" class="nc-button nc-button-small" data-af-act="tag">Tag</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="hide">Hide</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="show">Show</button>
 				<button type="button" class="nc-button nc-button-small nc-button-danger" data-af-act="delete">Delete</button>
@@ -74,6 +79,23 @@
 					<form method="dialog" class="nc-af-dialog-actions">
 						<button type="submit" class="nc-button" value="cancel" autofocus>Cancel</button>
 						<button type="submit" class="nc-button nc-button-danger" value="delete" data-af-confirm-go>Delete</button>
+					</form>
+				</div>
+			</dialog>
+
+			<dialog class="nc-dialog nc-af-dialog" data-af-tags aria-labelledby="af-tags-title">
+				<div class="nc-dialog-head"><h2 id="af-tags-title" data-af-tags-title>Tag files</h2></div>
+				<div class="nc-dialog-body">
+					<form method="dialog">
+						<label class="nc-field-label" for="af-tags-input">Tags, separated by commas</label>
+						<input id="af-tags-input" class="nc-input" type="text" maxlength="400" autocomplete="off" placeholder="holidays, invoices" data-af-tags-input>
+						<div class="nc-af-known" data-af-tags-known role="group" aria-label="Tags you already use" hidden></div>
+						<p class="nc-af-tagnote">Only you see your tags. They are not published to Nostr.</p>
+						<div class="nc-af-dialog-actions">
+							<button type="submit" class="nc-button" value="cancel" formnovalidate>Cancel</button>
+							<button type="submit" class="nc-button" value="untag">Remove tags</button>
+							<button type="submit" class="nc-button nc-button-primary" value="tag">Add tags</button>
+						</div>
 					</form>
 				</div>
 			</dialog>

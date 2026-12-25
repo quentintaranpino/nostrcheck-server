@@ -28,6 +28,8 @@ interface ViewerItem {
 	own?: boolean;
 	// Own file kept out of the public listings.
 	hidden?: boolean;
+	// Own file: its private tags.
+	tags?: string[];
 }
 
 interface ViewerSession {
@@ -46,6 +48,10 @@ interface ViewerSession {
 	// hands back from items() already reflects it.
 	setHidden?: (item: ViewerItem, hidden: boolean) => Promise<boolean>;
 	remove?: (item: ViewerItem) => Promise<boolean>;
+	// Own files: add or remove a private tag, and the ones already in use to
+	// suggest. Resolves to what went wrong, empty when it was saved.
+	setTag?: (item: ViewerItem, tag: string, add: boolean) => Promise<string>;
+	knownTags?: () => string[];
 }
 
 const IMAGE_EXT = ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'];
@@ -248,7 +254,63 @@ const renderWhat = (item: ViewerItem): void => {
 	}
 	const link = el('code', 'nc-view-url', item.url);
 	facts.append(fact('Link', link, item.url));
+	const tags = tagEditor(item);
+	if (tags) what.append(tags);
 	what.append(facts);
+};
+
+// The owner's tags on the file: each with its remove button, and a field to add more.
+const tagEditor = (item: ViewerItem): HTMLElement | null => {
+	const current = session;
+	if (!item.own || !current?.setTag) return null;
+	const { setTag } = current;
+	const box = el('div', 'nc-view-tags');
+	const list = el('ul', 'nc-view-taglist');
+	list.setAttribute('aria-label', 'Your tags');
+	const note = el('p', 'nc-view-tagnote');
+	note.setAttribute('aria-live', 'polite');
+	const form = el('form', 'nc-view-tagform');
+	const input = el('input', 'nc-input');
+	input.type = 'text';
+	input.maxLength = 200;
+	input.placeholder = 'Add a tag';
+	input.setAttribute('aria-label', 'Add a tag, only you see it');
+	input.autocomplete = 'off';
+	input.enterKeyHint = 'done';
+	input.setAttribute('list', 'nc-view-tagoptions');
+	const options = el('datalist');
+	options.id = 'nc-view-tagoptions';
+	const add = el('button', 'nc-button nc-button-small', 'Add');
+	add.type = 'submit';
+	const change = async (tag: string, on: boolean): Promise<void> => {
+		add.disabled = true;
+		const problem = await setTag(item, tag, on);
+		add.disabled = false;
+		const now = current.items().find(i => i.sha256 == item.sha256);
+		if (now) item.tags = now.tags;
+		paint();
+		note.textContent = problem || 'Only you see your tags.';
+		if (!problem && on) input.value = '';
+		input.focus();
+	};
+	const paint = (): void => {
+		const tags = item.tags || [];
+		list.hidden = tags.length == 0;
+		list.replaceChildren(...tags.map(tag => {
+			const li = el('li', 'nc-view-tag', tag);
+			const drop = iconButton('nc-view-tagdrop', `Remove the tag ${tag}`, 'x');
+			drop.addEventListener('click', () => { drop.disabled = true; change(tag, false); });
+			li.append(drop);
+			return li;
+		}));
+		options.replaceChildren(...(current.knownTags?.() || []).filter(tag => !tags.includes(tag)).map(tag => new Option(tag, tag)));
+	};
+	form.addEventListener('submit', event => { event.preventDefault(); if (input.value.trim() && !add.disabled) change(input.value, true); });
+	form.append(input, options, add);
+	note.textContent = 'Only you see your tags.';
+	paint();
+	box.append(list, form, note);
+	return box;
 };
 
 const renderAct = (item: ViewerItem): void => {
@@ -404,7 +466,7 @@ const build = (): void => {
 	// A click on the backdrop (the dialog box itself, outside its content) closes.
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {
-		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+		if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
 		if (event.key == 'ArrowLeft') { event.preventDefault(); step(-1); }
 		if (event.key == 'ArrowRight') { event.preventDefault(); step(1); }
 	});

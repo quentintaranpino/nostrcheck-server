@@ -1,6 +1,6 @@
 /**
  * Your files (/account/files): pages of 60 from GET /api/v2/account/files,
- * filtered by type and sorted by date or size, as a grid or a list. A file
+ * filtered by type or by your own tag and sorted by date or size, as a grid or a list. A file
  * opens in the shared viewer; its link copies in one click. One file is
  * hidden, shown or deleted from the viewer or its list row; many at once by
  * selecting them: "Select", a tile's checkbox, or a long press on a tile
@@ -12,7 +12,7 @@ import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
 
-interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; payment_request: string }
+interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; payment_request: string; tags: string[] }
 interface Page { total: number; page: number; limit: number; files: OwnFile[] }
 
 const LIMIT = 60;
@@ -32,15 +32,18 @@ const initAccountFiles = (): void => {
 	const next = $<HTMLButtonElement>('[data-af-next]');
 	const typeSelect = $<HTMLSelectElement>('[data-af-type]');
 	const sortSelect = $<HTMLSelectElement>('[data-af-sort]');
+	const tagSelect = $<HTMLSelectElement>('[data-af-tag]');
+	const tagDialog = $<HTMLDialogElement>('[data-af-tags]');
+	const tagInput = $<HTMLInputElement>('[data-af-tags-input]');
 	const selectToggle = $<HTMLButtonElement>('[data-af-select]');
 	const selBar = $('[data-af-sel]');
 	const selCount = $('[data-af-sel-count]');
 	const confirm = $<HTMLDialogElement>('[data-af-confirm]');
-	if (!items || !state || !pager || !range || !prev || !next || !typeSelect || !sortSelect || !selectToggle || !selBar || !selCount || !confirm) return;
+	if (!items || !state || !pager || !range || !prev || !next || !typeSelect || !sortSelect || !tagSelect || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
 
 	// What is on screen, from the URL first.
 	const params = new URLSearchParams(location.search);
-	const view = { type: params.get('type') || '', sort: params.get('sort') == 'size' ? 'size' : 'date', page: Math.max(0, Number(params.get('page')) || 0), mode: params.get('view') == 'list' ? 'list' : 'grid' };
+	const view = { type: params.get('type') || '', tag: params.get('tag') || '', sort: params.get('sort') == 'size' ? 'size' : 'date', page: Math.max(0, Number(params.get('page')) || 0), mode: params.get('view') == 'list' ? 'list' : 'grid' };
 	typeSelect.value = ['image', 'video', 'audio', 'other'].includes(view.type) ? view.type : '';
 	sortSelect.value = view.sort;
 	let files: OwnFile[] = [];
@@ -54,6 +57,7 @@ const initAccountFiles = (): void => {
 	const writeUrl = (): void => {
 		const q = new URLSearchParams();
 		if (view.type) q.set('type', view.type);
+		if (view.tag) q.set('tag', view.tag);
 		if (view.sort != 'date') q.set('sort', view.sort);
 		if (view.page) q.set('page', String(view.page));
 		if (view.mode != 'grid') q.set('view', view.mode);
@@ -116,6 +120,14 @@ const initAccountFiles = (): void => {
 			box.append(pay);
 		}
 		return box;
+	};
+
+	// Its tags in one line; the whole list is in the viewer.
+	const tagLine = (file: OwnFile): HTMLElement | null => {
+		if (!file.tags?.length) return null;
+		const line = el('span', 'nc-af-tagline', file.tags.join(', '));
+		line.title = file.tags.join(', ');
+		return line;
 	};
 
 	const copyButton = (file: OwnFile): HTMLButtonElement => {
@@ -186,6 +198,8 @@ const initAccountFiles = (): void => {
 		const meta = el('div', 'nc-af-meta');
 		const label = el('p', 'nc-af-label');
 		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')), el('span', '', `${formatSize(file.size)} · ${dateText(file.uploaded)}`));
+		const tags = tagLine(file);
+		if (tags) label.append(tags);
 		meta.append(label, copyButton(file));
 		li.append(media, meta);
 		return li;
@@ -201,6 +215,8 @@ const initAccountFiles = (): void => {
 		const what = el('td');
 		const label = el('p', 'nc-af-label');
 		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')));
+		const tags = tagLine(file);
+		if (tags) label.append(tags);
 		what.append(label, badges(file));
 		const size = el('td', 'nc-af-num', formatSize(file.size));
 		const date = el('td', 'nc-af-num nc-af-col-hide', dateText(file.uploaded));
@@ -241,6 +257,7 @@ const initAccountFiles = (): void => {
 		try {
 			const q = new URLSearchParams({ sort: view.sort, page: String(view.page), limit: String(LIMIT) });
 			if (view.type) q.set('type', view.type);
+			if (view.tag) q.set('tag', view.tag);
 			const response = await fetch(`/api/v2/account/files?${q}`, { credentials: 'include' });
 			if (response.status == 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return; }
 			const data: Page = await response.json();
@@ -254,11 +271,12 @@ const initAccountFiles = (): void => {
 			state.replaceChildren();
 			if (files.length == 0) {
 				const empty = el('div', 'nc-af-empty');
-				if (view.type) {
-					empty.append(el('p', '', `No ${typeSelect.selectedOptions[0]?.textContent?.toLowerCase() || 'files'} here.`));
+				if (view.type || view.tag) {
+					const what = view.type ? typeSelect.selectedOptions[0]?.textContent?.toLowerCase() || 'files' : 'files';
+					empty.append(el('p', '', view.tag ? `No ${what} tagged “${view.tag}”.` : `No ${what} here.`));
 					const all = el('button', 'nc-button', 'Show all files');
 					all.type = 'button';
-					all.addEventListener('click', () => { typeSelect.value = ''; view.type = ''; view.page = 0; load(); });
+					all.addEventListener('click', () => { typeSelect.value = ''; tagSelect.value = ''; view.type = ''; view.tag = ''; view.page = 0; load(); });
 					empty.append(all);
 				} else {
 					empty.append(el('p', '', 'No files yet. What you upload with this key, here or from a Nostr client, shows up here.'));
@@ -284,7 +302,7 @@ const initAccountFiles = (): void => {
 		const { openViewer: open, extOf } = await import('../lib/viewer.js');
 		const find = (sha256: string): OwnFile | undefined => files.find(f => f.sha256 == sha256);
 		open({
-			items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true, hidden: f.visibility != 1 })),
+			items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true, hidden: f.visibility != 1, tags: f.tags })),
 			offset: () => view.page * LIMIT,
 			total: () => total,
 			turn: async delta => {
@@ -298,8 +316,72 @@ const initAccountFiles = (): void => {
 			},
 			setHidden: async (item, hidden) => { const file = find(item.sha256); return file ? actOne(file, hidden ? 'hide' : 'show') : false; },
 			remove: async item => { const file = find(item.sha256); return file ? actOne(file, 'delete') : false; },
+			setTag: async (item, tag, add) => { const file = find(item.sha256); return file ? tagOne(file, tag, add) : 'This file is no longer in the list.'; },
+			knownTags: () => known.map(k => k.tag),
 		}, index);
 	};
+
+	// ── Tags ───────────────────────────────────────────────────────────
+	let known: { tag: string; files: number }[] = [];
+	const loadTags = async (): Promise<void> => {
+		try {
+			const data = await (await fetch('/api/v2/account/tags', { credentials: 'include' })).json();
+			if (!Array.isArray(data.tags)) return;
+			known = data.tags;
+		} catch { return; /* the list stays as it was */ }
+		// The one in the URL stays selectable even when its last file is gone.
+		const shown = view.tag && !known.some(k => k.tag == view.tag) ? [...known, { tag: view.tag, files: 0 }] : known;
+		tagSelect.replaceChildren(new Option('All tags', ''), ...shown.map(k => new Option(`${k.tag} (${k.files.toLocaleString('en')})`, k.tag)));
+		tagSelect.value = view.tag;
+		tagSelect.hidden = shown.length == 0;
+	};
+	// One tag on one file, from the viewer. Resolves to what went wrong, or ''.
+	const tagOne = async (file: OwnFile, text: string, add: boolean): Promise<string> => {
+		try {
+			const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: add ? 'tag' : 'untag', ids: [file.sha256], tags: text.split(',') }) });
+			const data = await response.json().catch(() => ({}));
+			if (!Array.isArray(data.done) || !data.done.includes(file.sha256)) return `Not saved: ${data.failed?.[0]?.message || data.message || `the server answered ${response.status}`}.`;
+			const changed: string[] = data.tags || [];
+			file.tags = add ? [...new Set([...file.tags, ...changed])].sort() : file.tags.filter(tag => !changed.includes(tag));
+		} catch { return 'Not saved: the server did not answer.'; }
+		render();
+		updateSelection();
+		loadTags();
+		return '';
+	};
+	// Tags to add to or remove from the selection; null when cancelled.
+	const askTags = (n: number): Promise<{ action: string; tags: string[] } | null> => new Promise(resolve => {
+		const title = $('[data-af-tags-title]');
+		const chips = $('[data-af-tags-known]');
+		if (title) title.textContent = `Tag ${n.toLocaleString('en')} ${n == 1 ? 'file' : 'files'}`;
+		tagInput.value = '';
+		const typed = (): string[] => tagInput.value.split(',').map(t => t.trim()).filter(t => t != '');
+		if (chips) {
+			chips.hidden = known.length == 0;
+			chips.replaceChildren(...known.map(k => {
+				const chip = el('button', 'nc-af-chip', k.tag);
+				chip.type = 'button';
+				chip.addEventListener('click', () => {
+					const now = typed();
+					tagInput.value = (now.includes(k.tag) ? now.filter(t => t != k.tag) : [...now, k.tag]).join(', ');
+					mark();
+				});
+				return chip;
+			}));
+		}
+		const mark = (): void => { const now = typed(); for (const chip of chips?.querySelectorAll('button') || []) chip.setAttribute('aria-pressed', now.includes(chip.textContent || '') ? 'true' : 'false'); };
+		tagInput.oninput = mark;
+		mark();
+		// Enter adds; without this the first button of the form, Cancel, would take it.
+		tagInput.onkeydown = event => { if (event.key == 'Enter') { event.preventDefault(); if (typed().length) tagDialog.close('tag'); } };
+		tagDialog.returnValue = '';
+		tagDialog.addEventListener('close', () => {
+			const action = tagDialog.returnValue;
+			resolve(['tag', 'untag'].includes(action) && typed().length ? { action, tags: typed() } : null);
+		}, { once: true });
+		tagDialog.showModal();
+		tagInput.focus();
+	});
 
 	// ── Selection ──────────────────────────────────────────────────────
 	const updateSelection = (): void => {
@@ -336,25 +418,26 @@ const initAccountFiles = (): void => {
 		if (selected.size == 0) { setSelecting(false); selectToggle.focus(); return; }
 		updateSelection();
 	});
-	root.addEventListener('keydown', event => { if (event.key == 'Escape' && selecting && !confirm.open) setSelecting(false); });
+	root.addEventListener('keydown', event => { if (event.key == 'Escape' && selecting && !confirm.open && !tagDialog.open) setSelecting(false); });
 
-	const run = async (action: string): Promise<void> => {
+	const run = async (action: string, tags: string[] = []): Promise<void> => {
 		const ids = [...selected];
 		if (ids.length == 0) return;
 		const buttons = [...selBar.querySelectorAll<HTMLButtonElement>('button')];
 		buttons.forEach(b => { b.disabled = true; });
-		const verb = action == 'delete' ? 'Deleting' : action == 'hide' ? 'Hiding' : 'Showing';
+		const verb = ({ delete: 'Deleting', hide: 'Hiding', show: 'Showing', tag: 'Tagging', untag: 'Removing tags from' } as Record<string, string>)[action];
 		selCount.textContent = `${verb} ${ids.length.toLocaleString('en')}…`;
 		let done = 0;
 		let stopped = '';
+		let reason = '';
 		const failed: string[] = [];
 		try {
 			// The server takes up to 100 at a time.
 			for (let i = 0; i < ids.length; i += 100) {
-				const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids: ids.slice(i, i + 100) }) });
+				const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids: ids.slice(i, i + 100), ...(tags.length ? { tags } : {}) }) });
 				const data = await response.json().catch(() => ({}));
 				if (Array.isArray(data.done)) done += data.done.length;
-				if (Array.isArray(data.failed)) failed.push(...data.failed.map((f: { id: string }) => f.id));
+				if (Array.isArray(data.failed)) { failed.push(...data.failed.map((f: { id: string }) => f.id)); reason ||= data.failed[0]?.message || ''; }
 				if (!Array.isArray(data.done)) throw new Error(data.message || `The server answered ${response.status}`);
 			}
 		} catch (error) {
@@ -364,16 +447,18 @@ const initAccountFiles = (): void => {
 		selected.clear();
 		for (const id of failed) selected.add(id);
 		if (action == 'delete' && done) refreshSummary();
+		if (['delete', 'tag', 'untag'].includes(action) && done) loadTags();
 		await load();
 		if (failed.length == 0 && !stopped) setSelecting(false); else updateSelection();
 		// After the reload, which clears the status line.
-		const past = action == 'delete' ? 'Deleted' : action == 'hide' ? 'Hid' : 'Showed';
-		const message = stopped + `${past} ${done.toLocaleString('en')} ${done == 1 ? 'file' : 'files'}.` + (failed.length ? ` ${failed.length} could not be changed and are still selected.` : '');
+		const past = ({ delete: 'Deleted', hide: 'Hid', show: 'Showed', tag: 'Tagged', untag: 'Removed tags from' } as Record<string, string>)[action];
+		const message = stopped + `${past} ${done.toLocaleString('en')} ${done == 1 ? 'file' : 'files'}.` + (failed.length ? ` ${failed.length} could not be changed and are still selected${reason ? `: ${reason}` : ''}.` : '');
 		if (files.length) state.textContent = message; else state.prepend(el('p', '', message));
 	};
 	for (const button of selBar.querySelectorAll<HTMLButtonElement>('[data-af-act]')) {
 		button.addEventListener('click', async () => {
 			const action = button.dataset.afAct || '';
+			if (action == 'tag') { const answer = await askTags(selected.size); if (answer) run(answer.action, answer.tags); return; }
 			if (action != 'delete') { run(action); return; }
 			if (await confirmDelete(selected.size)) run('delete');
 		});
@@ -412,6 +497,7 @@ const initAccountFiles = (): void => {
 			total = Math.max(0, total - 1);
 			selected.delete(file.sha256);
 			refreshSummary();
+			if (file.tags.length) loadTags();
 			state.textContent = 'Deleted 1 file.';
 			// The page ran out: fetch it again, which also pulls the next page's files in.
 			if (files.length == 0) load();
@@ -437,6 +523,7 @@ const initAccountFiles = (): void => {
 
 	// ── Filter, sort, view, pages ──────────────────────────────────────
 	typeSelect.addEventListener('change', () => { view.type = typeSelect.value; view.page = 0; selected.clear(); updateSelection(); load(); });
+	tagSelect.addEventListener('change', () => { view.tag = tagSelect.value; view.page = 0; selected.clear(); updateSelection(); load(); });
 	sortSelect.addEventListener('change', () => { view.sort = sortSelect.value == 'size' ? 'size' : 'date'; view.page = 0; load(); });
 	const viewButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-af-view]')];
 	const setMode = (mode: string): void => {
@@ -453,6 +540,7 @@ const initAccountFiles = (): void => {
 
 	setMode(view.mode);
 	load();
+	loadTags();
 };
 
 export { initAccountFiles };

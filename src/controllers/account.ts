@@ -11,6 +11,7 @@ import { getFileUrl, getMimeType } from "../lib/media.js";
 import { checkTransaction, formatAccountNumber, getBalance } from "../lib/payments/core.js";
 import { Transaction } from "../interfaces/payments.js";
 import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
+import { changeFileTags, cleanTag, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -269,15 +270,19 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 
 	let where = "pubkey = ? AND active = '1' AND original_hash IS NOT NULL";
 	if (FILE_TYPES[type]) where += ` AND ${FILE_TYPES[type]}`;
-	const total = Number(await dbSelect(`SELECT COUNT(*) AS count FROM mediafiles WHERE ${where}`, "count", [pubkey])) || 0;
+	const params = [pubkey];
+	const tag = cleanTag(req.query.tag);
+	if (tag) { where += " AND id IN (SELECT fileid FROM mediatags WHERE tag = ?)"; params.push(tag); }
+	const total = Number(await dbSelect(`SELECT COUNT(*) AS count FROM mediafiles WHERE ${where}`, "count", params)) || 0;
 	const order = sort == "size" ? "filesize DESC, id DESC" : "date DESC, id DESC";
 	const rows = await dbMultiSelect(
 		["id", "filename", "mimetype", "original_hash", "filesize", "dimensions", "date", "blurhash", "transactionid", "visibility", "nsfw", "held", "checked"],
 		"mediafiles",
 		`${where} ORDER BY ${order} LIMIT ? OFFSET ?`,
-		[pubkey, limit, page * limit],
+		[...params, limit, page * limit],
 		false
 	);
+	const tags = await tagsOfFiles(rows.map(row => Number(row.id)));
 
 	const payments = isModuleEnabled("payments", req.hostname);
 	const files = [];
@@ -306,10 +311,18 @@ const getAccountFiles = async (req: Request, res: Response): Promise<Response> =
 			review: Number(row.held) == 1 || Number(row.checked) != 1,
 			nsfw: Number(row.nsfw) == 1,
 			payment_request: paymentRequest,
+			tags: tags.get(Number(row.id)) || [],
 		});
 	}
 
-	return res.status(200).send({ status: "success", total, page, limit, sort, type: FILE_TYPES[type] ? type : "", files });
+	return res.status(200).send({ status: "success", total, page, limit, sort, type: FILE_TYPES[type] ? type : "", tag, files });
+};
+
+/** GET /account/tags: the tags the signed-in key uses on its files, with how many have each. */
+const getAccountTags = async (req: Request, res: Response): Promise<Response> => {
+	const pubkey = await accountKey(req, res, "accountFiles");
+	if (!pubkey) return res;
+	return res.status(200).send({ status: "success", tags: await tagsOfAccount(pubkey) });
 };
 
 /**
@@ -323,11 +336,17 @@ const updateAccountFiles = async (req: Request, res: Response): Promise<Response
 
 	const action = String(req.body?.action || "");
 	const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map((id: unknown) => String(id)).filter((id: string) => /^([a-f0-9]{64}|\d{1,12})$/.test(id)) : [];
-	if (!["hide", "show", "delete"].includes(action)) return res.status(400).send({ status: "error", message: "Unknown action" });
+	if (!["hide", "show", "delete", "tag", "untag"].includes(action)) return res.status(400).send({ status: "error", message: "Unknown action" });
 	if (ids.length == 0) return res.status(400).send({ status: "error", message: "No files selected" });
 	if (ids.length > BULK_MAX) return res.status(400).send({ status: "error", message: `At most ${BULK_MAX} files at once` });
 
 	const ip = getClientInfo(req).ip;
+	if (action == "tag" || action == "untag") {
+		const tags = cleanTags(req.body?.tags);
+		if (tags.length == 0) return res.status(400).send({ status: "error", message: "No tags given" });
+		const result = await changeFileTags(pubkey, [...new Set(ids)], tags, action == "tag");
+		return res.status(result.failed.length && !result.done.length ? 404 : 200).send({ status: result.failed.length ? (result.done.length ? "partial" : "error") : "success", ...result, tags });
+	}
 	const done: string[] = [];
 	const failed: { id: string; message: string }[] = [];
 	for (const id of [...new Set(ids)]) {
@@ -356,4 +375,4 @@ const payAccountStorage = async (req: Request, res: Response): Promise<Response>
 	return res.status(result.code).send({ status: result.status, message: result.message });
 };
 
-export { accountSummary, loadAccountPage, getAccount, getAccountFiles, updateAccountFiles, payAccountStorage };
+export { accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage };

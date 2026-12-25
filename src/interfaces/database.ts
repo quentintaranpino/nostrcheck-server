@@ -157,12 +157,17 @@ interface MediatagsTableStructure extends RowDataPacket {
 	id: string;
 	fileid: string;
 	tag: string;
+	_indexes: string[];
 }
 
 const mediatagsTableFields: MediatagsTableStructure = {
 	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
 	fileid: "int(11) NOT NULL",
 	tag: "varchar(64) NOT NULL",
+	_indexes: [
+		"UNIQUE INDEX idx_fileid_tag (fileid, tag)",
+		"INDEX idx_tag_fileid (tag, fileid)",
+	],
 	constructor: {
 		name: 'RowDataPacket',
 	},

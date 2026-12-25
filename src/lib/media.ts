@@ -391,29 +391,6 @@ const getFileMimeType = async (file : Express.Multer.File): Promise<string> => {
 
 }
 
-const GetFileTags = async (fileid: string): Promise<string[]> => {
-
-	const tags = [];
-	
-	const dbTags = await connect("GetFileTags");
-	try{
-		const [dbTagsResult] = await dbTags.query("SELECT tag FROM mediatags WHERE fileid = ?", [fileid]);
-		const tagsrowstemp = JSON.parse(JSON.stringify(dbTagsResult));
-		if (tagsrowstemp[0] !== undefined) {
-			for (let i = 0; i < tagsrowstemp.length; i++) {
-				tags.push(tagsrowstemp[i].tag);
-			}
-		}
-		dbTags.end();
-	}
-	catch (error) {
-		logger.error(`GetFileTags - Error getting file tags from database with error: ${error}`);
-		dbTags.end();
-	}
-	
-	return tags;
-}
-
 const standardMediaConversion = (filedata : FileData , file:Express.Multer.File) :void  => {
 
 	// Video or image conversion options
@@ -669,7 +646,8 @@ const prepareLegacMediaEvent = async (filedata : FileData): Promise<LegacyMediaR
 		url: filedata.url,
 		hash: filedata.hash,
 		magnet: filedata.magnet,
-		tags: await GetFileTags(filedata.fileid)
+		// Tags are private to the uploader's account; the field stays for old clients.
+		tags: []
 
         }
 
@@ -832,7 +810,6 @@ export {processFile,
 		getMediaQueue, 
 		getUploadType, 
 		getFileMimeType, 
-		GetFileTags,
 		getMediaDimensions, 
 		standardMediaConversion, 
 		prepareLegacMediaEvent,

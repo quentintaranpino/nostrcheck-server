@@ -29,6 +29,7 @@ import { settingProblem } from "../lib/config/validate.js";
 import { generateInviteCode } from "../lib/invitations.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
+import { dropFileTags } from "../lib/filetags.js";
 import { deleteStoredFile, getFilePath } from "../lib/storage/core.js";
 import { releaseContagion, reholdContagion } from "../lib/moderation/contagion.js";
 import { getRemuxedPreview, isFragmentedMp4 } from "../lib/moderation/preview.js";
@@ -748,6 +749,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     if(deletedRecord){
 
         if (deletedEventId != "") await forgetEvent(deletedEventId);
+        if (deletedFile) await dropFileTags(req.body.id);
         if (deletedFile) void purgeServedFiles([deletedFile]);
         if (table == "domains") await loadTenants();
         if (lightningPubkey) await clearLightningCache(lightningPubkey);
