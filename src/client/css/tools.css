@@ -228,7 +228,8 @@
 	margin-bottom: var(--space-2);
 }
 .nc-tool-row-label[data-tone="danger"] { color: var(--danger); }
-.nc-tool-row-copy { flex-shrink: 0; }
+.nc-tool-row-copy { position: relative; flex-shrink: 0; font-size: 17px; line-height: 0; }
+.nc-tool-row-copy[data-copied] { color: var(--success); }
 .nc-tool-row-value {
 	display: block;
 	font-family: var(--font-mono);

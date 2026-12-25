@@ -40,7 +40,7 @@
 					</label>
 					<div class="nc-up-nosigner" data-up-nosigner role="status" hidden>
 						<p><strong>This browser can't sign uploads.</strong> It needs a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr extension</a>. On a phone, upload from your Nostr app instead: add this Blossom server in its media settings.</p>
-						<div class="nc-up-nosigner-url"><code>https://<%= up.cdn || locals.serverHost %></code><button type="button" class="nc-button nc-button-small" data-copy="https://<%= up.cdn || locals.serverHost %>" aria-label="Copy the Blossom address">Copy</button></div>
+						<div class="nc-up-nosigner-url"><code>https://<%= up.cdn || locals.serverHost %></code><%- include('./components/copy', { value: 'https://' + (up.cdn || locals.serverHost), label: 'Copy the Blossom address' }) %></div>
 					</div>
 				</div>
 			</section>
@@ -96,7 +96,7 @@
 					<p class="nc-up-pay-amount" data-up-pay-amount></p>
 					<div class="nc-up-pay-links">
 						<a class="nc-button nc-button-primary" data-up-pay-open href="#">Open in wallet</a>
-						<button type="button" class="nc-button" data-up-pay-copy>Copy invoice</button>
+						<%- include('./components/copy', { value: '', label: 'Copy the invoice', size: 'large', attrs: 'data-up-pay-copy' }) %>
 					</div>
 					<p class="nc-up-pay-state">Waiting for payment…</p>
 					<p class="nc-up-pay-state" data-up-pay-note hidden></p>

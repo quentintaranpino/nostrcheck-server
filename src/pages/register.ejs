@@ -85,7 +85,7 @@
 					<div class="nc-auth-qr" data-reg-qr></div>
 					<div class="nc-auth-actions">
 						<a class="nc-button nc-button-primary" data-reg-wallet href="#">Open in wallet</a>
-						<button type="button" class="nc-button" data-reg-copy>Copy invoice</button>
+						<%- include('./components/copy', { value: '', label: 'Copy the invoice', size: 'large', attrs: 'data-reg-copy' }) %>
 					</div>
 				</div>
 
@@ -94,7 +94,7 @@
 					<p>Add the address to your Nostr profile (the "NIP-05" or "Nostr address" field) and clients will show it next to your name.</p>
 					<div class="nc-auth-actions">
 						<a class="nc-button nc-button-primary" href="/login">Sign in</a>
-						<button type="button" class="nc-button" data-reg-copy-address>Copy address</button>
+						<%- include('./components/copy', { value: '', label: 'Copy your address', size: 'large', attrs: 'data-reg-copy-address' }) %>
 					</div>
 				</div>
 			</section>

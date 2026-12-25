@@ -14,6 +14,7 @@ import { npubEncode } from 'nostr-tools/nip19';
 import { docKindOf, mountPreview } from './file-preview.js';
 import { loadProfiles } from './profiles.js';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
+import { copyButton } from './copy-button.js';
 
 interface ViewerItem {
 	url: string;
@@ -107,25 +108,12 @@ let showing = 0;
 // Frees the preview on the stage: a font, a model, a transfer under way.
 let stopPreview: (() => void) | null = null;
 
-const copyTo = async (button: HTMLButtonElement, text: string): Promise<void> => {
-	const label = button.querySelector('span');
-	const before = label?.textContent || '';
-	try { await navigator.clipboard.writeText(text); if (label) label.textContent = 'Copied'; } catch { if (label) label.textContent = 'Copy failed'; }
-	setTimeout(() => { if (label) label.textContent = before; }, 1500);
-};
-
 const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
 	const row = el('div', 'nc-view-fact');
 	const dd = el('dd');
 	if (typeof value == 'string') dd.textContent = value || '—';
 	else dd.append(value);
-	if (copyValue) {
-		const copy = iconButton('nc-view-copy', `Copy ${label.toLowerCase()}`, 'copy');
-		copy.addEventListener('click', async () => {
-			try { await navigator.clipboard.writeText(copyValue); copy.dataset.copied = ''; setTimeout(() => delete copy.dataset.copied, 1500); } catch { /* clipboard blocked */ }
-		});
-		dd.append(copy);
-	}
+	if (copyValue) dd.append(copyButton(`Copy ${label == 'Link' ? 'link' : label}`, copyValue, 'nc-view-copy'));
 	row.append(el('dt', '', label), dd);
 	return row;
 };
@@ -325,14 +313,7 @@ const renderAct = (item: ViewerItem): void => {
 	open.append(icon('external'), el('span', '', 'Open original'));
 
 	const quiet = el('div', 'nc-view-quiet');
-	const copyLink = iconButton('nc-view-action', 'Copy link', 'link', 'Copy link');
-	copyLink.addEventListener('click', () => copyTo(copyLink, item.url));
-	quiet.append(copyLink);
-	if (item.sha256) {
-		const copyHash = iconButton('nc-view-action', 'Copy hash', 'copy', 'Copy hash');
-		copyHash.addEventListener('click', () => copyTo(copyHash, item.sha256));
-		quiet.append(copyHash);
-	}
+	quiet.append(copyButton('Copy link', item.url));
 	const download = el('a', 'nc-view-action');
 	download.href = item.url;
 	download.setAttribute('download', '');

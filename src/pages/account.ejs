@@ -62,11 +62,11 @@
 				<h2 id="acct-connect">Use it in your apps</h2>
 				<dl>
 					<% if (connect.blossom) { -%>
-					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.blossom %>" aria-label="Copy the Blossom address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
+					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><%- include('./components/copy', { value: connect.blossom, label: 'Copy the Blossom address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
 					<% } if (connect.relay) { -%>
-					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= connect.relay %>" aria-label="Copy the relay address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
+					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><%- include('./components/copy', { value: connect.relay, label: 'Copy the relay address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
 					<% } if (own) { -%>
-					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><button type="button" class="nc-button nc-button-small" data-copy="<%= own %>" aria-label="Copy your address">Copy</button><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
+					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><%- include('./components/copy', { value: own, label: 'Copy your address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
 					<% } -%>
 				</dl>
 			</section>
@@ -172,7 +172,7 @@
 						<div class="nc-acct-qr" data-flow-qr role="img" aria-label="Lightning invoice QR code"></div>
 						<div class="nc-acct-inv-body">
 							<p class="nc-acct-inv-amt"><span data-flow-amount>10,000</span> sats</p>
-							<div class="nc-acct-inv-str"><code class="nc-mono" data-flow-invoice></code><button type="button" class="nc-button nc-button-small" data-copy="" data-flow-copy>Copy</button></div>
+							<div class="nc-acct-inv-str"><code class="nc-mono" data-flow-invoice></code><%- include('./components/copy', { value: '', label: 'Copy the invoice', attrs: 'data-flow-copy' }) %></div>
 							<div class="nc-acct-actions">
 								<a class="nc-button nc-button-primary" href="#" data-flow-open>Open in wallet</a>
 								<button type="button" class="nc-button" data-flow-back>Change amount</button>

@@ -1,50 +1,45 @@
 /**
- * Copy buttons: any [data-copy] puts its value on the clipboard and says so
- * for a moment, in the button's own label. With [data-copy-keep] the label
- * stays (it is the value itself): the icon turns into a check and a hidden
+ * Copy buttons: any [data-copy], there from the start or added later, puts its
+ * value on the clipboard. Its icon turns into a check for a moment and a hidden
  * live region says it, so nothing around the button moves.
+ * Markup: components/copy.ejs, or lib/copy-button.ts from a script.
  */
-let live: HTMLElement | null = null;
-const announce = (text: string): void => {
-	if (!live) {
-		live = document.createElement('span');
-		live.className = 'nc-sr';
-		live.setAttribute('aria-live', 'polite');
-		document.body.append(live);
-	}
-	live.textContent = '';
-	window.setTimeout(() => { if (live) live.textContent = text; }, 30);
+const SHOWN_MS = 1600;
+const timers = new WeakMap<HTMLElement, number>();
+
+// Inside the open dialog, if there is one: the rest of the page is out of reach then.
+const announce = (button: HTMLElement, text: string): void => {
+	const live = document.createElement('span');
+	live.className = 'nc-sr';
+	live.setAttribute('aria-live', 'polite');
+	(button.closest('dialog') || document.body).append(live);
+	window.setTimeout(() => { live.textContent = text; }, 30);
+	window.setTimeout(() => live.remove(), SHOWN_MS);
+};
+
+const copy = async (button: HTMLElement): Promise<void> => {
+	let ok = true;
+	try { await navigator.clipboard.writeText(button.dataset.copy || ''); } catch { ok = false; }
+	const icon = button.querySelector<SVGUseElement>('[data-copy-icon]');
+	const title = button.dataset.copyTitle ?? button.title;
+	button.dataset.copyTitle = title;
+	icon?.setAttribute('href', (icon.getAttribute('href') || '').replace(/#.*$/, ok ? '#check-circle' : '#alert'));
+	button.title = ok ? 'Copied' : 'The browser did not allow it';
+	button.dataset.copied = ok ? 'yes' : 'no';
+	announce(button, ok ? 'Copied' : 'It could not be copied');
+	clearTimeout(timers.get(button));
+	timers.set(button, window.setTimeout(() => {
+		icon?.setAttribute('href', (icon.getAttribute('href') || '').replace(/#.*$/, '#copy'));
+		button.title = title;
+		delete button.dataset.copied;
+	}, SHOWN_MS));
 };
 
 const initCopy = (): void => {
-	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
-		const keep = button.hasAttribute('data-copy-keep');
-		const icon = button.querySelector<SVGUseElement>('[data-copy-icon]');
-		const iconHref = icon?.getAttribute('href') || '';
-		const label = button.textContent || 'Copy';
-		let timer = 0;
-		button.addEventListener('click', async () => {
-			let ok = true;
-			try {
-				await navigator.clipboard.writeText(button.dataset.copy || '');
-			} catch {
-				ok = false;
-			}
-			if (keep) {
-				if (ok && icon) icon.setAttribute('href', iconHref.replace(/#.*$/, '#check-circle'));
-				announce(ok ? 'Copied' : 'Copy failed');
-			} else {
-				button.textContent = ok ? 'Copied' : 'Copy failed';
-			}
-			if (ok) button.setAttribute('data-copied', '');
-			clearTimeout(timer);
-			timer = window.setTimeout(() => {
-				if (keep) { if (icon) icon.setAttribute('href', iconHref); }
-				else button.textContent = label;
-				button.removeAttribute('data-copied');
-			}, 1600);
-		});
-	}
+	document.addEventListener('click', event => {
+		const button = (event.target as Element | null)?.closest?.<HTMLElement>('[data-copy]');
+		if (button) copy(button);
+	});
 };
 
 export { initCopy };

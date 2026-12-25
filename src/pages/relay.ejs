@@ -25,7 +25,7 @@
 					<div class="nc-relay-connect">
 						<span class="nc-relay-connect-label">Add it to your client</span>
 						<code class="nc-relay-url"><%= locals.relayUrl %></code>
-						<button type="button" class="nc-button nc-button-small" data-copy="<%= locals.relayUrl %>" aria-label="Copy the relay address">Copy</button>
+						<%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the relay address' }) %>
 					</div>
 					<% } -%>
 

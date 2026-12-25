@@ -91,12 +91,12 @@
 								</div>
 								<div class="nc-docs-url">
 									<code><%= e.url %></code>
-									<button type="button" class="nc-button nc-button-small" data-copy="<%= e.url %>" aria-label="Copy the <%= e.name %> URL">Copy</button>
+									<%- include('./components/copy', { value: e.url, label: 'Copy the ' + e.name + ' URL' }) %>
 								</div>
 								<p class="nc-docs-ep-desc"><%- e.desc %></p>
 								<div class="nc-docs-code">
 									<pre><code><%= e.example %></code></pre>
-									<button type="button" class="nc-docs-code-copy" data-copy="<%= e.example %>" aria-label="Copy the example request">Copy</button>
+									<%- include('./components/copy', { value: e.example, label: 'Copy the example request', cls: 'nc-docs-code-copy' }) %>
 								</div>
 							</article>
 							<% } -%>
@@ -170,12 +170,12 @@
 						<p class="nc-docs-step">On Debian 12/13 or Ubuntu 22.04/24.04, as root or with sudo (<a href="<%= REPO %>/blob/main/scripts/install.sh" target="_blank" rel="noopener">read the script</a>):</p>
 						<div class="nc-docs-code">
 							<pre><code>curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh &amp;&amp; bash install.sh</code></pre>
-							<button type="button" class="nc-docs-code-copy" data-copy="curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh &amp;&amp; bash install.sh" aria-label="Copy the install command">Copy</button>
+							<%- include('./components/copy', { value: 'curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh && bash install.sh', label: 'Copy the install command', cls: 'nc-docs-code-copy' }) %>
 						</div>
 						<p class="nc-docs-step">Or with Docker:</p>
 						<div class="nc-docs-code">
 							<pre><code>git clone https://github.com/quentintaranpino/nostrcheck-server.git &amp;&amp; cd nostrcheck-server &amp;&amp; sudo docker compose up -d</code></pre>
-							<button type="button" class="nc-docs-code-copy" data-copy="git clone https://github.com/quentintaranpino/nostrcheck-server.git &amp;&amp; cd nostrcheck-server &amp;&amp; sudo docker compose up -d" aria-label="Copy the Docker command">Copy</button>
+							<%- include('./components/copy', { value: 'git clone https://github.com/quentintaranpino/nostrcheck-server.git && cd nostrcheck-server && sudo docker compose up -d', label: 'Copy the Docker command', cls: 'nc-docs-code-copy' }) %>
 						</div>
 						<a class="nc-button nc-button-primary" href="<%= REPO %>" target="_blank" rel="noopener"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#external"/></svg>View on GitHub</a>
 					</section>
