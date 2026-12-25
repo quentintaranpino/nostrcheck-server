@@ -1,11 +1,12 @@
 /**
  * The note viewer: one native <dialog> for Nostr notes, shared by the home,
- * the relay feed and the search palette. Same shape for every note:
+ * the relay feed, the public profile and the search palette. Same shape for every note:
  *   head  - position in the list, previous / next, close;
- *   who   - the author: picture, name, npub;
+ *   who   - the author: picture, name, npub, and when it was published;
  *   body  - the text, with pictures and videos shown and links live;
- *   facts - published, kind, hashtags, reply, event id;
- *   act   - open in a Nostr client, copy note id, copy author.
+ *   facts - "Technical data", folded: kind, hashtags, event id, author, the
+ *           event as JSON. It stays open or closed from one note to the next;
+ *   act   - open in a Nostr client.
  */
 import { neventEncode, noteEncode } from 'nostr-tools/nip19';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
@@ -43,6 +44,8 @@ let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
 let items: NoteItem[] = [];
 let viewing = -1;
+// Whether the technical data is unfolded: kept while stepping and for the next note opened.
+let unfolded = false;
 
 const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
 	const row = el('div', 'nc-view-fact');
@@ -68,7 +71,13 @@ const renderWho = (item: NoteItem, name: string, picture: string): void => {
 	const text = el('span', 'nc-view-uploader-text');
 	text.append(el('span', 'nc-nv-name', name || 'Unknown author'), el('span', 'nc-view-npub', shortNpub(item.pubkey)));
 	link.append(avatar, text);
-	who.replaceChildren(link);
+	const time = el('time', 'nc-nv-time', item.created_at ? relative(item.created_at) : '');
+	if (item.created_at) {
+		const date = new Date(item.created_at * 1000);
+		time.dateTime = date.toISOString();
+		time.title = date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+	}
+	who.replaceChildren(link, time);
 };
 
 const show = (index: number): void => {
@@ -98,20 +107,27 @@ const show = (index: number): void => {
 	const replyTo = tags.find(t => t[0] == 'e' && t[3] == 'reply') || tags.filter(t => t[0] == 'e').pop();
 	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
 	const list = el('dl', 'nc-view-facts');
+	const more = el('details', 'nc-nv-more');
+	more.open = unfolded;
+	more.addEventListener('toggle', () => { unfolded = more.open; });
 	list.append(fact('Published', published), fact('Kind', item.kind != undefined ? `${KINDS[item.kind] || 'Event'} (${item.kind})` : ''));
 	if (hashtags.length) list.append(fact('Hashtags', hashtags.join(' ')));
+	const reply = el('p', 'nc-nv-reply');
 	if (replyTo && replyTo[1]) {
 		const link = el('a', '', 'View the note it answers');
 		link.href = `https://njump.me/${safe(() => noteEncode(replyTo[1]), replyTo[1])}`;
 		link.target = '_blank'; link.rel = 'noopener noreferrer';
-		list.append(fact('In reply to', link));
+		reply.append(link);
 	}
 	const nevent = safe(() => neventEncode({ id: item.event_id, author: item.pubkey }), '');
 	const noteId = safe(() => noteEncode(item.event_id), '');
 	const npub = npubOf(item.pubkey);
 	list.append(fact('Note ID', el('code', 'nc-view-hash', noteId || item.event_id), noteId || item.event_id));
 	if (npub) list.append(fact('Author', el('code', 'nc-view-hash', npub), npub));
-	facts.replaceChildren(list);
+	const event = { id: item.event_id, pubkey: item.pubkey, created_at: item.created_at, kind: item.kind, tags, content: item.content };
+	list.append(fact('Event', 'JSON', JSON.stringify(event, null, 2)));
+	more.append(el('summary', '', 'Technical data'), list);
+	facts.replaceChildren(...(reply.childNodes.length ? [reply] : []), more);
 
 	const open = el('a', 'nc-button nc-button-primary nc-view-open');
 	open.href = `https://njump.me/${nevent || noteId || item.event_id}`;

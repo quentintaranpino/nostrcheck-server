@@ -34,7 +34,9 @@
 .nc-nv-step:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
 .nc-nv-step:disabled { opacity: 0.35; cursor: default; }
 
-.nc-nv-who { padding: var(--space-2) var(--space-5) var(--space-3); }
+.nc-nv-who { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-2) var(--space-5) var(--space-3); }
+.nc-nv-who .nc-view-uploader { min-width: 0; }
+.nc-nv-time { flex: none; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-nv-who .nc-view-avatar { position: relative; overflow: hidden; }
 .nc-nv-who .nc-view-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .nc-nv-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -56,6 +58,11 @@
 .nc-nv-pic img, .nc-nv-video { display: block; width: 100%; max-height: 24rem; object-fit: cover; border-radius: var(--radius-sm); }
 .nc-nv-media:has(> :only-child) .nc-nv-pic img { object-fit: contain; max-height: 28rem; }
 .nc-nv-facts { padding: 0 var(--space-5) var(--space-4); }
+.nc-nv-reply { margin: 0 0 var(--space-3); font-size: var(--text-sm); }
+.nc-nv-reply a { color: var(--ink); text-underline-offset: 3px; }
+.nc-nv-more summary { width: fit-content; padding-block: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); cursor: pointer; }
+.nc-nv-more summary:hover { color: var(--ink); }
+.nc-nv-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .nc-nv-act {
 	display: grid;
