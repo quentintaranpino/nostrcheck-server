@@ -24,7 +24,7 @@ import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { emptyTransaction, Transaction } from "../interfaces/payments.js";
-import { checkTransaction, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
+import { calculateSatoshi, checkTransaction, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
 import { areDepositsOpen } from "../lib/payments/deposit.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
@@ -447,6 +447,16 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 				}
 			}
 		} catch { /* malformed header was already rejected by parseAuthHeader earlier */ }
+
+		// "Bring your files" signs dozens at once and must not spend the balance: the price goes by
+		// the real size, whatever the other server's list said. Refused before any row exists.
+		if (req.headers["x-upload-free"] == "1") {
+			const sats = calculateSatoshi(req.hostname, "normal", file.size, 0, maxBytes, getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]));
+			if (sats > 0) {
+				res.setHeader("X-Reason", `This file costs ${sats} sats`);
+				return res.status(402).send({status: MediaStatus[1], message: `This file costs ${sats} sats`});
+			}
+		}
 
 		req.files = [file];
 	}
