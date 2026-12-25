@@ -24,24 +24,27 @@ const clean = (value: unknown, max: number): string => typeof value == 'string' 
 const normRelay = (url: string): string => url.trim().replace(/\/+$/, '');
 const signer = (): Signer | null => (window as unknown as { nostr?: Signer }).nostr || null;
 
-// One socket per relay, closed on EOSE or timeout.
-const queryRelay = (url: string, filter: Filter): Promise<NostrEvent[]> => new Promise(resolve => {
-	const found: NostrEvent[] = [];
+// One socket per relay, closed on EOSE or timeout. `answered` tells a relay that
+// has nothing from one that never replied.
+const ask = (url: string, filter: Filter): Promise<{ events: NostrEvent[], answered: boolean }> => new Promise(resolve => {
+	const events: NostrEvent[] = [];
 	let socket: WebSocket;
-	try { socket = new WebSocket(url); } catch { resolve(found); return; }
+	try { socket = new WebSocket(url); } catch { resolve({ events, answered: false }); return; }
 	const sub = 'nc' + Math.random().toString(36).slice(2, 8);
-	const finish = (): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve(found); };
-	const timer = window.setTimeout(finish, TIMEOUT_MS);
+	const finish = (answered: boolean): void => { clearTimeout(timer); try { socket.close(); } catch { /* closed */ } resolve({ events, answered }); };
+	const timer = window.setTimeout(() => finish(false), TIMEOUT_MS);
 	socket.addEventListener('open', () => socket.send(JSON.stringify(['REQ', sub, filter])));
-	socket.addEventListener('error', finish);
+	socket.addEventListener('error', () => finish(false));
 	socket.addEventListener('message', message => {
 		let data: unknown;
 		try { data = JSON.parse(String(message.data)); } catch { return; }
 		if (!Array.isArray(data) || data[1] != sub) return;
-		if (data[0] == 'EOSE') { finish(); return; }
-		if (data[0] == 'EVENT' && data[2] && typeof data[2] == 'object') found.push(data[2] as NostrEvent);
+		if (data[0] == 'EOSE') { finish(true); return; }
+		if (data[0] == 'CLOSED') { finish(false); return; }
+		if (data[0] == 'EVENT' && data[2] && typeof data[2] == 'object') events.push(data[2] as NostrEvent);
 	});
 });
+const queryRelay = async (url: string, filter: Filter): Promise<NostrEvent[]> => (await ask(url, filter)).events;
 
 // Every relay at once; events deduplicated by id, newest first.
 const query = async (relays: string[], filter: Filter): Promise<NostrEvent[]> => {
@@ -72,22 +75,27 @@ const countRelay = (url: string, filter: object): Promise<number | null> => new 
 	});
 });
 
-// Contact lists naming this key. Each relay only counts what it stores, so the
-// largest answer is the closest one. onCount gets each better figure as it
-// arrives, or null at the end when no relay answered.
-const countFollowers = async (pubkey: string, onCount: (count: number | null) => void): Promise<void> => {
+// Each relay only counts what it stores, so the largest answer is the closest
+// one. onCount gets each better figure as it arrives, or null at the end when
+// no relay answered.
+const countBest = async (relays: string[], filter: object, onCount: (count: number | null) => void): Promise<void> => {
 	let best: number | null = null;
-	await Promise.all(COUNT_RELAYS.map(async url => {
-		const count = await countRelay(url, { kinds: [3], '#p': [pubkey] });
+	await Promise.all([...new Set(relays)].map(async url => {
+		const count = await countRelay(url, filter);
 		if (count == null || (best != null && count <= best)) return;
 		best = count;
 		onCount(best);
 	}));
 	if (best == null) onCount(null);
 };
+// Contact lists naming this key.
+const countFollowers = (pubkey: string, onCount: (count: number | null) => void): Promise<void> => countBest(COUNT_RELAYS, { kinds: [3], '#p': [pubkey] }, onCount);
+// Its notes, replies included. `also`: the relays the author writes to, or this server's.
+const countNotes = (pubkey: string, also: string[], onCount: (count: number | null) => void): Promise<void> => countBest([...also, ...COUNT_RELAYS], { kinds: [1], authors: [pubkey] }, onCount);
 
-const countFollowing = async (relays: string[], pubkey: string): Promise<number | null> => {
-	const event = await newest(relays, 3, pubkey);
+// The keys in its contact list. Not on the usual relays: `more` says where else to look.
+const countFollowing = async (relays: string[], pubkey: string, more?: () => Promise<string[]>): Promise<number | null> => {
+	const event = await newest(relays, 3, pubkey) || (more ? await newest((await more()).filter(url => !relays.includes(url)), 3, pubkey) : null);
 	return event ? new Set(event.tags.filter(t => t[0] == 'p').map(t => t[1])).size : null;
 };
 
@@ -135,8 +143,8 @@ const relayInfo = async (url: string): Promise<{ name: string, description: stri
 };
 
 // Signs with the extension, or with an nsec typed in the page (checked against the key).
-const signEvent = async (template: { kind: number, tags: string[][], content: string }, pubkey: string, nsec: string): Promise<NostrEvent> => {
-	const unsigned = { ...template, created_at: now(), pubkey };
+const signEvent = async (template: { kind: number, tags: string[][], content: string, created_at?: number }, pubkey: string, nsec: string): Promise<NostrEvent> => {
+	const unsigned = { created_at: now(), ...template, pubkey };
 	if (nsec) {
 		const decoded = decode(nsec.trim());
 		if (decoded.type != 'nsec') throw new Error('That is not an nsec key');
@@ -152,4 +160,4 @@ const signEvent = async (template: { kind: number, tags: string[][], content: st
 };
 
 export type { NostrEvent, Filter, Kind0 };
-export { DEFAULT_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };
+export { ask, COUNT_RELAYS, DEFAULT_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };

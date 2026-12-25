@@ -47,6 +47,12 @@
 }
 .nc-pf-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; padding-bottom: var(--space-1); }
 
+.nc-pf-follow { min-width: 7rem; }
+.nc-pf-follow-note { margin: var(--space-3) var(--space-5) 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-pf-follow-note:empty { display: none; }
+.nc-pf-start { width: min(30rem, calc(100vw - var(--space-6))); }
+.nc-pf-start-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+
 .nc-pf-about {
 	max-width: 62ch;
 	margin: var(--space-5) var(--space-5) 0;
@@ -150,6 +156,6 @@
 @media (max-width: 760px) {
 	.nc-pf-id { grid-template-columns: auto minmax(0, 1fr); padding: 0 var(--space-3); column-gap: var(--space-4); }
 	.nc-pf-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: var(--space-3); }
-	.nc-pf-about, .nc-pf-links, .nc-pf-stats { margin-inline: var(--space-3); }
+	.nc-pf-about, .nc-pf-links, .nc-pf-stats, .nc-pf-follow-note { margin-inline: var(--space-3); }
 	.nc-pf-banner { aspect-ratio: 5 / 2; }
 }

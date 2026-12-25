@@ -8,12 +8,14 @@
  *            shared note viewer (data-note-group);
  *   files  - the public gallery island for this key;
  *   relays - kind 10002 / 10050 with NIP-11 info and reachability, read only.
+ * A visitor can follow the key, signing with their extension (lib/follow.ts).
  * The owner manages all of it on /account; here they only get a link there.
  */
 import type { NoteItem } from '../lib/note-viewer.js';
 import { el, icon } from '../lib/dom.js';
 import { fillMentions, renderBody } from '../lib/note-body.js';
-import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, now, query, safeUrl, type Kind0, type NostrEvent } from '../lib/nostr.js';
+import { COUNT_RELAYS, DEFAULT_RELAYS, clean, countFollowers, countFollowing, countNotes, newest, now, query, safeUrl, signer, type Kind0, type NostrEvent } from '../lib/nostr.js';
+import { follows, readList, setFollow } from '../lib/follow.js';
 import { wireTabs } from '../lib/tabs.js';
 import { fetchRelayList, mountRelayList } from '../lib/relay-list.js';
 
@@ -114,26 +116,72 @@ const initProfile = (): void => {
 		} catch { /* not JSON */ }
 	};
 
-	// No relay answered: the figure goes away rather than say zero. Same for the followers.
-	const loadFollowing = async (): Promise<void> => {
-		const count = await countFollowing(readRelays(), pubkey);
-		const target = $('[data-pf-following]');
-		if (!target) return;
-		if (count == null) target.parentElement?.remove();
-		else target.textContent = count.toLocaleString('en');
-	};
-
-	const loadFollowers = (): Promise<void> => countFollowers(pubkey, count => {
-		const target = $('[data-pf-followers]');
-		if (!target) return;
-		if (count == null) target.parentElement?.remove();
-		else target.textContent = count.toLocaleString('en');
-	});
-
 	// The author's relay list, once: the relay count in the header and the notes' sources.
 	const relayCount = $('[data-pf-relays]');
 	const relayList = fetchRelayList(pubkey, readRelays());
 	relayList.then(({ relays }) => { if (relayCount) relayCount.textContent = String(relays.length); });
+	const writeRelays = async (): Promise<string[]> => (await relayList).relays.filter(r => r.write).map(r => r.url).slice(0, 8);
+
+	// No relay answered: a dash, which is not the same as zero.
+	const showFigure = (selector: string, count: number | null): void => {
+		const target = $(selector);
+		if (!target) return;
+		target.textContent = count == null ? '—' : count.toLocaleString('en');
+		if (count == null) target.title = 'No relay answered'; else target.removeAttribute('title');
+	};
+	const loadFigures = async (): Promise<void> => {
+		countFollowers(pubkey, count => showFigure('[data-pf-followers]', count));
+		countFollowing(readRelays(), pubkey, async () => [...COUNT_RELAYS, ...await writeRelays()]).then(count => showFigure('[data-pf-following]', count));
+		countNotes(pubkey, [...(serverRelay ? [serverRelay] : []), ...await writeRelays()], count => showFigure('[data-pf-note-count]', count));
+	};
+
+	// ── Follow ─────────────────────────────────────────────────────────
+	const startFollow = (): void => {
+		const button = $<HTMLButtonElement>('[data-pf-follow]');
+		const note = $('[data-pf-follow-note]');
+		const dialog = $<HTMLDialogElement>('[data-pf-start]');
+		if (!button || !note || !dialog) return;
+		let following = false;
+		const paint = (): void => {
+			button.textContent = following ? 'Unfollow' : 'Follow';
+			button.classList.toggle('nc-button-primary', !following);
+		};
+		const confirmStart = (): Promise<boolean> => new Promise(resolve => {
+			dialog.returnValue = '';
+			dialog.addEventListener('close', () => resolve(dialog.returnValue == 'start'), { once: true });
+			dialog.showModal();
+		});
+		button.hidden = false;
+		// Signed in: whether they already follow. The extension is only asked on a click.
+		const viewer = root.dataset.viewer || '';
+		if (/^[a-f0-9]{64}$/.test(viewer)) {
+			button.disabled = true;
+			readList(viewer, serverRelay).then(({ event }) => { following = follows(event, pubkey); paint(); }).finally(() => { button.disabled = false; });
+		}
+		button.addEventListener('click', async () => {
+			const extension = signer();
+			if (!extension) { note.textContent = 'Following needs a Nostr browser extension, to sign the change with your key.'; return; }
+			button.disabled = true;
+			button.textContent = following ? 'Unfollowing…' : 'Following…';
+			note.textContent = '';
+			try {
+				const key = await extension.getPublicKey();
+				if (key == pubkey) note.textContent = 'This is your own profile.';
+				else if (viewer && key != viewer) note.textContent = 'Your extension is using another key than the account you are signed in with.';
+				else {
+					const on = !following;
+					const problem = await setFollow(key, pubkey, on, serverRelay, confirmStart);
+					if (!problem) following = on;
+					note.textContent = problem || (on ? 'You follow this account now.' : 'You no longer follow this account.');
+				}
+			} catch (error) {
+				note.textContent = `Nothing was changed: ${error instanceof Error && error.message ? error.message : 'the extension did not sign'}.`;
+			}
+			button.disabled = false;
+			paint();
+			button.focus();
+		});
+	};
 
 	// ── Tabs, addressable by hash (#nostrNotes, #hostedFiles, #userRelays) ──
 	const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-pf-tab]')];
@@ -239,8 +287,8 @@ const initProfile = (): void => {
 	};
 
 	loadProfile();
-	loadFollowing();
-	loadFollowers();
+	loadFigures();
+	startFollow();
 	const fromHash = window.location.hash.slice(1);
 	select(tabs.some(t => t.dataset.pfTab == fromHash) ? fromHash : 'nostrNotes');
 	window.addEventListener('hashchange', () => { const id = window.location.hash.slice(1); if (tabs.some(t => t.dataset.pfTab == id)) select(id); });

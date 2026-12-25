@@ -23,6 +23,7 @@
 		<main id="main" class="nc-main nc-pf" data-width="wide" data-profile
 			data-pubkey="<%= meta.pubkey %>"
 			data-npub="<%= meta.npub %>"
+			data-viewer="<%= request.session.identifier || '' %>"
 			data-username="<%= first.username %>"
 			data-usernames="<%= JSON.stringify(usernames.map(u => u.username + '@' + u.domain)) %>"
 			data-server-relay="<%= hasModule('relay') ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '' %>">
@@ -38,10 +39,12 @@
 						<%- include('./components/npub', { npub: meta.npub }) %>
 					</div>
 					<div class="nc-pf-actions">
-						<% if (owner) { %><a class="nc-button" href="/account">Manage account</a><% } %>
+						<% if (owner) { %><a class="nc-button" href="/account">Manage account</a><% } else { %>
+						<button type="button" class="nc-button nc-button-primary nc-pf-follow" data-pf-follow hidden>Follow</button><% } %>
 					</div>
 				</div>
 
+				<p class="nc-pf-follow-note" data-pf-follow-note role="status"></p>
 				<p class="nc-pf-about" data-pf-about hidden></p>
 				<ul class="nc-pf-links" data-pf-links>
 					<% for (const u of usernames) { -%>
@@ -50,6 +53,7 @@
 				</ul>
 
 				<dl class="nc-pf-stats">
+					<div><dt>Notes</dt><dd data-pf-note-count>…</dd></div>
 					<div><dt>Files</dt><dd><%= Number(meta.hostedFiles || 0).toLocaleString('en') %></dd></div>
 					<div><dt>Followers</dt><dd data-pf-followers>…</dd></div>
 					<div><dt>Following</dt><dd data-pf-following>…</dd></div>
@@ -80,6 +84,16 @@
 				<ul class="nc-rl-list" data-rl-list></ul>
 				<p class="nc-pf-state" data-rl-state aria-live="polite"></p>
 			</section>
+			<% if (!owner) { %><dialog class="nc-dialog nc-pf-start" data-pf-start aria-labelledby="pf-start-title">
+				<div class="nc-dialog-head"><h2 id="pf-start-title">Start a new follow list?</h2></div>
+				<div class="nc-dialog-body">
+					<p>We found no follow list for your key on your relays. If you already follow people in another app, cancel: a new list would replace that one.</p>
+					<form method="dialog" class="nc-pf-start-actions">
+						<button type="submit" class="nc-button" value="cancel" autofocus>Cancel</button>
+						<button type="submit" class="nc-button nc-button-primary" value="start">Start a new list</button>
+					</form>
+				</div>
+			</dialog><% } %>
 		</main>
 		<%- include('./layout/foot', { width: 'wide' }); %>
 	</body>
