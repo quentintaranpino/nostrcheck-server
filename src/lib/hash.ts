@@ -57,7 +57,8 @@ const generateBlurhash = async (path: string): Promise<string> =>
   new Promise((resolve) => {
     logger.debug(`generateBlurhash - INIT blurhash generation for file: ${path}`);
     sharp.cache(false);
-    sharp(path, { limitInputPixels: getConfig(null, ["media", "maxInputPixels"]) })
+    // As a number: old versions saved it as text, and sharp throws on text.
+    sharp(path, { limitInputPixels: Number(getConfig(null, ["media", "maxInputPixels"])) || undefined })
       .raw()
       .ensureAlpha()
       .resize(32, 32, { fit: "inside" })

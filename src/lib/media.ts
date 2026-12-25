@@ -259,7 +259,7 @@ const initVideoConversionEngine = (file: FileData) => {
 async function initImageConversionEngine(file: FileData): Promise<boolean> {
 	
 	try {
-		await sharp(file.conversionInputPath, {"animated": true, limitInputPixels: getConfig(null, ["media", "maxInputPixels"])} )
+		await sharp(file.conversionInputPath, {"animated": true, limitInputPixels: Number(getConfig(null, ["media", "maxInputPixels"])) || undefined} )
 		.rotate()
 		.resize({
 			width: parseInt(file.newFileDimensions.split("x")[0]), 
@@ -436,7 +436,7 @@ const getMediaDimensions = async (file: string, fileData: { originalmime: string
 			try {
 				if (fileData.originalmime.startsWith("image")) {
 
-					const { info } = await sharp(file, { limitInputPixels: getConfig(null, ["media", "maxInputPixels"]) })
+					const { info } = await sharp(file, { limitInputPixels: Number(getConfig(null, ["media", "maxInputPixels"])) || undefined })
 						.rotate()
 						.toBuffer({ resolveWithObject: true });
 
