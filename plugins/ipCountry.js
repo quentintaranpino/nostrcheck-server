@@ -1,3 +1,17 @@
+const providers = {
+  'ipapi.co': {
+    url: (ip) => `https://ipapi.co/${ip}/json/`,
+    country: (geoData) => geoData.country
+  },
+  'internetdata.io': {
+    url: (ip) => `https://api.internetdata.io/${ip}`,
+    country: (geoData) => geoData.location?.country
+  }
+};
+
+// Where the country comes from, one of the providers above.
+const provider = 'ipapi.co';
+
 function plugin() {
   return {
     order: 5,
@@ -5,13 +19,15 @@ function plugin() {
     module: '',
     execute: async (input, globals) => {
       try {
-        let geoData = JSON.parse(await globals.redis.get(`ipCountry - ${input.ip}`));
+        let geoData = JSON.parse(await globals.redis.get(`ipCountry - ${provider} - ${input.ip}`));
         if (!geoData) {
-          const geoResponse = await fetch(`https://ipapi.co/${input.ip}/json/`);
+          const geoResponse = await fetch(providers[provider].url(input.ip), { signal: AbortSignal.timeout(5000) });
+          // Refused or rate limited: ask again next time instead of keeping it an hour.
+          if (!geoResponse.ok) throw new Error(`${provider} answered ${geoResponse.status}`);
           geoData = await geoResponse.json();
-          await globals.redis.set(`ipCountry - ${input.ip}`, JSON.stringify(geoData), { EX: 3600 });
+          await globals.redis.set(`ipCountry - ${provider} - ${input.ip}`, JSON.stringify(geoData), { EX: 3600 });
         }
-        return !geoData.error && geoData.country_name === "US";
+        return !geoData.error && providers[provider].country(geoData) === "US";
         
       } catch (error) {
         globals.logger.error('Error executing ipCountry plugin', error);
