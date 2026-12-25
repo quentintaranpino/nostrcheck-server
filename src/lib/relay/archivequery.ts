@@ -126,17 +126,18 @@ const getArchiveHint = (filter: Filter): string => {
  * With IN lists, or with event_id in the ORDER BY of the branch, MariaDB reads and sorts
  * every event of the author instead (435 ms for 120k rows). Events of one author and kind
  * created in the same second may come in any order at the cut of a branch.
+ * @param maxBranches - Pairs of author and kind it may read.
  * @returns The SELECT that takes the place of the `ev` CTE and its params, or null when the
  * filter doesn't fit.
  */
-const buildAuthorKindQuery = (filter: Filter, createdBefore: number, limit: number, tenantid?: number): { query: string, params: (string | number)[] } | null => {
+const buildAuthorKindQuery = (filter: Filter, createdBefore: number, limit: number, tenantid?: number, maxBranches: number = AUTHOR_KIND_MAX_BRANCHES): { query: string, params: (string | number)[] } | null => {
   if (filter.ids && filter.ids.length > 0) return null;
   if (!filter.authors || !filter.kinds) return null;
   if (Object.keys(filter).some(key => isTagKey(filter, key))) return null;
   const authors = Array.from(new Set(filter.authors.filter(isHex64)));
   const kinds = Array.from(new Set(filter.kinds.filter(k => Number.isInteger(k) && k >= 0)));
   if (authors.length === 0 || kinds.length === 0 || authors.length !== new Set(filter.authors).size || kinds.length !== new Set(filter.kinds).size) return null;
-  if (authors.length * kinds.length > AUTHOR_KIND_MAX_BRANCHES) return null;
+  if (authors.length * kinds.length > maxBranches) return null;
   const rest = buildArchiveWhere(filter, createdBefore, tenantid, { skipAuthorsKinds: true });
   if (!rest) return null;
 

@@ -379,6 +379,13 @@
 .nc-sl-what b { font-weight: 600; overflow-wrap: anywhere; }
 .nc-sl-what span { font-size: var(--text-sm); color: var(--ink-muted); }
 
+/* ── Bringing notes and files here ─────────────────────────── */
+.nc-bring { margin-top: var(--space-6); }
+.nc-bring-file { cursor: pointer; }
+.nc-bring-file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-bring-file:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+.nc-bring-bar { display: block; width: 100%; max-width: 48rem; margin-top: var(--space-4); }
+
 /* ── Add to Nostr ──────────────────────────────────────────── */
 
 /* ── Your files (/account/files) ───────────────────────────── */

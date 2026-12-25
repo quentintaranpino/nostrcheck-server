@@ -240,6 +240,7 @@ const accountKey = async (req: Request, res: Response, endpoint: string): Promis
 		return null;
 	}
 	setAuthCookie(res, header.authkey);
+	res.locals.reqInfo = reqInfo;
 	return header.pubkey;
 };
 
@@ -382,4 +383,4 @@ const depositToAccount = async (req: Request, res: Response): Promise<Response> 
 		payment_request: deposit.paymentRequest, payment_hash: deposit.paymentHash, expires_at: deposit.expiresAt });
 };
 
-export { accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };
+export { accountKey, accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };
