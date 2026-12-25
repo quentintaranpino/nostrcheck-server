@@ -35,4 +35,5 @@ if (document.querySelector('[data-account-files]')) import('./behaviors/account-
 if (document.querySelector('[data-auth]')) import('./behaviors/auth.js').then(m => m.initAuth()).catch(e => console.error('auth page script failed', e));
 if (document.querySelector('[data-adm-side]')) import('./behaviors/admin.js').then(m => m.initAdmin()).catch(e => console.error('admin shell script failed', e));
 if (document.querySelector('[data-settings]')) import('./behaviors/settings.js').then(m => m.initSettings()).catch(e => console.error('settings page script failed', e));
+if (document.querySelector('[data-connect]')) import('./behaviors/connect.js').then(m => m.initConnect()).catch(e => console.error('connect script failed', e));
 if (document.querySelector('[data-docs]')) import('./behaviors/docs.js').then(m => m.initDocs()).catch(e => console.error('docs page script failed', e));

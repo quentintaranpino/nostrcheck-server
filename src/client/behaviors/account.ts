@@ -365,7 +365,7 @@ const initAccount = (): void => {
 		if (servers) (await import('../lib/server-list.js')).mountServerList(servers, { pubkey, readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
-	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays }));
+	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays, lookFirst: true }));
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };

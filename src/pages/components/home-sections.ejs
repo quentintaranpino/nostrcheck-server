@@ -11,29 +11,33 @@
 -%>
 <% if (endpoints.relay || endpoints.nip96 || endpoints.blossom) {
 	const rows = [
-		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Add to your relay list' },
-		endpoints.nip96 && { line: 'media', name: 'NIP-96', url: endpoints.nip96, what: 'Media server in upload settings' },
-		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Blossom server list' },
+		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Your relay list', add: 'relay' },
+		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Your media servers', add: 'blossom' },
+		endpoints.nip96 && { line: 'media', name: 'NIP-96', url: endpoints.nip96, what: 'Upload settings of older clients' },
 	].filter(Boolean);
 -%>
-<section class="nc-home-section nc-connect" aria-labelledby="connect-title">
+<section class="nc-home-section nc-connect" aria-labelledby="connect-title" data-connect="<%= loggedIn ? request.session.identifier : '' %>" data-relay="<%= endpoints.relay || '' %>">
 	<div class="nc-section-head">
 		<h2 id="connect-title">Connect your client</h2>
-		<p>Paste these into any Nostr client. No account needed to read.</p>
+		<p>Paste these into any Nostr client, or add them to your lists from here.</p>
 	</div>
 	<table class="nc-ledger">
-		<thead><tr><th scope="col">Service</th><th scope="col">Address</th><th scope="col">Where it goes</th><th scope="col"><span class="nc-sr">Copy</span></th></tr></thead>
+		<thead><tr><th scope="col">Service</th><th scope="col">Address</th><th scope="col">Where it goes</th><th scope="col"><span class="nc-sr">Actions</span></th></tr></thead>
 		<tbody>
 			<% for (const r of rows) { -%>
 			<tr data-line="<%= r.line %>">
 				<th scope="row"><%= r.name %></th>
 				<td class="nc-ledger-url"><code><%= r.url %></code></td>
 				<td class="nc-ledger-what"><%= r.what %></td>
-				<td class="nc-ledger-copy"><button type="button" class="nc-button nc-button-small" data-copy="<%= r.url %>" aria-label="Copy the <%= r.name %> address">Copy</button></td>
+				<td class="nc-ledger-act"><div>
+					<%- include('./copy', { value: r.url, label: 'Copy the ' + r.name + ' address' }) %>
+					<% if (r.add) { %><button type="button" class="nc-button nc-button-small" data-nostr-add="<%= r.add %>" data-value="<%= r.url %>" aria-label="Add the <%= r.name %> address to Nostr">Add to Nostr</button><% } %>
+				</div></td>
 			</tr>
 			<% } -%>
 		</tbody>
 	</table>
+	<%- include('./account-add') %>
 </section>
 <% } -%>
 
