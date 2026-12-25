@@ -6,6 +6,7 @@ import { hextoNpub } from "./nostr/NIP19.js";
 import path from "path";
 import fs from "fs";
 import { Page } from "../interfaces/frontend.js";
+import { siteImagesVersion, siteLook } from "./frontend/look.js";
 
 const countPubkeyFiles = async (pubkey: string): Promise<number> => {
 
@@ -110,9 +111,12 @@ const getResource = async (tenant : string, filename : string): Promise<string |
   const ext = path.extname(filename);
   const name = path.basename(filename, ext);
 
+  // A logo is asked for with the name it always had and may have been uploaded as an SVG.
+  const own = /^appearance-server-logo-(light|dark)\.png$/.test(filename) ? [`${name}.svg`, filename] : [filename];
+
   const pathsToTry = [
-      ...(safeTenant ? [path.resolve(RESOURCES_BASE, "tenants", safeTenant, filename)] : []),
-      path.resolve(RESOURCES_BASE, "tenants", "global", filename),
+      ...(safeTenant ? own.map(file => path.resolve(RESOURCES_BASE, "tenants", safeTenant, file)) : []),
+      ...own.map(file => path.resolve(RESOURCES_BASE, "tenants", "global", file)),
       path.resolve(RESOURCES_BASE, `${name}.default${ext}`),
       path.resolve(RESOURCES_BASE, filename),
   ];
@@ -138,9 +142,11 @@ const getSiteManifest = async (req: Request, res: Response) => {
 
   const siteName = getConfig(domain, ["appearance", "siteName"]) || getConfig(domain, ["server", "host"]) || "Nostrcheck Server";
   const shortName = siteName.slice(0, 12);
-  const themeColor = getConfig(domain, ["appearance", "themeColor"]) || "#0f0e11";
-  // --bg of the dark theme: the app opens without a white flash.
-  const backgroundColor = "#0f0e11";
+  // --bg of the theme the site opens in, dark when it follows the device: the app starts without a flash.
+  const { look, grounds } = siteLook(domain);
+  const backgroundColor = look.colorMode == "light" ? grounds.light : grounds.dark;
+  const themeColor = getConfig(domain, ["appearance", "themeColor"]) || backgroundColor;
+  const version = siteImagesVersion(domain);
 
   const manifest = {
     name: siteName,
@@ -150,17 +156,17 @@ const getSiteManifest = async (req: Request, res: Response) => {
     scope: "/",
     icons: [
       {
-        src: "/static/resources/android-chrome-192x192.png",
+        src: `/static/resources/android-chrome-192x192.png${version}`,
         sizes: "192x192",
         type: "image/png"
       },
       {
-        src: "/static/resources/android-chrome-512x512.png",
+        src: `/static/resources/android-chrome-512x512.png${version}`,
         sizes: "512x512",
         type: "image/png"
       },
       {
-        src: "/static/resources/maskable-512x512.png",
+        src: `/static/resources/maskable-512x512.png${version}`,
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable"

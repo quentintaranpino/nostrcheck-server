@@ -1,0 +1,14 @@
+/* "Add to Nostr" (components/account-add.ejs): what is about to be published.
+   On the account home and the public one. */
+.nc-na-order { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0 0 var(--space-3); padding: 0; border: 0; }
+.nc-na-order[hidden] { display: none; }
+.nc-na-order label { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; cursor: pointer; }
+.nc-na-order input { accent-color: var(--accent); }
+.nc-na-list { max-height: 16rem; overflow-y: auto; margin: 0 0 var(--space-3); padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
+.nc-na-list:empty { display: none; }
+.nc-na-list li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); color: var(--ink-muted); overflow-wrap: anywhere; }
+.nc-na-list li[data-mine] { color: var(--ink); font-weight: 600; }
+.nc-na-list li[data-old] { text-decoration: line-through; }
+.nc-na-list span { font-weight: 400; font-size: var(--text-sm); }
+.nc-na-state:empty { display: none; }
+.nc-na-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }

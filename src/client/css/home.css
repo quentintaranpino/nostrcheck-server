@@ -1,4 +1,5 @@
 /* Home: the key-centred network hero and the sections under it. Loaded only by /. */
+@import "./components/nostr-add.css";
 .nc-home a:not(.nc-button, .nc-file, svg a) {
 	color: var(--ink);
 	text-decoration: underline;
@@ -77,6 +78,26 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	color: var(--ink-muted);
 	line-height: var(--leading-normal);
 }
+
+/* The cover the site chose instead of the network. The picture starts where
+   the text ends and fades in from there, so any picture leaves it readable. */
+.nc-hero-cover {
+	grid-area: ground;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: calc(32rem - var(--hero-shift));
+	right: calc((100% - 100vw) / 2);
+	overflow: hidden;
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 10%, #000 88%, transparent), linear-gradient(to right, transparent 3rem, #000 17rem);
+	-webkit-mask-composite: source-in;
+	mask-image: linear-gradient(to bottom, transparent, #000 10%, #000 88%, transparent), linear-gradient(to right, transparent 3rem, #000 17rem);
+	mask-composite: intersect;
+}
+.nc-hero-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+body:has(.nc-hero-cover) { overflow-x: clip; }
+.nc-hero[data-cover="none"] { grid-template-rows: auto auto; }
+.nc-hero[data-cover="none"] .nc-hero-copy { max-width: 46rem; }
 
 /* ── The mesh ──────────────────────────────────────────────── */
 /* Three tiers: the network (small, flat, no colour), the servers the key
@@ -185,6 +206,8 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	.nc-hero-copy { grid-area: copy; padding-block: var(--space-4) var(--space-2); }
 	/* No bleed on a phone; behaviors/mesh.ts centres the view on the key. */
 	.nc-mesh-bleed { left: 0; right: 0; }
+	.nc-hero-cover { position: relative; left: 0; right: 0; min-height: 0; margin-top: var(--space-3); border-radius: var(--radius-md); -webkit-mask-image: none; mask-image: none; }
+	.nc-hero[data-cover="none"] { grid-template-rows: auto auto; grid-template-areas: "copy" "legend"; }
 	.nc-hero { --hero-shift: 0px; }
 }
 
@@ -269,8 +292,9 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	white-space: nowrap;
 }
 .nc-ledger-what { color: var(--ink-muted); }
-.nc-ledger .nc-ledger-copy { padding-right: 0; width: 1%; text-align: right; }
-.nc-button[data-copied] { border-color: var(--success); }
+.nc-ledger .nc-ledger-act { padding-right: 0; width: 1%; }
+.nc-ledger-act > div { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.nc-ledger-act .nc-button { white-space: nowrap; }
 
 .nc-claim-form {
 	display: flex;
@@ -304,7 +328,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 
 @media (max-width: 640px) {
 	.nc-claim-form .nc-button { flex: 1 1 100%; }
-	/* The ledger stacks: name and copy on one line, the address under it. */
+	/* The ledger stacks: name and buttons on one line, the address under it. */
 	.nc-ledger thead { display: none; }
 	.nc-ledger, .nc-ledger tbody { display: block; }
 	.nc-ledger tr {
@@ -320,7 +344,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	.nc-ledger-url { grid-column: 1 / -1; grid-row: 2; }
 	.nc-ledger-url code { font-size: var(--text-sm); }
 	.nc-ledger-what { grid-column: 1 / -1; grid-row: 3; font-size: var(--text-sm); }
-	.nc-ledger .nc-ledger-copy { grid-column: 2; grid-row: 1; }
+	.nc-ledger .nc-ledger-act { grid-column: 2; grid-row: 1; width: auto; }
 }
 /* The narrowest phones: name and domain on their own lines, without a lone @. */
 @media (max-width: 360px) {

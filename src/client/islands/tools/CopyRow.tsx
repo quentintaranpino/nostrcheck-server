@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { spriteUrl } from '../../lib/dom.js';
 
 type CopyRowProps = { label: string; value: string; tone?: 'danger' };
 
@@ -20,10 +21,13 @@ const CopyRow = ({ label, value, tone }: CopyRowProps) => {
 
 	return (
 		<li class="nc-tool-row">
-			<button type="button" class="nc-tool-row-btn" onClick={copy} aria-label={`Copy ${label}`}>
+			<button type="button" class="nc-tool-row-btn" onClick={copy} aria-label={`Copy ${label}`} title={`Copy ${label}`}>
 				<span class="nc-tool-row-head">
 					<span class="nc-tool-row-label" data-tone={tone}>{label}</span>
-					<span class="nc-tool-row-copy">{copied ? 'copied' : 'copy'}</span>
+					<span class="nc-tool-row-copy" data-copied={copied ? 'yes' : undefined}>
+						<svg class="nc-icon" aria-hidden="true"><use href={`${spriteUrl()}#${copied ? 'check-circle' : 'copy'}`} /></svg>
+						<span class="nc-sr" aria-live="polite">{copied ? 'Copied' : ''}</span>
+					</span>
 				</span>
 				<code class="nc-tool-row-value">{value}</code>
 			</button>

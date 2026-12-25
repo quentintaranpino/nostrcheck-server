@@ -6,6 +6,8 @@
 <%
 	const brandName = locals.siteName || locals.serverHost || "Nostrcheck Server";
 	const pageTitle = locals.title || brandName;
+	const siteStyle = siteLook(request.hostname);
+	const imagesVersion = siteImagesVersion(request.hostname);
 	// What search results and link previews show when the admin wrote nothing.
 	const about = {
 		"/gallery": `Images, video and audio uploaded to ${brandName} from Nostr.`,
@@ -52,8 +54,8 @@
 	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="default">
-	<!-- These two hex values mirror --bg per theme; the build fails if they drift. -->
-	<meta name="theme-color" content="#0f0e11">
+	<!-- --bg of each theme, and light or dark for whoever hasn't chosen. The script under it reads them. -->
+	<meta name="theme-color" content="<%= siteStyle.grounds.dark %>" data-dark="<%= siteStyle.grounds.dark %>" data-light="<%= siteStyle.grounds.light %>" data-mode="<%= siteStyle.look.colorMode %>">
 	<!-- Before any stylesheet, so the saved theme never flashes. The policy allows this one script by its hash. -->
 	<script><%- themeScript %></script>
 
@@ -82,13 +84,13 @@
 	<% for (const sheet of (locals.styles || [])) { -%>
 	<link rel="stylesheet" href="<%= asset(sheet) %>">
 	<% } -%>
-	<!-- Tenant overrides for --hue and --accent. After the tokens, so it wins. -->
-	<link rel="stylesheet" href="/static/css/theme.css">
+	<!-- What the appearance settings change of the tokens. After them, so it wins. -->
+	<link rel="stylesheet" href="/static/css/theme.css?v=<%= siteStyle.version %>" data-site-look>
 
-	<link rel="icon" href="/favicon.ico">
-	<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-	<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
-	<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png">
+	<link rel="icon" href="/favicon.ico<%= imagesVersion %>">
+	<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png<%= imagesVersion %>">
+	<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png<%= imagesVersion %>">
+	<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png<%= imagesVersion %>">
 	<link rel="manifest" href="/site.webmanifest">
 
 	<script type="module" src="<%= asset('base.js') %>"></script>

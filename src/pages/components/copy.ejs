@@ -1,0 +1,9 @@
+<%#
+	A copy button: only the icon, a check when it is done (behaviors/copy.ts).
+	Params: value - what it copies; the page can set data-copy later
+	        label - what it is, for screen readers and the tooltip: "Copy the relay address"
+	        cls   - another class instead of nc-copy
+	        size  - 'large' beside full-size buttons
+	        attrs - extra attributes, without values: 'data-flow-copy'
+-%>
+<button type="button" class="<%= locals.cls || 'nc-copy' %>"<% if (locals.size) { %> data-size="<%= locals.size %>"<% } %> data-copy="<%= locals.value || '' %>"<% if (locals.attrs) { %> <%= locals.attrs %><% } %> aria-label="<%= label %>" title="<%= label %>"><svg class="nc-icon" aria-hidden="true"><use data-copy-icon href="<%= asset('icons.svg') %>#copy"/></svg></button>

@@ -1,6 +1,6 @@
 /* Sign-in and register (login.ejs, register.ejs): why on the left, the form
-   on the right. The form panel carries the identity line, since an address
-   is what both pages are about. */
+   on the right. The form panel carries the accent of the page: the
+   identity colour on register, the one of the site on sign in. */
 .nc-auth {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
@@ -33,7 +33,7 @@
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
-	box-shadow: inset 0 0 0 2px var(--line-identity);
+	box-shadow: inset 0 0 0 2px var(--accent);
 }
 .nc-auth-points strong { color: var(--ink); font-weight: 600; }
 
@@ -42,7 +42,7 @@
 	background: var(--surface);
 	border: 1px solid var(--border-subtle);
 	border-radius: var(--radius-md);
-	box-shadow: inset 0 3px 0 var(--line-identity);
+	box-shadow: inset 0 3px 0 var(--accent);
 }
 .nc-auth-panel[hidden] { display: none; }
 .nc-auth-panel .nc-segmented { display: flex; margin-bottom: var(--space-5); background: var(--bg); }
@@ -56,8 +56,8 @@
 .nc-auth-terms:empty { display: none; }
 .nc-auth-fromext { cursor: pointer; color: var(--ink); }
 .nc-auth-fromext:hover { color: var(--accent); }
-.nc-auth-actions { display: grid; gap: var(--space-2); }
-.nc-auth-actions .nc-button { width: 100%; justify-content: center; }
+.nc-auth-actions { display: flex; gap: var(--space-2); }
+.nc-auth-actions .nc-button { flex: 1; justify-content: center; }
 
 /* After submitting: the address, then whatever the server still needs. */
 .nc-auth-next { grid-column: 1 / -1; max-width: 36rem; justify-self: center; width: 100%; }
@@ -68,7 +68,7 @@
 .nc-auth-step p { margin: 0 0 var(--space-4); color: var(--ink-muted); line-height: var(--leading-normal); }
 .nc-auth-qr { width: min(100%, 15rem); margin: 0 auto var(--space-4); padding: var(--space-2); background: #fff; border-radius: var(--radius-sm); }
 .nc-auth-qr svg { display: block; width: 100%; height: auto; }
-.nc-auth-done h3 { font-family: var(--font-display); font-size: var(--text-2xl); color: var(--line-identity); }
+.nc-auth-done h3 { font-family: var(--font-display); font-size: var(--text-2xl); color: var(--accent); }
 
 @media (max-width: 860px) {
 	.nc-auth { grid-template-columns: 1fr; gap: var(--space-6); padding-block: var(--space-5); }

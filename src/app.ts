@@ -4,7 +4,8 @@ import helmet from "helmet";
 import { asset, assetsDir, assetsRoute, islandAssets, loadAssetManifest } from "./lib/frontend/assets.js";
 import { robot } from "./lib/frontend/robot.js";
 import { moduleWords } from "./lib/frontend/modules.js";
-import { pagePolicy, themeScript } from "./lib/frontend/csp.js";
+import { DRAWING_POLICY, pagePolicy, themeScript } from "./lib/frontend/csp.js";
+import { siteImagesVersion, siteLook } from "./lib/frontend/look.js";
 import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
@@ -28,6 +29,8 @@ app.locals.islandAssets = islandAssets;
 app.locals.robot = robot;
 app.locals.moduleWords = moduleWords;
 app.locals.themeScript = themeScript;
+app.locals.siteLook = siteLook;
+app.locals.siteImagesVersion = siteImagesVersion;
 
 // Every page goes out with its policy. Here and not in helmet: files, the API
 // and the relay answer other sites and set their own.
@@ -54,7 +57,9 @@ app.use(assetsRoute, (_req, res) => { res.status(404).end(); });
 // Only /static: mounted on the root, every request (blobs, API, NIP-05) first
 // asked the disk for a file of that name under pages/, a trip through the libuv
 // pool that stalls with it. It also handed out the .ejs templates as files.
-app.use('/static', express.static('./src/pages/static'));
+app.use('/static', express.static('./src/pages/static', {
+	setHeaders: (res, file) => { if (file.endsWith(".svg")) res.setHeader("Content-Security-Policy", DRAWING_POLICY); },
+}));
 // Same-site navigations keep the full referrer (the login page uses it to send
 // people back where they were); other sites only get the origin.
 app.use(helmet({ contentSecurityPolicy: false, referrerPolicy: { policy: "strict-origin-when-cross-origin" } }));

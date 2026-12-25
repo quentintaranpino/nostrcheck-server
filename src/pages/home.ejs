@@ -5,7 +5,7 @@
 		<%- include('./layout/nav', { active: 'home', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-home" data-width="wide">
 
-			<section class="nc-hero" aria-labelledby="hero-title">
+			<section class="nc-hero" aria-labelledby="hero-title"<% if (homeCover != 'network') { %> data-cover="<%= homeCover %>"<% } %>>
 				<%- include('./components/home-hero-copy'); %>
 				<%- include('./components/home-mesh'); %>
 			</section>

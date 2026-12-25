@@ -1,7 +1,3 @@
-// Mirrors --bg per theme; scripts/check-contrast.mjs fails the build if these
-// drift from the tokens. The same two values live in layout/head.ejs.
-const THEME_COLOR = { dark: '#0f0e11', light: '#fcfbfe' };
-
 type Theme = 'dark' | 'light';
 
 const readSaved = (): string | null => {
@@ -17,11 +13,13 @@ const readSaved = (): string | null => {
 const initTheme = (): void => {
 
 	const root = document.documentElement;
+	// --bg of each theme and what the site opens in, written by layout/head.
+	const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 	const button = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
 
 	const paint = (theme: Theme): void => {
 		root.setAttribute('data-theme', theme);
-		document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[theme]);
+		meta?.setAttribute('content', meta.dataset[theme] || '');
 		// The label names the current theme so the control has state.
 		button?.setAttribute('aria-pressed', String(theme == 'dark'));
 		button?.setAttribute('aria-label', theme == 'dark' ? 'Dark theme, switch to light' : 'Light theme, switch to dark');
@@ -35,10 +33,10 @@ const initTheme = (): void => {
 		try { localStorage.setItem('theme', next); } catch { /* private mode */ }
 	});
 
-	// Follow the OS while the user hasn't picked a side.
+	// Follow the OS while neither the user nor the site picked a side.
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
 		const saved = readSaved();
-		if (saved == 'dark' || saved == 'light') return;
+		if (saved == 'dark' || saved == 'light' || meta?.dataset.mode != 'system') return;
 		paint(e.matches ? 'dark' : 'light');
 	});
 };

@@ -7,6 +7,8 @@
 	the key and this server (large). Colour only on the key's own lines.
 	The mesh is seeded from the host name: every tenant gets its own, and the
 	same one on every load. The top-left is kept clear for the hero text.
+	A site can put its own image instead, or nothing (homeCover); the figures
+	of each service stay under it.
 -%>
 <%
 	const flags = locals.homeFlags || {};
@@ -206,6 +208,9 @@
 	})();
 -%>
 <figure class="nc-mesh" data-mesh>
+	<% if (homeCover == 'image') { -%>
+	<div class="nc-hero-cover"><img src="/static/resources/appearance-home-cover.webp<%= siteImagesVersion(request.hostname) %>" alt="" decoding="async" fetchpriority="high"></div>
+	<% } else if (homeCover == 'network') { -%>
 	<div class="nc-mesh-bleed">
 	<svg viewBox="<%= -M %> 0 <%= W %> <%= H %>" preserveAspectRatio="xMidYMid slice" data-key-x="<%= key.x %>" data-h="<%= H %>" role="img" aria-labelledby="mesh-title">
 		<title id="mesh-title">Your key reaches several servers at once. <%= hub %> is one of them<% if (services.length) { %>, running <%= services.map(s => s.name.toLowerCase()).join(', ') %><% } %>.</title>
@@ -274,6 +279,7 @@
 		</g>
 	</svg>
 	</div>
+	<% } -%>
 	<% if (services.length) { -%>
 	<ul class="nc-mesh-legend" aria-label="Services on <%= hub %>">
 		<% for (const s of services) { -%>

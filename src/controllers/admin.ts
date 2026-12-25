@@ -2,7 +2,6 @@
 import { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
-import sharp from "sharp";
 
 import { getLogHistory, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
@@ -41,7 +40,8 @@ import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
 import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
 import { getConfig, getTenants, isConfigList, isModuleEnabled, removeTenantOverride, setConfig, toConfigList } from "../lib/config/core.js";
-import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
+import { acceptedSettigsFiles } from "../interfaces/appearance.js";
+import { removeSiteImage, saveSiteImage } from "../lib/frontend/site-images.js";
 import { initAllPlugins, listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
@@ -442,7 +442,6 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
         const file = (req.files as Express.Multer.File[]).find(f => f.fieldname === settingKey);
         const restore = req.body[`${settingKey}.default`] === "true";
 
-        const config = settingsFileConfig[settingKey] || settingsFileConfig["default"];
         const outputPath = path.resolve(tenantsBase, domain);
 
         // Defence in depth: the resolved path must still sit inside the tenants dir.
@@ -451,51 +450,28 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
             return res.status(400).send({ status: "error", message: "Invalid domain" });
         }
 
-        const baseFilename = settingKey.replace(/\./g, "-");
-    
-        const targetExtension = config.format;
-        const filePath = path.join(outputPath, `${baseFilename}.${targetExtension}`);
-    
         if (restore) {
-            const possibleFiles = [`${baseFilename}.png`, `${baseFilename}.webp`];
-    
-            let deleted = false;
-            for (const file of possibleFiles) {
-                try {
-                    await fs.promises.rm(path.join(outputPath, file));
-                    deleted = true;
-                    logger.info(`updateSettingsFile - Removed override for ${settingKey} (${file})`, "|", reqInfo.ip);
-                } catch {
-                    // File not found, continue to the next one
-                }
-            }
-    
-            if (deleted) {
+            if (await removeSiteImage(settingKey, outputPath)) {
+                logger.info(`updateSettingsFile - Removed override for ${settingKey}`, "|", reqInfo.ip);
                 return res.status(200).send({ status: "success", message: `Restored default for ${settingKey}` });
-            } else {
-                logger.warn(`updateSettingsFile - No override found to delete for ${settingKey}`, "|", reqInfo.ip);
-                return res.status(404).send({ status: "error", message: `No override found to delete for ${settingKey}` });
             }
+            logger.warn(`updateSettingsFile - No override found to delete for ${settingKey}`, "|", reqInfo.ip);
+            return res.status(404).send({ status: "error", message: `No override found to delete for ${settingKey}` });
         }
-    
+
         if (file) {
-            if (!["image/png", "image/jpeg", "image/webp"].includes(file.mimetype)) {
-                return res.status(400).send({ status: "error", message: "Unsupported file type." });
+            let problem = "";
+            try {
+                problem = await saveSiteImage(settingKey, outputPath, file.buffer, getConfig(null, ["media", "maxInputPixels"]));
+            } catch (error) {
+                logger.error(`updateSettingsFile - Failed to save ${settingKey}:`, error);
+                return res.status(500).send({ status: "error", message: "The image could not be saved" });
             }
-    
-            await fs.promises.mkdir(outputPath, { recursive: true });
-    
-            const sharpFile = sharp(file.buffer, { limitInputPixels: getConfig(null, ["media", "maxInputPixels"]) }).resize(config.width, config.height, {
-                fit: sharp.fit.contain,
-                background: config.background
-            });
-    
-            const transformer = config.format === "webp"
-                ? sharpFile.webp({ quality: config.quality || 90 })
-                : sharpFile.png({ quality: config.quality || 95 });
-    
-            await transformer.toFile(filePath);
-    
+            if (problem != "") {
+                logger.warn(`updateSettingsFile - Image refused, field:${settingKey}: ${problem}`, "|", reqInfo.ip);
+                return res.status(400).send({ status: "error", message: problem });
+            }
+
             logger.info(`updateSettingsFile - Updated settings file successfully, field:${settingKey}`, "|", reqInfo.ip);
             return res.status(200).send({ status: "success", message: `Field: ${settingKey} updated successfully` });
         }

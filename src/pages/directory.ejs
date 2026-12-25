@@ -16,7 +16,7 @@
 		return '/directory' + (query ? '?' + query : '');
 	};
 -%>
-	<body>
+	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'directory', width: 'wide' }); %>
 		<main id="main" class="nc-main nc-dir" data-width="wide">
 
