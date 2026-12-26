@@ -6,6 +6,10 @@ const providers = {
   'internetdata.io': {
     url: (ip) => `https://api.internetdata.io/${ip}`,
     country: (geoData) => geoData.location?.country
+  },
+  'ip2location.io': {
+    url: (ip) => `https://api.ip2location.io/?ip=${encodeURIComponent(ip)}`,
+    country: (geoData) => geoData.country_code
   }
 };
 
