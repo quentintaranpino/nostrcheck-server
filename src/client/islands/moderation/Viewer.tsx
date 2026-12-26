@@ -135,6 +135,10 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 					{!single && <button type="button" class="nc-button nc-button-small" data-autofocus={last ? undefined : ''} disabled={last} onClick={() => onStep(1)}>Next<kbd>↓</kbd></button>}
 					<button type="button" class="nc-button nc-button-small" data-autofocus={single || last ? '' : undefined} onClick={onClose}>Close<kbd>Esc</kbd></button>
 				</div>
+				{row.reports && <div class="nc-mod-reported">
+					<p><strong>Reported{row.reports.count == 1 ? '' : ` ${row.reports.count} times`} as {row.reports.types.join(', ')}</strong> <span>since {new Date(row.reports.since * 1000).toISOString().slice(0, 10)}</span></p>
+					{row.reports.texts.length > 0 ? row.reports.texts.map(text => <blockquote key={text}>{text}</blockquote>) : <span>Without a comment.</span>}
+				</div>}
 				<p class="nc-mod-says">{stateWords(row)}{row.banned == 1 && row.bancategory != '' ? ` Category: ${row.bancategory}.` : ''}</p>
 				<div class="nc-mod-switches">
 					{toggle('checked', 'Checked', 'Space', 'Reviewed: the file can be listed')}
@@ -148,7 +152,6 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 				<p class="nc-dash-hint" role="status" data-state={notice ? (notice.ok ? 'ok' : 'bad') : ''}>{notice ? notice.message : ''}</p>
 				{children}
 				<dl class="nc-mod-facts">
-					{row.reports && <><dt>Reported</dt><dd>{row.reports.count == 1 ? 'Once' : `${row.reports.count} times`} as {row.reports.types.join(', ')}, since {new Date(row.reports.since * 1000).toISOString().slice(0, 10)}{row.reports.texts.map(text => <q key={text}>{text}</q>)}</dd></>}
 					<dt>Uploader</dt><dd>{row.username != '' && <span>{row.username}</span>}<code>{row.pubkey}</code><span class="nc-mod-links"><a href={`/u/${row.pubkey}`} target="_blank" rel="noopener">Profile and notes</a><a href={`/dashboard/moderation?pubkey=${row.pubkey}`} target="_blank" rel="noopener">All their files</a></span></dd>
 					<dt>Hash</dt><dd><code>{row.original_hash || '—'}</code></dd>
 					<dt>File</dt><dd><a href={fileUrl(row)} target="_blank" rel="noopener noreferrer">{row.filename}</a></dd>

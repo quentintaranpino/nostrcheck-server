@@ -103,7 +103,10 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 [aria-pressed="true"] > .nc-mod-box::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--bg); border-width: 0 0 2px 2px; rotate: -45deg; }
 .nc-mod-says { margin: 0; font-weight: 600; }
 .nc-mod-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-.nc-mod-facts q { font-style: normal; color: var(--ink-muted); }
+.nc-mod-reported { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--danger); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.nc-mod-reported :is(p, blockquote) { margin: 0; }
+.nc-mod-reported blockquote { white-space: pre-wrap; }
+.nc-mod-reported span { display: inline-block; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-mod-viewer kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font-size: 0.6875rem; opacity: 0.7; }
 .nc-mod-viewer .nc-button[data-tone="danger"]:not(:disabled) { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 60%, transparent); }
 .nc-mod-comments { display: grid; justify-items: start; gap: var(--space-1); }
