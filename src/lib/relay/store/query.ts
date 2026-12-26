@@ -21,13 +21,26 @@ const BUDGET_CHECK_EVERY = 64;
 // Point lookups an address filter may cost before it is walked as any other filter.
 const ADDRESS_MAX_LOOKUPS = 256;
 const SINGLE_LETTER_TAG = /^#[a-zA-Z]$/;
-// With the same number of values, tags that point at one thing go before the crowded ones.
-const TAG_PREFERENCE = "eadx";
+// Tags that point at one thing are tried before the crowded ones.
+const POINTING_TAGS = "eadpx";
+// Choosing between indexes: how much of each one is read to guess its size, and the size that
+// is good enough to stop looking.
+const PROBE_CURSORS = 16;
+const PROBE_ENTRIES = 512;
+const PROBE_GOOD_ENOUGH = 64;
+const PROBE_MAX_AUTHORS = 64;
+const KIND_WALK_COST = 8;
+// Nothing on Nostr is older than this: what an open since reaches back to.
+const FIRST_EVENTS = 1600000000;
+// Once the limit is full the walk only goes on to know whether there is more: not for long.
+const MORE_MAX_SCANNED = 2000;
+// Cap of the answers to several filters together, over the max_limit each one has.
+const MAX_TOTAL = 10000;
+const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
 // NIP-04 / NIP-17: direct messages and gift wraps are only for the parties of the message.
 const PRIVATE_KINDS = new Set([4, 14, 1059]);
 // NIP-50: a search is a substring match over the events its filter walks, newest first, so
-// it is bounded by events read as well as by time. Shorter searches are ignored, as today.
-const SEARCH_MIN_LENGTH = 3;
+// it is bounded by events read as well as by time.
 const SEARCH_MAX_SCANNED = 50000;
 // Without kinds a search only looks at the kinds people write text in.
 const SEARCH_DEFAULT_KINDS = [0, 1, 30023];
@@ -52,6 +65,8 @@ interface FilterRun {
 	rows: { event: Event, seq: number, score?: number }[];
 	more: boolean;
 	complete: boolean;
+	timedOut: boolean;
+	bytes: number;
 	plan: string;
 	scanned: number;
 }
@@ -60,8 +75,11 @@ interface QueryContext {
 	store: StoreEnv;
 	options: StoreQueryOptions;
 	now: number;
+	// Both are set for each filter, see queryEvents.
 	deadline: number;
+	maxBytes: number;
 	maxCursors: number;
+	excludeTenants: Set<number> | null;
 	hiddenPubkeys: Set<string> | null;
 	hiddenIds: Set<string> | null;
 }
@@ -165,6 +183,63 @@ const uniqueStrings = (values: unknown): string[] | null =>
 const uniqueHex = (values: unknown): string[] =>
 	Array.isArray(values) ? Array.from(new Set(values.filter(value => isHex64(value)))) : [];
 
+// A way to walk a filter: an index and its ranges.
+interface PlanCandidate {
+	name: string;
+	count: number;
+	open: (index: number) => StoreCursor;
+	tag?: string;
+	// What an entry costs next to one of a tag, which tells its kind without opening the event.
+	cost?: number;
+}
+
+const openCandidate = (candidate: PlanCandidate): StorePlan =>
+	({ name: candidate.name, cursors: Array.from({ length: candidate.count }, (_, index) => candidate.open(index)), tag: candidate.tag });
+
+/**
+ * About how many entries a candidate would walk, from the newest ones of some of its ranges:
+ * the exact number when they end soon, their pace carried on back to `since` when they don't.
+ */
+const estimateSize = (candidate: PlanCandidate, since: number): number => {
+	const sampled = Math.min(candidate.count, PROBE_CURSORS);
+	if (sampled == 0) return 0;
+	const each = Math.ceil(PROBE_ENTRIES / sampled);
+	let size = 0;
+	for (let i = 0; i < sampled; i++) {
+		const cursor = candidate.open(Math.floor(i * candidate.count / sampled));
+		try {
+			let read = 0;
+			let first = 0;
+			let last = 0;
+			while (cursor.key != null && read < each) {
+				last = cursor.key.readUInt32BE(cursor.key.length - TS_SEQ_LENGTH);
+				if (read == 0) first = last;
+				read++;
+				cursor.advance();
+			}
+			size += cursor.key == null ? read : read * Math.max(1, (first - Math.max(since, FIRST_EVENTS)) / Math.max(1, first - last));
+		} finally {
+			cursor.close();
+		}
+	}
+	return size * candidate.count / sampled;
+};
+
+const pickCandidate = (candidates: PlanCandidate[], since: number): PlanCandidate => {
+	let best = candidates[0];
+	let bestSize = Infinity;
+	if (candidates.length == 1) return best;
+	for (const candidate of candidates) {
+		const size = estimateSize(candidate, since) * (candidate.cost ?? 1);
+		if (size < bestSize) {
+			best = candidate;
+			bestSize = size;
+		}
+		if (size <= PROBE_GOOD_ENOUGH) break;
+	}
+	return best;
+};
+
 /**
  * Picks the plan of a filter: which index to walk and with how many cursors.
  * @returns The plan. There is always one: the last resort is a walk by time.
@@ -205,24 +280,33 @@ const planFilter = (ctx: QueryContext, filter: Filter, since: number, until: num
 					entries.push(current.subarray(0, TS_SEQ_LENGTH));
 				}
 			}
-			return { name: "address", cursors: [listCursor(entries)], tag: kinds.every(kind => isAddressableKind(kind)) ? "d" : undefined };
+			// An event without a d tag has the address of an empty one, and #d doesn't match it.
+			return { name: "address", cursors: [listCursor(entries)], tag: kinds.every(kind => isAddressableKind(kind)) && !dValues?.includes("") ? "d" : undefined };
 		}
 	}
 
-	// 3. Tags: the tag with the fewest values drives, one cursor per value. Kind and tenant
-	// are checked on the index entry; authors and the other tags, on the event.
-	let driving: { name: string, values: string[] } | null = null;
+	// 3. Tags. A filter with tags can be walked by any of them, by its authors or by its kinds,
+	// and one may hold a handful of events where another holds millions (a reaction's #k, a
+	// crowded #t): the smallest drives, and the rest of the filter is checked on each entry.
+	const tags: PlanCandidate[] = [];
 	for (const key of Object.keys(filter)) {
 		if (!SINGLE_LETTER_TAG.test(key)) continue;
 		const values = uniqueStrings((filter as Record<string, unknown>)[key]);
-		if (values == null) continue;
-		const better = driving == null || values.length < driving.values.length ||
-			(values.length == driving.values.length && TAG_PREFERENCE.includes(key[1]) && !TAG_PREFERENCE.includes(driving.name));
-		if (better) driving = { name: key[1], values };
+		if (values == null || values.length > ctx.maxCursors) continue;
+		tags.push({ name: `tag:${key[1]}`, count: values.length, open: index => rangeCursor(store.tg, tgPrefix(key[1], values[index]), since, until), tag: key[1] });
 	}
-	if (driving != null && driving.values.length <= ctx.maxCursors) {
-		const name = driving.name;
-		return { name: `tag:${name}`, cursors: driving.values.map(value => rangeCursor(store.tg, tgPrefix(name, value), since, until)), tag: name };
+	if (tags.length > 0) {
+		const isPointing = (candidate: PlanCandidate): boolean => POINTING_TAGS.includes(candidate.tag as string);
+		const candidates = tags.filter(isPointing);
+		if (authors != null && kinds != null && authors.length * kinds.length <= ctx.maxCursors) {
+			candidates.push({ name: "authors+kinds", count: authors.length * kinds.length, open: index => rangeCursor(store.pkc, pkcPrefix(authors[Math.floor(index / kinds.length)], kinds[index % kinds.length]), since, until) });
+		} else if (authors != null && kinds == null && authors.length <= PROBE_MAX_AUTHORS) {
+			const pairs = authors.flatMap(author => getAuthorKinds(store, author).map(kind => [author, kind] as [string, number]));
+			if (pairs.length <= ctx.maxCursors) candidates.push({ name: "authors", count: pairs.length, open: index => rangeCursor(store.pkc, pkcPrefix(...pairs[index]), since, until) });
+		}
+		candidates.push(...tags.filter(tag => !isPointing(tag)));
+		if (authors == null && kinds != null && kinds.length <= ctx.maxCursors) candidates.push({ name: "kinds", count: kinds.length, open: index => rangeCursor(store.kc, kcPrefix(kinds[index]), since, until), cost: KIND_WALK_COST });
+		return openCandidate(pickCandidate(candidates, since));
 	}
 
 	if (authors != null) {
@@ -271,6 +355,10 @@ const isVisible = (ctx: QueryContext, event: Event): boolean => {
 	return event.tags.some(tag => tag[0] == "p" && authed.includes(tag[1]));
 };
 
+// Relays that share the store: an isolated one reads its own events, the rest don't get those.
+const isOtherTenant = (ctx: QueryContext, tenantid: number): boolean =>
+	(ctx.options.tenantid != undefined && tenantid != ctx.options.tenantid) || (ctx.excludeTenants != null && ctx.excludeTenants.has(tenantid));
+
 // A reader who has not authenticated gets no private kind: known from the index entry,
 // without opening the event.
 const isAlwaysPrivate = (ctx: QueryContext, kind: number): boolean =>
@@ -285,7 +373,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 
 	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
 	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
-	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, plan: "none", scanned: 0 };
+	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, timedOut: false, bytes: 0, plan: "none", scanned: 0 };
 
 	const plan = planFilter(ctx, filter, since, until);
 
@@ -298,6 +386,10 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 	let more = false;
 	let timedOut = false;
 	let boundary = -1;
+	let bytes = 0;
+	// Read after the limit was full, only to know whether there is more.
+	let beyond = 0;
+	let unsettled = false;
 
 	const heap = buildHeap(plan.cursors);
 	try {
@@ -328,10 +420,14 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 			if (seen.has(seq)) continue;
 			seen.add(seq);
 			scanned++;
+			if (pastLimit && ++beyond > MORE_MAX_SCANNED) {
+				unsettled = true;
+				break;
+			}
 
 			// What the index entry already tells, before reading the event.
 			if (iv != null) {
-				if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
+				if (isOtherTenant(ctx, iv.tenantid)) continue;
 				if (kindSet != null && !kindSet.has(iv.kind)) continue;
 				if (isAlwaysPrivate(ctx, iv.kind)) continue;
 			}
@@ -339,11 +435,12 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 			const record = store.ev.get(seqKey(seq));
 			if (record == undefined) continue;
 			const header = decodeRecordHeader(record);
-			if (options.tenantid != undefined && header.tenantid != options.tenantid) continue;
+			if (isOtherTenant(ctx, header.tenantid)) continue;
 			// NIP-40
 			if (header.expiration != 0 && header.expiration < now) continue;
 
-			const event = JSON.parse(getRecordJson(record)) as Event;
+			const json = getRecordJson(record);
+			const event = JSON.parse(json) as Event;
 			if (!matchFilter(filter, event)) continue;
 			if (!isVisible(ctx, event)) continue;
 
@@ -354,6 +451,12 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 
 			rows.push({ event, seq });
 			if (rows.length == limit) boundary = ts;
+			// Too heavy to go on: the client asks for the rest from here.
+			bytes += json.length;
+			if (bytes >= ctx.maxBytes && heap.length > 0) {
+				more = true;
+				break;
+			}
 		}
 	} finally {
 		for (const cursor of plan.cursors) cursor.close();
@@ -365,7 +468,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 		more = true;
 	}
 
-	return { rows, more, complete: !more && !timedOut, plan: plan.name, scanned };
+	return { rows, more, complete: !more && !timedOut && !unsettled, timedOut, bytes, plan: plan.name, scanned };
 };
 
 // Newest first; on the same created_at, lowest id first (NIP-01).
@@ -373,12 +476,11 @@ const compareRows = (a: { event: Event }, b: { event: Event }): number =>
 	b.event.created_at - a.event.created_at || (a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0);
 
 /**
- * The search of a filter as it is matched: lower case, null when there is none or it is too
- * short to be one.
+ * The search of a filter as it is matched: lower case, null when there is none.
  */
 const getSearch = (filter: Filter): string | null => {
 	const search = typeof filter.search == "string" ? filter.search.trim().toLowerCase() : "";
-	return search.length >= SEARCH_MIN_LENGTH ? search : null;
+	return search != "" ? search : null;
 };
 
 /**
@@ -391,7 +493,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 
 	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
 	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
-	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, plan: "none", scanned: 0 };
+	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, timedOut: false, bytes: 0, plan: "none", scanned: 0 };
 
 	const walked: Filter = Array.isArray(filter.kinds) ? filter : { ...filter, kinds: SEARCH_DEFAULT_KINDS };
 	// "language:en" asks for a metadata value; anything else with a colon (a URL) is text.
@@ -409,12 +511,15 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 	const seen = new Set<number>();
 	let scanned = 0;
 	let stopped = false;
+	let timedOut = false;
+	let bytes = 0;
 
 	const heap = buildHeap(plan.cursors);
 	try {
 		while (heap.length > 0 && rows.length < wanted) {
 
-			if (scanned >= maxScanned || (scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline)) {
+			timedOut = scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline;
+			if (timedOut || scanned >= maxScanned || bytes >= ctx.maxBytes) {
 				stopped = true;
 				break;
 			}
@@ -435,7 +540,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 			seen.add(seq);
 
 			if (iv != null) {
-				if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
+				if (isOtherTenant(ctx, iv.tenantid)) continue;
 				if (!kindSet.has(iv.kind)) continue;
 				if (isAlwaysPrivate(ctx, iv.kind)) continue;
 			}
@@ -444,7 +549,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 			const stored = store.ev.get(seqKey(seq));
 			if (stored == undefined) continue;
 			const record = decodeRecord(stored);
-			if (options.tenantid != undefined && record.tenantid != options.tenantid) continue;
+			if (isOtherTenant(ctx, record.tenantid)) continue;
 			if (record.expiration != 0 && record.expiration < now) continue;
 
 			let score = 0;
@@ -463,6 +568,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 			if (!isVisible(ctx, event)) continue;
 
 			rows.push({ event, seq, score });
+			bytes += record.json.length;
 		}
 		if (heap.length > 0 && !stopped) stopped = true;
 	} finally {
@@ -473,7 +579,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 	const more = rows.length > limit;
 	if (more) rows.length = limit;
 
-	return { rows, more, complete: !more && !stopped, plan: `search(${plan.name})`, scanned };
+	return { rows, more, complete: !more && !stopped, timedOut, bytes, plan: `search(${plan.name})`, scanned };
 };
 
 const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number): QueryContext => ({
@@ -481,16 +587,26 @@ const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number
 	options,
 	now: options.now ?? Math.floor(started / 1000),
 	deadline: started + (options.budgetMs ?? DEFAULT_BUDGET_MS),
+	maxBytes: options.maxBytes ?? DEFAULT_MAX_BYTES,
+	excludeTenants: options.excludeTenants && options.excludeTenants.length > 0 ? new Set(options.excludeTenants) : null,
 	maxCursors: options.maxCursors ?? DEFAULT_MAX_CURSORS,
 	hiddenPubkeys: options.hiddenPubkeys && options.hiddenPubkeys.length > 0 ? new Set(options.hiddenPubkeys) : null,
 	hiddenIds: options.hiddenIds && options.hiddenIds.length > 0 ? new Set(options.hiddenIds) : null,
 });
 
+// Order the filters of a REQ run in: what is known to be quick goes first.
+const getFilterWeight = (filter: Filter): number => {
+	if (getSearch(filter) != null) return 3;
+	if (Array.isArray(filter.ids)) return 0;
+	return Array.isArray(filter.authors) || Object.keys(filter).some(key => SINGLE_LETTER_TAG.test(key)) ? 1 : 2;
+};
+
 /**
  * Answers a REQ from the store.
  * @param store - The store (read-only is enough).
  * @param filters - NIP-01 filters, each with its own limit.
- * @param maxLimit - The relay's max_limit: cap of each filter and of the whole answer.
+ * @param maxLimit - The relay's max_limit: cap of each filter. All of them together have
+ * their own (options.maxTotal), and over it each filter keeps at least its share.
  * @param options - Tenant, time budget, cursor cap and what the reader may see.
  * @returns The events newest first, `more` when a limit left matching events out,
  * `complete` when there are none left, and the plan and work of each filter. A filter with
@@ -499,33 +615,54 @@ const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number
 const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, options: StoreQueryOptions = {}): StoreQueryResult => {
 
 	const started = Date.now();
-	const result: StoreQueryResult = { status: "success", message: "", events: [], more: false, complete: true, plans: [], scanned: 0, ms: 0 };
+	const result: StoreQueryResult = { status: "success", message: "", events: [], more: false, complete: true, timedOut: false, plans: [], scanned: 0, ms: 0 };
 	const ctx = getContext(store, options, started);
 
-	const merged = new Map<number, { event: Event, seq: number }>();
-	let searched = false;
+	const searched = filters.some(filter => getSearch(filter) != null);
+	const runs: FilterRun[] = [];
 
 	try {
-		for (const filter of filters) {
+		// Time and bytes are shared out as they go: what a filter leaves is for the next ones,
+		// and a heavy one can't leave the others without an answer.
+		const end = ctx.deadline;
+		let bytesLeft = ctx.maxBytes;
+		const order = filters.map((_, index) => index).sort((a, b) => getFilterWeight(filters[a]) - getFilterWeight(filters[b]));
+		for (const [position, index] of order.entries()) {
+			const filter = filters[index];
+			const waiting = filters.length - position;
+			const now = Date.now();
+			ctx.deadline = now + (end - now) / waiting;
+			ctx.maxBytes = bytesLeft / waiting;
 			const limit = Math.min(filter.limit != undefined ? filter.limit : maxLimit, maxLimit);
 			const search = getSearch(filter);
-			if (search != null) searched = true;
 			const run = search != null ? runSearch(ctx, filter, limit, search) : runFilter(ctx, filter, limit);
-			result.plans.push(run.plan);
+			runs[index] = run;
+			bytesLeft -= run.bytes;
 			result.scanned += run.scanned;
 			if (run.more) result.more = true;
+			if (run.timedOut) result.timedOut = true;
 			if (!run.complete) result.complete = false;
-			for (const row of run.rows) merged.set(row.seq, row);
 		}
 	} catch (error) {
 		return { ...result, status: "error", message: `${error}`, events: [], more: false, complete: false, ms: Date.now() - started };
 	}
+	result.plans = runs.map(run => run.plan);
+
+	const merged = new Map<number, { event: Event, seq: number }>();
+	for (const run of runs) for (const row of run.rows) merged.set(row.seq, row);
 
 	// A search answers best match first (NIP-50), so its order is kept.
-	const rows = Array.from(merged.values());
+	let rows = Array.from(merged.values());
 	if (!searched) rows.sort(compareRows);
-	if (rows.length > maxLimit) {
-		rows.length = maxLimit;
+	const maxTotal = options.maxTotal ?? Math.max(maxLimit, Math.min(maxLimit * filters.length, MAX_TOTAL));
+	if (rows.length > maxTotal) {
+		const share = Math.floor(maxTotal / filters.length);
+		const kept = new Set(runs.flatMap(run => run.rows.slice(0, share).map(row => row.seq)));
+		for (const row of rows) {
+			if (kept.size >= maxTotal) break;
+			kept.add(row.seq);
+		}
+		rows = rows.filter(row => kept.has(row.seq));
 		result.more = true;
 	}
 	result.events = rows.map(row => row.event);
@@ -549,7 +686,7 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 const collectRecords = (store: StoreEnv, filter: Filter, maxRecords: number, options: StoreQueryOptions = {}): StoreRecordsResult => {
 
 	const started = Date.now();
-	const result: StoreRecordsResult = { status: "success", message: "", records: [], tooBig: false, complete: true, plan: "none", indexOnly: true, scanned: 0, ms: 0 };
+	const result: StoreRecordsResult = { status: "success", message: "", records: [], tooBig: false, complete: true, timedOut: false, plan: "none", indexOnly: true, scanned: 0, ms: 0 };
 	if (typeof filter.search == "string" && filter.search != "") return { ...result, status: "unsupported", message: "search", complete: false };
 
 	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
@@ -575,6 +712,7 @@ const collectRecords = (store: StoreEnv, filter: Filter, maxRecords: number, opt
 			while (cursor.key != null) {
 				if (result.scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline) {
 					result.complete = false;
+					result.timedOut = true;
 					break;
 				}
 				const key = cursor.key;
@@ -588,7 +726,7 @@ const collectRecords = (store: StoreEnv, filter: Filter, maxRecords: number, opt
 				result.scanned++;
 
 				if (iv != null) {
-					if (options.tenantid != undefined && iv.tenantid != options.tenantid) continue;
+					if (isOtherTenant(ctx, iv.tenantid)) continue;
 					if (kindSet != null && !kindSet.has(iv.kind)) continue;
 					if (PRIVATE_KINDS.has(iv.kind)) continue;
 				}
@@ -596,7 +734,7 @@ const collectRecords = (store: StoreEnv, filter: Filter, maxRecords: number, opt
 				const value = store.ca.get(caKey(ts, seq));
 				if (value == undefined) continue;
 				const summary = decodeSummary(value);
-				if (options.tenantid != undefined && summary.tenantid != options.tenantid) continue;
+				if (isOtherTenant(ctx, summary.tenantid)) continue;
 				if (kindSet != null && !kindSet.has(summary.kind)) continue;
 				if (PRIVATE_KINDS.has(summary.kind)) continue;
 				if (summary.expiration != 0 && summary.expiration < ctx.now) continue;

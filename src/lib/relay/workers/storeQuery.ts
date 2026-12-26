@@ -7,7 +7,8 @@ import { collectRecords, queryEvents } from "../store/query.js";
 
 /**
  * Answers a REQ from the LMDB store. The worker opens the environment read-only the first
- * time and keeps it: the main process is the only writer.
+ * time and keeps it: the main process is the only writer. Every read starts from a new
+ * snapshot: lmdb keeps the last one for a moment, without what was written meanwhile.
  * @param path - Directory of the environment.
  * @param filters - NIP-01 filters.
  * @param maxLimit - The relay's max_limit.
@@ -16,8 +17,9 @@ import { collectRecords, queryEvents } from "../store/query.js";
 const _queryStore = (path: string, filters: Filter[], maxLimit: number, options: StoreQueryOptions): StoreQueryResult => {
 	const opened = openStore(path, { readOnly: true });
 	if (opened.store == null) {
-		return { status: "error", message: opened.message, events: [], more: false, complete: false, plans: [], scanned: 0, ms: 0 };
+		return { status: "error", message: opened.message, events: [], more: false, complete: false, timedOut: false, plans: [], scanned: 0, ms: 0 };
 	}
+	opened.store.root.resetReadTxn();
 	return queryEvents(opened.store, filters, maxLimit, options);
 };
 
@@ -31,8 +33,9 @@ const _queryStore = (path: string, filters: Filter[], maxLimit: number, options:
 const _collectStore = (path: string, filter: Filter, maxRecords: number, options: StoreQueryOptions): StoreRecordsResult => {
 	const opened = openStore(path, { readOnly: true });
 	if (opened.store == null) {
-		return { status: "error", message: opened.message, records: [], tooBig: false, complete: false, plan: "none", indexOnly: false, scanned: 0, ms: 0 };
+		return { status: "error", message: opened.message, records: [], tooBig: false, complete: false, timedOut: false, plan: "none", indexOnly: false, scanned: 0, ms: 0 };
 	}
+	opened.store.root.resetReadTxn();
 	return collectRecords(opened.store, filter, maxRecords, options);
 };
 

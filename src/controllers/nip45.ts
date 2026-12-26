@@ -42,12 +42,19 @@ const handleCount = async (socket: ExtendedWebSocket, subId: string, filters: Fi
 	if (!await countSlots.acquire(COUNT_WAIT_MS)) return false;
 	const pubkeys = new Map<string, string>();
 	let approximate = false;
+	let tooMany = false;
 	try {
 		for (const filter of filters) {
 			const collected = await collectRecords(socket, filter, COUNT_MAX_RECORDS);
 			if ("error" in collected) {
-				if (!collected.tooBig) return false;
+				if (!collected.tooBig && !collected.partial) return false;
+				if (collected.partial?.length == 0) {
+					await socketSafeSend(socket, ["CLOSED", subId, collected.error]);
+					return true;
+				}
 				approximate = true;
+				if (collected.tooBig) tooMany = true;
+				for (const record of collected.partial ?? []) pubkeys.set(record.id, record.pubkey);
 				break;
 			}
 			for (const record of collected.records) pubkeys.set(record.id, record.pubkey);
@@ -59,7 +66,7 @@ const handleCount = async (socket: ExtendedWebSocket, subId: string, filters: Fi
 		countSlots.release();
 	}
 
-	const result: { count: number, approximate?: boolean, hll?: string } = { count: approximate ? Math.max(COUNT_MAX_RECORDS, pubkeys.size) : pubkeys.size };
+	const result: { count: number, approximate?: boolean, hll?: string } = { count: tooMany ? Math.max(COUNT_MAX_RECORDS, pubkeys.size) : pubkeys.size };
 	if (approximate) result.approximate = true;
 	const offset = filters.length == 1 && !approximate ? getHllOffset(filters[0]) : -1;
 	if (offset >= 0) result.hll = buildHll(pubkeys.values(), offset);

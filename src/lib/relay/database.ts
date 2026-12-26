@@ -1,3 +1,4 @@
+import { RestoreTarget } from "./store/restore.js";
 import crypto from "crypto";
 import { Event, Filter } from "nostr-tools";
 import { Pool, ResultSetHeader } from "mysql2/promise";
@@ -636,10 +637,15 @@ const getAuthorEventsDB = async (pubkey: string, kinds: number[], until: number,
   return found.sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1)).slice(0, limit);
 };
 
-const isEventStoredDB = async (id: string): Promise<boolean> => {
-  if (!isHex64(id)) return false;
-  const result = await dbSimpleSelect("events", "SELECT 1 AS found FROM events WHERE event_id = ? LIMIT 1", "", [id]);
-  return !!result;
+/**
+ * What the DB says of an event id: "active", "inactive" (replaced, expired, or removed by an
+ * admin), or null when it has no row or the DB can't tell.
+ */
+const getEventStateDB = async (id: string): Promise<"active" | "inactive" | null> => {
+  if (!isHex64(id)) return null;
+  const result: unknown = await dbSimpleSelect("events", "SELECT active FROM events WHERE event_id = ? LIMIT 1", "", [id]);
+  const row = Array.isArray(result) ? result[0] as { active: unknown } | undefined : undefined;
+  return row ? Number(row.active) == 1 ? "active" : "inactive" : null;
 };
 
 /**
@@ -874,6 +880,7 @@ const vanishPubkeyDB = async (pubkey: string, until: number, tenantid?: number):
     logger.info(`vanishPubkeyDB - Deleted ${deleted} events of ${pubkey}`);
   } catch (error) {
     logger.error(`vanishPubkeyDB - Error deleting events of ${pubkey} after ${deleted}: ${error}`);
+    return -1;
   } finally {
     vanishRunning.delete(key);
   }
@@ -913,7 +920,7 @@ const getVanishedUntil = async (pubkey: string, tenantid?: number): Promise<numb
  * Which of these event ids are already stored. On a DB error returns an empty set, so
  * the insert goes ahead as before.
  */
-const getStoredEventIds = async (ids: string[]): Promise<Set<string>> => {
+const getStoredEventIds = async (ids: string[], throwOnError: boolean = false): Promise<Set<string>> => {
   const found = new Set<string>();
   if (ids.length === 0) return found;
   try {
@@ -924,6 +931,7 @@ const getStoredEventIds = async (ids: string[]): Promise<Set<string>> => {
       (rows as { event_id: string }[]).forEach(r => found.add(r.event_id));
     }
   } catch (error) {
+    if (throwOnError) throw error;
     logger.error(`getStoredEventIds - Error checking stored events: ${error}`);
   }
   return found;
@@ -1117,6 +1125,13 @@ const applyEventsActive = async (rowIds: number[], active: boolean): Promise<voi
   }
 };
 
+// MySQL as the LMDB store sees it, to write back what only the store has.
+const restoreTarget: RestoreTarget = {
+  getStored: ids => getStoredEventIds(ids, true),
+  isGone: async (event, tenantid) => (event.kind !== 5 && event.kind !== 62 && await isEventDeletedDB(event, tenantid)) || (event.kind !== 62 && await getVanishedUntil(event.pubkey, tenantid) >= event.created_at),
+  save: events => storeEvents(events),
+};
+
 /**
  * An admin deleted the row of an event: its tags, its metadata and its copy in the LMDB store
  * go too, whether or not it was in memory.
@@ -1145,4 +1160,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, getAuthorKindsDB, getAuthorEventsDB, isEventStoredDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };
+export { restoreTarget, applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, getAuthorKindsDB, getAuthorEventsDB, getEventStateDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

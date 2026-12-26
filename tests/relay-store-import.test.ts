@@ -70,7 +70,7 @@ describe("relay store import", () => {
 
 		expect(result).toMatchObject({ status: "success", read: 11, stored: 6 });
 		// profileOld is stored and then replaced by profileNew.
-		expect(result.skipped).toEqual({ "deleted": 1, "expired": 1, "vanished": 2, "id mismatch": 1 });
+		expect(result.skipped).toEqual({ "deleted": 1, "expired": 1, "vanished": 2, "id mismatch": 1, "replaced": 1 });
 		expect(storedIds(store)).toEqual(kept);
 		expect(getStoreMark(store, IMPORT_DONE_MARK)).not.toBeNull();
 
@@ -104,7 +104,8 @@ describe("relay store import", () => {
 		expect(resumed.status).toBe("success");
 		// Only the rest of the third pass is read again: 6 rows left, in batches of 3.
 		expect(second.calls()).toBe(2);
-		expect(resumed.read).toBe(6);
+		// The counts go on from the first run.
+		expect(resumed.read).toBe(11);
 		expect(storedIds(store)).toEqual(kept);
 	});
 

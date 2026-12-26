@@ -12,20 +12,20 @@
 import fs from "fs";
 import path from "path";
 import { Filter } from "nostr-tools";
-import workerpool from "workerpool";
 
 import { logger } from "../../logger.js";
 import { getConfig, getTenants, isModuleEnabled } from "../../config/core.js";
 import { registerGauge } from "../../diagnostics.js";
 import { MetadataEvent, StoredEventsResult } from "../../../interfaces/relay.js";
 import { RelayStorage, StoreEnv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
-import { FOLLOWED_GRACE_SECONDS, GAP_MARK, catchUpStore, closeStore, getFollowed, getStoreCount, getStoreMark, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap } from "./env.js";
+import { FOLLOWED_GRACE_SECONDS, GAP_MARK, catchUpStore, clearVanishPending, closeStore, getPendingVanishes, getFollowed, getStoreCount, getStoreMark, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap } from "./env.js";
+import { idKey } from "./keys.js";
+import { StoreReader, createReader } from "./reader.js";
+import { RestoreResult, RestoreTarget, restoreToMySQL } from "./restore.js";
 import { deleteStoredEvents, purgeVanished, putEvents, sweepExpired } from "./write.js";
 import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
 const STORAGE_MODES: RelayStorage[] = ["mysql", "shadow", "lmdb", "lmdb-only"];
-
-const workersDir = path.resolve("./dist/lib/relay/workers");
 
 // Shadow queries never queue: a sampled REQ that finds these busy is skipped.
 const SHADOW_MAX_RUNNING = 2;
@@ -36,9 +36,10 @@ const FREE_SPACE_CHECK_MS = 60 * 1000;
 const FILTER_SAMPLE_MAX_BYTES = 50 * 1024 * 1024;
 // Events MySQL has and the store could not take, waiting to be tried again.
 const MISSED_MAX = 5000;
+const DELETE_RETRY_MS = [1000, 5000, 30000];
 
 let store: StoreEnv | null = null;
-let queryPool: workerpool.Pool | null = null;
+let reader: StoreReader | null = null;
 
 interface ShadowStats {
 	compared: number;
@@ -46,6 +47,8 @@ interface ShadowStats {
 	explained: number;
 	unexplained: number;
 	failed: number;
+	// Compared, but the store ran out of time.
+	slow: number;
 	servedMs: number[];
 	storeMs: number[];
 }
@@ -116,6 +119,42 @@ const checkFollowed = async (receivedBetween: ReceivedBetween, startedAt: number
 	}
 };
 
+// When the process before this one stopped following: what it left unwritten is around there.
+let followedAtStart = 0;
+
+/**
+ * After a start: writes to MySQL the events only the store has (see restore.ts), and goes on
+ * with the requests to vanish that were interrupted. Tried again every minute until it works.
+ * @param target - MySQL.
+ * @param vanish - Removes from MySQL what a pubkey left, -1 when it could not.
+ */
+const recoverFromStore = async (target: RestoreTarget, vanish: (pubkey: string, until: number, tenantid?: number) => Promise<number>): Promise<RestoreResult | null> => {
+	if (store == null) return null;
+	const result = followedAtStart > 0 ? await restoreToMySQL(store, followedAtStart, target) : { status: "success", message: "", checked: 0, restored: 0 } as RestoreResult;
+	if (result.restored > 0) logger.warn(`recoverFromStore - ${result.restored} events were only in the LMDB store, written to MySQL`);
+	if (result.status == "error") {
+		logger.error(`recoverFromStore - ${result.message}, trying again in a minute`);
+		setTimeout(() => { recoverFromStore(target, vanish).catch(() => {}); }, 60 * 1000).unref();
+		return result;
+	}
+	for (const { scope, pubkey, until } of getPendingVanishes(store)) {
+		logger.warn(`recoverFromStore - Going on with the request to vanish of ${pubkey}`);
+		shadowVanishPubkey(pubkey, until, scope, vanish(pubkey, until, scope != 0 ? scope : undefined));
+	}
+	return result;
+};
+
+/**
+ * Whether the store has an event. False without a store.
+ */
+const isInRelayStore = (id: string): boolean => {
+	try {
+		return store != null && store.id.get(idKey(id)) != undefined;
+	} catch {
+		return false;
+	}
+};
+
 /**
  * Opens the LMDB store for writing and starts the reader worker. With relay.storage = "mysql"
  * it only leaves a note next to a store that already exists: from here on it is out of date.
@@ -139,11 +178,12 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
 		return false;
 	}
 	store = opened.store;
+	followedAtStart = getFollowed(store);
 
 	if (getRelayStorage() == "lmdb-only") logger.warn(`initRelayStore - relay.storage "lmdb-only" is not available yet, running as "lmdb"`);
 
 	try {
-		queryPool = workerpool.pool(path.join(workersDir, "storeQuery.js"), { maxWorkers: getRelayStorage() == "shadow" ? 1 : Math.max(2, Number(getConfig(null, ["relay", "workers"])) || 2) });
+		reader = createReader(getRelayStorage() == "shadow" ? 0 : Math.max(2, Number(getConfig(null, ["relay", "workers"])) || 2));
 	} catch (error) {
 		logger.error(`initRelayStore - Can't start the store reader, nothing will be compared: ${error}`);
 	}
@@ -189,7 +229,7 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
  */
 const closeRelayStore = async (): Promise<void> => {
 	try {
-		if (queryPool != null) await queryPool.terminate(true);
+		if (reader != null) await reader.close();
 		if (store != null) {
 			await retryMissed();
 			if (followChecked) await setFollowed(store, Math.floor(Date.now() / 1000));
@@ -198,7 +238,7 @@ const closeRelayStore = async (): Promise<void> => {
 	} catch (error) {
 		logger.error(`closeRelayStore - Error closing the LMDB store: ${error}`);
 	}
-	queryPool = null;
+	reader = null;
 	store = null;
 	followChecked = false;
 };
@@ -247,11 +287,17 @@ const getTenantScope = (tenantid: number): number => {
 };
 
 /**
+ * The tenants that run isolated: their events are not for the readers of the others.
+ */
+const getIsolatedTenants = (): number[] =>
+	getTenants().filter(tenant => getConfig(tenant.domain, ["relay", "isolated"]) === true).map(tenant => Number(tenant.id));
+
+/**
  * Whether clients are answered from the LMDB store: relay.storage = "lmdb", the store open
  * and everything MySQL had already in it.
  */
 const isServingFromStore = (): boolean =>
-	store != null && queryPool != null && ["lmdb", "lmdb-only"].includes(getRelayStorage()) && isImportDone();
+	store != null && reader != null && ["lmdb", "lmdb-only"].includes(getRelayStorage()) && isImportDone();
 
 // Events MySQL keeps and the store could not take (disk low, a failed transaction). They are
 // tried again every minute; the note stays while there are any, in case the process dies.
@@ -279,9 +325,11 @@ const retryMissed = async (): Promise<void> => {
  * @param scope - Scope they were received in. Left out, each event takes its tenant's.
  * @param stored - MySQL has them already, whatever happens here. They may have been deleted
  * since they were accepted, so the store checks its tombstones.
+ * @param onRefused - Told of each event the rules of the store leave out, and why: superseded,
+ * deleted, vanished or expired.
  * @returns False when the store is open and could not take some event.
  */
-const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: boolean = false): Promise<boolean> => {
+const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: boolean = false, onRefused?: (event: MetadataEvent, reason: string) => void): Promise<boolean> => {
 
 	if (store == null || events.length == 0) return true;
 
@@ -297,6 +345,9 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: 
 	}
 
 	const target = store;
+	// Serving, the store has the last word: what it deleted or replaced doesn't come back
+	// because MySQL lost track of it.
+	const enforce = stored || isServingFromStore();
 
 	// One transaction per scope.
 	const byScope = new Map<number, MetadataEvent[]>();
@@ -307,7 +358,7 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: 
 	}
 
 	const written = await Promise.all([...byScope].map(([eventScope, group]) =>
-		putEvents(target, group, { scope: eventScope, enforce: stored, carryOut: true }).then(results => {
+		putEvents(target, group, { scope: eventScope, enforce, carryOut: true, trackVanish: !stored }).then(results => {
 			let ok = true;
 			// Nothing of the group was written. A single event refused is one the store can't encode.
 			if (results.some(result => result.message.startsWith("transaction failed"))) notTaken(group);
@@ -325,6 +376,7 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: 
 				// The current engine took an event the store can't hold.
 				if (result.message != "duplicate" && result.message != "ephemeral") {
 					counters.refused++;
+					onRefused?.(group[index], result.message);
 					logger.debug(`shadowPutEvents - Event ${group[index].id} not stored: ${result.message}`);
 				}
 			});
@@ -348,10 +400,20 @@ const shadowDeleteEvents = (ids: string[]): void => {
 	if (store == null || ids.length == 0) return;
 	if (missed.size > 0) ids.forEach(id => missed.delete(id));
 
-	deleteStoredEvents(store, ids).then(deleted => {
-		if (deleted < 0) markStoreGap("a deletion failed");
-		else counters.deletes += deleted;
-	}).catch(error => {
+	(async () => {
+		// Once is not enough to give the store up: a gap means importing everything again.
+		for (const wait of DELETE_RETRY_MS) {
+			if (store == null) return;
+			const deleted = await deleteStoredEvents(store, ids);
+			if (deleted >= 0) {
+				counters.deletes += deleted;
+				return;
+			}
+			logger.warn(`shadowDeleteEvents - ${ids.length} events could not be deleted, trying again in ${wait / 1000}s`);
+			await new Promise(resolve => setTimeout(resolve, wait).unref());
+		}
+		if (store != null && await deleteStoredEvents(store, ids) < 0) markStoreGap("a deletion failed");
+	})().catch(error => {
 		logger.error(`shadowDeleteEvents - Error deleting ${ids.length} events: ${error}`);
 	});
 };
@@ -362,14 +424,18 @@ const shadowDeleteEvents = (ids: string[]): void => {
  * @param pubkey - The pubkey that asked to vanish.
  * @param until - created_at of the request.
  * @param scope - Scope it was received in.
+ * @param inMySQL - The same in MySQL, -1 when it could not. The request stays marked as pending
+ * until both are done, and the next start goes on with it.
  */
-const shadowVanishPubkey = (pubkey: string, until: number, scope: number): void => {
+const shadowVanishPubkey = (pubkey: string, until: number, scope: number, inMySQL: Promise<number> = Promise.resolve(0)): void => {
 
 	if (store == null) return;
+	const target = store;
 
-	purgeVanished(store, scope, pubkey, until).then(removed => {
-		if (removed < 0) markStoreGap("a request to vanish failed");
-		else counters.deletes += removed;
+	Promise.all([purgeVanished(target, scope, pubkey, until), inMySQL]).then(async ([removed, deleted]) => {
+		if (removed > 0) counters.deletes += removed;
+		if (removed >= 0 && deleted >= 0) await clearVanishPending(target, scope, pubkey, until);
+		else logger.error(`shadowVanishPubkey - The request to vanish of ${pubkey} is not finished, the next start goes on with it`);
 	}).catch(error => {
 		logger.error(`shadowVanishPubkey - Error removing the events of ${pubkey}: ${error}`);
 	});
@@ -378,7 +444,7 @@ const shadowVanishPubkey = (pubkey: string, until: number, scope: number): void 
 const getStats = (reqClass: string): ShadowStats => {
 	let entry = stats.get(reqClass);
 	if (!entry) {
-		entry = { compared: 0, equal: 0, explained: 0, unexplained: 0, failed: 0, servedMs: [], storeMs: [] };
+		entry = { compared: 0, equal: 0, explained: 0, unexplained: 0, failed: 0, slow: 0, servedMs: [], storeMs: [] };
 		stats.set(reqClass, entry);
 	}
 	return entry;
@@ -391,13 +457,16 @@ const pushLatency = (list: number[], ms: number): void => {
 
 /**
  * Runs a REQ against the LMDB store.
- * @returns The store's answer, null when there is no store or the worker failed.
+ * @param isCurrent - Whether the client still waits for it.
+ * @returns The store's answer ("busy" and "dropped" bring no events), null when there is no
+ * store or the worker failed.
  */
-const queryRelayStore = async (filters: Filter[], maxLimit: number, options: StoreQueryOptions = {}): Promise<StoreQueryResult | null> => {
-	if (store == null || queryPool == null) return null;
+const queryRelayStore = async (filters: Filter[], maxLimit: number, options: StoreQueryOptions = {}, isCurrent?: () => boolean): Promise<StoreQueryResult | null> => {
+	if (store == null || reader == null) return null;
 	try {
 		const maxCursors = Number(getConfig(null, ["relay", "lmdb", "maxCursors"])) || undefined;
-		return await queryPool.exec("_queryStore", [store.path, JSON.parse(JSON.stringify(filters)), maxLimit, { maxCursors, ...options }]);
+		const answer = await reader.run<StoreQueryResult>("_queryStore", [store.path, JSON.parse(JSON.stringify(filters)), maxLimit], { maxCursors, ...options }, isCurrent);
+		return typeof answer != "string" ? answer : { status: answer, message: answer, events: [], more: false, complete: false, timedOut: false, plans: [], scanned: 0, ms: 0 };
 	} catch (error) {
 		logger.error(`queryRelayStore - Error: ${error instanceof Error ? error.message : String(error)}`);
 		return null;
@@ -418,7 +487,7 @@ const queryRelayStore = async (filters: Filter[], maxLimit: number, options: Sto
  */
 const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number | undefined, served: StoredEventsResult, servedMs: number, getVisibility?: () => StoreQueryOptions): void => {
 
-	if (store == null || queryPool == null) return;
+	if (store == null || reader == null) return;
 
 	const reqClass = getReqClass(filters);
 	if (reqClass == "search") return;
@@ -448,6 +517,7 @@ const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number 
 
 		entry.compared++;
 		counters.compared++;
+		if (result.timedOut) entry.slow++;
 		pushLatency(entry.servedMs, servedMs);
 		pushLatency(entry.storeMs, result.ms);
 
@@ -474,13 +544,15 @@ const shadowCompareReq = (filters: Filter[], maxLimit: number, tenantid: number 
 
 /**
  * The records of a filter (COUNT, negentropy) from the LMDB store.
+ * @param isCurrent - Whether the client still waits for it.
  * @returns The store's answer, null when there is no store or the worker failed.
  */
-const collectRelayStore = async (filter: Filter, maxRecords: number, options: StoreQueryOptions = {}): Promise<StoreRecordsResult | null> => {
-	if (store == null || queryPool == null) return null;
+const collectRelayStore = async (filter: Filter, maxRecords: number, options: StoreQueryOptions = {}, isCurrent?: () => boolean): Promise<StoreRecordsResult | null> => {
+	if (store == null || reader == null) return null;
 	try {
 		const maxCursors = Number(getConfig(null, ["relay", "lmdb", "maxCursors"])) || undefined;
-		return await queryPool.exec("_collectStore", [store.path, JSON.parse(JSON.stringify(filter)), maxRecords, { maxCursors, ...options }]);
+		const answer = await reader.run<StoreRecordsResult>("_collectStore", [store.path, JSON.parse(JSON.stringify(filter)), maxRecords], { maxCursors, ...options }, isCurrent);
+		return typeof answer != "string" ? answer : { status: answer, message: answer, records: [], tooBig: false, complete: false, timedOut: false, plan: "none", indexOnly: false, scanned: 0, ms: 0 };
 	} catch (error) {
 		logger.error(`collectRelayStore - Error: ${error instanceof Error ? error.message : String(error)}`);
 		return null;
@@ -499,7 +571,7 @@ const collectRelayStore = async (filter: Filter, maxRecords: number, options: St
  */
 const shadowCompareRecords = (filter: Filter, maxRecords: number, tenantid: number | undefined, servedIds: string[] | null, servedMs: number, getHidden?: () => StoreQueryOptions): void => {
 
-	if (store == null || queryPool == null) return;
+	if (store == null || reader == null) return;
 
 	const sample = Number(getConfig(null, ["relay", "lmdb", "shadowSample"])) || 0;
 	if (sample <= 0 || Math.random() >= sample) return;
@@ -525,6 +597,7 @@ const shadowCompareRecords = (filter: Filter, maxRecords: number, tenantid: numb
 
 		entry.compared++;
 		counters.compared++;
+		if (result.timedOut) entry.slow++;
 		pushLatency(entry.servedMs, servedMs);
 		pushLatency(entry.storeMs, result.ms);
 
@@ -560,7 +633,7 @@ const shadowCompareRecords = (filter: Filter, maxRecords: number, tenantid: numb
 const logShadowStats = (): void => {
 	for (const [reqClass, entry] of stats) {
 		if (entry.compared == 0 && entry.failed == 0) continue;
-		logger.info(`shadowStats - class ${reqClass} | compared ${entry.compared}, equal ${entry.equal}, explained ${entry.explained}, unexplained ${entry.unexplained}, failed ${entry.failed}` +
+		logger.info(`shadowStats - class ${reqClass} | compared ${entry.compared}, equal ${entry.equal}, explained ${entry.explained}, unexplained ${entry.unexplained}, failed ${entry.failed}, out of time ${entry.slow}` +
 			` | served p50 ${percentile(entry.servedMs, 0.5)}ms p99 ${percentile(entry.servedMs, 0.99)}ms | lmdb p50 ${percentile(entry.storeMs, 0.5)}ms p99 ${percentile(entry.storeMs, 0.99)}ms`);
 	}
 };
@@ -590,4 +663,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

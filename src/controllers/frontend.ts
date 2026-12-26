@@ -1478,7 +1478,7 @@ const searchNotes = async (like: string): Promise<any[]> => {
     try {
         const banned = getBannedWhere();
         const pool = await connect("searchNotes", "relay");
-        const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events WHERE active = 1 AND kind = '1' AND content LIKE ?${banned.where} ORDER BY id DESC LIMIT 5`, [like, ...banned.params]);
+        const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events e WHERE active = 1 AND kind = '1' AND content LIKE ?${banned.where} AND NOT EXISTS (SELECT 1 FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'expiration' AND CAST(t.tag_value AS UNSIGNED) < UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT 5`, [like, ...banned.params]);
         return rows as any[];
     } catch (error) {
         logger.debug(`searchNotes - ${error}`);
