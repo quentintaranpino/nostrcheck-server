@@ -156,17 +156,17 @@ const getSiteManifest = async (req: Request, res: Response) => {
     scope: "/",
     icons: [
       {
-        src: `/static/resources/android-chrome-192x192.png${version}`,
+        src: `/android-chrome-192x192.png${version}`,
         sizes: "192x192",
         type: "image/png"
       },
       {
-        src: `/static/resources/android-chrome-512x512.png${version}`,
+        src: `/android-chrome-512x512.png${version}`,
         sizes: "512x512",
         type: "image/png"
       },
       {
-        src: `/static/resources/maskable-512x512.png${version}`,
+        src: `/maskable-512x512.png${version}`,
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable"

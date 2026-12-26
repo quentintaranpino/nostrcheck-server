@@ -45,6 +45,16 @@ const fetchedUrls = (html: string): string[] => {
 
 describe.each(HOSTS)("frontend smoke on %s", (host) => {
 
+	// Under /static the server's own ones come first, whatever icon the domain has.
+	it("the app icons of the manifest follow the domain", async () => {
+		const { icons } = JSON.parse((await get("/site.webmanifest", host)).body);
+		expect(icons).toHaveLength(3);
+		for (const { src } of icons) {
+			expect(src).toMatch(/^\/[a-z0-9-]+\.png/);
+			expect((await get(src, host)).status).toBe(200);
+		}
+	});
+
 	it.each(V8_PAGES)("%s renders on the v8 layout with the tenant's SEO", async (page) => {
 		const res = await get(page, host);
 		expect(res.status).toBe(200);
