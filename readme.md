@@ -3,7 +3,10 @@
 ![License](https://img.shields.io/github/license/quentintaranpino/nostrcheck-server)
 
 <p align="center">
-<img src= "https://github.com/quentintaranpino/nostrcheck-server/assets/125748180/b4a7a4c3-938f-4f60-af81-3af4e5178ec4">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="src/pages/static/resources/appearance-server-logo-dark.default.png">
+  <img alt="nostrcheck server" height="64" src="src/pages/static/resources/appearance-server-logo-light.default.png">
+</picture>
 </p>
 
 ## Powered by

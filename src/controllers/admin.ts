@@ -11,7 +11,7 @@ import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateBy
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
-import { dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
+import { dropPendingCount, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
@@ -1116,10 +1116,12 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         // mean "show only pending reports". We honour it here to scope the
         // SQL; same convention dbSelectModuleData uses for the other tables.
         let extraFilterClause = "";
+        let waiting: number | undefined;
         if (Array.isArray(filterObject)) {
             for (const item of filterObject as { field: string, value: string }[]) {
                 if (item.field === "todo" && item.value === "1") {
                     const open = await readOpenReports(true);
+                    waiting = open.files.size;
                     // Ids and hashes read from the database, and hex only: safe to write in.
                     const hashes = [...open.hashes].filter(hash => /^[a-f0-9]{64}$/.test(hash));
                     extraFilterClause += open.reports.size > 0 ? ` AND events.id IN (${[...open.reports.keys()].map(Number).join(",")}) AND eventtags.tag_value IN (${hashes.map(hash => `'${hash}'`).join(",")})` : " AND 1 = 0";
@@ -1187,7 +1189,8 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         data = {
             total: totalRow ? JSON.parse(JSON.stringify(totalRow[0])).total : 0,
             totalNotFiltered: totalNotFilteredRow ? JSON.parse(JSON.stringify(totalNotFilteredRow[0])).total : 0,
-            rows: rows || []
+            rows: rows || [],
+            waiting
         };
     }
 
@@ -1198,7 +1201,8 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
     const returnMessage : moduleDataReturnMessage = {
         total: data.total,
         totalNotFiltered: data.totalNotFiltered,
-        rows: data.rows }
+        rows: data.rows,
+        ...("waiting" in data && data.waiting !== undefined ? { waiting: data.waiting } : {}) }
 
     logger.info(`getModuleData - Data retrieved succesfully`, "|", reqInfo.ip);
     return res.status(200).send(returnMessage);
@@ -2150,6 +2154,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
     }
 
     // Files of the same uploaders that changed along with these.
+    if (table === "mediafiles" && processed > 0) await dropPendingCount();
     const follow = table === "mediafiles" && processed > 0
                     ? await followContagion(ids.filter(id => !failed.includes(id)), field, value, req.hostname)
                     : { released: [], held: [] };

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
-import { withFacet, applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
+import { moveNavCount, setNavCount } from '../../lib/nav-badge.js';
+import { hasReports, withFacet, applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
 import type { ModFacet, ModField, ModFilters, ModPrevious, ModRow, ModSort, ModStatus } from '../../lib/mod-queue.js';
 import { ActionBar } from '../dashboard/ActionBar.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
@@ -91,6 +92,9 @@ const Queue = ({ categories }: QueueProps) => {
 	const [pubkeyText, setPubkeyText] = useState(filters.pubkey);
 	const [total, setTotal] = useState<number | null>(null);
 	const [pending, setPending] = useState<number | null>(null);
+	useEffect(() => { if (pending != null) setNavCount('moderation', pending); }, [pending]);
+	// A file whose reports were just handled, or are open again.
+	const trackReports = (before: ModRow, after: ModRow): void => moveNavCount('reports', Number(hasReports(after)) - Number(hasReports(before)));
 	const [facets, setFacets] = useState<Facets>({});
 	const [failure, setFailure] = useState('');
 	const [pubkeyError, setPubkeyError] = useState('');
@@ -257,7 +261,7 @@ const Queue = ({ categories }: QueueProps) => {
 		if (!before) return;
 		const after = applyField(before, field, value);
 		data.rows.set(id, after);
-		setPending(now => trackPending(now, before, after));
+		setPending(now => trackPending(now, before, after)); trackReports(before, after);
 		const spent = data.spent.get(id);
 		if (spent) {
 			// Changed again from the viewer: undo still goes back to how it was found.
@@ -329,7 +333,9 @@ const Queue = ({ categories }: QueueProps) => {
 		const left = Number((answer.data as { left?: unknown }).left) || 0;
 		// One that names more files stays open, and so does its mark until they are looked at.
 		if (left == 0) for (const id of ids) {
-			const after: ModRow = { ...(data.rows.get(id) as ModRow), reports: null };
+			const before = data.rows.get(id) as ModRow;
+			const after: ModRow = { ...before, reports: null };
+			trackReports(before, after);
 			data.rows.set(id, after);
 			if (live.current.filters.reported) { data.rows.delete(id); data.picked.delete(id); setTotal(now => now != null ? Math.max(0, now - 1) : now); }
 		}
@@ -354,7 +360,7 @@ const Queue = ({ categories }: QueueProps) => {
 				const before = data.rows.get(id) as ModRow;
 				const after: ModRow = { ...before, [field]: value, ...(field == 'banned' && value == 0 ? { bancategory: '' } : {}) };
 				data.rows.set(id, after);
-				setPending(now => trackPending(now, before, after));
+				setPending(now => trackPending(now, before, after)); trackReports(before, after);
 			}
 			if (written.error != '') problem = written.error;
 			const along = follow(written);

@@ -13,6 +13,7 @@
 
 ### Frontend
 
+- New logo and icons.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.

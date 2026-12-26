@@ -57,7 +57,7 @@
 /* One logo per theme, swapped by CSS. If the image ever fails, the alt text
    stands in as the wordmark. */
 .nc-nav-brand { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--ink); font-weight: 600; text-decoration: none; }
-.nc-nav-logo { display: block; height: 40px; width: auto; max-width: 220px; object-fit: contain; object-position: left center; }
+.nc-nav-logo { display: block; height: 40px; width: auto; max-width: 240px; object-fit: contain; object-position: left center; }
 .nc-nav-logo-dark { display: none; }
 html[data-theme="dark"] .nc-nav-logo-light { display: none; }
 html[data-theme="dark"] .nc-nav-logo-dark { display: block; }

@@ -12,6 +12,7 @@ import type { BarAction } from './ActionBar.js';
 import { isNudityReport, reportWords, actionsFor, named } from './actions.js';
 import type { ActionSpec, Ask, Given } from './actions.js';
 import { AskDialog } from './AskDialog.js';
+import { setNavCount } from '../../lib/nav-badge.js';
 import { fileOf, nextReport } from '../../lib/next-report.js';
 import type { Category } from './AskDialog.js';
 import { Cell } from './Cell.js';
@@ -21,7 +22,8 @@ import { FileViewer } from './FileViewer.js';
 import { Trend } from './Trend.js';
 
 type DataTableProps = { table: DashTable; categories: Category[] };
-type Page = { rows: Row[]; total: number; totalNotFiltered: number };
+// waiting: how many reported files are still to handle, with the reports.
+type Page = { rows: Row[]; total: number; totalNotFiltered: number; waiting?: number };
 type Notice = { ok: boolean; message: string };
 type Open =
 	| { kind: 'ask'; action: ActionSpec; rows: Row[]; ask: Ask }
@@ -142,6 +144,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		if (!quiet) setLoading(true);
 		try {
 			const data = await getJson<Page>(moduleDataUrl(table.module, live.current.query));
+			if (typeof data.waiting == 'number') setNavCount(table.slug, data.waiting);
 			if (mine != request.current) return;
 			const next = { rows: Array.isArray(data.rows) ? data.rows : [], total: Number(data.total) || 0, totalNotFiltered: Number(data.totalNotFiltered) || 0 };
 			// Past the end, by a link or because the last rows were deleted: the page that is last now.

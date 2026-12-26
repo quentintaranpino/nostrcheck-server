@@ -506,6 +506,15 @@ const dbCountPendingOverview = async (): Promise<{ total: number; visual: number
 	return { total, visual };
 };
 
+/** Forgets the pending count: files were just reviewed, and the next page has to say so. */
+const dropPendingCount = async (): Promise<void> => {
+	try {
+		await Promise.all(["total", "visual"].map(name => redisCore.del(`admincount:v1:pending:global:${name}`)));
+	} catch (error) {
+		logger.debug(`dropPendingCount - cache unavailable: ${error}`);
+	}
+};
+
 /**
  * Reads a page of files for the moderation gallery.
  *
@@ -698,4 +707,4 @@ const dbSelectNotificationStatusBulk = async (origintable: string, ids: number[]
 	return result;
 };
 
-export { dbCountPendingOverview, dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };
+export { dropPendingCount, dbCountPendingOverview, dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };

@@ -93,7 +93,7 @@
 				<h2 class="nc-adm-group"><%= group.label %></h2>
 				<ul>
 					<% for (const item of group.items) { -%>
-					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.count) { %><span class="nc-adm-pending" title="<%= item.count %> to handle"><%= item.count > 9999 ? Math.round(item.count / 1000) + 'k' : Number(item.count).toLocaleString('en') %></span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
+					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.count !== undefined) { %><span class="nc-adm-pending" data-nav-count="<%= item.slug %>" data-count="<%= item.count %>"<%= item.count ? "" : " hidden" %> title="<%= item.count %> to handle"><%= item.count > 9999 ? Math.round(item.count / 1000) + 'k' : Number(item.count).toLocaleString('en') %></span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
 					<% } -%>
 				</ul>
 				<% } -%>
