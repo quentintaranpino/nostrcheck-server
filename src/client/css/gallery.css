@@ -66,6 +66,44 @@
 	font-size: var(--text-xs);
 }
 
+/* ── The day on screen, and back to the top ────────────────── */
+.nc-gal-where {
+	position: sticky;
+	bottom: calc(var(--space-5) + var(--tabbar-room, 0px));
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	width: max-content;
+	max-width: 100%;
+	height: 40px;
+	margin: calc(-40px - var(--space-5)) auto var(--space-5);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--bg);
+	font-size: var(--text-sm);
+	opacity: 0;
+	translate: 0 8px;
+	pointer-events: none;
+	transition: opacity var(--dur-base) var(--ease-out), translate var(--dur-base) var(--ease-out);
+}
+.nc-gal-where.is-on { opacity: 1; translate: none; pointer-events: auto; }
+.nc-gal-day { padding: 0 var(--space-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.nc-gal-day:empty { display: none; }
+.nc-gal-up {
+	align-self: stretch;
+	padding: 0 var(--space-4);
+	border: 0;
+	border-left: 1px solid var(--border);
+	background: none;
+	color: var(--ink);
+	font: inherit;
+	cursor: pointer;
+}
+.nc-gal-up:hover { background: var(--surface); }
+.nc-gal-up:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 760px) { .nc-gal-where { --tabbar-room: 64px; } }
+@media (prefers-reduced-motion: reduce) { .nc-gal-where { transition: none; translate: none; } }
+
 /* ── Status line under the grid ────────────────────────────── */
 .nc-gal-status {
 	display: flex;

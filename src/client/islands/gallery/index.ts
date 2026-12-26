@@ -2,7 +2,8 @@
  * The gallery, on its own page or inside another (the files of a profile):
  *   lib/gallery/source.ts - the files, page by page;
  *   lib/gallery/grid.ts   - the rows on screen;
- *   lib/gallery/tile.ts   - one file.
+ *   lib/gallery/tile.ts   - one file;
+ *   lib/gallery/where.ts  - the day on screen and the way back up.
  * This puts them together with the viewer and the line under the grid.
  *
  * Drawn by components/gallery.ejs, with the first files in it or empty.
@@ -12,6 +13,7 @@ import type { Mount } from '../index.js';
 import { el } from '../../lib/dom.js';
 import { createGrid } from '../../lib/gallery/grid.js';
 import { createSource, kept } from '../../lib/gallery/source.js';
+import { createWhere } from '../../lib/gallery/where.js';
 import type { GalleryItem } from '../../lib/gallery/source.js';
 import { playOnHover } from '../../lib/hover-video.js';
 import { extOf, openViewer } from '../../lib/viewer.js';
@@ -62,7 +64,8 @@ const mount: Mount = (root, props) => {
 	};
 
 	const source = createSource(path, back || (first.length ? { items: first, next: Number(props.next) || null } : null), () => { say(); grid.refresh(); });
-	const grid = createGrid(wrapper, list, { items: () => source.items, hungry: () => source.more() });
+	const where = createWhere(root, list);
+	const grid = createGrid(wrapper, list, { items: () => source.items, hungry: () => source.more(), seen: (index, screens) => where(source.items[index]?.created || 0, screens) });
 	grid.refresh();
 	if (back) window.scrollTo({ top: back.y, behavior: 'instant' });
 

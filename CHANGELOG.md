@@ -9,20 +9,21 @@
 - The first start adds new settings and tables, and may restart the server once by itself.
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
 - `/converter` is now part of `/tools` and redirects there.
-- Page titles you have already saved stay as they are.
+- Page titles you have edited stay as they are.
 
 ### Frontend
 
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
-- Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid.
-- Directory with search, last time seen, public files, date and zaps, by newest or by activity.
+- Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
+- Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
 - Public profiles with followers and notes, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
 - Register shows how your address will look while you type it.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
+- Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - Pages only run the server's own scripts.
 
 ### Your account

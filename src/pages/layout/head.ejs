@@ -30,7 +30,7 @@
 	// a paginated list keeps ?page=N, each page is its own canonical.
 	const listPage = Math.floor(Number(request.query && request.query.page)) || 1;
 	const canonical = urlBase + (locals.canonicalPath || (request.path + (listPage > 1 ? `?page=${listPage}` : "")));
-	const socialImage = locals.socialImage || `${urlBase}/static/resources/logo-server.webp`;
+	const socialImage = locals.socialImage || `${urlBase}/static/resources/social-card.png?v=1`;
 	const site = {
 		"@context": "https://schema.org",
 		"@type": "WebSite",
@@ -70,6 +70,8 @@
 	<meta property="og:title" content="<%= pageTitle %>">
 	<meta property="og:description" content="<%= pageDescription %>">
 	<meta property="og:image" content="<%= socialImage %>">
+	<% if (!locals.socialImage) { %><meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630"><% } %>
 	<meta property="og:url" content="<%= canonical %>">
 
 	<meta name="twitter:card" content="<%= locals.socialCard || 'summary_large_image' %>">

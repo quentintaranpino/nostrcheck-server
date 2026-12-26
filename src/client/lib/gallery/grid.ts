@@ -15,6 +15,8 @@ interface GridOptions {
 	items: () => GalleryItem[];
 	// The end is near: more files are needed.
 	hungry: () => void;
+	// The first file on screen, and how many screens of files are above it.
+	seen?: (index: number, screens: number) => void;
 }
 
 interface Grid {
@@ -29,7 +31,7 @@ interface Grid {
 const FAST = 4;
 const SETTLE = 120;
 
-const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry }: GridOptions): Grid => {
+const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, seen }: GridOptions): Grid => {
 	const drawn = new Map<number, HTMLElement>();
 	let cols = 0;
 	let tile = 0;
@@ -119,6 +121,7 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry }: 
 			}
 		}
 		if (view.nearEnd) hungry();
+		seen?.(Math.min(list.length - 1, view.seenFrom * cols), -top / window.innerHeight);
 	};
 
 	const onScroll = (): void => {
