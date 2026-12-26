@@ -1,11 +1,11 @@
 /**
- * Directory page: the domain dropdown submits on change. Missing profiles
+ * Directory page: the domain and order dropdowns submit on change. Missing profiles
  * are filled by behaviors/profile-fill.ts.
  */
 
 const initDirectory = (): void => {
 	const filters = document.querySelector<HTMLFormElement>('[data-dir-filters]');
-	filters?.querySelector<HTMLSelectElement>('[data-dir-autosubmit]')?.addEventListener('change', () => filters.requestSubmit());
+	for (const select of filters?.querySelectorAll<HTMLSelectElement>('[data-dir-autosubmit]') || []) select.addEventListener('change', () => filters?.requestSubmit());
 };
 
 export { initDirectory };

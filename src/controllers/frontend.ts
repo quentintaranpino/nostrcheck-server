@@ -717,13 +717,13 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
 const DIRECTORY_PAGE_SIZE = 48;
 // What a card shows from a kind 0, cleaned: text stays text, the picture has
 // to be a plain http(s) URL.
-const profileCard = (content: unknown): { name: string, about: string, picture: string } => {
+const profileCard = (content: unknown): { name: string, about: string, picture: string, zaps: boolean } => {
 	let profile: any = {};
 	try { profile = typeof content === "string" && content ? JSON.parse(content) : {}; } catch { profile = {}; }
 	if (!profile || typeof profile !== "object") profile = {};
 	const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
 	const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
-	return { name: text(profile.display_name, 64) || text(profile.name, 64), about: text(profile.about, 160), picture };
+	return { name: text(profile.display_name, 64) || text(profile.name, 64), about: text(profile.about, 160), picture, zaps: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(profile.lud16, 120)) };
 };
 
 // Newest kind 0 this relay holds for each pubkey, in one query.
@@ -735,6 +735,38 @@ const profilesFor = async (hexes: string[]): Promise<Map<string, { name: string,
 		`kind = 0 AND active = 1 AND pubkey IN (${list.map(() => "?").join(",")}) ORDER BY created_at DESC`, list, false);
 	for (const row of rows as any[]) if (!found.has(row.pubkey)) found.set(row.pubkey, profileCard(row.content));
 	return found;
+};
+
+// When each registered key last wrote a note or uploaded something public, and how many
+// public files it has. Worked out for everyone at once every ten minutes.
+interface DirectoryActivity { last: Map<string, number>, files: Map<string, number> }
+const ACTIVITY_MS = 10 * 60 * 1000;
+let activity: DirectoryActivity | null = null;
+let activityAt = 0;
+let activityRunning: Promise<void> | null = null;
+const refreshActivity = async (): Promise<void> => {
+	const now = Math.floor(Date.now() / 1000);
+	const fresh: DirectoryActivity = { last: new Map(), files: new Map() };
+	const [notes, uploads] = await Promise.all([
+		dbMultiSelect(["hex", "(SELECT e.created_at FROM events e WHERE e.pubkey = registered.hex AND e.kind = 1 AND e.created_at <= ? ORDER BY e.created_at DESC LIMIT 1) AS last"], "registered", "active = '1'", [now], false),
+		dbMultiSelect(["pubkey", "COUNT(*) AS files", "UNIX_TIMESTAMP(MAX(date)) AS last"], "mediafiles", "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' GROUP BY pubkey", [], false),
+	]);
+	for (const row of notes) if (row.last) fresh.last.set(String(row.hex), Number(row.last));
+	for (const row of uploads) {
+		const hex = String(row.pubkey);
+		fresh.files.set(hex, Number(row.files));
+		fresh.last.set(hex, Math.max(fresh.last.get(hex) || 0, Number(row.last) || 0));
+	}
+	activity = fresh;
+	activityAt = Date.now();
+};
+// Never holds the page for long: without it yet, the list shows without these columns.
+const getActivity = async (): Promise<DirectoryActivity | null> => {
+	if (Date.now() - activityAt > ACTIVITY_MS && !activityRunning) {
+		activityRunning = refreshActivity().catch(error => { logger.error(`refreshActivity - ${error}`); }).finally(() => { activityRunning = null; });
+	}
+	if (!activity && activityRunning) await Promise.race([activityRunning, new Promise(resolve => setTimeout(resolve, 1500))]);
+	return activity;
 };
 
 const getDirectoryPage = async (req: Request) => {
@@ -760,24 +792,44 @@ const getDirectoryPage = async (req: Request) => {
 	const pages = Math.max(1, Math.ceil(total / DIRECTORY_PAGE_SIZE));
 	const current = Math.min(page, pages);
 
+	const active = await getActivity();
+	const sort = req.query.sort === "active" && active ? "active" : "new";
+	const offset = (current - 1) * DIRECTORY_PAGE_SIZE;
+	let order = `${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${offset}`;
+	let shown: number[] = [];
+	if (sort == "active") {
+		const everyone = await dbMultiSelect(["id", "hex"], "registered", where.join(" AND "), params, false);
+		shown = everyone.map((row: any) => ({ id: Number(row.id), last: active?.last.get(String(row.hex)) || 0 }))
+			.sort((a, b) => b.last - a.last || b.id - a.id).slice(offset, offset + DIRECTORY_PAGE_SIZE).map(row => row.id);
+		order = `id IN (${shown.length ? shown.join(",") : "0"})`;
+	}
+
 	const rows = await dbMultiSelect(
-		["id", "username", "domain", "hex",
+		["id", "username", "domain", "hex", "UNIX_TIMESTAMP(date) AS since",
+		 "EXISTS(SELECT 1 FROM lightning l WHERE l.pubkey = registered.hex AND l.active = 1) AS redirects",
 		 "(SELECT e.content FROM events e WHERE e.pubkey = registered.hex AND e.kind = 0 AND e.active = 1 ORDER BY e.created_at DESC LIMIT 1) AS profile"],
 		"registered",
-		`${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${(current - 1) * DIRECTORY_PAGE_SIZE}`,
-		params, false);
+		order, sort == "active" ? [] : params, false);
+	if (sort == "active") rows.sort((a: any, b: any) => shown.indexOf(Number(a.id)) - shown.indexOf(Number(b.id)));
 
 	// Only what the card shows, cleaned: text stays text, the picture has to be
 	// a plain http(s) URL.
-	const users = rows.map((row: any) => ({
-		username: String(row.username || ""),
-		domain: String(row.domain || ""),
-		hex: String(row.hex || ""),
-		...profileCard(row.profile),
-		hasProfile: !!row.profile,
-	}));
+	const users = rows.map((row: any) => {
+		const card = profileCard(row.profile);
+		return {
+			username: String(row.username || ""),
+			domain: String(row.domain || ""),
+			hex: String(row.hex || ""),
+			...card,
+			zaps: card.zaps || Number(row.redirects) == 1,
+			hasProfile: !!row.profile,
+			since: Number(row.since) || 0,
+			last: active?.last.get(String(row.hex)) || 0,
+			files: active?.files.get(String(row.hex)) || 0,
+		};
+	});
 
-	return { users, total, page: current, pages, q, domain, domains, pageSize: DIRECTORY_PAGE_SIZE };
+	return { users, total, page: current, pages, q, domain, domains, sort, hasActivity: !!active, pageSize: DIRECTORY_PAGE_SIZE };
 };
 
 const loadDirectoryPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
