@@ -173,6 +173,21 @@
 	border-top: 1px solid var(--border-subtle);
 	scroll-margin-top: calc(68px + var(--space-4));
 }
+
+/* ── Modules: a tile for each, all in sight ── */
+[data-section="modules"] .nc-set-cluster { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: var(--space-3); }
+[data-section="modules"] .nc-set-group { grid-column: 1 / -1; margin: var(--space-5) 0 0; }
+[data-section="modules"] .nc-set-row { position: relative; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface); }
+[data-section="modules"] .nc-set-row:has(.nc-switch:not(:checked)) { background: transparent; border-style: dashed; }
+[data-section="modules"] .nc-set-row:has(.nc-switch:not(:checked)) .nc-set-label { color: var(--ink-muted); }
+[data-section="modules"] .nc-set-label { cursor: pointer; }
+/* The name takes a click anywhere on the tile. */
+[data-section="modules"] .nc-set-label::before { content: ""; position: absolute; inset: 0; }
+[data-section="modules"] :is(.nc-set-page, .nc-linkbutton) { position: relative; }
+[data-section="modules"] :is(.nc-set-key, .nc-set-switch-text) { display: none; }
+[data-section="modules"] .nc-set-control { display: grid; justify-items: end; }
+.nc-set-page { display: inline-block; margin-top: var(--space-2); font-size: var(--text-sm); color: var(--ink); text-underline-offset: 3px; }
+
 .nc-set-row[data-found] { animation: nc-set-found 1.6s var(--ease-out); }
 @keyframes nc-set-found { from { background: color-mix(in oklch, var(--accent) 18%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .nc-set-row[data-found] { animation-timing-function: steps(1); } }

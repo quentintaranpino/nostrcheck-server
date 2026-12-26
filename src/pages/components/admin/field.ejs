@@ -23,6 +23,7 @@
 		<% if (field.more) { %><%- include('../bubble', { id: `more-${key}`, about: field.label, text: field.more }) %><% } %>
 		<code class="nc-set-key"><%= key %></code>
 		<% if (field.help) { %><p class="nc-set-desc" id="<%= field.helpId %>"><%= field.help %></p><% } %>
+		<% if (field.page) { %><a class="nc-set-page" href="/settings/<%= field.page %><%= locals.domain ? `?domain=${encodeURIComponent(domain)}` : '' %>" aria-label="Settings of <%= field.label %>">Settings</a><% } %>
 	</div>
 	<div class="nc-set-control">
 		<% if (type == "text" || type == "list") { -%>

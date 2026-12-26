@@ -35,7 +35,7 @@ const media: SettingSection = {
 	}, {
 		label: "Resizing",
 		fields: [
-			{ key: "media.transform.enabled", type: "checkbox", label: "Resize images and videos", help: "For uploads by Blossom /media and NIP-96. The ones by Blossom /upload, nearly all today, are never changed. Off: avatars and banners are refused." },
+			{ key: "media.transform.enabled", type: "checkbox", label: "Resize images and videos", help: "For Blossom /media and NIP-96. Off: avatars and banners are refused.", more: "Files sent to Blossom /upload, nearly all today, are never changed." },
 		],
 	}, {
 		when: { key: "media.transform.enabled", is: true },

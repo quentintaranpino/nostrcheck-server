@@ -4,18 +4,18 @@
  * description.
  */
 const moduleWords: { [name: string]: [string, string] } = {
-	nostraddress: ["Nostr addresses", "Answers which public key is behind name@domain (NIP-05)."],
-	media: ["Files", "Uploads, downloads, galleries and moderation, over Blossom and NIP-96."],
-	lightning: ["Lightning redirects", "Lightning addresses of this server that forward to a user's own."],
-	verify: ["Verify", "Checks the signature and the timestamp of a note."],
-	register: ["Registration", "Lets people get a name on the domains of this server."],
-	domains: ["Domains", "The list of domains and the names registered on each."],
-	admin: ["Administration", "The dashboard and the settings. Off: neither can read or save anything."],
-	frontend: ["Website", "Every page of the site, this one included."],
-	payments: ["Payments", "Invoices, balances and prices, in satoshis."],
-	plugins: ["Plugins", "Extra checks the server runs on uploads and registrations."],
-	relay: ["Relay", "The Nostr relay of this server."],
-	security: ["Security", "Bans, the record of IP addresses and the request limits."],
+	nostraddress: ["Nostr addresses", "Names like you@domain (NIP-05)."],
+	media: ["Files", "Uploads, gallery and moderation."],
+	lightning: ["Lightning redirects", "Payments to an address here go to the user's wallet."],
+	verify: ["Verify", "Checks the signature of a note."],
+	register: ["Registration", "New people can get an address."],
+	domains: ["Domains", "The domains and who is on each."],
+	admin: ["Administration", "Dashboard and settings. Off, you lose both."],
+	frontend: ["Website", "Every page, this one included."],
+	payments: ["Payments", "Prices, invoices and balances."],
+	plugins: ["Plugins", "Extra checks on uploads and registrations."],
+	relay: ["Relay", "Your own Nostr relay."],
+	security: ["Security", "Bans, IP addresses and limits."],
 	logger: ["Logs", "The log of the server."],
 };
 

@@ -63,6 +63,8 @@ interface Setting {
 	// file: what can be chosen. PNG, JPG and WebP if not said.
 	accept?: string;
 	when?: When;
+	// Slug of the section with the rest of its settings, linked from here.
+	page?: string;
 }
 
 interface SettingGroup {

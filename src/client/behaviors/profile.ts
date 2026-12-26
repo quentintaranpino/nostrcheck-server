@@ -14,6 +14,7 @@
 import type { NoteItem } from '../lib/note-viewer.js';
 import { el } from '../lib/dom.js';
 import { paintProfile } from '../lib/profile-head.js';
+import { packCards } from '../lib/masonry.js';
 import { fillMentions, renderBody } from '../lib/note-body.js';
 import { COUNT_RELAYS, DEFAULT_RELAYS, clean, countFollowers, countFollowing, countNotes, newest, now, query, safeUrl, signer, type Kind0, type NostrEvent } from '../lib/nostr.js';
 import { follows, readList, setFollow } from '../lib/follow.js';
@@ -159,6 +160,7 @@ const initProfile = (): void => {
 		const state = $('[data-pf-notes-state]');
 		const sentinel = $('[data-pf-notes-more]');
 		if (!list || !state || !sentinel) return;
+		packCards(list, 16);
 		let until = now() + 60;
 		let loading = false;
 		let done = false;

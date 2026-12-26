@@ -86,14 +86,14 @@
 
 /* ── Notes ─────────────────────────────────────────────────── */
 .nc-pf-notes { list-style: none; margin: 0; padding: 0; }
-.nc-pf-note-text { max-width: 44rem; }
-/* Without files beside them, the notes go down the middle. */
-.nc-pf-panel:not(.nc-pf-with-side) > .nc-pf-main { max-width: 44rem; margin-inline: auto; }
+/* Cards in as many columns as fit, packed by lib/masonry.ts. */
+.nc-pf-notes[data-packed] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); grid-auto-rows: 1px; column-gap: var(--space-4); }
+.nc-pf-notes[data-packed] > li { align-self: start; min-width: 0; }
 
 /* The notes, and the last files beside them while there is room. */
 .nc-pf-side { display: none; }
 @media (min-width: 1024px) {
-	.nc-pf-with-side { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 30vw, 26rem); gap: var(--space-7); align-items: start; }
+	.nc-pf-with-side { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 30vw, 26rem); gap: var(--space-6); align-items: start; }
 	.nc-pf-with-side[hidden] { display: none; }
 	.nc-pf-side { display: block; position: sticky; top: calc(var(--nav-height, 4.25rem) + var(--space-5)); padding-top: var(--space-4); }
 }
@@ -104,12 +104,13 @@
 .nc-pf-side .nc-files::after { content: none; }
 .nc-pf-side .nc-files li { width: auto; height: auto; aspect-ratio: 1; }
 .nc-pf-note {
-	padding: var(--space-4) 0;
-	border-bottom: 1px solid var(--border-subtle);
+	padding: var(--space-4);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-lg);
 	cursor: pointer;
-	transition: background var(--dur-fast) var(--ease-out);
+	transition: border-color var(--dur-fast) var(--ease-out);
 }
-.nc-pf-note:hover { background: var(--surface); box-shadow: calc(-1 * var(--space-2)) 0 0 var(--surface), var(--space-2) 0 0 var(--surface); }
+.nc-pf-note:hover { border-color: var(--border-strong, var(--ink-muted)); }
 .nc-pf-note:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nc-pf-note-text {
 	display: -webkit-box;
@@ -123,6 +124,9 @@
 .nc-pf-note-text a { color: var(--accent); text-underline-offset: 3px; }
 .nc-pf-note .nc-nv-media { position: relative; }
 .nc-pf-note .nc-nv-media:first-child { margin-top: 0; }
+/* One picture fills the card, whole; a very tall one stands on a ground. */
+.nc-pf-note .nc-nv-media:not(:has(> :nth-child(2))) :is(.nc-nv-pic, .nc-nv-video) { width: 100%; }
+.nc-pf-note .nc-nv-media:not(:has(> :nth-child(2))) :is(.nc-nv-pic img, .nc-nv-video) { width: 100%; max-height: 44rem; object-fit: contain; }
 .nc-pf-note-more {
 	position: absolute;
 	right: var(--space-2);

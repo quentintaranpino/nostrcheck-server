@@ -19,7 +19,7 @@
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
-- Public profiles with followers and notes, also for keys without an address here.
+- Public profiles with followers and notes in columns, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
 - Register shows how your address will look while you type it.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
@@ -50,6 +50,7 @@
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer.
+- Settings: the modules as tiles, all in sight.
 - Choose how many columns the moderation gallery has. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain.
 - Rows are edited in their place, and files open in the viewer.
