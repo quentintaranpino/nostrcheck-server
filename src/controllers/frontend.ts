@@ -859,6 +859,7 @@ const loadToolsPage = async (req: Request, res: Response, version:string): Promi
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
+    res.locals.relayUrl = isModuleEnabled("relay", req.hostname) ? getRelayUrl(req.hostname) : "";
     res.render("tools.ejs", {request: req});
 };
 

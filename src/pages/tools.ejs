@@ -6,10 +6,10 @@
 		<main id="main" class="nc-main">
 			<header class="nc-tools-head">
 				<h1>Nostr tools</h1>
-				<p class="nc-tools-lede">Everything happens in this browser. Nothing is sent to <strong><%= locals.siteName || locals.serverHost %></strong> or anywhere else.</p>
+				<p class="nc-tools-lede">Your keys never leave this browser. A relay is only asked when you press its button.</p>
 			</header>
 
-			<div data-island="tools">
+			<div data-island="tools" data-props='<%- JSON.stringify({ relay: locals.relayUrl || "" }).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>'>
 				<noscript><p class="nc-tool-muted">These tools run in your browser and need JavaScript.</p></noscript>
 			</div>
 		</main>

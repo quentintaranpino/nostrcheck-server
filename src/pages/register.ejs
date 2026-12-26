@@ -10,8 +10,6 @@
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
 	const icons = asset('icons.svg');
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
-	// Whose robot the example shows: nobody's.
-	const sampleKey = 'f1e2d3c4b5a69788'.repeat(4);
 	const net = homeMesh(String(locals.siteName || locals.serverHost), []);
 -%>
 	<body data-section="identity">
@@ -30,7 +28,7 @@
 					<p class="nc-reg-key nc-mono" data-reg-sample-key>npub1x7k2w8q5m3r9t6y4u0p2s7d5f8g3h6j9k0l4z7x5c8v3b6n2m9qj4sd</p>
 					<p class="nc-reg-name"><span data-reg-sample-name>yourname</span><span class="nc-reg-at" data-reg-sample-domain>@<%= locals.serverHost %></span></p>
 					<p class="nc-reg-check"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg>Shown next to your name in Nostr apps</p>
-					<span class="nc-person-avatar nc-reg-robot" aria-hidden="true" data-reg-robot><%- robot(sampleKey) %></span>
+					<span class="nc-person-avatar nc-reg-robot" aria-hidden="true" data-reg-robot><%- include('./components/ostrich') %></span>
 				</figure>
 
 				<dl class="nc-reg-get">

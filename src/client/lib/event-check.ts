@@ -6,7 +6,7 @@ import { getEventHash, verifyEvent } from 'nostr-tools/pure';
 
 type EventCheck =
 	| { state: 'unreadable'; message: string }
-	| { state: 'checked'; intact: boolean; signed: boolean; expectedId: string; kind: number; created: number; pubkey: string; content: string };
+	| { state: 'checked'; intact: boolean; signed: boolean; expectedId: string; kind: number; created: number; pubkey: string; content: string; event: Record<string, unknown> };
 
 const REQUIRED = ['id', 'pubkey', 'created_at', 'kind', 'tags', 'content', 'sig'];
 
@@ -37,7 +37,7 @@ const checkEvent = (raw: string): EventCheck => {
 	return {
 		state: 'checked', expectedId, signed,
 		intact: expectedId != '' && expectedId == fields.id,
-		kind: Number(fields.kind), created: Number(fields.created_at), pubkey: String(fields.pubkey), content: String(fields.content),
+		kind: Number(fields.kind), created: Number(fields.created_at), pubkey: String(fields.pubkey), content: String(fields.content), event: fields,
 	};
 };
 
