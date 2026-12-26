@@ -28,6 +28,8 @@ const IMPORT_CURSOR_PREFIX = "import:cursor:";
 // Set when MySQL took events or deletions the store did not get: what it holds can't be
 // trusted, and the next import starts from an empty store. The value is the reason.
 const GAP_MARK = "import:gap";
+// Requests to vanish still being carried out, "vanish:<scope>:<pubkey>" with its created_at.
+const VANISH_PREFIX = "vanish:";
 // When the store was last known to follow the relay, in seconds.
 const META_FOLLOWED = "followed";
 // Rows flushed this long after that may still be the relay's own: it is written once a minute.
@@ -229,15 +231,35 @@ const setFollowed = async (store: StoreEnv, seconds: number): Promise<void> => {
 	await store.meta.put(metaKey(META_FOLLOWED), value);
 };
 
+/** Must run inside a transaction. The newest request of a pubkey is the one that counts. */
+const setVanishPending = (store: StoreEnv, scope: number, pubkey: string, until: number): void => {
+	const name = `${VANISH_PREFIX}${scope}:${pubkey}`;
+	if ((Number(getStoreMark(store, name)) || 0) < until) store.meta.put(metaKey(name), Buffer.from(String(until), "utf8"));
+};
+
+/** The requests to vanish that something interrupted, or that are running. */
+const getPendingVanishes = (store: StoreEnv): { scope: number, pubkey: string, until: number }[] =>
+	Array.from(store.meta.getKeys({})).map(key => key.toString("utf8")).filter(name => name.startsWith(VANISH_PREFIX)).map(name => {
+		const [, scope, pubkey] = name.split(":");
+		return { scope: Number(scope), pubkey, until: Number(getStoreMark(store, name)) || 0 };
+	});
+
+/** What the request asked for is done, unless a newer one of the same pubkey came meanwhile. */
+const clearVanishPending = async (store: StoreEnv, scope: number, pubkey: string, until: number): Promise<void> => {
+	const name = `${VANISH_PREFIX}${scope}:${pubkey}`;
+	if ((Number(getStoreMark(store, name)) || 0) <= until) await store.meta.remove(metaKey(name));
+};
+
 /**
- * Empties the store for a new import, gap mark included. seq goes on from where it was.
+ * Empties the store for a new import, gap mark included. seq goes on from where it was, and
+ * the requests to vanish still running stay: MySQL has to finish them too.
  */
 const wipeStore = (store: StoreEnv): void => {
 	store.root.transactionSync(() => {
 		for (const db of [store.ev, store.id, store.ca, store.kc, store.pkc, store.tg, store.ad, store.ex, store.del, store.van]) db.clearSync();
 		const names = Array.from(store.meta.getKeys({})).map(key => key.toString("utf8"));
-		for (const name of names) if (name != META_SCHEMA && name != META_SEQ) store.meta.remove(metaKey(name));
+		for (const name of names) if (name != META_SCHEMA && name != META_SEQ && !name.startsWith(VANISH_PREFIX)) store.meta.remove(metaKey(name));
 	});
 };
 
-export { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, setStoreGap, isStoreWhole, leaveStoreBehind, catchUpStore, getFollowed, setFollowed, wipeStore, STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };
+export { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, setStoreGap, isStoreWhole, leaveStoreBehind, catchUpStore, getFollowed, setFollowed, wipeStore, setVanishPending, getPendingVanishes, clearVanishPending, STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };

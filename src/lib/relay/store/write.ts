@@ -1,5 +1,6 @@
 // Write path of the relay LMDB store. Every change is one LMDB transaction, so an event and
-// all its index entries appear and disappear together.
+// all its index entries appear and disappear together. Child transactions, always: a plain
+// transaction() of lmdb-js keeps what was written before the callback threw.
 //
 // No logger here (see env.ts): functions return a status and the caller logs it.
 
@@ -8,7 +9,7 @@ import { Event } from "nostr-tools";
 import { MetadataEvent } from "../../../interfaces/relay.js";
 import { StoreEnv, StorePutOptions, StoreWriteResult } from "../../../interfaces/relaystore.js";
 import { getDeletionTargets, getEventAddress } from "../../nostr/NIP09.js";
-import { META_COUNT, META_SEQ, addStoreScope, readCounter, writeCounter } from "./env.js";
+import { META_COUNT, META_SEQ, addStoreScope, readCounter, setVanishPending, writeCounter } from "./env.js";
 import { SEQ_MAX, adKey, caKey, delKey, exKey, idKey, isAddressableKind, isEphemeralKind, isHex64, isReplaceableKind, isU16, isU32, kcKey, pkcKey, pkcPrefix, readTsSeq, seqKey, tgKey, tgPrefix, u32Value, vanKey } from "./keys.js";
 import { FLAG_CHECKED, FLAG_EXPIRES, FLAG_SCOPED, decodeIv, decodeRecordHeader, encodeIv, encodeRecord, encodeSummary, getExpiration, getIndexedTags, getRecordJson } from "./record.js";
 
@@ -201,6 +202,7 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 		const key = vanKey(scope, event.pubkey);
 		const current = store.van.get(key);
 		if (current == undefined || current.readUInt32BE(0) < ts) store.van.put(key, u32Value(ts));
+		if (options.trackVanish) setVanishPending(store, scope, event.pubkey, ts);
 	}
 
 	return writeResult("success", "", true, seq, replaced, deleted);
@@ -220,7 +222,7 @@ const putEvents = async (store: StoreEnv, events: MetadataEvent[], options: Stor
 	const results: StoreWriteResult[] = [];
 
 	try {
-		await store.root.transaction(() => {
+		await store.root.childTransaction(() => {
 			for (const [index, event] of events.entries()) {
 				const invalid = getInvalidReason(event);
 				if (invalid != "") {
@@ -257,7 +259,7 @@ const putEvent = async (store: StoreEnv, event: MetadataEvent, options: StorePut
 const deleteStoredEvents = async (store: StoreEnv, ids: string[]): Promise<number> => {
 	let deleted = 0;
 	try {
-		await store.root.transaction(() => {
+		await store.root.childTransaction(() => {
 			for (const id of ids) {
 				if (!isHex64(id)) continue;
 				const pointer = store.id.get(idKey(id));
@@ -282,7 +284,7 @@ const deleteStoredEvents = async (store: StoreEnv, ids: string[]): Promise<numbe
 const setChecked = async (store: StoreEnv, ids: string[], checked: boolean): Promise<number> => {
 	let changed = 0;
 	try {
-		await store.root.transaction(() => {
+		await store.root.childTransaction(() => {
 			for (const id of ids) {
 				if (!isHex64(id)) continue;
 				const pointer = store.id.get(idKey(id));
@@ -324,7 +326,7 @@ const sweepExpired = async (store: StoreEnv, now: number = Math.floor(Date.now()
 		while (true) {
 			const keys = Array.from(store.ex.getKeys({ end: exKey(now, 0), limit: PURGE_BATCH }));
 			if (keys.length == 0) break;
-			await store.root.transaction(() => {
+			await store.root.childTransaction(() => {
 				for (const key of keys) {
 					if (removeBySeq(store, readTsSeq(key).seq)) removed++;
 					// The entry of an event that is already gone: drop it or it comes back forever.
@@ -375,7 +377,7 @@ const purgeVanished = async (store: StoreEnv, scope: number, pubkey: string, unt
 					seqs.push(seq);
 				}
 				if (seqs.length > 0) {
-					await store.root.transaction(() => {
+					await store.root.childTransaction(() => {
 						for (const seq of seqs) if (removeBySeq(store, seq)) removed++;
 					});
 				}

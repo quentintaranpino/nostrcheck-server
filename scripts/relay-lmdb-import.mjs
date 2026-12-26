@@ -5,6 +5,7 @@
 //
 // It can be stopped and run again: it goes on from where it was. --restart reads
 // everything again (events already stored are skipped).
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -21,7 +22,9 @@ await initGlobalConfig();
 const { loadTenants } = await import('../dist/lib/config/tenant.js');
 await loadTenants();
 
-const { openStore, closeStore, getStoreCount } = await import('../dist/lib/relay/store/env.js');
+const { openStore, closeStore, getFollowed, getStoreCount } = await import('../dist/lib/relay/store/env.js');
+const { restoreToMySQL } = await import('../dist/lib/relay/store/restore.js');
+const { restoreTarget } = await import('../dist/lib/relay/database.js');
 const { importEvents, mysqlImportSource } = await import('../dist/lib/relay/store/import.js');
 const { getStorePath, getTenantScope } = await import('../dist/lib/relay/store/shadow.js');
 const { getConfig } = await import('../dist/lib/config/core.js');
@@ -32,17 +35,27 @@ if (opened.store == null) {
 	process.exit(1);
 }
 
+// Ids of the events whose rows no longer give their id: other relays may still have them.
+const lostFile = path.join(String(getConfig(null, ['logger', 'logPath']) || 'logs/'), 'relay-lmdb-lost.txt');
+
 const started = Date.now();
 const result = await importEvents(opened.store, mysqlImportSource, {
 	batchSize: arg('batch', 5000),
 	pauseMs: arg('pause', 200),
 	restart: process.argv.includes('--restart'),
 	getScope: getTenantScope,
+	beforeWipe: async () => {
+		const back = await restoreToMySQL(opened.store, getFollowed(opened.store), restoreTarget);
+		console.log(`relay-lmdb-import - ${back.checked} recent events looked at before emptying the store, ${back.restored} written back to MySQL${back.message ? `: ${back.message}` : ''}`);
+		return back.status == 'success';
+	},
+	onLost: id => fs.appendFileSync(lostFile, `${id}\n`),
 });
 
 console.log(`relay-lmdb-import - ${result.status}${result.message ? `: ${result.message}` : ''}`);
 console.log(`relay-lmdb-import - ${result.read} rows read, ${result.stored} stored, ${getStoreCount(opened.store)} events in the store, ${Math.round((Date.now() - started) / 1000)}s`);
 console.log('relay-lmdb-import - Skipped:', result.skipped);
+if (result.skipped['id mismatch']) console.log(`relay-lmdb-import - The ids left out for good are in ${lostFile}`);
 
 await closeStore(opened.store);
 process.exit(result.status == 'success' ? 0 : 1);

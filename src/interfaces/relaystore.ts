@@ -69,6 +69,8 @@ interface StorePutOptions {
 	// A kind 5 removes its author's own events from the store in the same transaction, even
 	// with enforce off.
 	carryOut?: boolean;
+	// A request to vanish leaves a mark until what it removes is gone (getPendingVanishes).
+	trackVanish?: boolean;
 	receivedAt?: number;
 	checked?: boolean;
 	now?: number;

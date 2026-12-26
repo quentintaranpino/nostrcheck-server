@@ -43,6 +43,11 @@ interface ImportOptions {
 	restart?: boolean;
 	getScope: (tenantid: number) => number;
 	now?: number;
+	// Runs before a store with a gap is emptied: it may hold events MySQL never got. The
+	// import stops if it says no.
+	beforeWipe?: () => Promise<boolean>;
+	// Each event left out because its rows don't give its id, to look at them later.
+	onLost?: (id: string) => void;
 }
 
 interface ImportResult {
@@ -50,11 +55,14 @@ interface ImportResult {
 	message: string;
 	read: number;
 	stored: number;
-	// Rows not stored, by reason (duplicate, superseded, deleted, vanished, expired, id mismatch...).
+	// Rows not stored, by reason (duplicate, superseded, deleted, vanished, expired, id mismatch...),
+	// and "replaced": stored, and then taken out by a newer version. Kept over a restart.
 	skipped: { [reason: string]: number };
 }
 
 const IMPORT_STATEMENT_SECONDS = 30;
+
+const COUNTS_MARK = "import:counts";
 
 const cursorMark = (pass: ImportPass): string => `${IMPORT_CURSOR_PREFIX}${pass}`;
 
@@ -117,6 +125,8 @@ const mysqlImportSource: ImportSource = async (pass, cursor, limit) => {
 				rest = [row.extra_values];
 			}
 			const list = tags.get(row.event_id) || [];
+			// Events sent again used to get their tags stored again: one row for each position.
+			if (list.some(item => item.position == Number(row.position))) continue;
 			list.push({ position: Number(row.position), tag: [row.tag_name, row.tag_value, ...rest] });
 			tags.set(row.event_id, list);
 		}
@@ -143,7 +153,8 @@ const mysqlImportSource: ImportSource = async (pass, cursor, limit) => {
 					tenantid: Number(row.tenantid) || 0,
 					metadata: meta,
 				},
-				receivedAt: Number(row.received_at) || 0,
+				// Seconds, whatever the row has.
+				receivedAt: Math.floor(Number(row.received_at) > 1e11 ? Number(row.received_at) / 1000 : Number(row.received_at) || 0),
 				checked: Number(row.checked) == 1,
 			};
 		});
@@ -177,12 +188,20 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 	// tell what was deleted meanwhile: start from an empty store.
 	const gap = getStoreMark(store, GAP_MARK);
 	if (gap != null) {
+		if (options.beforeWipe && !await options.beforeWipe()) return { ...result, status: "error", message: "the store has events MySQL does not, and they could not be written to it: nothing was emptied" };
 		logger.warn(`importEvents - The store is out of date (${gap}), emptying it to import everything again`);
 		wipeStore(store);
 	}
 
 	if (!options.restart && getStoreMark(store, IMPORT_DONE_MARK) != null) {
 		return { ...result, message: `already imported on ${getStoreMark(store, IMPORT_DONE_MARK)}` };
+	}
+
+	if (!options.restart) {
+		try {
+			const before = JSON.parse(getStoreMark(store, COUNTS_MARK) || "{}");
+			Object.assign(result, { read: Number(before.read) || 0, stored: Number(before.stored) || 0, skipped: before.skipped || {} });
+		} catch { /* counts from zero */ }
 	}
 
 	let lastRead = Math.floor(Date.now() / 1000);
@@ -204,7 +223,7 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 				const event = repairEvent(row.event);
 				if (event == null) {
 					skip("id mismatch");
-					logger.debug(`importEvents - Event ${row.event.id} skipped, its rows don't hash to its id`);
+					options.onLost?.(row.event.id);
 					continue;
 				}
 				const scope = options.getScope(event.tenantid);
@@ -219,6 +238,7 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 					// An event the store can not encode is left out; a failed transaction stops the import.
 					if (item.status != "success" && item.message.startsWith("transaction failed")) return { ...result, status: "error", message: `writing ${pass} failed after ${cursor || "the start"}: ${item.message}` };
 					if (item.stored) result.stored++; else skip(item.message);
+					if (item.replaced > 0) skip("replaced");
 				}
 			}
 
@@ -226,6 +246,7 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 			if (!await setStoreMark(store, cursorMark(pass), batch.done ? "done" : cursor)) {
 				return { ...result, status: "error", message: `saving the position of ${pass} failed` };
 			}
+			await setStoreMark(store, COUNTS_MARK, JSON.stringify({ read: result.read, stored: result.stored, skipped: result.skipped }));
 			logger.info(`importEvents - Pass ${pass} at ${cursor}: ${result.read} read, ${result.stored} stored`);
 			if (batch.done) break;
 			if (options.pauseMs) await new Promise(resolve => setTimeout(resolve, options.pauseMs));
