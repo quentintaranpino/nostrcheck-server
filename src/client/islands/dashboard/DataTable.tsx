@@ -382,6 +382,17 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const alike = peek && left ? left.rows.filter(row => fileOf(row) == fileOf(peek.row)) : [];
 	const sameFile = alike.length > 0 ? alike : peek ? [peek.row] : [];
 
+	// In the popup the answer is about the file: all its reports at once, with nothing more to confirm.
+	const dismissFile: ActionSpec = {
+		key: 'dismissfile', label: 'Dismiss', needs: 'one', done: 'dismissed',
+		run: async on => {
+			const answer = await postJson(`${API}/reports/dismiss`, { ids: [Number(on[0].blob_id)] });
+			if (!answer.ok) return { ok: false, message: answer.message || 'The reports could not be dismissed' };
+			const left = Number(answer.data.left) || 0;
+			return { ok: true, message: `${countOf(Number(answer.data.dismissed) || 0, 'report')} dismissed.${left > 0 ? ` ${countOf(left, 'report')} left open for another file.` : ''}` };
+		},
+	};
+
 	const deleteObject: ActionSpec = {
 		key: 'deleteobject', label: 'Delete file', needs: 'one', danger: true, done: 'deleted',
 		ask: () => ({ title: 'Delete the stored file', body: 'The file is removed from storage. The ban record stays.', note: 'This cannot be undone.', confirm: 'Delete the file', danger: true }),
@@ -605,7 +616,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					steps={left == null ? undefined : { position: `${countOf(left.total, 'report')} left`, last: left.total <= left.rows.length && left.rows.every(row => fileOf(row) == fileOf(peek.row)), onNext: () => { toNextReport(null); } }}
 					onDone={table.id == 'reportsData' ? (what, outcome) => { if (what == 'ban' || isNudityReport(peek.row)) toNextReport(outcome); } : undefined}
 					cover={table.id == 'bannedData' || /csam/i.test(text(peek.row.report_type_extra))} paused={open != null} onClose={closePeek}
-					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, action.key == 'dismiss' ? sameFile : [peek.row]) })) : []} />
+					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action.key == 'dismiss' ? dismissFile : action, [peek.row]) })) : []} />
 			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 			{open?.kind == 'edit' && open.row == null && form(null, false)}
