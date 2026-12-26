@@ -1,10 +1,10 @@
 // One-off import of the relay events from MySQL into the LMDB store (relay.lmdb.path).
 // Run it from the server folder after a build, with the relay up in shadow mode or stopped:
 //
-//   node scripts/relay-lmdb-import.mjs [--batch 5000] [--pause 200] [--restart]
+//   node scripts/relay-lmdb-import.mjs [--batch 5000] [--pause 200] [--restart] [--lost]
 //
 // It can be stopped and run again: it goes on from where it was. --restart reads
-// everything again (events already stored are skipped).
+// everything again (events already stored are skipped). --lost only tries again the events left out before.
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -25,7 +25,7 @@ await loadTenants();
 const { openStore, closeStore, getFollowed, getStoreCount } = await import('../dist/lib/relay/store/env.js');
 const { restoreToMySQL } = await import('../dist/lib/relay/store/restore.js');
 const { restoreTarget } = await import('../dist/lib/relay/database.js');
-const { importEvents, mysqlImportSource } = await import('../dist/lib/relay/store/import.js');
+const { importEvents, importLost, mysqlImportSource, mysqlLostSource } = await import('../dist/lib/relay/store/import.js');
 const { getStorePath, getTenantScope } = await import('../dist/lib/relay/store/shadow.js');
 const { getConfig } = await import('../dist/lib/config/core.js');
 
@@ -39,7 +39,13 @@ if (opened.store == null) {
 const lostFile = path.join(String(getConfig(null, ['logger', 'logPath']) || 'logs/'), 'relay-lmdb-lost.txt');
 
 const started = Date.now();
-const result = await importEvents(opened.store, mysqlImportSource, {
+let result;
+if (process.argv.includes('--lost')) {
+	const still = [];
+	const ids = fs.existsSync(lostFile) ? fs.readFileSync(lostFile, 'utf8').split('\n').filter(id => /^[0-9a-f]{64}$/.test(id)) : [];
+	result = await importLost(opened.store, mysqlLostSource, ids, { batchSize: arg('batch', 2000), pauseMs: arg('pause', 200), getScope: getTenantScope, onLost: id => still.push(id) });
+	if (result.status == 'success') fs.writeFileSync(lostFile, still.map(id => `${id}\n`).join(''));
+} else result = await importEvents(opened.store, mysqlImportSource, {
 	batchSize: arg('batch', 5000),
 	pauseMs: arg('pause', 200),
 	restart: process.argv.includes('--restart'),

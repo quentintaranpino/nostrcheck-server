@@ -7,7 +7,7 @@ vi.mock("../src/lib/database/core.js", () => ({ connect: vi.fn(async () => { thr
 import { getEventHash } from "nostr-tools";
 import { MetadataEvent } from "../src/interfaces/relay.js";
 import { IMPORT_DONE_MARK, getStoreMark } from "../src/lib/relay/store/env.js";
-import { ImportPass, ImportSource, importEvents, repairEvent } from "../src/lib/relay/store/import.js";
+import { ImportPass, ImportSource, importEvents, importLost, repairEvent } from "../src/lib/relay/store/import.js";
 import { queryEvents } from "../src/lib/relay/store/query.js";
 import { closeTempStores, makeEvent, openTempStore } from "./relay-store-helpers.js";
 
@@ -116,6 +116,33 @@ describe("relay store import", () => {
 		const result = await importEvents(store, arraySource([shared, isolated]).source, { getScope: tenantid => tenantid == 5 ? 5 : 0, now: NOW });
 		// Not the same address: the isolated tenant keeps its own, older, version.
 		expect(result.stored).toBe(2);
+	});
+
+	it("undoes what the old tables lost, and only that", () => {
+		const id = "a".repeat(64);
+		const read = (sent: Partial<MetadataEvent>, stored: Partial<MetadataEvent>) => {
+			const event = signed(sent);
+			const repaired = repairEvent({ ...event, ...stored });
+			return repaired != null && repaired.content == event.content && JSON.stringify(repaired.tags) == JSON.stringify(event.tags);
+		};
+		expect(read({ tags: [["e", id, "", "root"], ["p", id]] }, { tags: [["e", id, "root"], ["p", id]] })).toBe(true);
+		expect(read({ tags: [["e", id, "wss://a.b", "reply", id]] }, { tags: [["e", id, "wss://a.b,reply," + id]] })).toBe(true);
+		expect(read({ tags: [["e", id, "", "root"], ["p", id, "", "ana"]], content: "hi " }, { tags: [["e", id, "root"], ["p", id, "ana"]], content: "hi" })).toBe(true);
+		expect(read({ content: "hi\n" }, { content: "hi" })).toBe(true);
+		expect(read({ content: "hi there" }, { content: "hi" })).toBe(false);
+	});
+
+	it("tries again the events that were left out", async () => {
+		const store = openTempStore();
+		const whole = signed({ content: "whole ", tags: [["e", "b".repeat(64), "", "root"]] });
+		const broken = signed({ content: "broken" });
+		const rows = [{ ...whole, content: "whole", tags: [["e", "b".repeat(64), "root"]] }, { ...broken, content: "brok" }];
+		const lost: string[] = [];
+		const source = async (ids: string[]) => rows.filter(row => ids.includes(row.id)).map(event => ({ event, receivedAt: 1, checked: false }));
+		const result = await importLost(store, source, [whole.id, broken.id, whole.id], { getScope: () => 0, onLost: id => lost.push(id) });
+		expect(result).toMatchObject({ status: "success", read: 2, stored: 1, skipped: { "id mismatch": 1 } });
+		expect(lost).toEqual([broken.id]);
+		expect((await importLost(store, async () => null, [whole.id], { getScope: () => 0 })).status).toBe("error");
 	});
 
 	it("repairs a tag stored without its value", () => {
