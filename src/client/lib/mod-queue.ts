@@ -179,8 +179,8 @@ const matchesFacets = (row: ModRow, facets: ModFacets): boolean => {
 const stateWords = (row: Pick<ModRow, 'banned' | 'active' | 'checked' | 'nsfw' | 'visibility'>): string => {
 	if (row.banned == 1) return 'Banned. Nobody can open it.';
 	if (row.active != 1) return 'Off. Its link answers not found.';
+	if (row.checked != 1) return 'Waiting for review. It stays out of the public lists until then.';
 	const link = 'It opens with its link and stays out of the public lists.';
-	if (row.checked != 1) return `Waiting for review. ${link}`;
 	if (row.nsfw == 1) return `Reviewed as NSFW. ${link}`;
 	if (row.visibility != 1) return `Reviewed, and hidden by its uploader. ${link}`;
 	return 'Reviewed and public. It can show in the gallery.';

@@ -52,7 +52,7 @@ const firstFilters = (): ModFilters => {
 		const params = new URLSearchParams(location.search);
 		if (params.get('reported') == '1') return { ...filters, facets: { ...PRESETS.all }, mimetype: '', category: '', reported: true };
 		const pubkey = params.get('pubkey') || '';
-		if (/^[a-f0-9]{64}$/i.test(pubkey)) filters.pubkey = pubkey.toLowerCase();
+		if (/^[a-f0-9]{64}$/i.test(pubkey)) { filters.pubkey = pubkey.toLowerCase(); filters.facets = { ...PRESETS.all }; filters.mimetype = ''; filters.reported = false; }
 	} catch { /* no location */ }
 	return filters;
 };

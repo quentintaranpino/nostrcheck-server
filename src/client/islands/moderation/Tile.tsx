@@ -90,7 +90,7 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 		if (row.filesize > BIG_BYTES) return <Fallback row={row} note="too big for the grid"><button type="button" class="nc-button nc-button-small" onClick={e => on(row.id, 'open', e)}>Play in the viewer</button></Fallback>;
 		return (
 			<>
-				<video class="nc-mod-media" data-loaded={loaded ? '' : undefined} ref={video} muted loop playsInline preload="metadata" data-src={videoUrl(row)} data-filesize={String(row.filesize)}
+				<video class="nc-mod-media" data-loaded={loaded ? '' : undefined} ref={video} muted loop playsInline preload="metadata" data-src={videoUrl(row)} data-poster={`${fileUrl(row)}?w=400`} data-filesize={String(row.filesize)}
 					onLoadStart={() => setWaiting(true)} onEmptied={() => setWaiting(false)}
 					onLoadedData={() => setLoaded(true)}
 					onLoadedMetadata={e => { e.currentTarget.playbackRate = videos.speed(); }}

@@ -149,7 +149,7 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 				{children}
 				<dl class="nc-mod-facts">
 					{row.reports && <><dt>Reported</dt><dd>{row.reports.count == 1 ? 'Once' : `${row.reports.count} times`} as {row.reports.types.join(', ')}, since {new Date(row.reports.since * 1000).toISOString().slice(0, 10)}{row.reports.texts.map(text => <q key={text}>{text}</q>)}</dd></>}
-					<dt>Uploader</dt><dd>{row.username != '' && <span>{row.username}</span>}<code>{row.pubkey}</code></dd>
+					<dt>Uploader</dt><dd>{row.username != '' && <span>{row.username}</span>}<code>{row.pubkey}</code><span class="nc-mod-links"><a href={`/u/${row.pubkey}`} target="_blank" rel="noopener">Profile and notes</a><a href={`/dashboard/moderation?pubkey=${row.pubkey}`} target="_blank" rel="noopener">All their files</a></span></dd>
 					<dt>Hash</dt><dd><code>{row.original_hash || '—'}</code></dd>
 					<dt>File</dt><dd><a href={fileUrl(row)} target="_blank" rel="noopener noreferrer">{row.filename}</a></dd>
 					<dt>Type</dt><dd>{row.mimetype || '—'}</dd>

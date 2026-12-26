@@ -1,10 +1,11 @@
 /**
- * Which videos of the grid play. Only the ones in view, at most ten at a time
+ * Which videos of the grid play. Only the ones in view, at most four at a time
  * and the closest to the middle of the screen first; one that leaves the view
  * drops its source, so a long session does not keep every file it scrolled past.
  */
 
-const MAX_PLAYING = 10;
+// Each one is a download: with more, none of them gets enough to play smoothly.
+const MAX_PLAYING = 4;
 // Above this a paused video also lets go of what it buffered.
 const DETACH_BYTES = 25 * 1024 * 1024;
 
@@ -30,6 +31,8 @@ const createVideos = (autoplay: boolean, speed: number): Videos => {
 	const playing = new Set<HTMLVideoElement>();
 
 	const attach = (video: HTMLVideoElement): void => {
+		// A still of it, small: there is something to look at before the video comes.
+		if (!video.poster && video.dataset.poster) video.poster = video.dataset.poster;
 		if (video.isConnected && !video.getAttribute('src')) video.setAttribute('src', video.dataset.src || '');
 	};
 
@@ -71,7 +74,8 @@ const createVideos = (autoplay: boolean, speed: number): Videos => {
 		const winners = new Set(ranked.slice(0, MAX_PLAYING).map(item => item.video));
 		for (const video of [...playing]) if (!winners.has(video)) stop(video, false);
 		for (const item of ranked) {
-			if (!winners.has(item.video)) attach(item.video);
+			// The rest wait with their still, without downloading anything.
+			if (!winners.has(item.video)) { if (!item.video.poster && item.video.dataset.poster) item.video.poster = item.video.dataset.poster; }
 			else if (!playing.has(item.video)) start(item.video);
 		}
 	};

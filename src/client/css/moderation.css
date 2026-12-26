@@ -91,6 +91,7 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 [aria-pressed="true"] > .nc-mod-box { border-color: var(--accent); background: var(--accent); }
 [aria-pressed="true"] > .nc-mod-box::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--bg); border-width: 0 0 2px 2px; rotate: -45deg; }
 .nc-mod-says { margin: 0; font-weight: 600; }
+.nc-mod-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
 .nc-mod-facts q { font-style: normal; color: var(--ink-muted); }
 .nc-mod-viewer kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font-size: 0.6875rem; opacity: 0.7; }
 .nc-mod-viewer .nc-button[data-tone="danger"]:not(:disabled) { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 60%, transparent); }
