@@ -7,6 +7,7 @@ import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubk
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { hasAccount, PENDING_ROW } from "../lib/accounts.js";
+import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
 import { withoutBanned } from "./media.js";
 import { DRAWING_POLICY } from "../lib/frontend/csp.js";
@@ -897,6 +898,11 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
 
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+
+    // What an address gives here, and how many have one.
+    const quota = quotaSettings();
+    res.locals.quotaGb = quota.enabled ? quota.registeredGB : 0;
+    res.locals.registeredCount = await homeFeedCache("register:count", 600, async () => Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0));
 
     res.render("register.ejs", {request: req});
 };

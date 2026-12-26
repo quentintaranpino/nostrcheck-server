@@ -167,6 +167,7 @@ const initRegister = (root: HTMLElement): void => {
 	const invite = root.querySelector<HTMLElement>('[data-reg-invite]');
 	const keyInput = root.querySelector<HTMLInputElement>('#reg-key');
 	const sample = root.querySelector<HTMLElement>('[data-reg-sample]');
+	const sampleName = root.querySelector<HTMLElement>('[data-reg-sample-name]');
 	let domains: { [domain: string]: DomainInfo } = {};
 
 	const setHint = (text: string, state = ''): void => {
@@ -189,7 +190,7 @@ const initRegister = (root: HTMLElement): void => {
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
-		if (sample) { const name = clean(nameInput?.value || ''); sample.textContent = `${NAME.test(name) ? name : 'you'}@${domain()}`; }
+		if (sample) { const name = clean(nameInput?.value || ''); const shown = NAME.test(name) ? name : 'you'; sample.textContent = `${shown}@${domain()}`; if (sampleName) sampleName.textContent = shown; }
 	};
 
 	// One /available call drives both the availability line and the price.

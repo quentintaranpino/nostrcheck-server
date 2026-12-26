@@ -159,8 +159,8 @@ const defaultConfig = {
 		// registeredGB, the rest anonymousGB; past that, extra GB are paid from the balance.
 		"quota" : {
 			"enabled" : false,
-			"anonymousGB" : 1,
-			"registeredGB" : 5,
+			"anonymousGB" : 0.5,
+			"registeredGB" : 1,
 			"pricePerGbMonth" : 500
 		},
 		"reports" : {

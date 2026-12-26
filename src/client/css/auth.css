@@ -35,6 +35,25 @@
 }
 .nc-auth-points strong { color: var(--ink); font-weight: 600; }
 
+/* Register: how a note of yours is signed, before and after. */
+.nc-reg-see { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); max-width: 42rem; margin-bottom: var(--space-6); }
+.nc-reg-card { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 0 var(--space-3); align-content: start; padding: var(--space-4); background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius-md); }
+.nc-reg-card[data-old] { background: none; border-color: var(--border-subtle); }
+.nc-reg-card p { margin: 0; }
+.nc-reg-card .nc-person-avatar { width: 40px; height: 40px; grid-row: 2 / 4; }
+.nc-reg-when { grid-column: 1 / -1; padding-bottom: var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-reg-who { min-width: 0; }
+.nc-reg-who strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-reg-who .nc-mono { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-reg-nip05 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-reg-nip05 > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-reg-nip05 .nc-icon { flex: none; width: 16px; height: 16px; color: var(--accent); }
+.nc-reg-say { padding-top: var(--space-1); }
+.nc-reg-get { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); max-width: 42rem; margin: 0; padding: 0; list-style: none; }
+.nc-reg-get li { display: flex; gap: var(--space-3); color: var(--ink-muted); line-height: var(--leading-normal); font-size: var(--text-sm); }
+.nc-reg-get strong { display: block; color: var(--ink); font-size: var(--text-base); font-weight: 600; }
+.nc-reg-get .nc-icon { flex: none; width: 20px; height: 20px; margin-top: 2px; color: var(--accent); }
+
 .nc-auth-panel {
 	padding: var(--space-6);
 	background: var(--surface);
@@ -70,8 +89,9 @@
 
 @media (max-width: 860px) {
 	.nc-auth { grid-template-columns: 1fr; gap: var(--space-6); padding-bottom: var(--space-5); }
-	.nc-auth-points { display: none; }
+	.nc-auth-points, .nc-reg-get, .nc-reg-card[data-old] { display: none; }
 	.nc-auth-lede { margin-bottom: 0; }
+	.nc-reg-see { grid-template-columns: 1fr; margin: var(--space-4) 0 0; }
 	.nc-auth-panel { padding: var(--space-5) var(--space-4); }
 	.nc-auth-panel .nc-segmented button { flex: 1 1 auto; padding-inline: var(--space-1); white-space: nowrap; }
 }

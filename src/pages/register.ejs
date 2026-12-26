@@ -8,18 +8,39 @@
 	// extension is used), POST /api/v2/register/validate (one-time code) and
 	// GET /api/v2/payments/invoices/:payreq (paid domains).
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
-	const host = locals.siteName || locals.serverHost;
+	const icons = asset('icons.svg');
+	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	// Whose robot the example shows: nobody's.
+	const sampleKey = 'f1e2d3c4b5a69788'.repeat(4);
 -%>
 	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'register' }); %>
 		<main id="main" class="nc-main nc-auth" data-auth="register">
 			<section class="nc-auth-intro" data-reg-intro>
 				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
-				<p class="nc-auth-lede">A short, readable name for your key, like an email address: <span class="nc-mono nc-auth-sample" data-reg-sample>you@<%= locals.serverHost %></span>. Clients show it next to your name and people find you by it.</p>
-				<ul class="nc-auth-points">
-					<li><strong>Yours, verified.</strong> We check you hold the key before the name is yours.</li>
-					<li><strong>More than a name.</strong> Your account also manages your uploads, a public profile page and your Lightning address.</li>
-					<li><strong>Leave any time.</strong> Your key and followers stay with you; the address simply points at it.</li>
+				<p class="nc-auth-lede">A name people can read, remember and check, instead of a long key.<% if (locals.registeredCount >= 50) { %> <strong><%= Number(locals.registeredCount).toLocaleString('en') %></strong> people already have one here.<% } %></p>
+
+				<%# What changes for whoever reads you. The name follows the one being typed. %>
+				<div class="nc-reg-see">
+					<div class="nc-reg-card" data-old>
+						<p class="nc-reg-when">Now</p>
+						<span class="nc-person-avatar" aria-hidden="true"><%- robot(sampleKey) %></span>
+						<p class="nc-reg-who"><span class="nc-mono">npub1x7k2…9qj4sd</span></p>
+						<p class="nc-reg-say">GM, Nostr</p>
+					</div>
+					<div class="nc-reg-card">
+						<p class="nc-reg-when">With an address</p>
+						<span class="nc-person-avatar" aria-hidden="true"><%- robot(sampleKey) %></span>
+						<p class="nc-reg-who"><strong data-reg-sample-name>you</strong><span class="nc-reg-nip05"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#check-circle"/></svg><span data-reg-sample>you@<%= locals.serverHost %></span></span></p>
+						<p class="nc-reg-say">GM, Nostr</p>
+					</div>
+				</div>
+
+				<ul class="nc-reg-get">
+					<li><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#search"/></svg><div><strong>People find you by it.</strong> They type your address in any app, not your key.</div></li>
+					<% if (hasModule('media')) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#image"/></svg><div><strong><%= locals.quotaGb ? locals.quotaGb + ' GB for your files.' : 'A place for your files.' %></strong> Pictures and videos, with your own gallery.</div></li><% } %>
+					<% if (hasModule('lightning')) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#bolt"/></svg><div><strong>Zaps at the same address.</strong> Point it at your Lightning wallet.</div></li><% } %>
+					<li><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#key"/></svg><div><strong>Leave any time.</strong> Your key and your followers are yours; the address only points at them.</div></li>
 				</ul>
 			</section>
 
