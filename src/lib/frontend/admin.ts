@@ -33,7 +33,7 @@ const settingsSections: AdminSection[] = [
 	{ slug: "appearance", label: "Appearance", group: "Site" },
 	{ slug: "pages", label: "Pages", group: "Site" },
 	{ slug: "register", label: "Register", group: "Services", module: "register" },
-	{ slug: "media", label: "Media", group: "Services", module: "media" },
+	{ slug: "media", label: "Files", group: "Services", module: "media" },
 	{ slug: "storage", label: "Storage", group: "Services", module: "media" },
 	{ slug: "relay", label: "Relay", group: "Services", module: "relay" },
 	{ slug: "payments", label: "Payments", group: "Services", module: "payments" },

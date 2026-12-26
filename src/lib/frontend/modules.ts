@@ -5,7 +5,7 @@
  */
 const moduleWords: { [name: string]: [string, string] } = {
 	nostraddress: ["Nostr addresses", "Answers which public key is behind name@domain (NIP-05)."],
-	media: ["Media", "Uploads, downloads, galleries and moderation, over Blossom and NIP-96."],
+	media: ["Files", "Uploads, downloads, galleries and moderation, over Blossom and NIP-96."],
 	lightning: ["Lightning redirects", "Lightning addresses of this server that forward to a user's own."],
 	verify: ["Verify", "Checks the signature and the timestamp of a note."],
 	register: ["Registration", "Lets people get a name on the domains of this server."],

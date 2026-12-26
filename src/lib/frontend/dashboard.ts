@@ -116,11 +116,11 @@ const dashboardSections: DashSection[] = [
 	{ slug: "invites", label: "Invites", group: "People", module: "register" },
 	{ slug: "domains", label: "Domains", group: "People", module: "domains" },
 	{ slug: "lightning", label: "Lightning redirects", group: "People", module: "lightning" },
-	{ slug: "files", label: "Files", group: "Media", module: "media" },
-	{ slug: "filetypes", label: "File types", group: "Media", module: "media" },
-	{ slug: "reports", label: "Reports", group: "Media", module: "media" },
+	{ slug: "files", label: "Files", group: "Files", module: "media" },
+	{ slug: "filetypes", label: "File types", group: "Files", module: "media" },
+	{ slug: "reports", label: "Reports", group: "Files", module: "media" },
 	// Not a table: the queue of files to review, drawn by the "moderation" island.
-	{ slug: "moderation", label: "Moderation", group: "Media", module: "media" },
+	{ slug: "moderation", label: "Moderation", group: "Files", module: "media" },
 	{ slug: "payments", label: "Transactions", group: "Payments", module: "payments" },
 	{ slug: "security", label: "IP addresses", group: "Safety", module: "security" },
 	{ slug: "banned", label: "Banned", group: "Safety", module: "security" },
@@ -406,7 +406,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 			],
 		},
 		{
-			label: "Media", module: "media", metrics: [
+			label: "Files", module: "media", metrics: [
 				{ key: "files", label: "Files", section: "files", source: count("media", "checked", 12) },
 				{ key: "queue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
 				{ key: "uploads", label: "Uploads, 24 h", section: "files", source: insight("uploads24h") },
