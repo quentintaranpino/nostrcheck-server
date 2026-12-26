@@ -7,6 +7,7 @@ interface StorageQuota {
 	paidUntil: string | null;	// ISO date the paid extra lapses, null if none
 	pricePerGbMonth: number;
 	due: number;				// what it costs to cover the current excess
+	offers: { gb: number; price: number }[];	// extra storage it can buy, and what each costs now
 }
 
 // What the account page may offer.

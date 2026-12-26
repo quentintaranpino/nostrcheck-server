@@ -72,6 +72,53 @@ const mountPlan = (plan: HTMLElement): void => {
 		}
 	};
 
+	// ── Get more space ──
+	const space = (): HTMLFormElement | null => plan.querySelector<HTMLFormElement>('[data-space]');
+	const chosen = (): { gb: number, price: number } | null => {
+		const input = space()?.querySelector<HTMLInputElement>('input[name="space"]:checked');
+		return input ? { gb: Number(input.value), price: Number(input.dataset.price) } : null;
+	};
+	// The button says what it does: buy it, or first add what the balance lacks.
+	const paintSpace = (): void => {
+		const buy = space()?.querySelector<HTMLButtonElement>('[data-space-buy]');
+		const offer = chosen();
+		if (!buy || !offer) return;
+		const short = offer.price > balance();
+		buy.textContent = !short ? `Buy ${offer.gb} GB for ${sats(offer.price)}` : flow ? `Add funds first: you need ${sats(offer.price)}` : `You need ${sats(offer.price)} in your balance`;
+		buy.disabled = short && !flow;
+	};
+	const toggleSpace = (open: boolean): void => {
+		const form = space();
+		if (!form) return;
+		if (open) { closeFlow(); say(''); }
+		form.hidden = !open;
+		plan.querySelector('[data-space-open]')?.setAttribute('aria-expanded', String(open));
+		if (!open) return;
+		paintSpace();
+		form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		form.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
+	};
+	plan.addEventListener('change', event => { if ((event.target as Element).matches('input[name="space"]')) paintSpace(); });
+	plan.addEventListener('submit', async event => {
+		if (event.target != space()) return;
+		event.preventDefault();
+		const offer = chosen();
+		const buy = space()?.querySelector<HTMLButtonElement>('[data-space-buy]');
+		if (!offer || !buy) return;
+		if (offer.price > balance()) { toggleSpace(false); openFlow(); return; }
+		buy.disabled = true;
+		say('Paying…');
+		try {
+			await post('/api/v2/account/storage/pay', { amount: offer.price, gb: offer.gb });
+			await refresh();
+			toggleSpace(false);
+			say(`You have ${offer.gb} GB more for 30 days.`, 'ok');
+		} catch (error) {
+			say(`Not paid: ${reason(error)}.`, 'bad');
+			buy.disabled = false;
+		}
+	});
+
 	// ── Add funds ──
 	const form = flow?.querySelector<HTMLFormElement>('[data-flow-pane="amount"]');
 	const custom = flow?.querySelector<HTMLInputElement>('[data-flow-custom]');
@@ -110,6 +157,7 @@ const mountPlan = (plan: HTMLElement): void => {
 	};
 	const openFlow = (): void => {
 		if (!flow) return;
+		toggleSpace(false);
 		stop();
 		show('amount');
 		sayFlow('');
@@ -208,7 +256,9 @@ const mountPlan = (plan: HTMLElement): void => {
 	plan.addEventListener('click', event => {
 		const button = (event.target as Element).closest<HTMLButtonElement>('button');
 		if (!button || !plan.contains(button)) return;
-		if (button.matches('[data-plan-pay]')) pay(button);
+		if (button.matches('[data-space-open]')) toggleSpace(space()?.hidden != false);
+		else if (button.matches('[data-space-close]')) toggleSpace(false);
+		else if (button.matches('[data-plan-pay]')) pay(button);
 		else if (button.matches('[data-plan-open]')) openFlow();
 		else if (button.matches('[data-plan-close]')) closeFlow();
 		else if (button.matches('[data-flow-back]')) { stop(); show('amount'); custom?.focus(); }

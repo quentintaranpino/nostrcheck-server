@@ -37,7 +37,7 @@ const BEFORE = [
 	...under('logger', 'minLevel sendDM sendPubkey'),
 	...under('media', 'allowPublicUploads cdnCacheSeconds maxInputPixels maxMBfilesize reports.enabled returnURL useCDNPrefix'),
 	...under('media.mediainspector', 'enabled type local.modelName local.strictness remote.apikey remote.endpoint'),
-	...under('media.quota', 'anonymousGB enabled pricePerGbMonth registeredGB'),
+	...under('media.quota', 'anonymousGB enabled maxPaidGB pricePerGbMonth registeredGB'),
 	...under('media.transform', 'enabled media.image.height media.image.width media.video.height media.video.width'),
 	...under('notifications', 'dedupeWindow enabled maxPerMinute reporter.enabled retries timeout webhook.secret webhook.url'),
 	...under('notifications.events', 'banned banned_hash_reupload csam_report illegal_report'),
@@ -64,7 +64,7 @@ const ADDED = [
 
 describe('the definition of the settings', () => {
 	it('has the settings of before, those added and nothing else', () => {
-		expect(BEFORE.length).toBe(174);
+		expect(BEFORE.length).toBe(175);
 		expect(settings().map(setting => setting.key).sort()).toEqual([...BEFORE.filter(key => !DROPPED.includes(key)), ...ADDED].sort());
 	});
 	it('has every section of the side bar', () => {

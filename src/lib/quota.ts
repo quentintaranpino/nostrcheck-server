@@ -19,6 +19,7 @@ interface QuotaSettings {
 	anonymousGB: number;
 	registeredGB: number;
 	pricePerGbMonth: number;
+	maxPaidGB: number;		// the most extra a key can buy, 0 when none is sold
 }
 
 interface PaidExtra {
@@ -42,7 +43,19 @@ const quotaSettings = (): QuotaSettings => ({
 	anonymousGB: Math.max(0, Number(getConfig(null, ["media", "quota", "anonymousGB"])) || 0),
 	registeredGB: Math.max(0, Number(getConfig(null, ["media", "quota", "registeredGB"])) || 0),
 	pricePerGbMonth: Math.max(0, Math.round(Number(getConfig(null, ["media", "quota", "pricePerGbMonth"])) || 0)),
+	maxPaidGB: Math.max(0, Math.floor(Number(getConfig(null, ["media", "quota", "maxPaidGB"])) || 0)),
 });
+
+// The sizes offered, as whole GB of extra storage.
+const OFFERS_GB = [1, 5, 10, 25, 50, 100, 250, 500, 1000];
+
+// What is left of a paid period, from 1 (just paid) to 0.
+const periodLeft = (paid: PaidExtra | null, now: Date): number =>
+	paid?.paiduntil ? Math.max(0, Math.min(1, (paid.paiduntil.getTime() - now.getTime()) / (PERIOD_DAYS * DAY_MS))) : 0;
+
+/** What having `gb` of extra for a new period costs, less what is left of the one running. */
+const extraPrice = (gb: number, settings: QuotaSettings, paid: PaidExtra | null, now: Date): number =>
+	Math.max(0, Math.ceil(gb * settings.pricePerGbMonth - (paid ? paid.extrabytes / GB : 0) * settings.pricePerGbMonth * periodLeft(paid, now)));
 
 /**
  * The quota for a key, from what it uses and what it paid. Pure, so it can be tested.
@@ -56,12 +69,14 @@ const computeQuota = (used: number, registered: boolean, settings: QuotaSettings
 	const limit = free + extra;
 	const needGb = used > limit ? Math.ceil((used - free) / GB) : 0;
 
-	let due = 0;
-	if (registered && needGb > 0) {
-		const left = running ? Math.min(1, (paid!.paiduntil!.getTime() - now.getTime()) / (PERIOD_DAYS * DAY_MS)) : 0;
-		const credit = (extra / GB) * settings.pricePerGbMonth * left;
-		due = Math.max(0, Math.ceil(needGb * settings.pricePerGbMonth - credit));
-	}
+	const due = registered && needGb > 0 ? extraPrice(needGb, settings, paid, now) : 0;
+	// What it can buy: never less than it uses or already has, up to what the server sells.
+	const least = Math.max(1, Math.ceil(extra / GB), Math.ceil((used - free) / GB));
+	// The same again makes sense once some of the period has gone.
+	const justPaid = periodLeft(paid, now) > 0.9;
+	const offers = registered && settings.pricePerGbMonth > 0
+		? OFFERS_GB.filter(gb => gb >= least && gb <= settings.maxPaidGB && !(justPaid && gb == extra / GB)).slice(0, 5).map(gb => ({ gb, price: extraPrice(gb, settings, paid, now) }))
+		: [];
 
 	return {
 		registered,
@@ -73,6 +88,7 @@ const computeQuota = (used: number, registered: boolean, settings: QuotaSettings
 		paidUntil: running ? paid!.paiduntil!.toISOString() : null,
 		pricePerGbMonth: settings.pricePerGbMonth,
 		due,
+		offers,
 	};
 };
 
@@ -165,10 +181,12 @@ interface PayResult { status: "success" | "error"; code: number; message: string
 
 /**
  * Pays the extra storage a key needs from the balance of its addresses, oldest
- * first, and sets it for a new period. `amount` is the due the page showed: if it
+ * first, and sets it for a new period. `amount` is the sum the page showed: if it
  * changed meanwhile nothing is paid. One payment per key at a time.
+ *
+ * @param gb - The extra to have, one of the offers. Without it, what the current use needs.
  */
-const payStorageFromBalance = async (pubkey: string, host: string, amount: number): Promise<PayResult> => {
+const payStorageFromBalance = async (pubkey: string, host: string, amount: number, gb?: number): Promise<PayResult> => {
 	if (!isModuleEnabled("payments", host)) return { status: "error", code: 403, message: "Payments are not enabled" };
 
 	const lockKey = `quota:pay:${pubkey}`;
@@ -178,24 +196,29 @@ const payStorageFromBalance = async (pubkey: string, host: string, amount: numbe
 		const quota = await getQuota(pubkey);
 		if (!quota) return { status: "error", code: 403, message: "Storage quotas are not enabled" };
 		if (!quota.registered) return { status: "error", code: 403, message: "Register an address to pay for extra storage" };
-		if (quota.due <= 0) return { status: "error", code: 400, message: "Nothing to pay" };
-		if (Math.round(Number(amount)) != quota.due) return { status: "error", code: 409, message: "The amount changed, reload the page" };
+		const offer = gb === undefined ? { gb: quota.needGb, price: quota.due } : quota.offers.find(o => o.gb === gb);
+		if (!offer) return { status: "error", code: 400, message: "That much storage is not for sale" };
+		if (offer.price <= 0) return { status: "error", code: 400, message: "Nothing to pay" };
+		// The price goes up by the minute while a period runs: the sum shown a moment ago still
+		// stands, and it is the one charged.
+		const price = Math.round(Number(amount));
+		if (!(price > 0) || Math.abs(price - offer.price) > Math.max(2, offer.price / 100)) return { status: "error", code: 409, message: "The amount changed, reload the page" };
 
 		const rows = await dbMultiSelect(["id"], "registered", "hex = ? ORDER BY id ASC", [pubkey], false);
 		const accounts = rows.map(row => formatAccountNumber(Number(row.id)));
 		const total = await getKeyBalance(host, pubkey);
-		if (total < quota.due) return { status: "error", code: 402, message: `Not enough balance: ${quota.due} sats needed, ${total} available` };
+		if (total < price) return { status: "error", code: 402, message: `Not enough balance: ${price} sats needed, ${total} available` };
 
 		// The sats and the storage go together: without one there is no other.
 		const until = new Date(Date.now() + PERIOD_DAYS * DAY_MS);
-		const comments = `Storage: ${quota.needGb} GB extra until ${until.toISOString().slice(0, 10)}`;
-		const paid = await payFromBalance(host, accounts, quota.due, comments, conn => conn.execute(
+		const comments = `Storage: ${offer.gb} GB extra until ${until.toISOString().slice(0, 10)}`;
+		const paid = await payFromBalance(host, accounts, price, comments, conn => conn.execute(
 			"INSERT INTO storagequota (pubkey, extrabytes, paiduntil) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE extrabytes = VALUES(extrabytes), paiduntil = VALUES(paiduntil)",
-			[pubkey, quota.needGb * GB, localDatetime(until)]));
+			[pubkey, offer.gb * GB, localDatetime(until)]));
 		if (!paid) return { status: "error", code: 500, message: "The payment could not be completed. Nothing was taken from your balance" };
 
-		logger.info(`payStorageFromBalance - ${quota.due} sats for ${quota.needGb} GB until ${until.toISOString()} | ${pubkey}`);
-		return { status: "success", code: 200, message: `${quota.needGb} GB of extra storage until ${until.toISOString().slice(0, 10)}` };
+		logger.info(`payStorageFromBalance - ${price} sats for ${offer.gb} GB until ${until.toISOString()} | ${pubkey}`);
+		return { status: "success", code: 200, message: `${offer.gb} GB of extra storage until ${until.toISOString().slice(0, 10)}` };
 	} finally {
 		await redisCore.del(lockKey);
 	}

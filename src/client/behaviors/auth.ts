@@ -2,6 +2,8 @@
  * Sign-in and register pages ([data-auth="login" | "register"]). Errors and confirmations show inline in [data-auth-msg] instead of modals.
  */
 
+import { decode, npubEncode } from 'nostr-tools/nip19';
+import { robotNode } from '../lib/dom.js';
 import { isAddress, keyOfAddress } from '../lib/nip05.js';
 import { drawInvoice } from '../lib/qr.js';
 import { wireTabs } from '../lib/tabs.js';
@@ -166,7 +168,9 @@ const initRegister = (root: HTMLElement): void => {
 	const terms = root.querySelector<HTMLElement>('[data-reg-terms]');
 	const invite = root.querySelector<HTMLElement>('[data-reg-invite]');
 	const keyInput = root.querySelector<HTMLInputElement>('#reg-key');
-	const sample = root.querySelector<HTMLElement>('[data-reg-sample]');
+	const sampleDomain = root.querySelector<HTMLElement>('[data-reg-sample-domain]');
+	const sampleKey = root.querySelector<HTMLElement>('[data-reg-sample-key]');
+	const sampleRobot = root.querySelector<HTMLElement>('[data-reg-robot]');
 	const sampleName = root.querySelector<HTMLElement>('[data-reg-sample-name]');
 	let domains: { [domain: string]: DomainInfo } = {};
 
@@ -190,8 +194,20 @@ const initRegister = (root: HTMLElement): void => {
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
-		if (sample) { const name = clean(nameInput?.value || ''); const shown = NAME.test(name) ? name : 'you'; sample.textContent = `${shown}@${domain()}`; if (sampleName) sampleName.textContent = shown; }
+		const name = clean(nameInput?.value || '');
+		if (sampleName) sampleName.textContent = NAME.test(name) ? name : 'yourname';
+		if (sampleDomain) sampleDomain.textContent = `@${domain()}`;
 	};
+
+	// With the key of whoever registers, the robot and the npub are theirs.
+	const showKey = (): void => {
+		let hex = clean(keyInput?.value || '');
+		try { if (hex.startsWith('npub1')) hex = String(decode(hex).data); } catch { /* still being typed */ }
+		if (!/^[a-f0-9]{64}$/.test(hex)) return;
+		if (sampleKey) sampleKey.textContent = npubEncode(hex);
+		sampleRobot?.replaceChildren(robotNode(hex));
+	};
+	keyInput?.addEventListener('input', showKey);
 
 	// One /available call drives both the availability line and the price.
 	let pending = 0;
@@ -220,7 +236,7 @@ const initRegister = (root: HTMLElement): void => {
 	root.querySelector('[data-reg-fromext]')?.addEventListener('click', async () => {
 		const nostr = signer();
 		if (!nostr) { say('No Nostr extension found in this browser. Paste your npub instead.'); return; }
-		try { if (keyInput) keyInput.value = await nostr.getPublicKey(); say(''); } catch { say('The extension did not share your key.'); }
+		try { if (keyInput) keyInput.value = await nostr.getPublicKey(); showKey(); say(''); } catch { say('The extension did not share your key.'); }
 	});
 
 	// Domains, then the prefill from ?name=&domain= (the home claim widget).
@@ -294,7 +310,7 @@ const initRegister = (root: HTMLElement): void => {
 		const nostr = signer();
 		if (type == 'nip07') {
 			if (!nostr) { say('No Nostr extension found in this browser. Register with a one-time code instead.'); return; }
-			try { pubkey = await nostr.getPublicKey(); if (keyInput) keyInput.value = pubkey; } catch { say('The extension did not share your key.'); return; }
+			try { pubkey = await nostr.getPublicKey(); if (keyInput) keyInput.value = pubkey; showKey(); } catch { say('The extension did not share your key.'); return; }
 		}
 		if (!username || !pubkey || !dom) { say('Pick a name and enter your public key.'); return; }
 		if (!NAME.test(username)) { say(NAME_RULE); nameInput?.focus(); return; }

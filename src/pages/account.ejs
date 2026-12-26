@@ -14,6 +14,7 @@
 	const presets = [5000, 10000, 21000, 50000].filter(n => n <= acct.maxBalance);
 	const firstPreset = presets.includes(10000) ? 10000 : presets[0] || 0;
 	const canPayBalance = !!acct.payments && !!caps.payWithBalance;
+	const offers = canPayBalance && acct.storage && acct.storage.quota ? acct.storage.quota.offers : [];
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const icons = asset('icons.svg');
 	const npub = String(acct.npub || '');
@@ -105,6 +106,7 @@
 					<div class="nc-acct-actions">
 						<% if (storage.files) { %><a class="nc-button nc-button-primary" href="/account/files">Manage files</a><% } %>
 						<a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media" data-upload-open>Upload</a>
+						<% if (offers.length) { %><button type="button" class="nc-button" data-space-open aria-controls="acct-space" aria-expanded="false">Get more space</button><% } %>
 					</div>
 				</div>
 				<% } -%>
@@ -127,6 +129,19 @@
 				<% } -%>
 
 				<p class="nc-acct-plan-info" data-acct-swap="info"<% if (!quota || !quota.extra) { %> hidden<% } %>><% if (quota && quota.extra) { %><strong><%= size(quota.extra) %> extra<% if (quota.paidUntil) { %>, paid until <%= new Date(quota.paidUntil).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) %><% } %>.</strong> <%= sats(Math.ceil(quota.extra / GB) * quota.pricePerGbMonth) %> per month. We ask before each renewal; nothing renews on its own.<% } %></p>
+
+				<% if (offers.length) { -%>
+				<form class="nc-acct-flow nc-acct-space" id="acct-space" data-space data-acct-swap="space" hidden>
+					<fieldset>
+						<legend class="nc-acct-flow-title">Extra space for 30 days</legend>
+						<div class="nc-acct-offers">
+							<% for (const [i, o] of offers.entries()) { %><label><input type="radio" name="space" value="<%= o.gb %>" data-price="<%= o.price %>"<% if (i == 0) { %> checked<% } %>><span><strong><%= o.gb %> GB</strong><%= sats(o.price) %></span></label><% } %>
+						</div>
+					</fieldset>
+					<p class="nc-acct-note">On top of your free <%= size(quota.free) %>.<% if (quota.extra) { %> What is left of your current <%= size(quota.extra) %> is already taken off.<% } %> Nothing renews on its own. When it ends your files stay; you only can't upload while you are over.</p>
+					<div class="nc-acct-actions"><button type="submit" class="nc-button nc-button-primary" data-space-buy></button><button type="button" class="nc-button" data-space-close>Cancel</button></div>
+				</form>
+				<% } -%>
 
 				<% if (canDeposit) { -%>
 				<div class="nc-acct-flow" id="acct-flow" data-plan-flow hidden>

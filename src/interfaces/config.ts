@@ -161,7 +161,8 @@ const defaultConfig = {
 			"enabled" : false,
 			"anonymousGB" : 0.5,
 			"registeredGB" : 1,
-			"pricePerGbMonth" : 500
+			"pricePerGbMonth" : 500,
+			"maxPaidGB" : 100
 		},
 		"reports" : {
 			"enabled" : true

@@ -65,7 +65,7 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 		addresses,
 		lightning: { enabled: isModuleEnabled("lightning", host), redirect: isLightningAddress(redirect) ? redirect : "" },
 		// The page shows the meter and the notices from the quota, null when quotas are off.
-		storage: { bytes, files, quota: quota ? { free: quota.free, extra: quota.extra, paidUntil: quota.paidUntil, pricePerGbMonth: quota.pricePerGbMonth, due: quota.due } : null },
+		storage: { bytes, files, quota: quota ? { free: quota.free, extra: quota.extra, paidUntil: quota.paidUntil, pricePerGbMonth: quota.pricePerGbMonth, due: quota.due, offers: quota.offers } : null },
 		balance: addresses.reduce((sum, address) => sum + address.balance, 0),
 		payments,
 		maxBalance: maxBalance(),
@@ -378,7 +378,7 @@ const payAccountStorage = async (req: Request, res: Response): Promise<Response>
 	const pubkey = await accountKey(req, res, "accountStorage");
 	if (!pubkey) return res;
 
-	const result = await payStorageFromBalance(pubkey, req.hostname, Number(req.body?.amount));
+	const result = await payStorageFromBalance(pubkey, req.hostname, Number(req.body?.amount), req.body?.gb === undefined ? undefined : Number(req.body.gb));
 	logger.info(`payAccountStorage - ${result.code} ${result.message} | ${pubkey}`, "|", getClientInfo(req).ip);
 	return res.status(result.code).send({ status: result.status, message: result.message });
 };

@@ -13,7 +13,7 @@ vi.mock("../lib/config/core.js", () => ({
 
 import { checkUploadQuota, computeQuota, GB, QuotaSettings, reserveUploadQuota } from "../lib/quota.js";
 
-const settings: QuotaSettings = { enabled: true, anonymousGB: 1, registeredGB: 5, pricePerGbMonth: 500 };
+const settings: QuotaSettings = { enabled: true, anonymousGB: 1, registeredGB: 5, pricePerGbMonth: 500, maxPaidGB: 50 };
 const now = new Date("2026-12-20T12:00:00Z");
 const days = (n: number) => new Date(now.getTime() + n * 24 * 60 * 60 * 1000);
 
@@ -63,6 +63,31 @@ describe("Storage quota", () => {
 		const q = computeQuota(7.5 * GB, true, settings, { extrabytes: 1 * GB, paiduntil: days(15) }, now);
 		expect(q.needGb).toBe(3);
 		expect(q.due).toBe(1500 - 250);
+	});
+});
+
+describe("Extra storage on sale", () => {
+	const offers = (used: number, paid: any = null, registered = true, more = {}) => computeQuota(used, registered, { ...settings, ...more }, paid, now).offers;
+
+	test("it can be bought before the free storage is full", () => {
+		expect(offers(1 * GB)).toEqual([1, 5, 10, 25, 50].map(gb => ({ gb, price: gb * 500 })));
+	});
+
+	test("never less than what is used or already paid, nor more than the server sells", () => {
+		expect(offers(11.5 * GB).map(o => o.gb)).toEqual([10, 25, 50]);
+		expect(offers(1 * GB, { extrabytes: 10 * GB, paiduntil: days(15) }).map(o => o.gb)).toEqual([10, 25, 50]);
+		expect(offers(1 * GB, null, true, { maxPaidGB: 5 }).map(o => o.gb)).toEqual([1, 5]);
+	});
+
+	test("what is left of the running period is taken off", () => {
+		expect(offers(1 * GB, { extrabytes: 10 * GB, paiduntil: days(15) })[0].price).toBe(2500);
+		expect(offers(1 * GB, { extrabytes: 10 * GB, paiduntil: days(-3) })[0]).toEqual({ gb: 1, price: 500 });
+	});
+
+	test("nothing for a key without an address, without a price or when none is sold", () => {
+		expect(offers(0, null, false)).toEqual([]);
+		expect(offers(0, null, true, { pricePerGbMonth: 0 })).toEqual([]);
+		expect(offers(0, null, true, { maxPaidGB: 0 })).toEqual([]);
 	});
 });
 

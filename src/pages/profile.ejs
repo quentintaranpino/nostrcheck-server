@@ -47,7 +47,7 @@
 				<p class="nc-pf-about" data-pf-about hidden></p>
 				<ul class="nc-pf-links" data-pf-links>
 					<% for (const u of usernames) { -%>
-					<li class="nc-pf-link" data-kind="nip05" title="Nostr address, registered here"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#check-circle"/></svg><span><span class="nc-sr">Nostr address: </span><%= u.username %>@<%= u.domain %></span></li>
+					<li class="nc-pf-link" data-kind="nip05" title="Nostr address, registered here"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg><span><span class="nc-sr">Nostr address: </span><%= u.username %>@<%= u.domain %></span></li>
 					<% } -%>
 				</ul>
 
