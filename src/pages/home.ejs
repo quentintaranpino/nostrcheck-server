@@ -2,8 +2,8 @@
 <html lang="en">
 	<%- include('./layout/head', { styles: ['home.css'] }); %>
 	<body>
-		<%- include('./layout/nav', { active: 'home', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-home" data-width="wide">
+		<%- include('./layout/nav', { active: 'home' }); %>
+		<main id="main" class="nc-main nc-home">
 
 			<section class="nc-hero" aria-labelledby="hero-title"<% if (homeCover != 'network') { %> data-cover="<%= homeCover %>"<% } %>>
 				<%- include('./components/home-hero-copy'); %>
@@ -13,6 +13,6 @@
 			<%- include('./components/home-sections', { noClaim: true }); %>
 
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

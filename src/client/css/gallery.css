@@ -1,11 +1,8 @@
 /* Gallery: full-bleed grid of square tiles and the <dialog> viewer. Loaded
    only by /gallery. The grid is virtual: .nc-gal-wrapper takes the whole
    height, .nc-gal-grid is translated to the rows on screen. */
-.nc-main.nc-gal { padding: 0 var(--space-4) var(--space-8); }
+.nc-main.nc-gal { padding: 0 var(--space-5) var(--space-8); }
 .nc-gal-head {
-	/* The same column as the nav, so the h1 and the line sit under the logo. */
-	max-width: calc(68rem - 2 * var(--space-5));
-	margin: 0 auto;
 	padding: var(--space-6) 0 var(--space-5);
 	border-bottom: 3px solid var(--line-media);
 	margin-bottom: var(--space-5);

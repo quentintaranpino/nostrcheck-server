@@ -10,8 +10,8 @@
 	const nips = Number(locals.relaySupportedNipsCount) || 0;
 -%>
 	<body data-section="relay">
-		<%- include('./layout/nav', { active: 'relay', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-relay" data-width="wide" data-relay>
+		<%- include('./layout/nav', { active: 'relay' }); %>
+		<main id="main" class="nc-main nc-relay" data-width="full" data-relay>
 
 			<header class="nc-relay-head">
 				<h1><%= locals.pageTitle || 'Relay' %></h1>
@@ -62,6 +62,6 @@
 			</div>
 
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

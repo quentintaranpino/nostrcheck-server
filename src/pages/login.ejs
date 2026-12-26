@@ -9,8 +9,8 @@
 	const host = locals.siteName || locals.serverHost;
 -%>
 	<body>
-		<%- include('./layout/nav', { active: 'login', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-auth" data-width="wide" data-auth="login">
+		<%- include('./layout/nav', { active: 'login' }); %>
+		<main id="main" class="nc-main nc-auth" data-auth="login">
 			<section class="nc-auth-intro">
 				<h1>Sign in</h1>
 				<p class="nc-auth-lede">Your key is your account. Sign in with it to manage your files, your Nostr address and your settings on <strong><%= host %></strong>.</p>
@@ -66,6 +66,6 @@
 				<p class="nc-auth-foot">New here? <a href="/register">Get a Nostr address</a>.</p>
 			</section>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

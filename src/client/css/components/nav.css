@@ -39,20 +39,15 @@
 /* Hairline appears once the content scrolls under the bar. */
 .nc-nav.is-scrolled { border-bottom-color: var(--border-subtle); background: var(--bg); }
 
-/* Mirrors main's column exactly, per width mode, so the logo lines up with
-   the h1 and the account menu with the content's right edge. */
+/* Edge to edge on every page, so nothing moves from one to the next. */
 .nc-nav-inner {
 	display: flex;
 	align-items: center;
 	gap: var(--space-5);
 	height: 100%;
 	width: 100%;
-	max-width: 48rem;
-	margin-inline: auto;
 	padding-inline: var(--space-5);
 }
-.nc-nav[data-width="wide"] .nc-nav-inner { max-width: 68rem; }
-.nc-nav[data-width="bleed"] .nc-nav-inner { max-width: none; }
 
 /* One logo per theme, swapped by CSS. If the image ever fails, the alt text
    stands in as the wordmark. */

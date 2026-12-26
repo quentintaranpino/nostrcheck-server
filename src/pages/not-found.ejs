@@ -8,8 +8,8 @@
 	const has = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 -%>
 	<body>
-		<%- include('./layout/nav', { active: '', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-lost" data-width="wide">
+		<%- include('./layout/nav', { active: '' }); %>
+		<main id="main" class="nc-main nc-lost">
 			<div class="nc-lost-robot"><%- robot(lostName || request.path) %></div>
 			<% if (lostName) { -%>
 			<h1>Nobody here by that name</h1>
@@ -23,6 +23,6 @@
 				<a class="nc-button" href="/">Go to the home page</a>
 			</div>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

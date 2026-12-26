@@ -11,8 +11,8 @@
 	const host = locals.siteName || locals.serverHost;
 -%>
 	<body data-section="identity">
-		<%- include('./layout/nav', { active: 'register', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-auth" data-width="wide" data-auth="register">
+		<%- include('./layout/nav', { active: 'register' }); %>
+		<main id="main" class="nc-main nc-auth" data-auth="register">
 			<section class="nc-auth-intro" data-reg-intro>
 				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
 				<p class="nc-auth-lede">A short, readable name for your key, like an email address: <span class="nc-mono nc-auth-sample" data-reg-sample>you@<%= locals.serverHost %></span>. Clients show it next to your name and people find you by it.</p>
@@ -99,6 +99,6 @@
 				</div>
 			</section>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

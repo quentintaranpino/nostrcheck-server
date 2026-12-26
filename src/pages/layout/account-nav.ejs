@@ -4,7 +4,7 @@
 	Params: cls   - extra classes of <main>
 	        attrs - extra data attributes of <main>: { 'data-account-files': '' }
 -%>
-<%- include('./nav', { active: 'account', width: 'bleed' }); %>
+<%- include('./nav', { active: 'account' }); %>
 <%
 	const acctNow = locals.account || {};
 	const acctRelay = (locals.activeModules || []).some(mod => mod.name == 'relay');

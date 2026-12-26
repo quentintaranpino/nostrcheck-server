@@ -19,8 +19,8 @@
 -%>
 	<%- include('./layout/head', { styles: ['gallery.css', 'profile.css'], islands: ['gallery'] }); %>
 	<body data-section="identity">
-		<%- include('./layout/nav', { active: '', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-pf" data-width="wide" data-profile
+		<%- include('./layout/nav', { active: '' }); %>
+		<main id="main" class="nc-main nc-pf" data-profile
 			data-pubkey="<%= meta.pubkey %>"
 			data-npub="<%= meta.npub %>"
 			data-viewer="<%= request.session.identifier || '' %>"
@@ -95,6 +95,6 @@
 				</div>
 			</dialog><% } %>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

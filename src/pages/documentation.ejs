@@ -50,8 +50,8 @@
 	const methodTone = (m) => ({ GET: 'get', POST: 'post', PUT: 'put', DELETE: 'delete' }[m] || 'other');
 -%>
 	<body>
-		<%- include('./layout/nav', { active: 'documentation', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-docs" data-width="wide" data-docs>
+		<%- include('./layout/nav', { active: 'documentation' }); %>
+		<main id="main" class="nc-main nc-docs" data-docs>
 
 			<header class="nc-docs-head">
 				<h1>Documentation</h1>
@@ -183,6 +183,6 @@
 				</div>
 			</div>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

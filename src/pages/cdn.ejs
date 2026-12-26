@@ -14,8 +14,8 @@
 	const icons = asset('icons.svg');
 -%>
 	<body data-section="media">
-		<%- include('./layout/nav', { active: 'media', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-up" data-width="wide" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
+		<%- include('./layout/nav', { active: 'media' }); %>
+		<main id="main" class="nc-main nc-up" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
 
 			<section class="nc-up-hero" aria-labelledby="up-title">
 				<div class="nc-up-copy">
@@ -106,6 +106,6 @@
 			</dialog>
 
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

@@ -2,11 +2,11 @@
 <html lang="en">
 	<%- include('./layout/head'); %>
 	<body>
-		<%- include('./layout/nav', { active: 'tos', width: 'wide' }); %>
-		<main id="main" class="nc-main" data-width="wide">
+		<%- include('./layout/nav', { active: 'tos' }); %>
+		<main id="main" class="nc-main">
 			<%# Operator-authored markdown, converted on the server. -%>
 			<div class="nc-prose"><%- md %></div>
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

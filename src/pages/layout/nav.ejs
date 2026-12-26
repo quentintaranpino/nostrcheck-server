@@ -1,6 +1,5 @@
 <%#
 	v8 layout, top bar. Params: active - page key of the current page
-	                            width  - 'default' | 'wide' | 'bleed', same as <main>
 -%>
 <%
 	// Each link needs its module.
@@ -8,7 +7,6 @@
 	const loggedIn = !!(request.session && request.session.identifier);
 	const isAdmin = loggedIn && request.session.allowed == true;
 	const current = locals.active || "";
-	const navWidth = locals.width || "default";
 	const icons = asset('icons.svg');
 	const navItems = [
 		{ label: "Gallery", href: "/gallery", page: "gallery", line: "media", on: hasModule("media") },
@@ -20,8 +18,7 @@
 	].filter(item => item.on);
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>
-<!-- The bar spans, its contents sit on the same column as the page. -->
-<header class="nc-nav" data-nav data-width="<%= navWidth %>">
+<header class="nc-nav" data-nav>
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand">
 			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">

@@ -21,6 +21,7 @@
 	align-items: center;
 	gap: var(--space-2);
 	flex: 1 1 18rem;
+	max-width: 40rem;
 	min-width: 0;
 	min-height: 44px;
 	padding: 0 var(--space-3);
@@ -61,7 +62,16 @@
 .nc-dir-clear:hover { color: var(--ink); }
 
 /* ── List: one ruled row per person ────────────────────────── */
-.nc-dir-list { list-style: none; margin: 0; padding: 0; }
+.nc-dir-list {
+	display: grid;
+	/* Two people per row once both fit. */
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 44rem), 1fr));
+	column-gap: var(--space-7);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.nc-dir-list li { min-width: 0; }
 .nc-dir-list li { border-bottom: 1px solid var(--border-subtle); }
 .nc-person {
 	display: grid;

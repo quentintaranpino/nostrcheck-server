@@ -19,7 +19,7 @@
 	const currentItem = groups.flatMap(group => group.items).find(item => item.current);
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>
-<header class="nc-nav nc-adm-bar" data-nav data-width="bleed">
+<header class="nc-nav nc-adm-bar" data-nav>
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand" title="Back to the site">
 			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40">

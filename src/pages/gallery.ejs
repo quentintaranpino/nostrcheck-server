@@ -2,8 +2,8 @@
 <html lang="en">
 	<%- include('./layout/head', { styles: ['gallery.css'], islands: ['gallery'] }); %>
 	<body data-section="media">
-		<%- include('./layout/nav', { active: 'gallery', width: 'wide' }); %>
-		<main id="main" class="nc-main nc-gal" data-width="bleed">
+		<%- include('./layout/nav', { active: 'gallery' }); %>
+		<main id="main" class="nc-main nc-gal" data-width="full">
 
 			<header class="nc-gal-head">
 				<div>
@@ -21,6 +21,6 @@
 			</div>
 
 		</main>
-		<%- include('./layout/foot', { width: 'wide' }); %>
+		<%- include('./layout/foot'); %>
 	</body>
 </html>

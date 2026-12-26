@@ -70,14 +70,12 @@ code, kbd, .nc-mono { font-family: var(--font-mono); }
 .nc-main {
 	flex: 1;
 	width: 100%;
-	max-width: 48rem;
+	max-width: 68rem;
 	margin: 0 auto;
 	padding: var(--space-6) var(--space-5) var(--space-8);
 }
-/* Reference pages and tools need more room than a reading column. */
-.nc-main[data-width="wide"] { max-width: 68rem; }
-/* Full-bleed: the page owns the width and its own inner column. */
-.nc-main[data-width="bleed"] { max-width: none; padding: 0; }
+/* Two widths: centred to read and fill in, full for lists and pictures. */
+.nc-main[data-width="full"] { max-width: none; }
 @media (max-width: 480px) {
 	.nc-main { padding-inline: var(--space-4); }
 }
