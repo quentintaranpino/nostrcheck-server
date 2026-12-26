@@ -76,6 +76,17 @@ const getMediaQueue = (filedata: FileData): queueAsPromised<MediaJob> => {
 	return filedata.originalmime.startsWith("image") ? imageQueue : videoQueue;
 };
 
+// A video nobody can convert in this time holds up everybody else's. Waiting ones keep
+// their file in the temporary folder, so there is an end to how many.
+const CONVERSION_TIMEOUT_MS = 30 * 60 * 1000;
+const MAX_VIDEOS_WAITING = 40;
+
+/** Whether there is no room for another file of this kind. The client is told to come back. */
+const isMediaQueueFull = (filedata: FileData): boolean => {
+	const queue = getMediaQueue(filedata);
+	return queue == videoQueue && queue.length() >= MAX_VIDEOS_WAITING;
+};
+
 const processFile = async ( inputFile: Express.Multer.File,	options: FileData, retry:number = 0): Promise<boolean> =>{
 
 	if (retry > 5) {return false}
@@ -139,9 +150,12 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 		}else{
 
 			const videConversion = initVideoConversionEngine(options);
+			let tooLong = false;
+			const timer = setTimeout(() => { tooLong = true; videConversion.kill("SIGKILL"); }, CONVERSION_TIMEOUT_MS);
 
 			videConversion
 			.on("end", async(end) => {
+				clearTimeout(timer);
 
 				if (await finalizeFileProcessing(options)) {
 					logger.info(`processFile - File processed successfully: ${options.filename} ${ConversionDuration /2} seconds`);	
@@ -152,6 +166,14 @@ const processFile = async ( inputFile: Express.Multer.File,	options: FileData, r
 				}
 			})
 			.on("error", async (err) => {
+				clearTimeout(timer);
+				if (tooLong) {
+					// Once more would take as long.
+					logger.warn(`processFile - Conversion stopped after ${CONVERSION_TIMEOUT_MS / 60000} minutes: ${options.filename}`);
+					if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
+					reject(err);
+					return;
+				}
 				logger.warn(`processFile - Error converting file: ${options.filename}, retry: ${retry}/5, with error ${err}`);
 				retry++
 				if (fs.existsSync(options.conversionOutputPath)) await deleteLocalFile(options.conversionOutputPath);
@@ -807,6 +829,7 @@ const getFileUrl = (filename: string, pubkey : string = "", domain: string): str
 };
 
 export {processFile, 
+		isMediaQueueFull,
 		getMediaQueue, 
 		getUploadType, 
 		getFileMimeType, 

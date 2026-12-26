@@ -1,3 +1,4 @@
+import { hasAccount } from "./accounts.js";
 import { logger } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
@@ -98,16 +99,13 @@ const getPaidExtra = async (pubkey: string): Promise<PaidExtra | null> => {
 	return { extrabytes: Number(rows[0].extrabytes) || 0, paiduntil: until && !isNaN(until.getTime()) ? until : null };
 };
 
-const isRegistered = async (pubkey: string): Promise<boolean> =>
-	(await dbMultiSelect(["id"], "registered", "hex = ?", [pubkey], true)).length > 0;
-
 /**
  * The quota state of a key, or null when quotas are off.
  */
 const getQuota = async (pubkey: string): Promise<QuotaState | null> => {
 	const settings = quotaSettings();
 	if (!settings.enabled || !pubkey) return null;
-	const [used, registered, paid] = await Promise.all([getUsedBytes(pubkey), isRegistered(pubkey), getPaidExtra(pubkey)]);
+	const [used, registered, paid] = await Promise.all([getUsedBytes(pubkey), hasAccount(pubkey), getPaidExtra(pubkey)]);
 	return computeQuota(used, registered, settings, paid, new Date());
 };
 

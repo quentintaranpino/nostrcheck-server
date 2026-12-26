@@ -8,9 +8,10 @@ import { Event } from "nostr-tools";
 
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
-import { getNostrToken, isPubkeyRegistered, parseAuthHeader } from "../lib//authorization.js";
+import { getNostrToken, parseAuthHeader } from "../lib//authorization.js";
+import { hasAccount } from "../lib/accounts.js";
 import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
-import { getMediaQueue } from "../lib/media.js";
+import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
 import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.js";
@@ -335,7 +336,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	const pubkey = eventHeader.pubkey;
 
 	// Public uploads logic
-	if (await isPubkeyRegistered(pubkey) == false){
+	if (await hasAccount(pubkey) == false){
 		if (getConfig(req.hostname, ["media", "allowPublicUploads"]) == false) {
 			logger.info(`uploadMedia - public uploads not allowed | `, reqInfo.ip);
 			if(version != "v2"){return res.status(401).send({"result": false, "description" : "public uploads not allowed"});}
@@ -622,6 +623,13 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		return res.status(403).send({"status": "error", "message": "Not authorized"});
 	}
 
+	if (isMediaQueueFull(filedata)) {
+		logger.warn(`uploadMedia - 503 - Too many videos waiting to be converted`, "|", reqInfo.ip);
+		res.setHeader("Retry-After", "120");
+		res.setHeader("X-Reason", "Too many videos are being converted, try again in a few minutes");
+		return res.status(503).send({"status": "error", "message": "Too many videos are being converted, try again in a few minutes"});
+	}
+
 	// Standard media conversions
 	standardMediaConversion(filedata, file);
 	
@@ -828,7 +836,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		const createdate = getNewDate();
 		// Guests coming through Tor can upload, but the file waits for moderation
 		// before anyone can fetch it: Tor stays open, instant anonymous hosting doesn't.
-		const held = (await isPubkeyRegistered(filedata.pubkey)) == false && isTorExit(String(reqInfo.ip || "").split(",")[0].trim()) ? 1 : 0;
+		const held = (await hasAccount(filedata.pubkey)) == false && isTorExit(String(reqInfo.ip || "").split(",")[0].trim()) ? 1 : 0;
 		if (held) logger.info(`uploadMedia - Guest upload through a Tor exit, held for review: ${filedata.originalhash}`, "|", reqInfo.ip);
 		// The room kept for this upload goes as its row starts to count, not before nor after.
 		const unlockQuota = await acquireLock(`quota:${pubkey}`);
@@ -2436,7 +2444,7 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 	logger.info(`updateMediaVisibility - Request from:`, reqInfo.ip);
 
 	// Check if authorization header is valid
-	const eventHeader = await parseAuthHeader(req, "updateMediaVisibility", false, true, true);
+	const eventHeader = await parseAuthHeader(req, "updateMediaVisibility", false, true, true, true);
 	if (eventHeader.status !== "success") {
 		res.setHeader("X-Reason", eventHeader.message);
 		return res.status(401).send({"result": eventHeader.status, "description" : eventHeader.message});
@@ -2525,7 +2533,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	// select below matches the file by pubkey. Guests can upload, so they must be
 	// able to delete what they uploaded (BUD-02). The session cookie still needs
 	// a registered account.
-	const eventHeader = await parseAuthHeader(req, "delete", false, req.headers.authorization === undefined, true);
+	const eventHeader = await parseAuthHeader(req, "delete", false, req.headers.authorization === undefined, true, true);
 	if (eventHeader.status !== "success") {
 		
 		//v0 and v1 compatibility
@@ -2602,7 +2610,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// Same rule as the upload itself: guests only when public uploads are allowed.
-	if (await isPubkeyRegistered(eventHeader.pubkey) == false && getConfig(req.hostname, ["media", "allowPublicUploads"]) == false) {
+	if (await hasAccount(eventHeader.pubkey) == false && getConfig(req.hostname, ["media", "allowPublicUploads"]) == false) {
 		logger.info(`headUpload - 403 Forbidden - public uploads not allowed`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "public uploads not allowed");
 		return res.status(403).send();
@@ -2669,7 +2677,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const ownInvoice = (await dbMultiSelect(["transactionid"], "mediafiles", `${converts ? "original_hash" : "hash"} = ? AND pubkey = ?`, [hash, eventHeader.pubkey], true))[0]?.transactionid;
 
 	// Our upload page adds up its files and pays them from the balance: it wants the price, not an invoice for each.
-	if (req.headers["x-upload-quote"] == "1" && areDepositsOpen(req.hostname) && await isPubkeyRegistered(eventHeader.pubkey)) {
+	if (req.headers["x-upload-quote"] == "1" && areDepositsOpen(req.hostname) && await hasAccount(eventHeader.pubkey)) {
 		const quote = await priceUpload(req.hostname, hasInvoice(ownInvoice) ? ownInvoice.toString() : "", converts ? size / 3 : size, maxBytes, getConfig(req.hostname, ["payments", "satoshi", "mediaMaxSatoshi"]), eventHeader.pubkey);
 		res.setHeader("X-Upload-Price", quote.satoshi);
 		res.setHeader("X-Upload-Balance", quote.balance);

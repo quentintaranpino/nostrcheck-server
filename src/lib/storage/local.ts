@@ -80,6 +80,25 @@ const writeLocalFile = async (filePath: string, file: Buffer) : Promise<boolean>
 }
 
 
+const TMP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** What a restart left half done in the temporary folder: files of ours over a day old. */
+const cleanTmpFolder = async (): Promise<void> => {
+    const folder = getConfig(null, ["storage", "local", "tempPath"]);
+    try {
+        let cleaned = 0;
+        for (const entry of await fs.promises.readdir(folder, { withFileTypes: true })) {
+            if (!entry.isFile() || !/^(in|out)[0-9a-f]{40}/.test(entry.name)) continue;
+            const file = folder + entry.name;
+            const stat = await fs.promises.stat(file).catch(() => null);
+            if (stat && Date.now() - stat.mtimeMs > TMP_MAX_AGE_MS) { await fs.promises.unlink(file).catch(() => {}); cleaned++; }
+        }
+        if (cleaned > 0) logger.info(`cleanTmpFolder - Removed ${cleaned} old temporary files`);
+    } catch (err) {
+        logger.debug(`cleanTmpFolder - ${err}`);
+    }
+}
+
 const saveTmpFile = async (filename : string, buffer: Express.Multer.File["buffer"]): Promise<string> => {
 
     if (filename == "" || buffer.length == 0) {
@@ -230,6 +249,7 @@ export {
     getLocalFile, 
     writeLocalFile,
     saveTmpFile,
+    cleanTmpFolder,
     thumbnailWidths,
     getLocalThumbnail,
     deleteLocalThumbnails

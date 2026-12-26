@@ -62,6 +62,15 @@ describe("one-time codes", () => {
 		expect(state.redis.size).toBe(0);
 	});
 
+	it("asked for again at once, the code on its way still works and no other is sent", async () => {
+		await generateOTC("site.test", KEY, "10.0.0.1");
+		const first = state.sent;
+		state.sent = "";
+		expect(await generateOTC("site.test", KEY, "10.0.0.2")).toBe(true);
+		expect(state.sent).toBe("");
+		expect(await verifyOTC(first, undefined, "10.0.0.2")).toBe(KEY);
+	});
+
 	it("refuses anything that isn't a code", async () => {
 		await generateOTC("site.test", KEY, "10.0.0.1");
 		for (const value of ["", null, undefined, {}, [state.sent]]) expect(await verifyOTC(value, KEY)).toBe("");

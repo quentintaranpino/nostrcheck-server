@@ -604,11 +604,12 @@ const processPendingInvoices = async () => {
 processPendingInvoices();
 
 // Invoices nobody with an account asked for, for an upload that never came or for a deposit: a day old, expired and never paid.
+// Not the one of a file that is still here: without it the file would be free.
 const cleanTransactions = async () => {
 
     try {
         if (isPaymentsActive()) {
-            const result = await dbMultiSelect(["id"], "transactions", "(accountid = ? OR type = ? OR comments LIKE 'Quote for: %' OR comments = 'Invoice for: mediafiles:') AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000", DEPOSIT], false);
+            const result = await dbMultiSelect(["id"], "transactions", "NOT EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.id = CAST(SUBSTRING_INDEX(transactions.comments, ':', -1) AS UNSIGNED) AND mediafiles.transactionid = transactions.id AND mediafiles.active = '1') AND (accountid = ? OR type = ? OR comments LIKE 'Quote for: %' OR comments = 'Invoice for: mediafiles:') AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000", DEPOSIT], false);
             let cleaned = 0;
             for (const transaction of result) {
                 if (await releaseTransaction(Number(transaction.id)) == "gone") cleaned++;

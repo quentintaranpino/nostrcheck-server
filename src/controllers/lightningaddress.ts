@@ -89,7 +89,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 
 		//If not cached, query the database
 		const lightningAddress = 
-			await dbSelect("SELECT lightningaddress FROM lightning INNER JOIN registered ON lightning.pubkey = registered.hex WHERE registered.username = ? and registered.domain = ? and lightning.active = 1", 
+			await dbSelect("SELECT lightningaddress FROM lightning INNER JOIN registered ON lightning.pubkey = registered.hex WHERE registered.username = ? and registered.domain = ? and registered.active = 1 and lightning.active = 1", 
 			"lightningaddress", 
 			[name, servername]) as string;
 

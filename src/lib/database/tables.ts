@@ -681,13 +681,14 @@ const fixOldMimeType = async (): Promise<boolean> => {
  * without being asked. The new flag already produces the intended effect on its
  * own, so the old value can simply stay as it is.
  *
- * Idempotent: the WHERE excludes rows that already carry the flag, so a second
- * boot updates nothing.
+ * Only once (jobstate): since then hiding a file is its owner's choice, and flagging
+ * those at every start kept them out of the public listings after showing them again.
  */
 const backfillNsfwFlag = async (): Promise<boolean> => {
 
 	const { connect } = await import("./core.js");
 	const pool = await connect("backfillNsfwFlag");
+	if ((await getDoneJobs()).has("nsfw_backfill")) return true;
 	try {
 		const [dbNsfwUpdate] = await pool.execute(
 			`UPDATE mediafiles
@@ -702,6 +703,7 @@ const backfillNsfwFlag = async (): Promise<boolean> => {
 		}
 		const result = dbNsfwUpdate as any as { affectedRows: number };
 		if (result.affectedRows > 0) logger.info(`backfillNsfwFlag - Flagged ${result.affectedRows} file(s) as nsfw from the old checked + not visible pair`);
+		await pool.execute("INSERT INTO jobstate (name, done) VALUES ('nsfw_backfill', 1) ON DUPLICATE KEY UPDATE done = 1");
 		return true;
 	} catch (error) {
 		logger.error(`backfillNsfwFlag - Error backfilling the nsfw flag on mediafiles table with error: ${error}`);

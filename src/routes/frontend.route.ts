@@ -213,7 +213,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	app.get("/static/css/theme.css", limiter(), loadTheme);
 
 	// Unified search (users + media + events)
-	app.get(`/api/${version}/search`, limiter(), unifiedSearch);
+	app.get(`/api/${version}/search`, limiter(60), unifiedSearch);
 
 
 	// Logout

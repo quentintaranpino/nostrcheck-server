@@ -17,7 +17,7 @@ import { getClientInfo } from "./security/ips.js";
 import { npubToHex } from "./nostr/NIP19.js";
 import { getConfig } from "./config/core.js";
 import { initRedis } from "./redis/client.js";
-import { PENDING_PAYMENT } from "./payments/ledger.js";
+import { PENDING_ROW } from "./accounts.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -47,15 +47,17 @@ const toSafeReason = (result: authHeaderResult): authHeaderResult => {
  * @param checkAdminPrivileges - A boolean indicating whether to check if the header's pubkey has admin privileges.
  * @param checkRegistered - A boolean indicating whether to check if the header's pubkey is registered.
  * @param checkActive - A boolean indicating whether to check if the header's pubkey is active.
+ * @param allowGuests - With checkRegistered: a signed-in key without an address here is fine too. For what a key does with its own things.
  * @returns A promise that resolves to a VerifyResultMessage object.
  */
-const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPrivileges : boolean, checkRegistered : boolean, checkActive : boolean): Promise<authHeaderResult> => {
+const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPrivileges : boolean, checkRegistered : boolean, checkActive : boolean, allowGuests : boolean = false): Promise<authHeaderResult> => {
 
 	// Authkey. Cookie bearer token
 	if (req.cookies && req.cookies.authkey && checkRegistered) {
 		logger.debug(`parseAuthHeader - authkey cookie present`, "|", getClientInfo(req).ip);
-        return await isAuthkeyValid(req.cookies.authkey, checkAdminPrivileges);
+        return await isAuthkeyValid(req.cookies.authkey, checkAdminPrivileges, true, allowGuests);
     }
+	if (allowGuests) checkRegistered = false;
 
 	//Check if request has authorization header.
 	if (req.headers.authorization === undefined) {
@@ -155,9 +157,6 @@ const isPubkeyRegistered = async (pubkey: string): Promise<boolean> => {
 	return true;
 }
 
-// Rows waiting for their one-time code or their payment.
-const PENDING_ROW = "(active = 0 and (pendingotc = 1 or comments = '" + PENDING_PAYMENT + "'))";
-
 // True when every row of the key is waiting.
 const isRegistrationPending = async (pubkey: string): Promise<boolean> => {
 	const pubkeyData = await dbMultiSelect(["COUNT(*) AS total", `SUM(${PENDING_ROW}) AS pending`], "registered", "hex = ?", [pubkey], true);
@@ -235,7 +234,7 @@ const getPasswordUser = async (username: string, password: string, checkAdminPri
  * @param {boolean} [checkAdminPrivileges=true] - A boolean indicating whether to check if the authorization key has admin privileges. Optional, default is true.
  * @returns {Promise<checkAuthkeyResult>} The result of the authorization check, including the status, a message, and the new authkey if the check was successful.
  */
-const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean = true, checkActive: boolean = true): Promise<authHeaderResult> => {
+const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean = true, checkActive: boolean = true, allowGuests: boolean = false): Promise<authHeaderResult> => {
     if (!authString) {
 		logger.warn(`isAuthkeyValid - Unauthorized request, no authorization header`);
         return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
@@ -243,7 +242,7 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
 
     try {
 		const decoded = jwt.verify(authString, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as { identifier: string, allowed: boolean, exp: number };
-		if (checkActive && await isPubkeyActive(decoded.identifier) == false) {
+		if (checkActive && await isPubkeyActive(decoded.identifier) == false && !(allowGuests && !checkAdminPrivileges && await isPubkeyValid(decoded.identifier, false, false))) {
 			logger.warn(`isAuthkeyValid - Unauthorized request, user is not active. pubkey: ${decoded.identifier}`);
 			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
 		}
@@ -333,6 +332,8 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 const OTC_MAX_TRIES = 10;
 const OTC_TRIES_SECONDS = 60 * 60;
 const OTC_SECONDS = 5 * 60;
+// A code asked for again so soon isn't sent twice: the one on its way still works.
+const OTC_PAUSE_SECONDS = 60;
 
 /**
 * Generates a one-time code for a key and sends it to the key by direct message. It replaces the previous one.
@@ -355,13 +356,16 @@ const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Pr
 		return false;
 	}
 
+	if (ip) await redisCore.set(`otc:ip:${ip}`, pubkey, { EX: OTC_SECONDS });
+	if (await redisCore.get(`otc:sent:${pubkey}`) && await redisCore.get(`otc:code:${pubkey}`)) return true;
+
     const otc = crypto.randomInt(100000, 1000000).toString()
 	const hashedOTC = await hashString(otc, 'otc');
 	
 	await redisCore.set(`otc:code:${pubkey}`, hashedOTC, { EX: OTC_SECONDS });
-	if (ip) await redisCore.set(`otc:ip:${ip}`, pubkey, { EX: OTC_SECONDS });
 	const DM = await sendMessage(`Your one-time code: ${otc}`, pubkey, tenant);
 	if(!DM) return false;
+	await redisCore.set(`otc:sent:${pubkey}`, "1", { EX: OTC_PAUSE_SECONDS });
 
     return true;
 
@@ -401,6 +405,7 @@ const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): P
 
 	// Good for one use: only one request gets to delete it.
 	if (!await redisCore.del(`otc:code:${key}`)) return "";
+	await redisCore.del(`otc:sent:${key}`);
 	await redisCore.del(`otc:tries:${key}`);
     return key;
 }

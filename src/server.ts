@@ -14,6 +14,9 @@ const startServer = async () => {
     const { initDatabase } = await import("./lib/database/tables.js");
     await initDatabase();
 
+    const { cleanTmpFolder } = await import("./lib/storage/local.js");
+    cleanTmpFolder();
+
     // Counted by the dashboard overview as restarts.
     const { recordBoot } = await import("./lib/insights.js");
     await recordBoot();

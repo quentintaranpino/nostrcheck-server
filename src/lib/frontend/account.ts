@@ -28,7 +28,8 @@ const accountNav = (current: AccountView, modules: string[]) =>
 
 const formatBytes = (value: number): string => {
 	const n = Number(value) || 0;
-	if (n >= GB) return `${(n / GB).toFixed(2)} GB`;
+	// Almost one is one: not "1024.0 MB".
+	if (n >= GB * 0.9995) return `${(n / GB).toFixed(2)} GB`;
 	if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
 	if (n >= 1024) return `${Math.round(n / 1024)} KB`;
 	return `${n} B`;

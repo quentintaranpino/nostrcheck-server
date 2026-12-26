@@ -16,6 +16,7 @@ import { getNewDate } from "../utils.js";
 import { logger } from "../logger.js";
 import { registerGauge } from "../diagnostics.js";
 import { isRelayPubkeyBanned } from "./bans.js";
+import { hasAccount, PENDING_ROW } from "../accounts.js";
 
 const MEMBERSHIP_LIST_KIND = 13534;
 const MEMBERSHIP_LIST_TTL_MS = 5 * 60 * 1000;
@@ -43,8 +44,7 @@ const isRelayMember = async (hex: string): Promise<boolean> => {
 	if (row.length > 0 && row[0].relaymember != null) {
 		member = Number(row[0].relaymember) == 1;
 	} else {
-		const registered = await dbMultiSelect(["id"], "registered", "hex = ?", [hex], true);
-		member = registered.length > 0;
+		member = await hasAccount(hex);
 	}
 
 	if (memberCache.size >= MEMBER_CACHE_MAX) memberCache.clear();
@@ -62,7 +62,7 @@ const getFormerMembers = async (hexes: string[]): Promise<string[] | null> => {
 	try {
 		const pool = await connect("getFormerMembers");
 		const [overrides] = await pool.query<RowDataPacket[]>("SELECT hex, relaymember FROM pubkeys WHERE relaymember IS NOT NULL AND hex IN (?)", [hexes]);
-		const [registered] = await pool.query<RowDataPacket[]>("SELECT DISTINCT hex FROM registered WHERE hex IN (?)", [hexes]);
+		const [registered] = await pool.query<RowDataPacket[]>(`SELECT DISTINCT hex FROM registered WHERE hex IN (?) AND NOT ${PENDING_ROW}`, [hexes]);
 		const members = new Set<string>(registered.map(row => row.hex));
 		for (const row of overrides) if (Number(row.relaymember) == 1) members.add(row.hex); else members.delete(row.hex);
 		return hexes.filter(hex => isRelayPubkeyBanned(hex) || !members.has(hex));
@@ -71,9 +71,6 @@ const getFormerMembers = async (hexes: string[]): Promise<string[] | null> => {
 		return null;
 	}
 };
-
-const isRegisteredPubkey = async (hex: string): Promise<boolean> =>
-	(await dbMultiSelect(["id"], "registered", "hex = ?", [hex], true)).length > 0;
 
 // Signed membership lists, per domain. Dropped on every membership change.
 const membershipLists = new Map<string, { event: Event, expires: number }>();
@@ -151,4 +148,4 @@ const getMembershipList = async (domain: string): Promise<Event | null> => {
 registerGauge("relay.memberCache", () => memberCache.size);
 registerGauge("relay.membershipLists", () => membershipLists.size);
 
-export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, getFormerMembers, isRegisteredPubkey, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };
+export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, getFormerMembers, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };

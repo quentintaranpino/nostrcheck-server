@@ -23,7 +23,8 @@ import { isBase64 } from "../lib/utils.js";
 import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
 import { handleCount } from "./nip45.js";
-import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRegisteredPubkey, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { hasAccount } from "../lib/accounts.js";
 import { AuthEvent } from "../interfaces/nostr.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
@@ -971,7 +972,7 @@ const handleMembershipRequest = async (socket: ExtendedWebSocket, event: Event):
     }
 
     // Registered users are members by default; one who left comes back without a code.
-    const joined = await isRegisteredPubkey(event.pubkey)
+    const joined = await hasAccount(event.pubkey)
       ? await setRelayMember(event.pubkey, true, "nip43 rejoin")
       : await redeemClaim(String(event.tags.find(tag => tag[0] === "claim")?.[1] ?? "").trim(), event.pubkey);
     if (!joined) {

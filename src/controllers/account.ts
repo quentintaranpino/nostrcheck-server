@@ -164,7 +164,7 @@ const accountStats = async (pubkey: string, host: string, range: Range): Promise
 };
 
 /** What the home says of the last 30 days: the figures of Statistics, added up. */
-const accountMonth = async (pubkey: string, host: string): Promise<{ uploads: number; bytes: number; downloads: number; top: AccountStats["mostDownloaded"][number] | null }> => {
+const accountMonth = async (pubkey: string, host: string): Promise<{ uploads: number; bytes: number; downloads: number; days: number[] }> => {
 	const now = new Date();
 	const [[added], asked] = await Promise.all([
 		dbMultiSelect(["COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"], "mediafiles", "pubkey = ? AND active = '1' AND date >= ?", [pubkey, dayKey(rangeStarts("30d", now)[0])], false),
@@ -174,7 +174,7 @@ const accountMonth = async (pubkey: string, host: string): Promise<{ uploads: nu
 		uploads: Number(added?.files) || 0,
 		bytes: Number(added?.bytes) || 0,
 		downloads: asked.downloads.reduce((sum, bar) => sum + bar.files, 0),
-		top: asked.mostDownloaded[0] || null,
+		days: asked.downloads.map(bar => bar.files),
 	};
 };
 
@@ -251,7 +251,7 @@ const accountKey = async (req: Request, res: Response, endpoint: string): Promis
 		res.status(403).send({"status": "error", "message": "Module is not enabled"});
 		return null;
 	}
-	const header = await parseAuthHeader(req, endpoint, false, true, true);
+	const header = await parseAuthHeader(req, endpoint, false, true, true, true);
 	if (header.status != "success") {
 		res.status(401).send({"status": "error", "message": header.message});
 		return null;

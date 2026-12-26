@@ -116,6 +116,7 @@ const downloadAccountEvents = async (req: Request, res: Response): Promise<Respo
 
 // One batch at a time: checking signatures is work for the only thread.
 const importing = new Set<string>();
+const IMPORTS_AT_ONCE = 2;
 
 /**
  * POST /api/v2/account/events, a batch of the signed-in key's own events: one per
@@ -138,6 +139,10 @@ const importAccountEvents = async (req: Request, res: Response): Promise<Respons
 		return res.status(403).send({ status: "error", message: "This relay is only for its members" });
 	}
 
+	if (importing.size >= IMPORTS_AT_ONCE && !importing.has(pubkey)) {
+		res.setHeader("Retry-After", "5");
+		return res.status(429).send({ status: "error", message: "Others are bringing their notes right now, try again in a few seconds" });
+	}
 	if (importing.has(pubkey)) {
 		res.setHeader("Retry-After", "5");
 		return res.status(429).send({ status: "error", message: "Another batch of yours is still being stored" });

@@ -1,11 +1,12 @@
 import { Request, Response } from "express";
 import fs from "fs";
 import { logger } from "../lib/logger.js";
-import { execWithTimeout, markdownToHtml } from "../lib/utils.js";
-import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
+import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
+import { connect, dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
+import { hasAccount, PENDING_ROW } from "../lib/accounts.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
 import { withoutBanned } from "./media.js";
 import { DRAWING_POLICY } from "../lib/frontend/csp.js";
@@ -261,11 +262,11 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
             const domains = await getDomains();
             // name@domain: the hex it resolves to is final, no second lookup by username.
             identifier = domain in domains
-                ? (await dbMultiSelect(["hex"], "registered", "username = ? and domain = ?", [username, domain], true))[0]?.hex
+                ? (await dbMultiSelect(["hex"], "registered", `username = ? and domain = ? and not ${PENDING_ROW}`, [username, domain], true))[0]?.hex
                 : undefined;
         } else {
             // A bare name prefers the address on this domain (the same name can exist on each tenant).
-            identifier = (await dbMultiSelect(["hex"], "registered", "username = ? ORDER BY (domain = ?) DESC", [identifier, req.hostname], true))[0]?.hex;
+            identifier = (await dbMultiSelect(["hex"], "registered", `username = ? and not ${PENDING_ROW} ORDER BY (domain = ?) DESC`, [identifier, req.hostname], true))[0]?.hex;
         }
     }
 
@@ -1014,6 +1015,15 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
  * A 10s Redis layer stays as cheap insurance under burst traffic; with TTL well below
  * the per-visitor polling interval each navigator still sees a fresh number.
  */
+// Notes and the rest by the hour, the last 24, oldest first. The current hour is the last one.
+const relayHours = (): Promise<number[]> => homeFeedCache("relay:hours", 300, async () => {
+    const until = Math.floor(Date.now() / 1000);
+    const rows = await dbMultiSelect(["FLOOR((? - created_at) / 3600) AS ago", "COUNT(*) AS events"], "events", "created_at > ? AND created_at <= ? GROUP BY ago", [until, until - 86400, until], false);
+    const hours = new Array(24).fill(0);
+    for (const row of rows) if (Number(row.ago) < 24) hours[23 - Number(row.ago)] = Number(row.events);
+    return hours;
+});
+
 const fetchRelayStats = async (hostname: string): Promise<{total: number, recent: number}> => {
     return homeFeedCache(`relay:stats:${hostname}`, 10, async () => {
         const oneHourAgo = Math.floor(Date.now() / 1000) - 3600;
@@ -1070,8 +1080,8 @@ const getRelayStatsAPI = async (req: Request, res: Response): Promise<Response> 
         return res.status(403).send({status: "error", message: "Module is not enabled"});
     }
 
-    const { total, recent } = await fetchRelayStats(req.hostname);
-    return res.status(200).send({ status: "success", total, recent });
+    const [{ total, recent }, hours] = await Promise.all([fetchRelayStats(req.hostname), relayHours()]);
+    return res.status(200).send({ status: "success", total, recent, hours });
 };
 
 const getRelayNotesAPI = async (req: Request, res: Response): Promise<Response> => {
@@ -1138,7 +1148,8 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
     // Cached for 10s in fetchRelayStats so the same warm key serves both the SSR and
     // the per-15s polling from each visitor — the COUNT(*) on 300k+ rows takes ~10s
     // without caching, which would make the page feel hung.
-    const stats = await fetchRelayStats(req.hostname);
+    const [stats, hours] = await Promise.all([fetchRelayStats(req.hostname), relayHours()]);
+    res.locals.relayHours = hours;
     res.locals.relayTotalEvents = stats.total;
     res.locals.relayRecentEvents = stats.recent;
     res.locals.relaySupportedNipsCount = supported_nips.length;
@@ -1154,6 +1165,10 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
 
     res.render("relay.ejs", {request: req});
 };
+
+// A key that uploaded something here, or that could.
+const hasFiles = async (pubkey: string, tenant: string): Promise<boolean> =>
+    isModuleEnabled("media", tenant) && (getConfig(tenant, ["media", "allowPublicUploads"]) == true || await countPubkeyFiles(pubkey) > 0);
 
 const frontendLogin = async (req: Request, res: Response): Promise<Response> => {
 
@@ -1201,8 +1216,13 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     let canLogin = false;
     let loginMessage = "Invalid credentials";
     if (req.body.pubkey != undefined){
-        canLogin = ((await isNIP98Valid(req.body, req, false, true, true)).status === "success")
+        canLogin = ((await isNIP98Valid(req.body, req, false, false, true)).status === "success")
         if (!canLogin) loginMessage = "NIP98 event verification failed";
+        // A key without an address signs in to look after its files.
+        else if (!await hasAccount(req.body.pubkey) && !await hasFiles(req.body.pubkey, req.hostname)) {
+            canLogin = false;
+            loginMessage = "This key has no address and no files here";
+        }
     }
     if (req.body.username != undefined && req.body.password != undefined){
         const loginPubkey = await getPasswordUser(req.body.username, req.body.password, false);
@@ -1391,6 +1411,24 @@ const loadRobots = async (req: Request, res: Response): Promise<void> => {
     res.send(body);
 };
 
+// A word nobody wrote means reading every note: two at once, two seconds at most.
+const noteSearchSlots = createSlots(2);
+const NOTE_SEARCH_SECONDS = 2;
+const searchNotes = async (like: string): Promise<any[]> => {
+    if (!await noteSearchSlots.acquire(1500)) return [];
+    try {
+        const banned = getBannedWhere();
+        const pool = await connect("searchNotes", "relay");
+        const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events WHERE active = 1 AND kind = '1' AND content LIKE ?${banned.where} ORDER BY id DESC LIMIT 5`, [like, ...banned.params]);
+        return rows as any[];
+    } catch (error) {
+        logger.debug(`searchNotes - ${error}`);
+        return [];
+    } finally {
+        noteSearchSlots.release();
+    }
+};
+
 const unifiedSearch = async (req: Request, res: Response): Promise<Response | void> => {
 
     const reqInfo = await isIpAllowed(req);
@@ -1405,7 +1443,6 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
     const registerEnabled = isModuleEnabled("register", req.hostname);
     const like = `%${q.replace(/[%_]/g, c => "\\" + c)}%`;
     const hostKey = req.hostname || "default";
-    const banned = getBannedWhere();
 
     // Keyed on user input: plain 30 s ttl, no stale copies that random queries would pile up
     const result = await homeFeedCache(`search:${hostKey}:${q.toLowerCase()}`, 30, async () => {
@@ -1420,11 +1457,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),
-            relayEnabled
-                ? dbMultiSelect(["event_id", "pubkey", "created_at", "content"], "events",
-                    `active = 1 AND kind = '1' AND content LIKE ?${banned.where} ORDER BY id DESC LIMIT 5`,
-                    [like, ...banned.params], false)
-                : Promise.resolve([]),
+            relayEnabled ? searchNotes(like) : Promise.resolve([]),
         ]);
         const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
         return { users, media: mediaWithUrl, events };
