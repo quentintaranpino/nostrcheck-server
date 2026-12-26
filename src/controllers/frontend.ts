@@ -303,7 +303,9 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     const banned = await isPubkeyBanned(identifier);
     const registered = req.session.metadata.usernames.length > 0;
     if (!registered && !req.params.param1) return loadRegisterPage(req,res,version);
-    if (!registered && banned) return loadNotFoundPage(req, res);
+    // Whoever moderates has to see who it is; for the rest there is nobody here.
+    if (!registered && banned && req.session.allowed != true) return loadNotFoundPage(req, res);
+    res.locals.bannedNotice = banned && req.session.allowed == true;
     res.locals.lastFiles = isModuleEnabled("media", req.hostname) && !banned ? await lastFilesOf(req, identifier) : [];
 
     // What search engines and link previews get: the person's own name, bio and

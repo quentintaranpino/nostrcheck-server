@@ -28,6 +28,7 @@
 			data-usernames="<%= JSON.stringify(usernames.map(u => u.username + '@' + u.domain)) %>"
 			data-server-relay="<%= hasModule('relay') ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '' %>">
 
+			<% if (locals.bannedNotice) { %><p class="nc-pf-banned"><strong>This key is banned here.</strong> <%= usernames.length ? 'Only admins see this notice.' : 'Only admins see this page.' %> <a href="/dashboard/moderation?pubkey=<%= meta.pubkey %>">Their files</a></p><% } %>
 			<header class="nc-pf-head" style="--pf-hue: <%= hue %>">
 				<div class="nc-pf-banner" data-pf-banner aria-hidden="true"></div>
 				<div class="nc-pf-id">
