@@ -4,7 +4,7 @@ import { useDialog } from '../../lib/admin-hooks.js';
 import { bytes } from '../../lib/dash-format.js';
 import { docKindOf, mountPreview } from '../../lib/file-preview.js';
 import type { DocKind } from '../../lib/file-preview.js';
-import { fileUrl, kindOf, videoUrl } from '../../lib/mod-queue.js';
+import { fileUrl, kindOf, stateWords, videoUrl } from '../../lib/mod-queue.js';
 import type { ModField, ModRow } from '../../lib/mod-queue.js';
 import { usePreparing } from './preparing.js';
 
@@ -113,11 +113,19 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 	}, []);
 
 	const toggle = (field: ModField, label: string, key: string, title: string) => (
-		<button type="button" class="nc-button nc-button-small" aria-pressed={row[field] == 1} disabled={busy} title={title} onClick={() => onToggle(field)}>{label}<kbd>{key}</kbd></button>
+		<button type="button" class="nc-button nc-button-small" aria-pressed={row[field] == 1} disabled={busy} title={title} onClick={() => onToggle(field)}><span class="nc-mod-box" aria-hidden="true"></span>{label}<kbd>{key}</kbd></button>
 	);
 
+	// A click on the page behind closes it. Pressing inside and letting go outside, to select a text, doesn't.
+	const pressed = useRef(false);
+	const isOutside = (e: MouseEvent): boolean => {
+		if (e.target != dialog.current || !dialog.current) return false;
+		const box = dialog.current.getBoundingClientRect();
+		return e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+	};
+
 	return (
-		<dialog class="nc-dialog nc-mod-viewer" ref={dialog} aria-labelledby="mod-viewer-title" onCancel={e => { e.preventDefault(); if (!paused) onClose(); }}>
+		<dialog class="nc-dialog nc-mod-viewer" ref={dialog} aria-labelledby="mod-viewer-title" onCancel={e => { e.preventDefault(); if (!paused) onClose(); }} onPointerDown={e => { pressed.current = isOutside(e); }} onClick={e => { if (pressed.current && isOutside(e) && !paused) onClose(); }}>
 			<div class="nc-mod-stage"><Preview key={row.id} row={row} cover={cover || (row.banned == 1 && row.bancategory == 'CSAM')} /></div>
 			<div class="nc-mod-side">
 				<div class="nc-mod-nav">
@@ -127,6 +135,7 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 					{!single && <button type="button" class="nc-button nc-button-small" data-autofocus={last ? undefined : ''} disabled={last} onClick={() => onStep(1)}>Next<kbd>↓</kbd></button>}
 					<button type="button" class="nc-button nc-button-small" data-autofocus={single || last ? '' : undefined} onClick={onClose}>Close<kbd>Esc</kbd></button>
 				</div>
+				<p class="nc-mod-says">{stateWords(row)}{row.banned == 1 && row.bancategory != '' ? ` Category: ${row.bancategory}.` : ''}</p>
 				<div class="nc-mod-switches">
 					{toggle('checked', 'Checked', 'Space', 'Reviewed: the file can be listed')}
 					{toggle('nsfw', 'NSFW', 'N', 'Checked and kept out of the public listings. Still reachable by direct URL.')}
@@ -136,9 +145,10 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 						? <button type="button" class="nc-button nc-button-small" disabled={busy} onClick={onRecategorize}>Change category</button>
 						: onBan && <button type="button" class="nc-button nc-button-small nc-button-danger" disabled={busy} title="Asks for the category and a reason" onClick={onBan}>Ban<kbd>B</kbd></button>}
 				</div>
-				<p class="nc-dash-hint" role="status" data-state={notice ? (notice.ok ? 'ok' : 'bad') : ''}>{notice ? notice.message : row.banned == 1 ? `Banned${row.bancategory != '' ? ` · ${row.bancategory}` : ''}` : ''}</p>
+				<p class="nc-dash-hint" role="status" data-state={notice ? (notice.ok ? 'ok' : 'bad') : ''}>{notice ? notice.message : ''}</p>
 				{children}
 				<dl class="nc-mod-facts">
+					{row.reports && <><dt>Reported</dt><dd>{row.reports.count == 1 ? 'Once' : `${row.reports.count} times`} as {row.reports.types.join(', ')}, since {new Date(row.reports.since * 1000).toISOString().slice(0, 10)}{row.reports.texts.map(text => <q key={text}>{text}</q>)}</dd></>}
 					<dt>Uploader</dt><dd>{row.username != '' && <span>{row.username}</span>}<code>{row.pubkey}</code></dd>
 					<dt>Hash</dt><dd><code>{row.original_hash || '—'}</code></dd>
 					<dt>File</dt><dd><a href={fileUrl(row)} target="_blank" rel="noopener noreferrer">{row.filename}</a></dd>

@@ -35,7 +35,11 @@ interface ModRow {
 	username: string;
 	date: string;
 	notification: ModNotification | null;
+	// The reports of the file nobody has handled yet.
+	reports: ModReports | null;
 }
+
+interface ModReports { count: number; types: string[]; texts: string[]; since: number }
 
 // The four conditions of a filter, all of them at once: "1" yes, "0" no, "" any.
 type ModFacets = Record<ModFacet, string>;
@@ -46,6 +50,8 @@ interface ModFilters {
 	// "visual", "image/*", an exact type, or "" for every type.
 	mimetype: string;
 	category: string;
+	// Only the files with reports to handle.
+	reported: boolean;
 	pubkey: string;
 	// "YYYY-MM-DD" or "".
 	since: string;
@@ -87,15 +93,22 @@ const presetOf = (facets: ModFacets): ModStatus | '' => {
  * @returns The filters to start with; anything it can't read falls back to the pending queue.
  */
 const startFilters = (stored: string | null): ModFilters => {
-	const filters: ModFilters = { facets: { ...PRESETS.pending }, sort: 'newest', mimetype: 'visual', category: '', pubkey: '', since: '', until: '' };
+	const filters: ModFilters = { facets: { ...PRESETS.pending }, sort: 'newest', mimetype: 'visual', category: '', reported: false, pubkey: '', since: '', until: '' };
 	try {
 		const kept = JSON.parse(stored || '{}') || {};
 		if (typeof kept.status == 'string' && Object.keys(PRESETS).includes(kept.status)) filters.facets = { ...PRESETS[kept.status as ModStatus] };
 		if (kept.facets && FACETS.every(key => ['', '0', '1'].includes(kept.facets[key]))) filters.facets = Object.fromEntries(FACETS.map(key => [key, kept.facets[key]])) as ModFacets;
 		if (SORTS.includes(kept.sort)) filters.sort = kept.sort;
 		if (typeof kept.mimetype == 'string') filters.mimetype = kept.mimetype;
+		if (kept.reported === true) filters.reported = true;
 	} catch { /* what was stored is not ours */ }
 	return filters;
+};
+
+const toReports = (raw: unknown): ModReports | null => {
+	const reports = raw as Partial<ModReports> | null | undefined;
+	if (!reports || !(Number(reports.count) > 0)) return null;
+	return { count: Number(reports.count), types: (reports.types || []).map(String), texts: (reports.texts || []).map(String), since: Number(reports.since) || 0 };
 };
 
 /**
@@ -125,6 +138,7 @@ const toRow = (raw: Record<string, unknown>): ModRow => {
 		notification: notification && notification.status
 			? { id: Number(notification.id) || 0, status: String(notification.status), attempts: Number(notification.attempts) || 0, lasterror: String(notification.lasterror ?? '') }
 			: null,
+		reports: toReports(raw.reports),
 	};
 };
 
@@ -160,6 +174,21 @@ const kindOf = (mimetype: string, filename: string = ''): ModKind => {
 const matchesFacets = (row: ModRow, facets: ModFacets): boolean => {
 	return FACETS.every(key => facets[key] == '' || on(row[key]) == (facets[key] == '1'));
 };
+
+/** What the state of a file comes to, in a sentence: who can see it and where. */
+const stateWords = (row: Pick<ModRow, 'banned' | 'active' | 'checked' | 'nsfw' | 'visibility'>): string => {
+	if (row.banned == 1) return 'Banned. Nobody can open it.';
+	if (row.active != 1) return 'Off. Its link answers not found.';
+	const link = 'It opens with its link and stays out of the public lists.';
+	if (row.checked != 1) return `Waiting for review. ${link}`;
+	if (row.nsfw == 1) return `Reviewed as NSFW. ${link}`;
+	if (row.visibility != 1) return `Reviewed, and hidden by its uploader. ${link}`;
+	return 'Reviewed and public. It can show in the gallery.';
+};
+
+/** Whether a row is still in what the filters show. A banned file has its reports answered. */
+const matchesFilters = (row: ModRow, filters: ModFilters): boolean =>
+	matchesFacets(row, filters.facets) && (!filters.reported || (row.reports != null && row.banned != 1));
 
 /** Whether the file still waits for review, whatever the filter says. Nobody is served an inactive file, so it doesn't wait. */
 const isPending = (row: ModRow): boolean => matchesFacets(row, PRESETS.pending);
@@ -266,6 +295,7 @@ const queryOf = (filters: ModFilters, extra: Record<string, string>): string => 
 	if (filters.sort != 'newest') params.set('sort', filters.sort);
 	if (filters.mimetype != '') params.set('mimetype', filters.mimetype);
 	if (filters.facets.banned == '1' && filters.category != '') params.set('category', filters.category);
+	if (filters.reported) params.set('reported', '1');
 	if (filters.pubkey != '') params.set('pubkey', filters.pubkey);
 	if (filters.since != '') params.set('since', filters.since);
 	if (filters.until != '') params.set('until', filters.until);
@@ -280,7 +310,7 @@ const queryOf = (filters: ModFilters, extra: Record<string, string>): string => 
  * @param loaded - Files on the grid still to work on.
  * @param done - Files processed in this session and still on the grid.
  */
-const counterParts = (preset: ModStatus | '', pending: number | null, total: number | null, loaded: number, done: number): string[] => {
+const counterParts = (preset: ModStatus | 'reported' | '', pending: number | null, total: number | null, loaded: number, done: number): string[] => {
 	const count = (value: number): string => value.toLocaleString('en');
 	const parts: string[] = [];
 	if (total != null) parts.push(preset == '' ? `${count(total)} in this filter` : `${count(total)} ${preset == 'all' ? (total == 1 ? 'file' : 'files') : preset == 'nsfw' ? 'NSFW' : preset}`);
@@ -290,5 +320,5 @@ const counterParts = (preset: ModStatus | '', pending: number | null, total: num
 	return parts;
 };
 
-export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, matchesFilters, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
 export type { ModStatus, ModFacet, ModFacets, ModSort, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModNotification };

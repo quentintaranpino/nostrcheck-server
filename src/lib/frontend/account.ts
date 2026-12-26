@@ -11,6 +11,7 @@ const ACCOUNT_VIEWS = [
 	{ key: "files", label: "Files", href: "/account/files", icon: "image", title: "Your files", module: "media", group: "" },
 	{ key: "stats", label: "Statistics", href: "/account/stats", icon: "chart", title: "Statistics", module: "", group: "" },
 	{ key: "addresses", label: "Addresses", href: "/account/addresses", icon: "at", title: "Your addresses", module: "", group: "" },
+	{ key: "invites", label: "Invites", href: "/account/invites", icon: "users", title: "Your invites", module: "invites", group: "" },
 	{ key: "profile", label: "Profile", href: "/account/profile", icon: "user", title: "Your Nostr profile", module: "", group: "On Nostr" },
 	{ key: "relays", label: "Relays", href: "/account/relays", icon: "relay", title: "Your relays", module: "", group: "On Nostr" },
 	{ key: "servers", label: "Media servers", href: "/account/servers", icon: "server", title: "Your media servers", module: "", group: "On Nostr" },
@@ -21,7 +22,7 @@ type AccountView = typeof ACCOUNT_VIEWS[number]["key"];
 /**
  * The side menu of the account area.
  * @param current - The page being shown.
- * @param modules - Names of the active modules of the host.
+ * @param modules - Names of the active modules of the host, and "invites" when the person can invite.
  */
 const accountNav = (current: AccountView, modules: string[]) =>
 	ACCOUNT_VIEWS.filter(view => view.module == "" || modules.includes(view.module)).map(view => ({ ...view, current: view.key == current }));

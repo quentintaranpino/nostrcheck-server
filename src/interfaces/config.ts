@@ -267,6 +267,8 @@ const defaultConfig = {
 		"maxUsernameLength": 20,
 		"minPasswordLength": 12,
 		"requireinvite": false,
+		// Invites each address can make on a domain that asks for one. They don't expire.
+		"invitesPerUser": 3,
 	},
 	"security" : {
 		"maxDefaultRequestMinute": 300,

@@ -24,7 +24,7 @@ import {
     serverInsights,
     getMediaModerationData,
     getModerationVideoPreview,
-    bulkModerateRecords,
+    bulkModerateRecords, dismissReports,
     getBannedObjectStatus,
     deleteBannedObject,
     deleteBannedObjectsBulk,
@@ -83,6 +83,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     // Moderation gallery: paged thumbnails and batch actions
     app.get(`${base}/mediamoderation`, limiter(), cors(adminCORS), getMediaModerationData);
     app.get(`${base}/mediapreview/:pubkey/:filename`, cors(adminCORS), getModerationVideoPreview);
+    app.post(`${base}/reports/dismiss`, limiter(), cors(adminCORS), express.json(), dismissReports);
     app.post(`${base}/bulkmoderate`, limiter(), cors(adminCORS), express.json(), bulkModerateRecords);
 
     // Ban a remote source

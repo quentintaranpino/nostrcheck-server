@@ -30,19 +30,8 @@ const loadDomains = async (): Promise<string[]> => {
 	return Object.keys(data.availableDomains || {});
 };
 
-// Every user that can be the origin of an invite.
-const loadUsers = async (): Promise<Option[]> => {
-	const users: Option[] = [];
-	for (const domain of await loadDomains()) {
-		try {
-			const data = await getJson<Record<string, { id: unknown; username: unknown }[]>>(`/api/v2/domains/${encodeURIComponent(domain)}/users`);
-			for (const user of data[domain] || []) users.push({ value: text(user.id), label: `${text(user.username)} (${domain})` });
-		} catch {
-			// A domain that doesn't answer leaves its users out of the list.
-		}
-	}
-	return users;
-};
+// Several invites go in one form: how many is not a column of theirs.
+const HOW_MANY: DashColumn = { field: 'count', label: 'How many', kind: 'text', editable: true, adding: true, required: false, hidden: true, narrow: false };
 
 /**
  * The form to add a row or to change one: first what can be changed, then the
@@ -53,7 +42,8 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel, inline = false 
 	const dialog = useDialog();
 	const form = useRef<HTMLFormElement>(null);
 	const adding = row == null;
-	const columns = table.columns.filter(column => column.editable);
+	const invites = table.id == 'invitesData';
+	const columns = [...table.columns.filter(column => column.editable || (adding && column.adding)), ...(adding && invites ? [HOW_MANY] : [])];
 	const facts = adding ? [] : table.columns.filter(column => !column.editable && column.kind != 'object');
 	// What is added starts working: a switch left off by mistake made users that couldn't log in.
 	const initial = (column: DashColumn): string => isSwitch(column) ? (Number(adding ? column.field == 'active' : row?.[column.field]) == 1 ? '1' : '0') : text(row?.[column.field]);
@@ -76,12 +66,9 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel, inline = false 
 				})
 				.catch(() => undefined);
 		}
-		if (table.id == 'invitesData') {
-			loadUsers()
-				.then(users => {
-					setOptions(current => ({ ...current, originid: users }));
-					if (adding && users.length > 0) setValues(current => ({ ...current, originid: current.originid || users[0].value }));
-				})
+		if (invites && adding) {
+			loadDomains()
+				.then(domains => setOptions(current => ({ ...current, domain: [{ value: '', label: 'Any domain' }, ...domains.map(domain => ({ value: domain, label: domain }))] })))
 				.catch(() => undefined);
 		}
 	}, []);
@@ -117,6 +104,7 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel, inline = false 
 		return out;
 	};
 
+	// An invite needs nothing more than being asked for.
 	const pending = Object.keys(changes()).length;
 	// Required means required to add, and not to be emptied afterwards.
 	const missing = columns.filter(column => column.required && values[column.field].trim() == '').map(column => column.label.toLowerCase());
@@ -157,7 +145,7 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel, inline = false 
 							)
 							: isLong(column)
 								? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} data-autofocus={focus} onInput={e => set(column.field, e.currentTarget.value)} />
-								: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} onInput={e => set(column.field, e.currentTarget.value)} />}
+								: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} placeholder={column.field == 'count' ? '1' : column.field == 'origin' ? 'You, or name@domain' : undefined} inputMode={column.field == 'count' ? 'numeric' : undefined} onInput={e => set(column.field, e.currentTarget.value)} />}
 					</div>
 				);
 			})}

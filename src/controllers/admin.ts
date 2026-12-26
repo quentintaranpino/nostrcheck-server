@@ -26,7 +26,8 @@ import { clearLightningCache } from "../lib/lightning.js";
 import { loadTenants } from "../lib/config/tenant.js";
 import { settingProblem, settingValue } from "../lib/config/validate.js";
 import { findSetting } from "../lib/frontend/settings/index.js";
-import { generateInviteCode } from "../lib/invitations.js";
+import { addInvites } from "../lib/invitations.js";
+import { dismissFileReports, readOpenReports } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { dropFileTags } from "../lib/filetags.js";
@@ -827,6 +828,13 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
         return res.status(400).send(result);
     }
 
+    if (req.body.table == "invitesData") {
+        const made = await addInvites(req.body.row, eventHeader.pubkey);
+        if (typeof made == "string") return res.status(400).send({status: "error", message: made});
+        logger.info(`insertDBRecord - ${made} invite(s) added | ${reqInfo.ip}`);
+        return res.status(200).send({status: "success", message: String(made)});
+    }
+
     let errorFound = false;
     await Object.entries(req.body.row).forEach(([field, value]) => {
         if (field == "id" || field == "date" || field == "comments"){return;}
@@ -868,12 +876,6 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
             logger.error(`insertDBRecord - Invalid npub / hex : ${req.body.row["pubkey"]} / ${req.body.row["hex"]} | ${reqInfo.ip}`);
             return res.status(400).send(result);
         }
-    }
-
-    // Specific case for invitations table
-    if (req.body.table == "invitesData"){
-        req.body.row["createdate"] = getNewDate();
-        req.body.row["code"] = generateInviteCode();
     }
 
     // Insert records into the table
@@ -1115,6 +1117,12 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         let extraFilterClause = "";
         if (Array.isArray(filterObject)) {
             for (const item of filterObject as { field: string, value: string }[]) {
+                if (item.field === "todo" && item.value === "1") {
+                    const open = await readOpenReports();
+                    // Ids and hashes read from the database, and hex only: safe to write in.
+                    const hashes = [...open.hashes].filter(hash => /^[a-f0-9]{64}$/.test(hash));
+                    extraFilterClause += open.reports.size > 0 ? ` AND events.id IN (${[...open.reports.keys()].map(Number).join(",")}) AND eventtags.tag_value IN (${hashes.map(hash => `'${hash}'`).join(",")})` : " AND 1 = 0";
+                }
                 if (item.field === "checked" && typeof item.value === "string") {
                     if (item.value.startsWith("!")) {
                         const v = item.value.split("!")[1];
@@ -1127,7 +1135,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         }
 
         // Files of a report that are here and still up keep it open (blobs_open).
-        const blobBanned = (hash: string): string => `EXISTS (SELECT 1 FROM mediafiles INNER JOIN banned ON banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' WHERE mediafiles.original_hash = ${hash})`;
+        const blobBanned = (hash: string): string => `EXISTS (SELECT 1 FROM mediafiles INNER JOIN banned ON banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' WHERE mediafiles.original_hash = ${hash} OR mediafiles.hash = ${hash})`;
 
         const baseFrom = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x' ${searchClause} ${extraFilterClause}`;
         const baseFromUnfiltered = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x'`;
@@ -1138,18 +1146,34 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         const rows = await dbSimpleSelect("events",
             `SELECT events.id, events.event_id, events.checked, events.pubkey AS reporter, events.content, events.created_at,
                     eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra,
-                    (SELECT mediafiles.id FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_id,
-                    (SELECT mediafiles.active FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_active,
-                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value LIMIT 1) AS blob_filename,
+                    (SELECT mediafiles.id FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_id,
+                    (SELECT mediafiles.active FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_active,
+                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_filename,
                     CASE WHEN ${blobBanned("eventtags.tag_value")} THEN 1 ELSE 0 END AS blob_banned,
                     (SELECT COUNT(DISTINCT named.tag_value) FROM eventtags named
                         WHERE named.event_id = events.event_id AND named.tag_name = 'x'
-                        AND EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.original_hash = named.tag_value)
+                        AND EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.original_hash = named.tag_value OR mediafiles.hash = named.tag_value)
                         AND NOT ${blobBanned("named.tag_value")}) AS blobs_open
              ${baseFrom}
              ORDER BY ${sortColumn} ${sortOrder}, events.id DESC, eventtags.tag_value ASC
              LIMIT ${Number(offset) || 0}, ${Number(limit) || 50}`
         );
+
+        // What became of each one, and when.
+        const reportRows: any[] = Array.isArray(rows) ? rows : [];
+        const closedIds = reportRows.filter(row => Number(row.checked) == 1).map(row => String(row.id));
+        const bannedIds = reportRows.filter(row => Number(row.blob_banned) == 1 && row.blob_id != null).map(row => String(row.blob_id));
+        const closings = closedIds.length == 0 ? [] : await dbMultiSelect(["originid", "MAX(createddate) AS at"], "auditlog", `origintable = 'events' AND eventtype = 'checked_set' AND originid IN (${closedIds.map(() => "?").join(",")}) GROUP BY originid`, closedIds, false);
+        const bans = bannedIds.length == 0 ? [] : await dbMultiSelect(["originid", "MAX(createddate) AS at"], "banned", `origintable = 'mediafiles' AND active = '1' AND originid IN (${bannedIds.map(() => "?").join(",")}) GROUP BY originid`, bannedIds, false);
+        const dayOf = (list: any[], id: unknown): string => {
+            const at = list.find(item => String(item.originid) == String(id))?.at;
+            return at ? new Date(at).toISOString().slice(0, 10) : "";
+        };
+        for (const row of reportRows) {
+            const banned = Number(row.blob_banned) == 1;
+            row.state = banned ? "banned" : Number(row.checked) == 1 ? "dismissed" : row.blob_id == null ? "gone" : "todo";
+            row.state_date = banned ? dayOf(bans, row.blob_id) : row.state == "dismissed" ? dayOf(closings, row.id) : "";
+        }
 
         data = {
             total: totalRow ? JSON.parse(JSON.stringify(totalRow[0])).total : 0,
@@ -1569,6 +1593,33 @@ const getNotificationStatus = async (origintable: string, ids: number[]): Promis
 };
 
 /**
+ * Dismisses the reports of some files: they were looked at and the files stay.
+ * Body: { ids: ids of the files }.
+ */
+const dismissReports = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned) {
+        logger.warn(`dismissReports - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+    if (!isModuleEnabled("admin", req.hostname)) {
+        logger.info(`dismissReports - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+    const eventHeader = await parseAuthHeader(req, "dismissReports", true, true, true);
+    if (eventHeader.status !== "success") return res.status(401).send({"status": eventHeader.status, "message": eventHeader.message});
+    setAuthCookie(res, eventHeader.authkey);
+
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
+    if (ids.length == 0 || ids.length > 500 || ids.some((id: number) => !Number.isInteger(id) || id <= 0)) return res.status(400).send({"status": "error", "message": "Between 1 and 500 files"});
+    const { dismissed, left } = await dismissFileReports(ids);
+    for (const report of dismissed) await recordModerationEvent({eventtype: "checked_set", origintable: "events", originid: report, actor: eventHeader.pubkey, source: "admin", tenant: req.hostname, pubkey: "", previous_value: 0, new_value: 1, reason: "Report dismissed"});
+    logger.info(`dismissReports - ${dismissed.length} report(s) dismissed, ${left} left open for another file |`, reqInfo.ip);
+    return res.status(200).send({"status": "success", "message": `${dismissed.length} dismissed`, "dismissed": dismissed.length, "left": left});
+};
+
+/**
  * Retrieves a page of media files for the moderation gallery.
  *
  * @param req - The request object. Query: status, mimetype, pubkey, cursor, limit (0 = metadata only), order, facets, count.
@@ -1691,7 +1742,11 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     // Only meaningful for banned files; dropped otherwise so it can't empty a "not banned" view.
     const category = conditions.banned == "1" ? requestedCategory : "";
 
-    const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category};
+    // Only the files with a report nobody has handled.
+    const open = await readOpenReports();
+    const reported = req.query.reported === "1" ? [...open.files.keys()] : undefined;
+
+    const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category, reported};
     const cursor = Number(req.query.cursor) || 0;
     const limitRaw = Number(req.query.limit);
     // limit=0 is the metadata call: facets and count without touching a page.
@@ -1723,6 +1778,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
 
         for (const row of data.rows) {
             row.notification = notifications[String(row.id)] || null;
+            row.reports = open.files.get(Number(row.id)) || null;
         }
     }
 
@@ -2379,7 +2435,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
     return res.status(result.status == "success" ? 200 : 502).send(result);
 };
 
-export {    serverStatus,
+export { dismissReports,    serverStatus,
             serverInsights,
             getModerationVideoPreview,
             applyCloudflareRules,

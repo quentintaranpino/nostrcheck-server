@@ -15,6 +15,8 @@ interface AdminNavItem extends AdminSection {
 	href: string;
 	current: boolean;
 	off: boolean;
+	// How many things wait there for the admin.
+	count?: number;
 	// A word next to the label, e.g. "old page".
 	note?: string;
 }

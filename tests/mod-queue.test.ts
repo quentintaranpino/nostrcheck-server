@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyField, counterParts, isRetryable, kindOf, matchesFacets, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
+import { applyField, counterParts, isRetryable, kindOf, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
 import { mediaModerationStatusFacets } from "../src/interfaces/admin.js";
 import type { ModFilters, ModStatus } from "../src/client/lib/mod-queue.js";
 
@@ -173,5 +173,27 @@ describe("mod-queue: filters and counters", () => {
 		expect(counterParts("banned", null, 7, 7, 0)).toEqual(["7 banned", "7 loaded"]);
 		expect(counterParts("all", null, 1, 1, 0)).toEqual(["1 file", "1 loaded"]);
 		expect(counterParts("all", null, null, 0, 0)).toEqual(["0 loaded"]);
+	});
+});
+
+describe("what a file is, in words", () => {
+	const row = { banned: 0, active: 1, checked: 1, nsfw: 0, visibility: 1 };
+	it("says who can see it", () => {
+		expect(stateWords(row)).toMatch(/public/);
+		expect(stateWords({ ...row, nsfw: 1 })).toMatch(/NSFW.*with its link/);
+		expect(stateWords({ ...row, checked: 0 })).toMatch(/Waiting/);
+		expect(stateWords({ ...row, active: 0 })).toMatch(/not found/);
+		expect(stateWords({ ...row, active: 0, banned: 1 })).toMatch(/Banned/);
+	});
+});
+
+describe("the files people reported", () => {
+	it("leave the list when they are banned or their reports dismissed", () => {
+		const filters = { ...firstFilters(null), facets: PRESETS.all, reported: true };
+		const reported = file({ reports: { count: 1, types: ["illegal"], texts: [], since: 1 } } as never);
+		expect(matchesFilters(reported, filters)).toBe(true);
+		expect(matchesFilters({ ...reported, banned: 1 }, filters)).toBe(false);
+		expect(matchesFilters({ ...reported, reports: null }, filters)).toBe(false);
+		expect(queryOf(filters, {})).toContain("reported=1");
 	});
 });

@@ -89,10 +89,10 @@ const listAllowedPubkeys = async (): Promise<{ pubkey: string, reason: string }[
 	return rows.map(row => ({ pubkey: row.hex, reason: row.comments || "" }));
 };
 
-// Spends an invite code. Codes are single use; a used one is deactivated and records who took it.
+// Spends an invite code, one that is not for registering on a domain. Codes are single use; a used one is deactivated and records who took it.
 const redeemClaim = async (code: string, hex: string): Promise<boolean> => {
 	if (!code || code.length > 32) return false;
-	const invite = await dbMultiSelect(["id"], "invitations", "code = ? AND active = 1 AND inviteeid IS NULL", [code], true);
+	const invite = await dbMultiSelect(["id"], "invitations", "code = ? AND active = 1 AND inviteeid IS NULL AND (domain IS NULL OR domain = '')", [code], true);
 	if (invite.length == 0) return false;
 	const spent = await dbUpdate("invitations", { active: 0, inviteedate: getNewDate(), comments: `relay member ${hex}` }, ["id"], [invite[0].id]);
 	if (!spent) return false;
@@ -107,7 +107,7 @@ const createClaim = async (code: string, originId: number): Promise<boolean> => 
 };
 
 const listClaims = async (): Promise<string[]> => {
-	const rows = await dbMultiSelect(["code"], "invitations", "active = 1 AND inviteeid IS NULL", [], false);
+	const rows = await dbMultiSelect(["code"], "invitations", "active = 1 AND inviteeid IS NULL AND (domain IS NULL OR domain = '')", [], false);
 	return rows.map(row => row.code);
 };
 

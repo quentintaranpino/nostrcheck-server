@@ -24,6 +24,7 @@ import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
+import { readOpenReports } from "../lib/reports.js";
 import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
@@ -148,7 +149,9 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0,
         res.locals.version || "");
-    res.locals.adminNav = dashboardNav(section, modules);
+    // The reported files wait in both places.
+    const reported = modules.includes("media") ? (await readOpenReports()).files.size : 0;
+    res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: reported });
     res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
 };

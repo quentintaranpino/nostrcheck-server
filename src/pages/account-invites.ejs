@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<%
+	// /account/invites: the codes the person can give away on the domains that
+	// ask for one to register (lib/invitations.ts). behaviors/account.ts makes them.
+	const groups = locals.invites || [];
+	const { day } = locals.fmt;
+-%>
+	<%- include('./layout/head', { styles: ['account.css'] }); %>
+	<body>
+		<%- include('./layout/account-nav', { attrs: { 'data-account': '' } }); %>
+
+			<% for (const [i, g] of groups.entries()) { const tag = i == 0 ? 'h1' : 'h2'; -%>
+			<section class="<%= i == 0 ? 'nc-acct-first' : 'nc-acct-section' %>" aria-labelledby="inv-<%= g.id %>" data-invites="<%= g.id %>">
+				<div class="nc-acct-head">
+					<<%= tag %> id="inv-<%= g.id %>"><%= groups.length > 1 ? 'Invites to ' + g.domain : 'Your invites' %></<%= tag %>>
+					<button type="button" class="nc-button nc-button-primary nc-button-small" data-invite-new<% if (g.left == 0) { %> disabled<% } %>>New invite</button>
+				</div>
+				<p class="nc-acct-lede">People need one to register on <strong><%= g.domain %></strong>. Each works once and never expires.</p>
+				<p class="nc-acct-note" data-invite-left data-left="<%= g.left %>" aria-live="polite"><%= g.left == 0 ? 'You have none left to make.' : 'You can make ' + g.left + ' more.' %></p>
+				<ul class="nc-acct-addrs" data-invite-list>
+					<% for (const v of g.invites) { const link = inviteLink(v.domain || g.domain, v.code); const used = v.usedAt > 0 || v.usedBy; const on = v.active && !used; -%>
+					<li class="nc-acct-addr">
+						<div class="nc-acct-addr-main">
+							<span class="nc-acct-addr-name nc-mono"><%= v.code %></span>
+							<span class="nc-acct-addr-meta">
+								<span class="nc-acct-tag"<% if (on) { %> data-state="ok"<% } %>><%= on ? 'Ready to give' : used ? 'Used' : 'Off' %></span>
+								<% if (v.usedBy) { %><span>by <a href="/u/<%= encodeURIComponent(v.usedBy) %>"><%= v.usedBy %></a></span><% } %>
+								<span><%= v.usedAt ? day(v.usedAt) : 'Made ' + day(v.created) %></span>
+							</span>
+						</div>
+						<% if (on) { %><button type="button" class="nc-button nc-button-small" data-copy="<%= link %>" data-copy-text>Copy link</button><% } %>
+					</li>
+					<% } -%>
+				</ul>
+				<template data-invite-row>
+					<li class="nc-acct-addr">
+						<div class="nc-acct-addr-main">
+							<span class="nc-acct-addr-name nc-mono" data-code></span>
+							<span class="nc-acct-addr-meta"><span class="nc-acct-tag" data-state="ok">Ready to give</span><span>Made today</span></span>
+						</div>
+						<button type="button" class="nc-button nc-button-small" data-copy="" data-copy-text>Copy link</button>
+					</li>
+				</template>
+			</section>
+			<% } -%>
+		<%- include('./layout/account-foot'); %>
+	</body>
+</html>

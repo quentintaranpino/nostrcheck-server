@@ -19,7 +19,7 @@ import { 	loadDashboardPage,
 			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
-import { loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
+import { createAccountInvite, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
 import { downloadAccountEvents, importAccountEvents, missingAccountFiles } from "../controllers/accounthistory.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
@@ -185,8 +185,9 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Your account: addresses, Lightning, storage, balance, Nostr profile; and your files
 	app.get("/account", limiter(), (req, res) => { loadAccountPage(req, res, "overview"); });
-	for (const view of ["files", "stats", "addresses", "profile", "relays", "servers"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
+	for (const view of ["files", "stats", "addresses", "invites", "profile", "relays", "servers"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
 	app.get(`/api/${version}/account`, limiter(), getAccount);
+	app.post(`/api/${version}/account/invites`, limiter(30), express.json({ limit: "4kb" }), createAccountInvite);
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.get(`/api/${version}/account/tags`, limiter(), getAccountTags);
 	app.post(`/api/${version}/account/files`, limiter(), express.json({ limit: "64kb" }), updateAccountFiles);

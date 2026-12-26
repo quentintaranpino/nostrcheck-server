@@ -14,6 +14,7 @@ import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary 
 import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
+import { canInvite, createInvite, getInvites } from "../lib/invitations.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 
@@ -178,6 +179,10 @@ const accountMonth = async (pubkey: string, host: string): Promise<{ uploads: nu
 	};
 };
 
+// The register page with the code already in it.
+const inviteLink = (domain: string, code: string): string =>
+	`https://${domain}/register?domain=${encodeURIComponent(domain)}&invite=${encodeURIComponent(code)}`;
+
 /**
  * Renders a page of the account area for the signed-in key. Signed out, it
  * sends the visitor to the login page, which brings them back here.
@@ -207,7 +212,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	res.locals.description = "Your addresses, files and balance on this server.";
 	res.locals.noindex = true;
 	res.locals.account = await accountSummary(pubkey, req.hostname);
-	res.locals.accountNav = accountNav(view, res.locals.activeModules.map((mod: { name: string }) => mod.name));
+	res.locals.accountNav = accountNav(view, [...res.locals.activeModules.map((mod: { name: string }) => mod.name), ...(res.locals.account.addresses.some(canInvite) ? ["invites"] : [])]);
 	res.locals.meter = storageMeter(res.locals.account.storage);
 	res.locals.fmt = accountFormat;
 
@@ -222,6 +227,11 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.month = media ? await accountMonth(pubkey, req.hostname) : null;
 		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 24) : [];
+	}
+	if (view == "invites") {
+		if (!res.locals.account.addresses.some(canInvite)) return res.redirect("/account");
+		res.locals.invites = await getInvites(res.locals.account.addresses);
+		res.locals.inviteLink = inviteLink;
 	}
 	if (view == "stats") {
 		const range = readRange(req.query.range);
@@ -400,4 +410,21 @@ const depositToAccount = async (req: Request, res: Response): Promise<Response> 
 		payment_request: deposit.paymentRequest, payment_hash: deposit.paymentHash, expires_at: deposit.expiresAt });
 };
 
-export { accountKey, accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };
+/**
+ * POST /api/v2/account/invites: makes an invite for one of the person's addresses.
+ * Body: { address: the id of the address }.
+ */
+const createAccountInvite = async (req: Request, res: Response): Promise<Response | void> => {
+	const pubkey = await accountKey(req, res, "createAccountInvite");
+	if (pubkey == null) return;
+	const id = Number(req.body?.address);
+	const [row] = Number.isInteger(id) ? await dbMultiSelect(["id", "username", "domain", "active"], "registered", "id = ? AND hex = ?", [id, pubkey], true) : [];
+	if (!row) return res.status(404).send({"status": "error", "message": "That address is not yours"});
+	const made = await createInvite({ id: Number(row.id), username: String(row.username), domain: String(row.domain), active: Number(row.active) == 1 });
+	if (made == null) return res.status(500).send({"status": "error", "message": "The invite could not be saved, try again"});
+	if (made == "none") return res.status(409).send({"status": "error", "message": "You have no invites left"});
+	logger.info(`createAccountInvite - ${pubkey} | ${getClientInfo(req).ip}`);
+	return res.status(200).send({"status": "success", "message": "Invite ready", "code": made.code, "link": inviteLink(String(row.domain), made.code)});
+};
+
+export { createAccountInvite, accountKey, accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };

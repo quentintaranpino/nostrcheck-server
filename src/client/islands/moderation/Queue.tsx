@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
-import { applyField, counterParts, isPending, isRetryable, matchesFacets, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
+import { applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
 import type { ModFacet, ModField, ModFilters, ModPrevious, ModRow, ModSort, ModStatus } from '../../lib/mod-queue.js';
 import { ActionBar } from '../dashboard/ActionBar.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
@@ -46,9 +46,11 @@ const store = (key: string, value: string): void => { try { localStorage.setItem
 
 const firstFilters = (): ModFilters => {
 	const filters = startFilters(stored(STORE.filters));
-	// A link from the overview (top uploader) opens the queue on one key.
+	// A link from the overview opens the queue on one key, or on what people reported.
 	try {
-		const pubkey = new URLSearchParams(location.search).get('pubkey') || '';
+		const params = new URLSearchParams(location.search);
+		if (params.get('reported') == '1') return { ...filters, facets: { ...PRESETS.all }, mimetype: '', category: '', reported: true };
+		const pubkey = params.get('pubkey') || '';
 		if (/^[a-f0-9]{64}$/i.test(pubkey)) filters.pubkey = pubkey.toLowerCase();
 	} catch { /* no location */ }
 	return filters;
@@ -253,7 +255,7 @@ const Queue = ({ categories }: QueueProps) => {
 		if (spent) {
 			// Changed again from the viewer: undo still goes back to how it was found.
 			data.spent.set(id, { label, previous: { ...previous, ...spent.previous } });
-		} else if (!matchesFacets(after, live.current.filters.facets)) {
+		} else if (!matchesFilters(after, live.current.filters)) {
 			data.spent.set(id, { label, previous });
 			data.picked.delete(id);
 			setTotal(now => now != null && now > 0 ? now - 1 : now);
@@ -271,7 +273,7 @@ const Queue = ({ categories }: QueueProps) => {
 			const row = data.rows.get(id);
 			if (!row) continue;
 			data.rows.set(id, { ...row, checked: 0 });
-			if (!data.spent.has(id) || !matchesFacets({ ...row, checked: 0 }, live.current.filters.facets)) continue;
+			if (!data.spent.has(id) || !matchesFilters({ ...row, checked: 0 }, live.current.filters)) continue;
 			data.spent.delete(id);
 			setTotal(now => now != null ? now + 1 : now);
 		}
@@ -309,6 +311,25 @@ const Queue = ({ categories }: QueueProps) => {
 		return problem;
 	};
 
+	// Looked at, and the files stay: their reports are answered.
+	const dismiss = async (ids: number[]): Promise<void> => {
+		ids = ids.filter(id => data.rows.get(id)?.reports);
+		if (ids.length == 0) { setNotice({ ok: false, message: 'Nothing to dismiss: no reports here' }); return; }
+		setBusy(ids, true);
+		const answer = await postJson(`${API}/reports/dismiss`, { ids });
+		setBusy(ids, false);
+		if (!answer.ok) { setNotice({ ok: false, message: answer.message || 'The reports could not be dismissed' }); return; }
+		const left = Number((answer.data as { left?: unknown }).left) || 0;
+		// One that names more files stays open, and so does its mark until they are looked at.
+		if (left == 0) for (const id of ids) {
+			const after: ModRow = { ...(data.rows.get(id) as ModRow), reports: null };
+			data.rows.set(id, after);
+			if (live.current.filters.reported) { data.rows.delete(id); data.picked.delete(id); setTotal(now => now != null ? Math.max(0, now - 1) : now); }
+		}
+		draw();
+		setNotice({ ok: true, message: left == 0 ? `Reports of ${countOf(ids.length, 'file')} dismissed` : `${countOf(left, 'report')} left open: ${left == 1 ? 'it names' : 'they name'} more files` });
+	};
+
 	const undo = async (batch: Map<number, ModPrevious>): Promise<void> => {
 		const ids = [...batch.keys()].filter(id => data.rows.has(id));
 		if (ids.length == 0) return;
@@ -334,7 +355,7 @@ const Queue = ({ categories }: QueueProps) => {
 		}
 		for (const id of ids) {
 			if (refused.has(id) || !data.spent.delete(id)) continue;
-			if (matchesFacets(data.rows.get(id) as ModRow, live.current.filters.facets)) setTotal(now => now != null ? now + 1 : now);
+			if (matchesFilters(data.rows.get(id) as ModRow, live.current.filters)) setTotal(now => now != null ? now + 1 : now);
 		}
 		setBusy(ids, false);
 		videos.reconcile();
@@ -466,6 +487,7 @@ const Queue = ({ categories }: QueueProps) => {
 		else if (what == 'ban') askBan([id]);
 		else if (what == 'delete') askDelete([id]);
 		else if (what == 'retry') retry([id]);
+		else if (what == 'dismiss') dismiss([id]);
 		else if (what == 'undo') undoOne(id);
 		else if (what == 'open') openViewer(id);
 	};
@@ -546,9 +568,10 @@ const Queue = ({ categories }: QueueProps) => {
 		<div class="nc-mod" data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-mod-filters">
 				<label>Status
-					<select class="nc-input nc-select" value={preset || 'custom'} onChange={e => { const status = e.currentTarget.value as ModStatus; setFilters(now => ({ ...now, facets: { ...PRESETS[status] } })); }}>
+					<select class="nc-input nc-select" value={filters.reported ? 'reported' : preset || 'custom'} onChange={e => { const status = e.currentTarget.value; setFilters(now => status == 'reported' ? { ...now, facets: { ...PRESETS.all }, mimetype: '', reported: true } : { ...now, facets: { ...PRESETS[status as ModStatus] }, reported: false }); }}>
+						<option value="reported">Reported, to handle</option>
 						{STATUSES.map(item => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
-						{preset == '' && <option value="custom" disabled>Custom, in more options</option>}
+						{preset == '' && !filters.reported && <option value="custom" disabled>Custom, in more options</option>}
 					</select>
 				</label>
 				{filters.facets.banned == '1' && (
@@ -573,7 +596,7 @@ const Queue = ({ categories }: QueueProps) => {
 				</label>
 				<button type="button" class="nc-button nc-button-small" aria-expanded={more} aria-controls="mod-panel" onClick={() => setMore(!more)}>{more ? 'Fewer options' : `More options${narrowed > 0 ? ` (${narrowed} on)` : ''}`}</button>
 				<button type="button" class="nc-button nc-button-small" title="Read the queue again" onClick={() => reset(true)}>Reload</button>
-				<p class="nc-mod-counter" aria-live="polite">{counterParts(preset, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
+				<p class="nc-mod-counter" aria-live="polite">{counterParts(filters.reported ? 'reported' : preset, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
 			</div>
 
 			<div class="nc-mod-filters nc-mod-panel" id="mod-panel" hidden={!more}>
@@ -622,6 +645,7 @@ const Queue = ({ categories }: QueueProps) => {
 				{picked.length > 0 && <ActionBar count={picked.length} label="Actions on the selected files" busy={data.busy.size > 0} onClear={pickNone} onAll={pickAll} actions={[
 					{ key: 'checked', label: 'Mark checked', main: true, run: () => act(picked, 'checked', 1) },
 					{ key: 'nsfw', label: 'Mark NSFW', main: true, title: 'Checked and hidden from the public listings. Still reachable by direct URL.', run: () => act(picked, 'nsfw', 1) },
+					...(picked.some(id => data.rows.get(id)?.reports) ? [{ key: 'dismiss', label: 'Dismiss reports', main: true, title: 'They were looked at and the files stay', run: () => dismiss(picked) }] : []),
 					{ key: 'activate', label: 'Activate', run: () => askActive(picked, 1) },
 					{ key: 'deactivate', label: 'Deactivate', run: () => askActive(picked, 0) },
 					{ key: 'ban', label: 'Ban', main: true, danger: true, run: () => askBan(picked) },

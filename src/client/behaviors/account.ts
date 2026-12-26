@@ -279,7 +279,39 @@ const mountPlan = (plan: HTMLElement): void => {
 	flow?.addEventListener('keydown', event => { if (event.key == 'Escape' && flow.querySelector('[data-flow-pane="amount"]:not([hidden])')) closeFlow(); });
 };
 
+// ── Invites: a new one goes on top of its list, ready to copy ─────────
+const mountInvites = (section: HTMLElement): void => {
+	const button = section.querySelector<HTMLButtonElement>('[data-invite-new]');
+	const left = section.querySelector<HTMLElement>('[data-invite-left]');
+	const list = section.querySelector<HTMLElement>('[data-invite-list]');
+	const template = section.querySelector<HTMLTemplateElement>('[data-invite-row]');
+	if (!button || !left || !list || !template) return;
+	button.addEventListener('click', async () => {
+		button.disabled = true;
+		try {
+			const response = await fetch('/api/v2/account/invites', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: Number(section.dataset.invites) }) });
+			const data = await response.json().catch(() => ({}));
+			if (data.status != 'success') throw new Error(data.message || 'The invite could not be made, try again');
+			const row = template.content.firstElementChild?.cloneNode(true) as HTMLElement;
+			const code = row.querySelector<HTMLElement>('[data-code]');
+			const copy = row.querySelector<HTMLElement>('[data-copy]');
+			if (code) code.textContent = data.code;
+			if (copy) copy.dataset.copy = data.link;
+			list.prepend(row);
+			copy?.focus();
+			const rest = Math.max(0, Number(left.dataset.left) - 1);
+			left.dataset.left = String(rest);
+			left.textContent = rest == 0 ? 'You have none left to make.' : `You can make ${rest} more.`;
+		} catch (error) {
+			left.textContent = error instanceof Error ? error.message : 'The invite could not be made, try again';
+		}
+		button.disabled = Number(left.dataset.left) == 0;
+	});
+};
+
 const initAccount = (): void => {
+	for (const section of document.querySelectorAll<HTMLElement>('[data-invites]')) mountInvites(section);
+
 	const root = document.querySelector<HTMLElement>('[data-account]');
 	if (!root) return;
 	const pubkey = root.dataset.pubkey || '';

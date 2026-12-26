@@ -509,6 +509,7 @@ interface InvitationsTableStructure extends RowDataPacket {
 	code: string;
 	originid: string;
 	inviteeid: string;
+	domain: string;
 	createdate: string;
 	inviteedate: string;
 	comments: string;
@@ -520,6 +521,8 @@ const invitationsTableFields: InvitationsTableStructure = {
 	code: "varchar(32) NOT NULL",
 	originid: "int(11) NOT NULL",
 	inviteeid: "int(11)",
+	// Where it can be used. Empty: on any domain, and to join the relay (NIP-43).
+	domain: "varchar(50)",
 	createdate: "datetime NOT NULL",
 	inviteedate: "datetime",
 	comments: "varchar(150)",

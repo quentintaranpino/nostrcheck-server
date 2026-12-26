@@ -115,17 +115,17 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(422).send({status: "error", message: "Password too short"});
 	}
 
-	const inviteCode = req.body.inviteCode || "";
+	const inviteCode = String(req.body.inviteCode || "").trim();
 	const pending = unpaid ? null : await getPendingRegistration(hex, domain);
 	if (!unpaid && getConfig(domain, ["register", "requireinvite"]) == true) {
 		if ((inviteCode == null || inviteCode == "" || inviteCode == undefined)) {
 			logger.info(`registerUsername - 400 Bad request - Invitation key not provided`, "|", reqInfo.ip);
-			return res.status(400).send({status: "error", message: "Invitation key not provided"});
+			return res.status(400).send({status: "error", message: "This domain needs an invitation code"});
 		}
 
-		if (await validateInviteCode(inviteCode, pending?.id) == false) {
+		if (await validateInviteCode(inviteCode, pending?.id, domain) == false) {
 			logger.info(`registerUsername - 401 Unauthorized - Invalid invitation key`, "|", reqInfo.ip);
-			return res.status(401).send({status: "error", message: "Invalid invitation key"});
+			return res.status(401).send({status: "error", message: "That invitation code is not valid here, or somebody used it already"});
 		}
 	}
 

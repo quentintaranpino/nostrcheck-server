@@ -208,6 +208,8 @@
 
 /* ── Addresses ─────────────────────────────────────────────── */
 .nc-acct-addrs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-subtle); }
+[data-invites] .nc-acct-note { margin-bottom: var(--space-4); }
+[data-invite-new] { white-space: nowrap; }
 .nc-acct-addr { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); }
 .nc-acct-addr-main { display: grid; gap: var(--space-1); min-width: 0; }
 .nc-acct-addr-name { font-weight: 600; overflow-wrap: anywhere; }

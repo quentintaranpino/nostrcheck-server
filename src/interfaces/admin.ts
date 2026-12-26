@@ -168,6 +168,7 @@ interface mediaModerationFilters extends mediaModerationFacets {
     since: string;   // "YYYY-MM-DD" or "" (inclusive, from midnight)
     until: string;   // "YYYY-MM-DD" or "" (inclusive, to 23:59:59)
     category?: string; // ban category (CSAM, ...) or "": only files with an active ban of that category
+    reported?: number[]; // only these files, the ones with a report still to handle
 }
 
 // What the gallery needs to know about a notification: which row to retry, how
@@ -287,9 +288,11 @@ const moduleDataWhereFields: { [key: string]: [string] } = {
                         "banned.reportref, " +
                         "banned.reported, " +
                         "banned.createddate"],
-    "invites":          ["invitations.id, " +
-                        "invitations.originid, " +
-                        "invitations.inviteeid, " +
+    "register":         ["invitations.id, " +
+                        "invitations.code, " +
+                        "invitations.domain, " +
+                        "origin, " +
+                        "usedby, " +
                         "invitations.createdate, " +
                         "invitations.inviteedate, " +
                         "invitations.comments"],
@@ -442,6 +445,10 @@ const moduleDataSelectFields: { [key: string]: string } = {
     "register":         "invitations.id, " +
                         "invitations.active, " +
                         "invitations.code, " +
+                        "invitations.domain, " +
+                        "(SELECT CONCAT(r.username, '@', r.domain) FROM registered r WHERE r.id = invitations.originid) as origin, " +
+                        "(SELECT CONCAT(r.username, '@', r.domain) FROM registered r WHERE r.id = invitations.inviteeid) as usedby, " +
+                        "CASE WHEN invitations.inviteeid IS NULL AND invitations.inviteedate IS NULL AND invitations.active = '1' THEN 1 ELSE 0 END as unused, " +
                         "invitations.originid, " +
                         "invitations.inviteeid, " +
                         "DATE_FORMAT(invitations.createdate, '%Y-%m-%d %H:%i') as createdate, " +

@@ -11,7 +11,7 @@ import type { Videos } from './videos.js';
 // A video above this is not streamed in the grid: it opens in the viewer.
 const BIG_BYTES = 120 * 1024 * 1024;
 
-type TileAct = 'pick' | 'checked' | 'nsfw' | 'active' | 'ban' | 'delete' | 'open' | 'retry' | 'undo';
+type TileAct = 'pick' | 'checked' | 'nsfw' | 'active' | 'ban' | 'delete' | 'open' | 'retry' | 'dismiss' | 'undo';
 
 type TileProps = {
 	row: ModRow;
@@ -116,6 +116,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 			<Media row={row} videos={videos} spent={spent != null} on={on} />
 			{spent == null && <input type="checkbox" class="nc-mod-check" checked={picked} aria-label={`Select file ${row.id}`} onClick={act('pick')} />}
 			<p class="nc-mod-marks">
+				{row.reports && row.banned != 1 && <span data-tone="danger" title={row.reports.texts.join('\n') || 'Without a comment'}>{row.reports.count == 1 ? 'reported' : `${row.reports.count} reports`} · {row.reports.types.join(', ')}</span>}
 				{row.banned == 1 && <span data-tone="danger">banned{row.bancategory != '' ? ` · ${row.bancategory}` : ''}</span>}
 				{row.nsfw == 1 && <span data-tone="warning" title="Reviewed, kept out of every public listing. Still reachable by direct URL.">NSFW</span>}
 				{row.nsfw != 1 && row.checked == 1 && <span data-tone="ok">checked</span>}
@@ -139,6 +140,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 					<button type="button" disabled={busy} aria-pressed={row.active == 1} title={row.active == 1 ? 'Deactivate the file' : 'Activate the file'} onClick={act('active')}>Active</button>
 					<button type="button" disabled={busy || row.banned == 1} data-tone="danger" title="Ban the file" onClick={act('ban')}>Ban</button>
 					<button type="button" disabled={busy} data-tone="danger" title="Delete the file and its record for good. Cannot be undone." onClick={act('delete')}>Delete</button>
+					{row.reports && row.banned != 1 && <button type="button" disabled={busy} title="Looked at, and the file stays: its reports are handled" onClick={act('dismiss')}>Dismiss report{row.reports.count == 1 ? '' : 's'}</button>}
 					{isRetryable(row) && <button type="button" disabled={busy} title={row.notification?.lasterror ? `Queue the notification again (${row.notification.attempts} attempt(s), last error: ${row.notification.lasterror})` : 'Queue the notification again'} onClick={act('retry')}>Retry notice</button>}
 					<button type="button" data-open title="Open the file in the viewer: moderate and step through with the keyboard" onClick={act('open')}>Open</button>
 				</div>

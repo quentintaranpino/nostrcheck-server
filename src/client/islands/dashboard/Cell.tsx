@@ -75,6 +75,13 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			return tag(value.toLowerCase(), SEVERITY_TONE[value] || '');
 		case 'accepted':
 			return Number(raw) == 1 ? tag('accepted', 'ok', 'Uploads of this type are accepted') : tag('disabled', '', 'Uploads of this type are rejected');
+		case 'reportstate': {
+			const when = text(row.state_date) != '' ? <> <span class="nc-dt-quiet">{text(row.state_date)}</span></> : null;
+			if (value == 'todo') return tag('to handle', 'warning', 'The file is here and nobody has decided about it');
+			if (value == 'banned') return <>{tag('file banned', 'ok', 'Handled: the file is banned')}{when}</>;
+			if (value == 'dismissed') return <>{tag('dismissed', '', 'Handled: looked at, nothing was done to the file')}{when}</>;
+			return tag('file not here', '', 'Nothing to handle: this server does not have the file');
+		}
 		case 'blobactive':
 			if (raw == null) return tag('not hosted', '', 'This server does not have the file');
 			if (Number(row.blob_banned) == 1) return tag('banned', 'danger');

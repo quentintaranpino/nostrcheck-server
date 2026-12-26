@@ -3,6 +3,7 @@ import { logger, countRecentLogs } from "./logger.js";
 import { getConfig } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
+import { readOpenReports } from "./reports.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -110,6 +111,20 @@ const reviewInsights = async (): Promise<Insights> => {
 	return out;
 };
 
+const reportInsights = async (): Promise<Insights> => {
+	const { files } = await readOpenReports();
+	const since = Math.min(...[...files.values()].map(file => file.since));
+	const serious = [...files.values()].filter(file => file.types.some(type => type == "csam" || type == "illegal")).length;
+	return {
+		reportsOpen: files.size == 0 ? { value: 0, sub: "every report is handled" } : {
+			value: files.size,
+			sub: `${serious > 0 ? `${serious.toLocaleString("en")} as illegal, ` : ""}the oldest from ${plural(Math.max(0, Math.floor((Date.now() / 1000 - since) / 86400)), "day", "days")} ago`,
+			state: serious > 0 ? "bad" : undefined,
+			href: "/dashboard/moderation?reported=1",
+		},
+	};
+};
+
 const inspectorInsights = (): Insights => {
 	if (getConfig(null, ["media", "mediainspector", "enabled"]) != true || getConfig(null, ["media", "mediainspector", "type"]) != "local") return {};
 	const health = getLocalEngineHealth();
@@ -134,7 +149,7 @@ const serverInsights = (): Insights => {
 };
 
 const readInsights = async (): Promise<Insights> => {
-	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights()]);
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights()]);
 	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 

@@ -399,6 +399,11 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 		if (clause) clauses.push(clause);
 	}
 
+	if (filters.reported) {
+		clauses.push(filters.reported.length > 0 ? `mediafiles.id IN (${filters.reported.map(() => "?").join(", ")})` : "1 = 0");
+		params.push(...filters.reported);
+	}
+
 	if (filters.mimetype != "") {
 		if (filters.mimetype == "visual") {
 			// "visual" is not a real mimetype but the gallery's default lens:
@@ -585,7 +590,7 @@ const dbSelectMediaModerationFacets = async (filters: mediaModerationFilters): P
 	// Two GROUP BY scans over the whole bucket. Memoised like the counts: the
 	// figures move slower than the operator, and a stale-by-45s toolbar beats
 	// paying both scans on every status flip. v2: keyed by facets, not bucket.
-	const cacheKey = `admincount:v2:facets:${mediaModerationFacetTag(filters)}`;
+	const cacheKey = `admincount:v2:facets:${mediaModerationFacetTag(filters)}${filters.reported ? "r" : ""}`;
 	const cached = await countCacheGet(cacheKey);
 	if (cached !== null) {
 		try {
@@ -595,7 +600,7 @@ const dbSelectMediaModerationFacets = async (filters: mediaModerationFilters): P
 		}
 	}
 
-	const { clause, params } = mediaModerationWhere({ active: filters.active, checked: filters.checked, nsfw: filters.nsfw, banned: filters.banned, mimetype: "", pubkey: "", since: "", until: "" });
+	const { clause, params } = mediaModerationWhere({ active: filters.active, checked: filters.checked, nsfw: filters.nsfw, banned: filters.banned, mimetype: "", pubkey: "", since: "", until: "", reported: filters.reported });
 
 	const mimetypes = await dbMultiSelect(["mediafiles.mimetype", "COUNT(*) as 'count'"],
 										"mediafiles",

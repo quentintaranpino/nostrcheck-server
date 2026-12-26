@@ -79,7 +79,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     // Another try of a registration that didn't get to the one-time code writes over it.
     const previous = await getPendingRegistration(pubkey, domain);
 
-    if (getConfig(domain, ["register", "requireinvite"]) == true && checkInvite && await validateInviteCode(inviteCode, previous?.id) == false) {return 0}
+    if (getConfig(domain, ["register", "requireinvite"]) == true && checkInvite && await validateInviteCode(inviteCode, previous?.id, domain) == false) {return 0}
 
     const createUsername = await dbUpsert("registered", {
         pubkey: await hextoNpub(pubkey),
@@ -99,7 +99,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     if (getConfig(domain, ["register", "requireinvite"]) == true && checkInvite ) {
         // The code goes to one registration only, whoever writes it first.
         const claimed = await dbUpdate("invitations", {"inviteeid": createUsername, "inviteedate": getNewDate()}, ["code", "inviteeid", "active"], [inviteCode, "IS NULL", 1]);
-        if (!claimed && !await validateInviteCode(inviteCode, createUsername)) {
+        if (!claimed && !await validateInviteCode(inviteCode, createUsername, domain)) {
             await deleteRegistration(createUsername);
             return 0;
         }

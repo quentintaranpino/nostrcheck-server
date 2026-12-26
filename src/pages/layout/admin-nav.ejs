@@ -93,7 +93,7 @@
 				<h2 class="nc-adm-group"><%= group.label %></h2>
 				<ul>
 					<% for (const item of group.items) { -%>
-					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
+					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.count) { %><span class="nc-adm-pending" title="<%= item.count %> to handle"><%= item.count > 999 ? '999+' : item.count %></span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
 					<% } -%>
 				</ul>
 				<% } -%>

@@ -189,6 +189,8 @@ const initRegister = (root: HTMLElement): void => {
 	const describeDomain = (): void => {
 		const info = domains[domain()];
 		if (invite) invite.hidden = !info?.requireinvite;
+		const who = invite?.querySelector<HTMLAnchorElement>('[data-reg-invite-who]');
+		if (who) who.href = `/directory?domain=${encodeURIComponent(domain())}`;
 		if (terms) {
 			const parts = [info?.requirepayment ? 'Paid: shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
@@ -252,6 +254,9 @@ const initRegister = (root: HTMLElement): void => {
 		const params = new URLSearchParams(location.search);
 		const wanted = params.get('domain');
 		if (wanted && domainSelect && [...domainSelect.options].some(o => o.value == wanted)) domainSelect.value = wanted;
+		// An invite link brings its code.
+		const code = root.querySelector<HTMLInputElement>('#reg-invite');
+		if (code && params.get('invite')) code.value = String(params.get('invite')).trim().slice(0, 32);
 		const name = params.get('name');
 		if (name && nameInput) { nameInput.value = clean(name).slice(0, 64); nameInput.focus(); }
 		describeDomain();

@@ -9,7 +9,7 @@ import type { AdminNavGroup } from "./admin.js";
 type DashCellKind =
 	"text" | "long" | "mono" | "flag" | "sats" | "bytes" | "pubkey" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
 	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
-	"auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
+	"reportstate" | "auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
 
 interface DashColumn {
 	field: string;
@@ -19,6 +19,8 @@ interface DashColumn {
 	editable: boolean;
 	// Has to be filled in to add a row, and can't be emptied.
 	required: boolean;
+	// Only asked for when adding a row.
+	adding: boolean;
 	// Not shown until asked for in the columns menu.
 	hidden: boolean;
 	// Dropped on a narrow screen.
@@ -155,9 +157,9 @@ const columnLabels: Record<string, string> = {
 };
 const columnLabel = (name: string): string => columnLabels[name] || name[0].toUpperCase() + name.slice(1);
 
-// One column. Flags: e = editable, r = required, h = hidden by default, n = dropped on a narrow screen.
+// One column. Flags: e = editable, a = asked only when adding, r = required, h = hidden by default, n = dropped on a narrow screen.
 const col = (field: string, kind: DashCellKind = "text", flags: string = "", label: string = ""): DashColumn => {
-	return { field, label: columnLabel(label || field), kind, editable: flags.includes("e"), required: flags.includes("r"), hidden: flags.includes("h"), narrow: flags.includes("n") };
+	return { field, label: columnLabel(label || field), kind, editable: flags.includes("e"), adding: flags.includes("a"), required: flags.includes("r"), hidden: flags.includes("h"), narrow: flags.includes("n") };
 };
 
 const unchecked = (on: boolean = false): DashFilter => ({ field: "checked", label: "Unchecked only", value: "!1", on });
@@ -191,7 +193,12 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "invites") {
 		return {
 			...base, id: "invitesData", module: "register", title: "Invites", object: "invite",
-			columns: [col("active", "flag", "e"), col("code"), col("originid", "text", "er"), col("inviteeid"), col("createdate"), col("inviteedate"), col("comments", "long", "en")],
+			description: "Each works once and never expires. People make their own from their account, as many as the settings of their domain say.",
+			columns: [
+				col("active", "flag", "e"), col("code", "mono"), col("domain", "text", "a"), col("origin", "text", "a", "from"), col("usedby", "text", "", "used by"), col("inviteedate"), col("createdate", "text", "n"),
+				col("comments", "long", "en"), col("originid", "text", "h", "origin id"), col("inviteeid", "text", "h", "used by id"),
+			],
+			filters: [{ field: "unused", label: "Not used yet", value: "1" }],
 			actions: ["add", "edit", "enable", "disable", "remove"],
 		};
 	}
@@ -243,14 +250,14 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "reports") {
 		return {
 			...base, id: "reportsData", module: "reports", title: "Reports", object: "report",
-			description: "Files that users reported (BUD-09). A report tagged CSAM hides the file until it is reviewed, up to 10 files a day per reporter.",
+			description: "Files that people reported (BUD-09). One is handled when its file is banned, wherever you do it, or when you dismiss it. A report tagged CSAM hides the file until it is reviewed, up to 10 files a day per reporter.",
 			columns: [
-				col("checked", "flag", "", "closed"), col("blob_hash", "blob", "", "file"), col("blob_active", "blobactive", "n", "file state"), col("report_type_extra", "text", "", "type"),
+				col("state", "reportstate", "", "status"), col("blob_hash", "blob", "", "file"), col("blob_active", "blobactive", "n", "file state"), col("report_type_extra", "text", "", "type"),
 				col("reporter", "pubkey"), col("content", "long", "n"), col("created_at", "time", "", "date"), col("blob_id", "text", "h"), col("event_id", "mono", "h"),
 			],
 			actions: ["accept", "dismiss", "blobhide", "blobshow"],
 			// The pending ones are the work queue.
-			filters: [{ field: "checked", label: "Open only", value: "!1", on: true }],
+			filters: [{ field: "todo", label: "To handle only", value: "1", on: true }],
 		};
 	}
 
@@ -422,6 +429,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 		},
 		{
 			label: "Review", module: "media", metrics: [
+				{ key: "reports", label: "Reported files", section: "reports", also: ["moderation"], source: insight("reportsOpen") },
 				{ key: "review-pending", label: "Waiting for review", source: insight("reviewPending") },
 				{ key: "review-done", label: "Reviewed, 24 h", source: insight("reviewed24h") },
 				{ key: "review-oldest", label: "Oldest waiting", unit: "days", source: insight("reviewOldest") },
@@ -511,7 +519,7 @@ const dashboardPageProps = (slug: string, context: DashContext, memoryDays: numb
  * @param modules - Names of the active modules of the host.
  * @returns The groups in display order, each with its links.
  */
-const dashboardNav = (current: string, modules: string[]): AdminNavGroup[] => {
+const dashboardNav = (current: string, modules: string[], waiting: Record<string, number> = {}): AdminNavGroup[] => {
 
 	const groups: AdminNavGroup[] = [
 		{ label: "Server", items: [{ slug: "", label: "Overview", group: "Server", href: "/dashboard", current: current == "", off: false }] },
@@ -524,7 +532,7 @@ const dashboardNav = (current: string, modules: string[]): AdminNavGroup[] => {
 			group = { label: section.group, items: [] };
 			groups.push(group);
 		}
-		group.items.push({ slug: section.slug, label: section.label, group: section.group, href: `/dashboard/${section.slug}`, current: section.slug == current, off: false });
+		group.items.push({ slug: section.slug, label: section.label, group: section.group, href: `/dashboard/${section.slug}`, current: section.slug == current, off: false, count: waiting[section.slug] || 0 });
 	}
 
 	return groups;
