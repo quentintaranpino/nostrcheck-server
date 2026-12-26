@@ -9,9 +9,10 @@ import { pollVisible } from '../../lib/poll.js';
 import type { DashColumn, DashFilter, DashTable } from '../../../lib/frontend/dashboard.js';
 import { ActionBar } from './ActionBar.js';
 import type { BarAction } from './ActionBar.js';
-import { isNudityReport, actionsFor, named } from './actions.js';
+import { isNudityReport, reportWords, actionsFor, named } from './actions.js';
 import type { ActionSpec, Ask, Given } from './actions.js';
 import { AskDialog } from './AskDialog.js';
+import { fileOf, nextReport } from '../../lib/next-report.js';
 import type { Category } from './AskDialog.js';
 import { Cell } from './Cell.js';
 import { EditDialog } from './EditDialog.js';
@@ -112,7 +113,11 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const [open, setOpen] = useState<Open>(null);
 	const [viewing, setViewing] = useState<Row | null>(null);
 	// The file a report or a ban is about, open in the viewer.
-	const [peek, setPeek] = useState<{ row: Row; file: Row } | null>(null);
+	const [peek, setPeek] = useState<{ row: Row; file: Row; said?: Notice | null } | null>(null);
+	// The reports still to handle after the one in sight, and the files gone through since the popup opened.
+	const [left, setLeft] = useState<Page | null>(null);
+	const seenReports = useRef(new Set<string>());
+	const moving = useRef(false);
 	const [busy, setBusy] = useState(false);
 	const [dialogError, setDialogError] = useState('');
 	const [notice, setNotice] = useState<Notice | null>(null);
@@ -239,7 +244,50 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	const allPicked = rows.length > 0 && picked.length == rows.length;
 	const toggleAll = (): void => { picking.forget(); setSelected(allPicked ? [] : rows.map(rowKey)); };
 
+	const waitingReports = async (): Promise<Page> => getJson<Page>(moduleDataUrl(table.module, { ...live.current.query, offset: 0, limit: 100, filters: { ...live.current.query.filters, todo: '1' } }));
+
+	// From one report to the next without leaving the popup. With none left it closes.
+	const toNextReport = async (said: Notice | null): Promise<void> => {
+		const at = live.current.peek;
+		if (!at || moving.current) return;
+		moving.current = true;
+		seenReports.current.add(fileOf(at.row));
+		const before = rows;
+		try {
+			const [now, waiting] = await Promise.all([getJson<Page>(moduleDataUrl(table.module, live.current.query)), waitingReports()]);
+			let next = nextReport(at.row, before, now.rows || [], waiting.rows || [], seenReports.current);
+			while (next) {
+				const file = await storedFile(next);
+				// Closed meanwhile: it stays closed.
+				if (live.current.peek != at) return;
+				if (file) {
+					setLeft(waiting);
+					setPeek({ row: next, file, said });
+					load(true).catch(() => undefined);
+					return;
+				}
+				seenReports.current.add(fileOf(next));
+				next = nextReport(next, before, now.rows || [], waiting.rows || [], seenReports.current);
+			}
+			setPeek(null);
+			setNotice({ ok: true, message: `${said ? `${said.message} ` : ''}${Number(waiting.total) > 0 ? 'You have been through all of these.' : 'No reports left to handle.'}` });
+			load(true).catch(() => undefined);
+		} catch (e) {
+			setPeek(null);
+			setNotice({ ok: false, message: `The next report could not be opened: ${e instanceof Error ? e.message : 'no answer'}` });
+			load(true).catch(() => undefined);
+		} finally {
+			moving.current = false;
+		}
+	};
+
 	const finish = (outcome: Notice): void => {
+		if (outcome.ok && table.id == 'reportsData' && live.current.peek) {
+			setOpen(null);
+			setDialogError('');
+			toNextReport(outcome);
+			return;
+		}
 		setNotice(outcome);
 		setOpen(null);
 		setPeek(null);
@@ -305,12 +353,17 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	};
 
 	// The file of a report or of a ban, as the files table has it.
-	const openStored = async (row: Row): Promise<void> => {
+	const storedFile = async (row: Row): Promise<Row | null> => {
 		const id = Number(row.blob_id ?? row.originid);
+		const found = await getJson<{ rows?: Row[] }>(moduleDataUrl('media', { offset: 0, limit: 25, sort: '', order: 'desc', search: text(row.blob_filename || row.originkey), filters: {} }));
+		return (found.rows || []).find(item => Number(item.id) == id) || null;
+	};
+	const openStored = async (row: Row): Promise<void> => {
 		setNotice(null);
+		seenReports.current.clear();
 		try {
-			const found = await getJson<{ rows?: Row[] }>(moduleDataUrl('media', { offset: 0, limit: 25, sort: '', order: 'desc', search: text(row.blob_filename || row.originkey), filters: {} }));
-			const file = (found.rows || []).find(item => Number(item.id) == id);
+			const [file, waiting] = await Promise.all([storedFile(row), table.id == 'reportsData' ? waitingReports() : null]);
+			setLeft(waiting);
 			if (file) setPeek({ row, file });
 			else setNotice({ ok: false, message: 'The record of that file is gone.' });
 		} catch (e) {
@@ -321,6 +374,10 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		setPeek(null);
 		load(true).catch(() => undefined);
 	};
+
+	// Every report still to handle about the file in the popup.
+	const alike = peek && left ? left.rows.filter(row => fileOf(row) == fileOf(peek.row)) : [];
+	const sameFile = alike.length > 0 ? alike : peek ? [peek.row] : [];
 
 	const deleteObject: ActionSpec = {
 		key: 'deleteobject', label: 'Delete file', needs: 'one', danger: true, done: 'deleted',
@@ -540,9 +597,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 			{viewing && page && <FileViewer table={table} categories={categories} rows={rows} query={query} total={page.total} start={viewing} onClose={closeViewer} />}
 			{peek && (
-				<FileViewer table={STORED_FILES} categories={categories} rows={[peek.file]} query={{ ...query, offset: 0 }} total={1} start={peek.file} single
+				<FileViewer key={rowKey(peek.row, 0)} table={STORED_FILES} categories={categories} rows={[peek.file]} query={{ ...query, offset: 0 }} total={1} start={peek.file} single={left == null}
+					said={peek.said} about={table.id == 'reportsData' ? [...new Set(sameFile.map(reportWords))].slice(0, 4).join(' ') : ''}
+					steps={left == null ? undefined : { position: `${countOf(left.total, 'report')} left`, last: left.total <= left.rows.length && left.rows.every(row => fileOf(row) == fileOf(peek.row)), onNext: () => { toNextReport(null); } }}
+					onDone={table.id == 'reportsData' ? (what, outcome) => { if (what == 'ban' || isNudityReport(peek.row)) toNextReport(outcome); } : undefined}
 					cover={table.id == 'bannedData' || /csam/i.test(text(peek.row.report_type_extra))} paused={open != null} onClose={closePeek}
-					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, [peek.row]) })) : []} />
+					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, action.key == 'dismiss' ? sameFile : [peek.row]) })) : []} />
 			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 			{open?.kind == 'edit' && open.row == null && form(null, false)}

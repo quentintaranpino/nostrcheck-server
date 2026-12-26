@@ -12,6 +12,7 @@ import type { BarAction } from './ActionBar.js';
 import { AskDialog } from './AskDialog.js';
 import type { Category } from './AskDialog.js';
 
+type Notice = { ok: boolean; message: string };
 type FileViewerProps = {
 	table: Pick<DashTable, 'id' | 'module' | 'object' | 'actions'>;
 	categories: Category[];
@@ -28,9 +29,16 @@ type FileViewerProps = {
 	paused?: boolean;
 	// What can be done to the report the file came from.
 	extra?: BarAction[];
+	// What was said of the file.
+	about?: string;
+	// A list the page steps through itself: the reports, one after another.
+	steps?: { position: string; last: boolean; onNext: () => void };
+	// The answer to what was done to the one before.
+	said?: Notice | null;
+	// The file was banned or marked NSFW from here.
+	onDone?: (what: 'ban' | 'nsfw', notice: Notice) => void;
 	onClose: () => void;
 };
-type Notice = { ok: boolean; message: string };
 
 const API = '/api/v2/admin';
 const idOf = (row: Row): number => Number(row.id);
@@ -54,13 +62,13 @@ const recategorize: ActionSpec = {
  * A file of the table in the viewer of the moderation queue: look at it,
  * change its state and its comments, and step to the next one.
  */
-const FileViewer = ({ table, categories, rows, query, total, start, single = false, cover = false, paused = false, extra = [], onClose }: FileViewerProps) => {
+const FileViewer = ({ table, categories, rows, query, total, start, single = false, cover = false, paused = false, extra = [], about = '', steps, said = null, onDone, onClose }: FileViewerProps) => {
 	const [list, setList] = useState<Row[]>(rows);
 	const [index, setIndex] = useState(() => Math.max(0, rows.findIndex(row => idOf(row) == idOf(start))));
 	const [exhausted, setExhausted] = useState(query.offset + rows.length >= total);
 	const [question, setQuestion] = useState<ActionSpec | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [notice, setNotice] = useState<Notice | null>(null);
+	const [notice, setNotice] = useState<Notice | null>(said);
 	const [error, setError] = useState('');
 	const [comments, setComments] = useState(text(list[index]?.comments));
 	const loading = useRef(false);
@@ -86,9 +94,13 @@ const FileViewer = ({ table, categories, rows, query, total, start, single = fal
 
 	const step = async (delta: number): Promise<void> => {
 		const next = index + delta;
-		if (next < 0 || busy || loading.current) return;
+		if (next < 0 || busy || loading.current || (steps && steps.last)) return;
 		// What was typed goes with the file, not away.
 		if (comments != saved && !await storeComments()) return;
+		if (steps) {
+			steps.onNext();
+			return;
+		}
 		if (next < list.length) {
 			setNotice(null);
 			setIndex(next);
@@ -130,6 +142,7 @@ const FileViewer = ({ table, categories, rows, query, total, start, single = fal
 		const after = applyField(file, field, value);
 		patch(file.id, { checked: after.checked, nsfw: after.nsfw, active: after.active, visibility: after.visibility });
 		setNotice({ ok: true, message: 'Saved' });
+		if (field == 'nsfw' && value == 1) onDone?.('nsfw', { ok: true, message: 'Marked as NSFW.' });
 	};
 
 	const saveComments = async (e: Event): Promise<void> => {
@@ -170,6 +183,7 @@ const FileViewer = ({ table, categories, rows, query, total, start, single = fal
 		}
 		setQuestion(null);
 		setNotice(outcome);
+		if (outcome.ok && action.key == 'ban') onDone?.('ban', outcome);
 		if (!outcome.ok || action.key != 'remove') return;
 		const left = list.filter(item => idOf(item) != file.id);
 		if (left.length == 0) {
@@ -194,9 +208,10 @@ const FileViewer = ({ table, categories, rows, query, total, start, single = fal
 
 	return (
 		<>
-			<Viewer row={file} position={`${(query.offset + index + 1).toLocaleString('en')} / ${total.toLocaleString('en')}`} first={index == 0} last={exhausted && index >= list.length - 1}
+			<Viewer row={file} position={steps ? steps.position : `${(query.offset + index + 1).toLocaleString('en')} / ${total.toLocaleString('en')}`} first={index == 0} last={steps ? steps.last : exhausted && index >= list.length - 1}
 				busy={busy} notice={notice} paused={paused || question != null} single={single} cover={cover}
 				onStep={step} onToggle={toggle} onBan={actions.some(action => action.key == 'ban') ? () => { if (file.banned != 1) begin(actions.find(action => action.key == 'ban')); } : undefined} onRecategorize={() => begin(recategorize)} onClose={close}>
+				{about != '' && <p class="nc-mod-says">{about}</p>}
 				{extra.length > 0 && <div class="nc-mod-switches" role="group" aria-label="The report">{extra.map(action => <button key={action.key} type="button" class="nc-button nc-button-small" data-tone={action.danger ? 'danger' : undefined} disabled={busy} onClick={action.run}>{action.label}</button>)}</div>}
 				<form class="nc-mod-comments" onSubmit={saveComments}>
 					<label for="file-comments">Comments</label>

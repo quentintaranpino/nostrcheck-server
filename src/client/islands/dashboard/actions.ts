@@ -93,6 +93,13 @@ const hasBlob = (rows: Row[]): string => rows.every(row => !!row.blob_id) ? '' :
 /** What was reported is only nudity: the answer is the NSFW mark, not a ban. */
 const isNudityReport = (row: Row): boolean => text(row.report_type_extra).replace(/[[\]"]/g, '') == 'nudity';
 
+/** What a report says, in a line. */
+const reportWords = (row: Row): string => {
+	const type = text(row.report_type_extra).replace(/[[\]"]/g, '').replace(/,/g, ', ');
+	const said = text(row.content).trim();
+	return `Reported${type != '' ? ` as ${type}` : ''}${said != '' ? `: “${said}”` : '.'}`;
+};
+
 const closeReport = (id: unknown): Promise<Answer> => postJson(`${API}/updaterecord/`, { table: 'eventsData', field: 'checked', value: 1, id });
 
 /**
@@ -257,5 +264,5 @@ const actionsFor = (keys: string[]): ActionSpec[] => {
 	return keys.map(key => ACTIONS.find(action => action.key == key)).filter((action): action is ActionSpec => action != undefined);
 };
 
-export { isNudityReport, actionsFor, finishedReports, named };
+export { reportWords, isNudityReport, actionsFor, finishedReports, named };
 export type { ActionSpec, Ask, Given, Outcome, TableInfo };

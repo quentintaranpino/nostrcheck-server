@@ -49,7 +49,7 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
-- Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer.
+- Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
 - Settings: the modules as tiles, all in sight.
 - Choose how many columns the moderation gallery has. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain.
