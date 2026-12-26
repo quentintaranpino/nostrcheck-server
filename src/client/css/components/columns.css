@@ -1,0 +1,11 @@
+/* − 5 columns + : how many a grid shows (lib/columns.ts). */
+.nc-columns { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.nc-columns[hidden] { display: none; }
+.nc-columns .nc-button { min-width: 36px; min-height: 34px; padding: 0; justify-content: center; border: 0; background: none; font-size: var(--text-lg); }
+.nc-columns .nc-button:hover:not(:disabled) { background: var(--surface); }
+.nc-columns output { padding: 0 var(--space-1); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 760px) {
+	.nc-columns { justify-content: space-between; }
+	.nc-columns .nc-button { min-width: 44px; min-height: 42px; }
+	.nc-columns output span { display: none; }
+}

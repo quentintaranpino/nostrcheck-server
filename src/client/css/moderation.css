@@ -1,3 +1,4 @@
+@import "./components/columns.css";
 /* The moderation queue of the dashboard (islands/moderation), on top of
    admin.css and dashboard.css. The files are the page: square tiles edge to
    edge, the state of each one written on it, its actions always in reach. */
@@ -18,7 +19,8 @@
 .nc-mod-counter { margin: 0 0 0 auto; align-self: center; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
 .nc-mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--mod-tile, 300px), 100%), 1fr)); gap: 6px; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
-.nc-mod-tile { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
+.nc-mod-grid[data-columns] { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.nc-mod-tile { container-type: inline-size; position: relative; display: block; aspect-ratio: 1; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface); cursor: pointer; }
 .nc-mod-tile.nc-skel { max-width: none; cursor: default; }
 /* The frame says the state; drawn over the file, which fills the tile. */
 .nc-mod-tile::after { content: ""; position: absolute; inset: 0; border: 3px solid transparent; border-radius: inherit; pointer-events: none; }
@@ -50,6 +52,13 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 
 .nc-mod-acts { position: absolute; right: 0; bottom: 0; left: 0; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; background: oklch(0.16 0 0 / 0.82); }
 .nc-mod-acts button { flex: 1 1 auto; min-height: 28px; padding: 2px 6px; border: 1px solid oklch(1 0 0 / 0.28); border-radius: 2px; background: transparent; color: oklch(0.97 0 0); font: inherit; font-size: 0.6875rem; font-weight: 500; cursor: pointer; }
+/* On a small tile the buttons would cover the file: only Open, and the selection has the rest. */
+@container (max-width: 210px) {
+	.nc-mod-acts { left: auto; background: none; }
+	.nc-mod-acts button:not([data-open]) { display: none; }
+	.nc-mod-acts button[data-open] { background: oklch(0.16 0 0 / 0.82); }
+	.nc-mod-marks span:nth-child(n + 2) { display: none; }
+}
 .nc-mod-acts button:hover:not(:disabled) { background: oklch(1 0 0 / 0.16); }
 .nc-mod-acts button[aria-pressed="true"] { background: oklch(0.97 0 0); border-color: oklch(0.97 0 0); color: oklch(0.16 0 0); }
 .nc-mod-acts button[data-tone="danger"] { color: oklch(0.84 0.11 25); }

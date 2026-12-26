@@ -10,6 +10,7 @@ import type { Ask, Given } from '../dashboard/actions.js';
 import { Tile } from './Tile.js';
 import type { TileAct } from './Tile.js';
 import { Viewer } from './Viewer.js';
+import { createColumns } from '../../lib/columns.js';
 import { createPicking } from '../../lib/pick.js';
 import { createVideos } from './videos.js';
 
@@ -40,7 +41,7 @@ const ORDERS: [ModSort, string][] = [['newest', 'Newest'], ['oldest', 'Oldest'],
 const SPEEDS = ['1', '1.5', '2', '3', '5'];
 
 // The same keys as the page this replaces, so its preferences carry over.
-const STORE = { filters: 'moderationGalleryFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', size: 'moderationGalleryTileSize', advance: 'moderationGalleryAdvance' };
+const STORE = { filters: 'moderationGalleryFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', columns: 'moderationGalleryColumns', advance: 'moderationGalleryAdvance' };
 
 const stored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string): void => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
@@ -98,7 +99,6 @@ const Queue = ({ categories }: QueueProps) => {
 	const [askError, setAskError] = useState('');
 	const [more, setMore] = useState(false);
 	const [view, setView] = useState<{ ids: number[]; index: number } | null>(null);
-	const [size, setSize] = useState(() => stored(STORE.size) || '300');
 	const [autoplay, setAutoplay] = useState(() => stored(STORE.autoplay) != '0');
 	const [blur, setBlur] = useState(() => stored(STORE.blur) == '1');
 	const [speed, setSpeed] = useState(() => SPEEDS.includes(stored(STORE.speed) || '') ? String(stored(STORE.speed)) : '2');
@@ -107,6 +107,10 @@ const Queue = ({ categories }: QueueProps) => {
 
 	const videos = useRef(createVideos(autoplay, Number(speed))).current;
 	const grid = useRef<HTMLUListElement>(null);
+	const columns = useRef(createColumns(STORE.columns, () => grid.current, () => grid.current)).current;
+	const [shownColumns, setShownColumns] = useState(0);
+	const stepColumns = (delta: number): void => { setShownColumns(columns.step(delta)); requestAnimationFrame(videos.reconcile); };
+	useEffect(() => { columns.apply(); setShownColumns(columns.now()); }, []);
 	const sentinel = useRef<HTMLDivElement>(null);
 	const datemark = useRef<HTMLDivElement>(null);
 	const pubkeyTimer = useRef(0);
@@ -591,6 +595,11 @@ const Queue = ({ categories }: QueueProps) => {
 						{ORDERS.map(item => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
 					</select>
 				</label>
+				<div class="nc-columns" role="group" aria-label="Columns">
+					<button type="button" class="nc-button nc-button-small" aria-label="Fewer columns, bigger files" title="Fewer columns" disabled={shownColumns == 1} onClick={() => stepColumns(-1)}>−</button>
+					<output aria-live="polite">{shownColumns} <span>{shownColumns == 1 ? 'column' : 'columns'}</span></output>
+					<button type="button" class="nc-button nc-button-small" aria-label="More columns, smaller files" title="More columns" disabled={shownColumns == 12} onClick={() => stepColumns(1)}>+</button>
+				</div>
 				<button type="button" class="nc-button nc-button-small" aria-expanded={more} aria-controls="mod-panel" onClick={() => setMore(!more)}>{more ? 'Fewer options' : `More options${narrowed > 0 ? ` (${narrowed} on)` : ''}`}</button>
 				<button type="button" class="nc-button nc-button-small" title="Read the queue again" onClick={() => reset(true)}>Reload</button>
 				<p class="nc-mod-counter" aria-live="polite">{counterParts(filters.reported ? 'reported' : preset, pending, total, data.rows.size - data.spent.size, data.spent.size).join(' · ')}</p>
@@ -622,11 +631,6 @@ const Queue = ({ categories }: QueueProps) => {
 				<label>To
 					<input class="nc-input" type="month" value={months.to} onChange={e => applyMonths(months.from, e.currentTarget.value)} />
 				</label>
-				<label>Tiles
-					<select class="nc-input nc-select" value={size} onChange={e => { setSize(e.currentTarget.value); store(STORE.size, e.currentTarget.value); requestAnimationFrame(videos.reconcile); }}>
-						<option value="225">S</option><option value="300">M</option><option value="420">L</option>
-					</select>
-				</label>
 				<label class="nc-mod-opt" title="Plays the videos in view, muted and looping. Files over 120 MB stay still: open them in the viewer."><input type="checkbox" checked={autoplay} onChange={e => { const value = e.currentTarget.checked; setAutoplay(value); store(STORE.autoplay, value ? '1' : '0'); videos.setAutoplay(value); }} /> Autoplay videos</label>
 				<label class="nc-mod-opt">Speed
 					<select class="nc-input nc-select" value={speed} onChange={e => { const value = e.currentTarget.value; setSpeed(value); store(STORE.speed, value); videos.setSpeed(Number(value)); }}>
@@ -656,7 +660,7 @@ const Queue = ({ categories }: QueueProps) => {
 				</p>
 			</div>
 
-			<ul class="nc-mod-grid" ref={grid} style={{ '--mod-tile': `${size}px` }} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
+			<ul class="nc-mod-grid" ref={grid} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
 				{[...data.rows.values()].map(row => <Tile key={row.id} row={row} picked={data.picked.has(row.id)} busy={data.busy.has(row.id)} spent={data.spent.get(row.id)?.label || null} videos={videos} on={onTileStable} />)}
 				{first && Array.from({ length: 18 }, (_, i) => <li key={`wait-${i}`} class="nc-mod-tile nc-skel" aria-hidden="true"></li>)}
 			</ul>

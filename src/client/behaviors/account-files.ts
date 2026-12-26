@@ -7,8 +7,8 @@
  * selecting them: "Select", a tile's checkbox, a long press on a tile, or a
  * click with Ctrl (one more) or Shift (all up to it)
  * (POST /api/v2/account/files). Every deletion is confirmed in a dialog.
- * The filter, sort, view and page live in the URL, so a reload or the back
- * button lands on the same page.
+ * The filter, sort and view live in the URL, so a reload or the back button
+ * lands on the same list. More files come as it is scrolled.
  */
 import { copyButton } from '../lib/copy-button.js';
 import { openContextMenu } from '../lib/context-menu.js';
@@ -17,6 +17,7 @@ import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { toast } from '../lib/toast.js';
+import { createColumns } from '../lib/columns.js';
 import { createPicking } from '../lib/pick.js';
 import { playOnHover } from '../lib/hover-video.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
@@ -39,8 +40,7 @@ const initAccountFiles = (): void => {
 	const state = $('[data-af-state]');
 	const pager = $('[data-af-pager]');
 	const range = $('[data-af-range]');
-	const prev = $<HTMLButtonElement>('[data-af-prev]');
-	const next = $<HTMLButtonElement>('[data-af-next]');
+	const moreButton = $<HTMLButtonElement>('[data-af-more]');
 	const sortSelect = $<HTMLSelectElement>('[data-af-sort]');
 	const box = $('[data-af-box]');
 	const query = $<HTMLInputElement>('[data-af-q]');
@@ -55,12 +55,12 @@ const initAccountFiles = (): void => {
 	const selBar = $('[data-af-sel]');
 	const selCount = $('[data-af-sel-count]');
 	const confirm = $<HTMLDialogElement>('[data-af-confirm]');
-	if (!items || !state || !pager || !range || !prev || !next || !sortSelect || !box || !query || !active || !clear || !options || !panel || !panelToggle || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
+	if (!items || !state || !pager || !range || !moreButton || !sortSelect || !box || !query || !active || !clear || !options || !panel || !panelToggle || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
 
 	// What is on screen, from the URL first.
 	const params = new URLSearchParams(location.search);
 	const sort = [...sortSelect.options].find(o => o.value == params.get('sort'))?.value || 'date';
-	const view = { filter: readFilter(params), sort, page: Math.max(0, Number(params.get('page')) || 0), mode: params.get('view') == 'list' ? 'list' : 'grid' };
+	const view = { filter: readFilter(params), sort, mode: params.get('view') == 'list' ? 'list' : 'grid' };
 	sortSelect.value = view.sort;
 	query.value = view.filter.q;
 	let files: OwnFile[] = [];
@@ -76,7 +76,6 @@ const initAccountFiles = (): void => {
 		const q = new URLSearchParams();
 		writeFilter(view.filter, q);
 		if (view.sort != 'date') q.set('sort', view.sort);
-		if (view.page) q.set('page', String(view.page));
 		if (view.mode != 'grid') q.set('view', view.mode);
 		const search = q.toString();
 		history.replaceState(null, '', location.pathname + (search ? '?' + search : ''));
@@ -254,6 +253,10 @@ const initAccountFiles = (): void => {
 		const what = el('td');
 		const label = el('p', 'nc-af-label');
 		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')));
+		// Files have no name here: the start of its hash is what tells one from another.
+		const hash = el('span', 'nc-af-hash', `${file.sha256.slice(0, 10)}…${file.sha256.slice(-6)}`);
+		hash.title = file.sha256;
+		label.append(hash);
 		const tags = tagLine(file);
 		if (tags) label.append(tags);
 		what.append(label, badges(file));
@@ -272,7 +275,14 @@ const initAccountFiles = (): void => {
 		if (view.mode == 'list') {
 			const table = el('table', 'nc-af-list');
 			const head = el('thead');
-			head.innerHTML = '<tr><th scope="col" class="nc-af-col-check"><span class="nc-sr">Selected</span></th><th scope="col"><span class="nc-sr">Preview</span></th><th scope="col">File</th><th scope="col">Size</th><th scope="col" class="nc-af-col-hide">Uploaded</th><th scope="col" class="nc-af-col-act"><span class="nc-sr">Actions</span></th></tr>';
+			const sorted = (column: 'size' | 'date'): string => { const now = ({ size: 'size', smallest: 'size', date: 'date', oldest: 'date' } as Record<string, string>)[view.sort]; return now == column ? ` aria-sort="${['smallest', 'oldest'].includes(view.sort) ? 'ascending' : 'descending'}"` : ''; };
+			head.innerHTML = `<tr><th scope="col" class="nc-af-col-check"><span class="nc-sr">Selected</span></th><th scope="col"><span class="nc-sr">Preview</span></th><th scope="col">File</th><th scope="col"${sorted('size')}><button type="button" data-by="size">Size</button></th><th scope="col" class="nc-af-col-hide"${sorted('date')}><button type="button" data-by="date">Uploaded</button></th><th scope="col" class="nc-af-col-act"><span class="nc-sr">Actions</span></th></tr>`;
+			// The first click puts the biggest or the newest first, the next one turns it round.
+			for (const by of head.querySelectorAll<HTMLButtonElement>('[data-by]')) by.addEventListener('click', () => {
+				const [down, up] = by.dataset.by == 'size' ? ['size', 'smallest'] : ['date', 'oldest'];
+				view.sort = sortSelect.value = view.sort == down ? up : down;
+				load().then(() => items.querySelector<HTMLElement>(`[data-by="${by.dataset.by}"]`)?.focus({ preventScroll: true }));
+			});
 			const body = el('tbody');
 			files.forEach((file, i) => body.append(row(file, i)));
 			table.append(head, body);
@@ -282,32 +292,82 @@ const initAccountFiles = (): void => {
 			files.forEach((file, i) => grid.append(tile(file, i)));
 			items.replaceChildren(grid);
 		}
-		const from = view.page * LIMIT + 1;
-		range.textContent = `${from.toLocaleString('en')}–${(from + files.length - 1).toLocaleString('en')} of ${total.toLocaleString('en')}`;
-		prev.disabled = view.page == 0;
-		next.disabled = from + files.length - 1 >= total;
+		showRange();
+	};
+	const showRange = (): void => {
+		const all = files.length >= total;
+		range.textContent = all ? `All ${total.toLocaleString('en')} files` : `${files.length.toLocaleString('en')} of ${total.toLocaleString('en')} files`;
+		moreButton.hidden = all;
 		pager.hidden = total <= LIMIT;
 	};
 
 	// ── Loading ────────────────────────────────────────────────────────
-	const load = async (): Promise<void> => {
+	const fetchPage = async (page: number): Promise<Page | null> => {
+		const q = new URLSearchParams({ sort: view.sort, page: String(page), limit: String(LIMIT) });
+		writeFilter(view.filter, q);
+		const response = await fetch(`/api/v2/account/files?${q}`, { credentials: 'include' });
+		if (response.status == 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return null; }
+		const data: Page = await response.json();
+		if (!Array.isArray(data.files)) throw new Error('bad answer');
+		return data;
+	};
+	// The next files, after the ones there. Counted by what is loaded: some may have been deleted.
+	let adding = false;
+	const more = async (): Promise<boolean> => {
+		if (adding || !loaded || files.length >= total) return false;
+		adding = true;
+		const id = loadId;
+		moreButton.disabled = true;
+		moreButton.textContent = 'Loading…';
+		let added: OwnFile[] = [];
+		try {
+			const data = await fetchPage(Math.floor(files.length / LIMIT));
+			if (!data || id != loadId) return false;
+			total = Number(data.total) || 0;
+			const have = new Set(files.map(f => f.sha256));
+			added = data.files.filter(f => !have.has(f.sha256));
+			const from = files.length;
+			files = [...files, ...added];
+			// Nothing new and still short: the list changed under us, what there is is all.
+			if (added.length == 0) total = files.length;
+			const list = items.querySelector(view.mode == 'list' ? 'tbody' : '.nc-af-grid');
+			added.forEach((file, i) => list?.append(view.mode == 'list' ? row(file, from + i) : tile(file, from + i)));
+			showRange();
+			updateSelection();
+		} catch {
+			range.textContent = 'The next files could not be loaded.';
+		} finally {
+			adding = false;
+			moreButton.disabled = false;
+			moreButton.textContent = 'Show more';
+		}
+		return added.length > 0;
+	};
+	// Asked for by itself before the end is reached, again if what came was short.
+	new IntersectionObserver(async entries => {
+		if (!entries[0].isIntersecting) return;
+		while (await more()) if (pager.getBoundingClientRect().top > window.innerHeight + 800) break;
+	}, { rootMargin: '800px' }).observe(pager);
+	moreButton.addEventListener('click', () => { more(); });
+
+	/** @param keep - As many files as there were, after a change to some of them. */
+	const load = async (keep: boolean = false): Promise<void> => {
 		const id = ++loadId;
 		state.replaceChildren(el('span', 'nc-sr', 'Loading your files…'));
 		// The page before stays, dimmed, until the next one is here.
 		items.setAttribute('aria-busy', 'true');
 		writeUrl();
 		try {
-			const q = new URLSearchParams({ sort: view.sort, page: String(view.page), limit: String(LIMIT) });
-			writeFilter(view.filter, q);
-			const response = await fetch(`/api/v2/account/files?${q}`, { credentials: 'include' });
-			if (response.status == 401) { location.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`; return; }
-			const data: Page = await response.json();
-			if (id != loadId) return;
-			if (!Array.isArray(data.files)) throw new Error('bad answer');
-			total = Number(data.total) || 0;
-			// Past the end (files deleted meanwhile): back to the last page.
-			if (data.files.length == 0 && total > 0 && view.page > 0) { view.page = Math.floor((total - 1) / LIMIT); load(); return; }
-			files = data.files;
+			const pages = keep ? Math.max(1, Math.ceil(files.length / LIMIT)) : 1;
+			const got: OwnFile[] = [];
+			for (let page = 0; page < pages; page++) {
+				const data = await fetchPage(page);
+				if (!data || id != loadId) return;
+				total = Number(data.total) || 0;
+				got.push(...data.files.filter(file => !got.some(known => known.sha256 == file.sha256)));
+				if (data.files.length < LIMIT) break;
+			}
+			files = got;
 			loaded = true;
 			items.removeAttribute('aria-busy');
 			state.replaceChildren();
@@ -336,7 +396,7 @@ const initAccountFiles = (): void => {
 			state.replaceChildren(el('span', '', 'Could not load your files. '));
 			const retry = el('button', 'nc-linkbutton', 'Try again');
 			retry.type = 'button';
-			retry.addEventListener('click', load);
+			retry.addEventListener('click', () => load());
 			state.append(retry);
 		}
 	};
@@ -346,17 +406,9 @@ const initAccountFiles = (): void => {
 		const find = (sha256: string): OwnFile | undefined => files.find(f => f.sha256 == sha256);
 		open({
 			items: () => files.map(f => ({ url: f.url, mime: f.type, ext: extOf(f.url), sha256: f.sha256, size: f.size, dim: f.dim, pubkey, created: f.uploaded, own: true, hidden: f.visibility != 1, tags: f.tags })),
-			offset: () => view.page * LIMIT,
+			more: () => { more(); },
+			exhausted: () => files.length >= total,
 			total: () => total,
-			turn: async delta => {
-				const before = files;
-				view.page += delta;
-				await load();
-				if (files != before) return files.length > 0;
-				view.page -= delta;
-				writeUrl();
-				return false;
-			},
 			setHidden: async (item, hidden) => { const file = find(item.sha256); return file ? actOne(file, hidden ? 'hide' : 'show') : false; },
 			remove: async item => { const file = find(item.sha256); return file ? actOne(file, 'delete') : false; },
 			setTag: async (item, tag, add) => { const file = find(item.sha256); return file ? tagOne(file, tag, add) : 'This file is no longer in the list.'; },
@@ -499,7 +551,7 @@ const initAccountFiles = (): void => {
 		for (const id of failed) selected.add(id);
 		if (action == 'delete' && done) refreshSummary();
 		if (['delete', 'tag', 'untag'].includes(action) && done) loadTags();
-		await load();
+		await load(true);
 		if (failed.length == 0 && !stopped) setSelecting(false); else updateSelection();
 		// After the reload, which clears the status line.
 		const past = ({ delete: 'Deleted', hide: 'Hid', show: 'Showed', tag: 'Tagged', untag: 'Removed tags from' } as Record<string, string>)[action];
@@ -580,7 +632,6 @@ const initAccountFiles = (): void => {
 	let at = -1;
 	const search = (): void => {
 		window.clearTimeout(typing);
-		view.page = 0;
 		if (selecting) setSelecting(false);
 		drawFilters();
 		load();
@@ -739,7 +790,7 @@ const initAccountFiles = (): void => {
 	});
 
 	// ── Sort, view, pages ──────────────────────────────────────
-	sortSelect.addEventListener('change', () => { view.sort = sortSelect.value; view.page = 0; load(); });
+	sortSelect.addEventListener('change', () => { view.sort = sortSelect.value; load(); });
 	const viewButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-af-view]')];
 	const setMode = (mode: string): void => {
 		view.mode = mode == 'list' ? 'list' : 'grid';
@@ -747,18 +798,29 @@ const initAccountFiles = (): void => {
 		writeUrl();
 		render();
 		updateSelection();
+		if (loaded) showColumns();
 	};
 	for (const b of viewButtons) b.addEventListener('click', () => setMode(b.dataset.afView || 'grid'));
-	const goTo = (page: number): void => { view.page = page; load().then(() => root.querySelector('.nc-af-find')?.scrollIntoView({ block: 'start' })); };
-	prev.addEventListener('click', () => goTo(Math.max(0, view.page - 1)));
-	next.addEventListener('click', () => goTo(view.page + 1));
+	const columnBox = $('[data-af-columns]');
+	const columns = createColumns('account-files-columns', () => items.querySelector('.nc-af-grid'), () => root);
+	const showColumns = (): void => {
+		if (!columnBox) return;
+		const now = columns.now();
+		const output = columnBox.querySelector('output');
+		columnBox.hidden = view.mode == 'list' || now == 0;
+		if (output) output.innerHTML = `${now} <span>${now == 1 ? 'column' : 'columns'}</span>`;
+		for (const b of columnBox.querySelectorAll<HTMLButtonElement>('[data-step]')) b.disabled = (now <= 1 && b.dataset.step == '-1') || (now >= 12 && b.dataset.step == '1');
+	};
+	for (const b of columnBox?.querySelectorAll<HTMLButtonElement>('[data-step]') || []) b.addEventListener('click', () => { columns.step(Number(b.dataset.step)); showColumns(); });
+	window.addEventListener('resize', showColumns);
+	columns.apply();
 
 	// Uploaded from the popup over this page.
 	document.addEventListener('files-changed', () => { load(); loadTags(); refreshSummary(); });
 
 	setMode(view.mode);
 	drawFilters();
-	load();
+	load().then(showColumns);
 	loadTags();
 };
 

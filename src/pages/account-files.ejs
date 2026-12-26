@@ -43,6 +43,11 @@
 					<option value="smallest">Smallest first</option>
 				</select>
 				<span class="nc-af-spacer"></span>
+				<div class="nc-columns" role="group" aria-label="Columns" data-af-columns hidden>
+					<button type="button" class="nc-button nc-button-small" data-step="-1" aria-label="Fewer columns, bigger files" title="Fewer columns">−</button>
+					<output aria-live="polite"></output>
+					<button type="button" class="nc-button nc-button-small" data-step="1" aria-label="More columns, smaller files" title="More columns">+</button>
+				</div>
 				<div class="nc-segmented nc-af-seg" role="group" aria-label="View">
 					<button type="button" aria-pressed="true" data-af-view="grid">Grid</button>
 					<button type="button" aria-pressed="false" data-af-view="list">List</button>
@@ -54,7 +59,7 @@
 
 			<div class="nc-af-sel" data-af-sel hidden>
 				<span class="nc-af-sel-count" data-af-sel-count aria-live="polite">0 selected</span>
-				<button type="button" class="nc-button nc-button-small" data-af-all aria-label="Select every file on this page">All</button>
+				<button type="button" class="nc-button nc-button-small" data-af-all aria-label="Select every file loaded">All</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="tag">Tag</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="hide">Hide</button>
 				<button type="button" class="nc-button nc-button-small" data-af-act="show">Show</button>
@@ -67,13 +72,10 @@
 				<% if (storage.files > 0) { %><ul class="nc-af-grid" aria-hidden="true"><% for (let i = 0; i < Math.min(storage.files, 24); i++) { %><li class="nc-af-tile"><div class="nc-af-thumb nc-skel"></div><p class="nc-af-label"><b class="nc-skel">WEBP · 1280×800</b><span><i class="nc-skel">200 KB · 1 Jan 2026</i></span></p></li><% } %></ul><% } %>
 			</div>
 
-			<nav class="nc-af-pager" data-af-pager aria-label="Pages" hidden>
-				<span data-af-range></span>
-				<div>
-					<button type="button" class="nc-button nc-button-small" data-af-prev>Previous</button>
-					<button type="button" class="nc-button nc-button-small" data-af-next>Next</button>
-				</div>
-			</nav>
+			<div class="nc-af-pager" data-af-pager hidden>
+				<span data-af-range aria-live="polite"></span>
+				<button type="button" class="nc-button nc-button-small" data-af-more>Show more</button>
+			</div>
 
 			<dialog class="nc-dialog nc-af-dialog" data-af-confirm aria-labelledby="af-confirm-title">
 				<div class="nc-dialog-head"><h2 id="af-confirm-title" data-af-confirm-title>Delete files?</h2></div>

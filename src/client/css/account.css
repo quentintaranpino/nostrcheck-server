@@ -2,6 +2,7 @@
    signed-in key. A working page, so plain sections on hairline
    rules, not cards; the numbers in tabular figures; one primary action per
    section. Loaded by every account page. */
+@import "./components/columns.css";
 @import "./components/nostr-add.css";
 @import "./components/bars.css";
 @import "./components/profile-head.css";
@@ -491,6 +492,10 @@
 
 /* Grid: square tiles, the label under each. */
 .nc-af-grid { list-style: none; margin: var(--space-5) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: var(--space-5) var(--space-3); }
+.nc-af[data-columns] .nc-af-grid { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+/* Small ones are only the picture. */
+.nc-af-tile { container-type: inline-size; }
+@container (max-width: 130px) { .nc-af-meta { display: none; } }
 .nc-af-tile { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
 .nc-af-media { position: relative; }
 .nc-af-thumb {
@@ -590,7 +595,13 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-col-act { width: 1%; white-space: nowrap; text-align: right; }
 
 .nc-af-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
-.nc-af-pager div { display: flex; gap: var(--space-2); }
+.nc-af-hash { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-af-list th button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.nc-af-list th button:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.nc-af-list th button::after { content: "↓"; opacity: 0; }
+.nc-af-list th[aria-sort] button { color: var(--ink); }
+.nc-af-list th[aria-sort] button::after { opacity: 1; }
+.nc-af-list th[aria-sort="ascending"] button::after { content: "↑"; }
 
 .nc-af-dialog { width: min(30rem, calc(100vw - var(--space-6))); }
 .nc-af-dialog .nc-dialog-body p { color: var(--ink-muted); }
