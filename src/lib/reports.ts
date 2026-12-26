@@ -72,6 +72,25 @@ const matchReports = (named: NamedFile[], hosted: HostedFile[]): OpenReports => 
 	return open;
 };
 
+/**
+ * The files of the server with any of some hashes, the one they were uploaded with or the one
+ * they are served with. Two lookups: an OR over both columns would not use their indexes.
+ */
+const filesByHash = async (hashes: string[]): Promise<(HostedFile & { active: number, filename: string })[]> => {
+	const wanted = [...new Set(hashes)].filter(hash => /^[a-f0-9]{64}$/.test(hash));
+	const files = new Map<number, HostedFile & { active: number, filename: string }>();
+	for (let i = 0; i < wanted.length; i += 500) {
+		const part = wanted.slice(i, i + 500);
+		for (const column of ["original_hash", "hash"]) {
+			const found = await dbMultiSelect(
+				["mediafiles.id", "mediafiles.hash", "mediafiles.original_hash", "mediafiles.active", "mediafiles.filename", "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1') AS banned"],
+				"mediafiles", `mediafiles.${column} IN (${part.map(() => "?").join(", ")})`, part, false);
+			for (const row of found) files.set(Number(row.id), { id: Number(row.id), hash: String(row.hash || ""), original_hash: String(row.original_hash || ""), banned: Number(row.banned) == 1, active: Number(row.active), filename: String(row.filename || "") });
+		}
+	}
+	return [...files.values()];
+};
+
 let cached: { at: number; data: OpenReports } | null = null;
 const forgetReports = (): void => { cached = null; };
 
@@ -85,19 +104,7 @@ const readOpenReports = async (): Promise<OpenReports> => {
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 AND events.active = 1 AND events.checked = 0 ORDER BY events.created_at DESC", [], false);
 	const named = rows.map(row => ({ report: Number(row.id), hash: String(row.tag_value || "").toLowerCase(), type: typeOf(row.extra_values), text: String(row.content || "").trim().slice(0, 300), at: Number(row.created_at) || 0 }));
-	const hashes = [...new Set(named.map(row => row.hash))].filter(hash => /^[a-f0-9]{64}$/.test(hash));
-	const hosted: HostedFile[] = [];
-	for (let i = 0; i < hashes.length; i += 500) {
-		const part = hashes.slice(i, i + 500);
-		const marks = part.map(() => "?").join(", ");
-		// Two lookups: an OR over both hashes would not use their indexes.
-		for (const column of ["original_hash", "hash"]) {
-			const found = await dbMultiSelect(
-				["mediafiles.id", "mediafiles.hash", "mediafiles.original_hash", "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1') AS banned"],
-				"mediafiles", `mediafiles.${column} IN (${marks})`, part, false);
-			for (const row of found) if (!hosted.some(file => file.id == Number(row.id))) hosted.push({ id: Number(row.id), hash: String(row.hash || ""), original_hash: String(row.original_hash || ""), banned: Number(row.banned) == 1 });
-		}
-	}
+	const hosted = await filesByHash(named.map(row => row.hash));
 	const data = matchReports(named, hosted);
 	cached = { at: Date.now(), data };
 	return data;
@@ -123,5 +130,5 @@ const dismissFileReports = async (files: number[]): Promise<{ dismissed: number[
 	return { dismissed, left };
 };
 
-export { matchReports, readOpenReports, dismissFileReports, forgetReports, typeOf };
+export { filesByHash, matchReports, readOpenReports, dismissFileReports, forgetReports, typeOf };
 export type { FileReports, OpenReports };

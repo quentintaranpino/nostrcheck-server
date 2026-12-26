@@ -27,7 +27,7 @@ import { loadTenants } from "../lib/config/tenant.js";
 import { settingProblem, settingValue } from "../lib/config/validate.js";
 import { findSetting } from "../lib/frontend/settings/index.js";
 import { addInvites } from "../lib/invitations.js";
-import { dismissFileReports, readOpenReports } from "../lib/reports.js";
+import { dismissFileReports, filesByHash, readOpenReports } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { dropFileTags } from "../lib/filetags.js";
@@ -1106,7 +1106,8 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         // dbSimpleSelect doesn't take params arrays, so search and sort have
         // to be sanitised in-place (same approach dbSelectModuleData uses).
         // The report and the hash break ties, or a row could show up in two pages.
-        const sortColumn = sort && /^[a-zA-Z0-9_.]+$/.test(sort) ? sort : "events.created_at";
+        const sortable: { [field: string]: string } = { id: "events.id", created_at: "events.created_at", reporter: "events.pubkey", content: "events.content", blob_hash: "eventtags.tag_value", report_type_extra: "eventtags.extra_values", event_id: "events.event_id" };
+        const sortColumn = sortable[sort] || "events.created_at";
         const sortOrder = order && /^(ASC|DESC)$/i.test(order) ? order : "DESC";
         const safeSearch = (search || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
         const searchClause = safeSearch.length > 0 ? `AND (events.pubkey LIKE '%${safeSearch}%' OR events.content LIKE '%${safeSearch}%' OR eventtags.tag_value LIKE '%${safeSearch}%')` : "";
@@ -1134,9 +1135,6 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             }
         }
 
-        // Files of a report that are here and still up keep it open (blobs_open).
-        const blobBanned = (hash: string): string => `EXISTS (SELECT 1 FROM mediafiles INNER JOIN banned ON banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1' WHERE mediafiles.original_hash = ${hash} OR mediafiles.hash = ${hash})`;
-
         const baseFrom = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x' ${searchClause} ${extraFilterClause}`;
         const baseFromUnfiltered = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x'`;
 
@@ -1145,15 +1143,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
 
         const rows = await dbSimpleSelect("events",
             `SELECT events.id, events.event_id, events.checked, events.pubkey AS reporter, events.content, events.created_at,
-                    eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra,
-                    (SELECT mediafiles.id FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_id,
-                    (SELECT mediafiles.active FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_active,
-                    (SELECT mediafiles.filename FROM mediafiles WHERE mediafiles.original_hash = eventtags.tag_value OR mediafiles.hash = eventtags.tag_value ORDER BY mediafiles.id DESC LIMIT 1) AS blob_filename,
-                    CASE WHEN ${blobBanned("eventtags.tag_value")} THEN 1 ELSE 0 END AS blob_banned,
-                    (SELECT COUNT(DISTINCT named.tag_value) FROM eventtags named
-                        WHERE named.event_id = events.event_id AND named.tag_name = 'x'
-                        AND EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.original_hash = named.tag_value OR mediafiles.hash = named.tag_value)
-                        AND NOT ${blobBanned("named.tag_value")}) AS blobs_open
+                    eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra
              ${baseFrom}
              ORDER BY ${sortColumn} ${sortOrder}, events.id DESC, eventtags.tag_value ASC
              LIMIT ${Number(offset) || 0}, ${Number(limit) || 50}`
@@ -1161,6 +1151,24 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
 
         // What became of each one, and when.
         const reportRows: any[] = Array.isArray(rows) ? rows : [];
+        // The files, looked up apart by their indexes: joined to each row they took minutes.
+        const eventIds = [...new Set(reportRows.map(row => String(row.event_id)))];
+        const namedRows = eventIds.length == 0 ? [] : await dbMultiSelect(["event_id", "tag_value"], "eventtags", `tag_name = 'x' AND event_id IN (${eventIds.map(() => "?").join(",")})`, eventIds, false);
+        const hosted = await filesByHash(namedRows.map(row => String(row.tag_value || "").toLowerCase()));
+        const copiesOf = (hash: string) => hosted.filter(file => file.hash == hash || file.original_hash == hash);
+        for (const row of reportRows) {
+            const copies = copiesOf(String(row.blob_hash || "").toLowerCase());
+            const last = copies.reduce((newest, file) => newest == null || file.id > newest.id ? file : newest, null as typeof copies[number] | null);
+            // The banned copy, if any, is the one its date comes from.
+            const banned = copies.find(file => file.banned);
+            row.blob_id = (banned || last)?.id ?? null;
+            row.blob_active = last ? last.active : null;
+            row.blob_filename = last ? last.filename : null;
+            row.blob_banned = banned ? 1 : 0;
+            // Files of the report that are here and still up keep it open.
+            row.blobs_open = new Set(namedRows.filter(named => named.event_id == row.event_id).map(named => String(named.tag_value).toLowerCase())
+                .filter(hash => { const all = copiesOf(hash); return all.length > 0 && !all.some(file => file.banned); })).size;
+        }
         const closedIds = reportRows.filter(row => Number(row.checked) == 1).map(row => String(row.id));
         const bannedIds = reportRows.filter(row => Number(row.blob_banned) == 1 && row.blob_id != null).map(row => String(row.blob_id));
         const closings = closedIds.length == 0 ? [] : await dbMultiSelect(["originid", "MAX(createddate) AS at"], "auditlog", `origintable = 'events' AND eventtype = 'checked_set' AND originid IN (${closedIds.map(() => "?").join(",")}) GROUP BY originid`, closedIds, false);
