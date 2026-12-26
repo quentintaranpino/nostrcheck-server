@@ -96,9 +96,10 @@ const forgetReports = (): void => { cached = null; };
 
 /**
  * The reports still to handle.
+ * @param fresh - Read now: for the lists the admin acts on, where what was just handled has to go.
  */
-const readOpenReports = async (): Promise<OpenReports> => {
-	if (cached && Date.now() - cached.at < CACHE_MS) return cached.data;
+const readOpenReports = async (fresh: boolean = false): Promise<OpenReports> => {
+	if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.data;
 	const rows = await dbMultiSelect(
 		["events.id", "events.content", "events.created_at", "eventtags.tag_value", "eventtags.extra_values"],
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",

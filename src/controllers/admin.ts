@@ -1119,7 +1119,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         if (Array.isArray(filterObject)) {
             for (const item of filterObject as { field: string, value: string }[]) {
                 if (item.field === "todo" && item.value === "1") {
-                    const open = await readOpenReports();
+                    const open = await readOpenReports(true);
                     // Ids and hashes read from the database, and hex only: safe to write in.
                     const hashes = [...open.hashes].filter(hash => /^[a-f0-9]{64}$/.test(hash));
                     extraFilterClause += open.reports.size > 0 ? ` AND events.id IN (${[...open.reports.keys()].map(Number).join(",")}) AND eventtags.tag_value IN (${hashes.map(hash => `'${hash}'`).join(",")})` : " AND 1 = 0";
@@ -1751,7 +1751,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const category = conditions.banned == "1" ? requestedCategory : "";
 
     // Only the files with a report nobody has handled.
-    const open = await readOpenReports();
+    const open = await readOpenReports(req.query.reported === "1");
     const reported = req.query.reported === "1" ? [...open.files.keys()] : undefined;
 
     const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category, reported};
