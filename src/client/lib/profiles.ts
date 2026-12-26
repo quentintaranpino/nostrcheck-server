@@ -3,6 +3,7 @@
  * has no profile for. Every relay at once; a newer profile from a slower relay
  * replaces an older one. Results are kept for the page's life.
  */
+import { calm } from './calm.js';
 
 const RELAYS = ['wss://purplepag.es', 'wss://relay.primal.net', 'wss://relay.damus.io'];
 const TIMEOUT_MS = 5000;
@@ -10,7 +11,7 @@ const TIMEOUT_MS = 5000;
 interface Profile { name: string; about: string; picture: string; created: number }
 
 const clean = (value: unknown, max: number): string =>
-	typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+	typeof value === 'string' ? calm(value).replace(/\s+/g, ' ').trim().slice(0, max) : '';
 
 // Newest kind 0 per author, from one relay. Resolves on EOSE, on error or on timeout.
 const fetchProfiles = (url: string, authors: string[]): Promise<Map<string, Profile>> => new Promise(resolve => {

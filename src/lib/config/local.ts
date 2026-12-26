@@ -2,15 +2,16 @@ import config from "config";
 import fs from "fs";
 import { exit } from "process";
 import { Modules } from "../../interfaces/config.js";
-import { localPath } from "../../interfaces/config.js";
+import { localPath, oldPageTitles } from "../../interfaces/config.js";
 
 const syncDefaultConfigValues = async (defaultConf : Record<string,any>, localConf: string) : Promise<boolean> => {
 
 	//Compare default config with local config json files
 	const LocalConfig = JSON.parse(fs.readFileSync(localConf).toString());
 	
+	const titlesChanged = renewPageTitles(defaultConf, LocalConfig);
 	const configChanged = await mergeConfigkey(defaultConf, LocalConfig);
-	if (!configChanged) return false;
+	if (!configChanged && !titlesChanged) return false;
 	
 	try{
 		console.debug("Updating config file: " + localConf)
@@ -23,6 +24,26 @@ const syncDefaultConfigValues = async (defaultConf : Record<string,any>, localCo
 		exit(1);
 	}
 	
+};
+
+/**
+ * Gives the pages that still have the title of an earlier version the current one. An edited
+ * title stays, and so does everything else of its page.
+ * @returns Whether something changed.
+ */
+const renewPageTitles = (defaultConf: Record<string, any>, localConf: Record<string, any>): boolean => {
+	let changed = false;
+	const pages = localConf.appearance?.pages;
+	if (!pages || typeof pages != "object") return false;
+	for (const [name, titles] of Object.entries(oldPageTitles)) {
+		const page = pages[name];
+		const current = defaultConf.appearance.pages[name];
+		if (!page || !titles.includes(page.title) || page.title == current.title) continue;
+		page.title = current.title;
+		if (name == "cdn") page.noindex = current.noindex;
+		changed = true;
+	}
+	return changed;
 };
 
 let hasChanged = false;
@@ -87,5 +108,6 @@ const loadConfigOptions = async (section:string) : Promise<Modules> => {
 export { 
 	updateLocalConfigKey, 
 	syncDefaultConfigValues,
+	renewPageTitles,
 	loadConfigOptions,
 };

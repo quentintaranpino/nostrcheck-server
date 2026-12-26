@@ -382,7 +382,7 @@ const defaultConfig = {
 		// network, image, none
 		"homeCover": "network",
 		"pages": {
-			"home":     { 	"title": "{server.host}",
+			"home":     { 	"title": "{server.host} — Nostr server",
 							"description": "",
 							"noindex": false,
 							"pageTitle" : "",
@@ -393,15 +393,15 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false,
 			},
-			"register": { 	"title": "Register — {server.host}",
+			"register": { 	"title": "Get a Nostr address (NIP-05) — {server.host}",
 							"description": "",
 							"noindex": false
 			},
-			"gallery":  {	"title": "Gallery — {server.host}",
+			"gallery":  {	"title": "Nostr gallery: images and videos — {server.host}",
 							"description": "",
 							"noindex": false
 			},
-			"directory": { 	"title": "Directory — {server.host}",
+			"directory": { 	"title": "Nostr directory: people and their addresses — {server.host}",
 							"description": "",
 							"noindex": false
 			},
@@ -417,7 +417,7 @@ const defaultConfig = {
 							"description": "",
 							"noindex": true
 			},
-			"docs":      { 	"title": "Docs — {server.host}",
+			"docs":      { 	"title": "Nostr API docs: Blossom, NIP-96 and NIP-05 — {server.host}",
 							"description": "",
 							"noindex": false
 			},
@@ -437,11 +437,11 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"cdn":     { 	"title": "Upload — {server.host}",
+			"cdn":     { 	"title": "Nostr file hosting: upload images and videos — {server.host}",
 							"description": "",
-							"noindex": true
+							"noindex": false
 			},
-			"relay":     { 	"title": "Relay — {server.host}",
+			"relay":     { 	"title": "Nostr relay and its latest notes — {server.host}",
 							"description": "",
 							"noindex": false,
 							"pageTitle" : "",
@@ -451,6 +451,23 @@ const defaultConfig = {
 		}
 	}
 }
+
+// Titles earlier versions came with. A page that still has one of these was never edited, so it
+// takes the current one (and the upload page, hidden from search engines back then, shows up).
+const oldPageTitles: { [page: string]: string[] } = {
+	home: ["{server.host} — Home", "{server.host}"],
+	login: ["{server.host} — Login"],
+	register: ["{server.host} — Register", "Register — {server.host}"],
+	gallery: ["{server.host} — Gallery", "Gallery — {server.host}"],
+	directory: ["{server.host} — Directory", "Directory — {server.host}"],
+	tools: ["{server.host} — Nostr tools", "{server.host} — Tools"],
+	docs: ["{server.host} — Docs", "Docs — {server.host}"],
+	tos: ["{server.host} — Terms"],
+	privacy: ["{server.host} — Privacy"],
+	legal: ["{server.host} — Legal"],
+	cdn: ["{server.host} — CDN", "Upload — {server.host}"],
+	relay: ["{server.host} — Relay", "Relay — {server.host}"],
+};
 
 const localPath = "./config/local.json";
 
@@ -474,4 +491,4 @@ const configStore : ConfigStore = {
 
 
 
-export { Modules, Module, necessaryKeys, defaultConfig, localPath, configStore};
+export { Modules, Module, necessaryKeys, defaultConfig, oldPageTitles, localPath, configStore};

@@ -722,7 +722,7 @@ const profileCard = (content: unknown): { name: string, about: string, picture: 
 	let profile: any = {};
 	try { profile = typeof content === "string" && content ? JSON.parse(content) : {}; } catch { profile = {}; }
 	if (!profile || typeof profile !== "object") profile = {};
-	const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+	const text = (value: unknown, max: number) => typeof value === "string" ? value.replace(/(\p{M}{3})\p{M}+/gu, "$1").replace(/\s+/g, " ").trim().slice(0, max) : "";
 	const picture = typeof profile.picture === "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) ? profile.picture : "";
 	return { name: text(profile.display_name, 64) || text(profile.name, 64), about: text(profile.about, 160), picture, zaps: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text(profile.lud16, 120)) };
 };

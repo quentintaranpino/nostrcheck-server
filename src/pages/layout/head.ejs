@@ -10,19 +10,19 @@
 	const imagesVersion = siteImagesVersion(request.hostname);
 	// What search results and link previews show when the admin wrote nothing.
 	const about = {
-		"/gallery": `Images, video and audio uploaded to ${brandName} from Nostr.`,
-		"/media": `Upload files to ${brandName} and use the link in any Nostr client. Blossom and NIP-96.`,
-		"/directory": `The people with a Nostr address on ${brandName}.`,
-		"/relay": `The Nostr relay of ${brandName}: recent notes and how to connect.`,
-		"/register": `Get a Nostr address on ${brandName}: a readable name for your key.`,
+		"/gallery": `The latest images, videos and audio people share on Nostr from ${brandName}.`,
+		"/media": `Free file hosting for Nostr: upload images, videos and files to ${brandName} and use the link in any app. Works with Blossom.`,
+		"/directory": `Find people on Nostr: everyone with an address on ${brandName}, with their profile, notes and files.`,
+		"/relay": `The public Nostr relay of ${brandName}: its address, how to add it to your apps, the NIPs it supports and the latest notes.`,
+		"/register": `Get your Nostr address (NIP-05) on ${brandName}: a name people can read and remember instead of a long key.`,
 		"/login": `Sign in to ${brandName} with your Nostr key.`,
-		"/tools": `Convert and check Nostr keys and events in your browser.`,
-		"/documentation": `Endpoints, API and the NIPs and BUDs that ${brandName} supports.`,
+		"/tools": `Free Nostr key converter: npub, nsec, hex, note and nevent. Decode events, look into files and test relays, all in your browser.`,
+		"/documentation": `How to use ${brandName} from your app: Blossom and NIP-96 uploads, Nostr addresses, the relay, and every NIP and BUD it supports.`,
 		"/tos": `Terms of service of ${brandName}.`,
 		"/privacy": `Privacy policy of ${brandName}.`,
 		"/legal": `Legal notice of ${brandName}.`,
 	};
-	const pageDescription = locals.description || about[String(request.path || "").replace(/^\/api\/v2/, "")] || `Your key is the centre. ${brandName} is one of your servers: Nostr relay, media hosting and addresses. Open source.`;
+	const pageDescription = locals.description || about[String(request.path || "").replace(/^\/api\/v2/, "")] || `Your key is the centre. ${brandName} is one of your servers: Nostr relay, file hosting and addresses. Open source.`;
 	const proto = (request.headers['x-forwarded-proto'] || request.protocol || 'https');
 	const urlBase = `${proto}://${serverHost}`;
 	// Canonical without the query string, so ?ref=, filters and cursors don't

@@ -8,7 +8,7 @@
 	const loggedIn = !!(request.session && request.session.identifier);
 	const isAdmin = loggedIn && request.session.allowed == true;
 	const hub = locals.siteName || locals.serverHost;
-	const runs = [flags.relay && 'a relay', flags.media && 'media hosting', flags.register && 'Nostr addresses'].filter(Boolean);
+	const runs = [flags.relay && 'a relay', flags.media && 'file hosting', flags.register && 'Nostr addresses'].filter(Boolean);
 	const runsText = runs.length > 1 ? runs.slice(0, -1).join(', ') + ' and ' + runs[runs.length - 1] : (runs[0] || 'Nostr services');
 -%>
 <div class="nc-hero-copy">

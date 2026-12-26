@@ -93,14 +93,8 @@
 .nc-feed-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .nc-feed-body { min-width: 0; }
 .nc-feed-title, .nc-feed-text { max-width: 72ch; }
-/* With room to spare the pictures go beside the words. */
-@media (min-width: 1280px) {
-	.nc-feed-body:has(.nc-feed-pics) { display: grid; grid-template-columns: minmax(0, 72ch) minmax(14rem, 26rem); column-gap: var(--space-6); align-content: start; }
-	.nc-feed-body:has(.nc-feed-pics) > * { grid-column: 1; }
-	.nc-feed-body > .nc-feed-pics { grid-column: 2; grid-row: 1 / span 4; margin-top: 0; align-self: start; }
-}
 .nc-feed-meta { margin: 0 0 var(--space-1); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-feed-meta a { color: var(--ink); text-decoration: none; }
+.nc-feed-meta a { color: var(--ink); text-decoration: none; max-width: 100%; overflow-wrap: anywhere; }
 .nc-feed-meta a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .nc-feed-kind { padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); }
 .nc-feed-title { margin: 0 0 var(--space-1); font-weight: 600; }
@@ -114,10 +108,12 @@
 	-webkit-box-orient: vertical;
 	overflow: hidden;
 }
-.nc-feed-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin-top: var(--space-2); max-width: 26rem; }
-.nc-feed-pics[data-count="1"] { grid-template-columns: minmax(0, 1fr); }
+.nc-feed-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1); margin-top: var(--space-3); max-width: 44rem; }
+.nc-feed-pics[data-count="1"] { display: block; max-width: none; }
+.nc-feed-pics[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .nc-feed-pics img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface); display: block; }
-.nc-feed-pics[data-count="1"] img { aspect-ratio: auto; max-height: 22rem; }
+/* Alone it is shown whole, as tall as a screen can take without pushing the next note away. */
+.nc-feed-pics[data-count="1"] img { width: auto; max-width: 100%; aspect-ratio: auto; max-height: min(30rem, 60vh); object-fit: contain; }
 .nc-feed-sentinel { height: 1px; }
 .nc-feed-status, .nc-feed-empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
 

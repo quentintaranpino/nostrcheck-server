@@ -4,6 +4,7 @@
  * browser extension (NIP-07) or an nsec typed in the page. Shared by the
  * public profile and the account page.
  */
+import { calm } from './calm.js';
 import { decode } from 'nostr-tools/nip19';
 
 interface NostrEvent { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string; sig?: string }
@@ -22,7 +23,7 @@ const COUNT_TIMEOUT_MS = 12000;
 
 const now = (): number => Math.floor(Date.now() / 1000);
 const safeUrl = (value: unknown): string => typeof value == 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(value.trim()) ? value.trim() : '';
-const clean = (value: unknown, max: number): string => typeof value == 'string' ? value.trim().slice(0, max) : '';
+const clean = (value: unknown, max: number): string => typeof value == 'string' ? calm(value).trim().slice(0, max) : '';
 const normRelay = (url: string): string => url.trim().replace(/\/+$/, '');
 const signer = (): Signer | null => (window as unknown as { nostr?: Signer }).nostr || null;
 

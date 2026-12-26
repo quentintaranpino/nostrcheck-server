@@ -114,7 +114,7 @@
 	</div>
 	<ul class="nc-people">
 		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
-		<li><a class="nc-person-card" href="/u/<%= u.hex %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+		<li><a class="nc-person-card" href="/u/<%= encodeURIComponent(u.domain == request.hostname ? u.username : u.username + '@' + u.domain) %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
 			<span class="nc-person-avatar" aria-hidden="true">
 				<%- robot(u.hex) %>
 				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
