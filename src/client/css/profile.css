@@ -4,6 +4,7 @@
    /account (account.css). */
 @import "./components/profile-head.css";
 @import "./components/relay-list.css";
+@import "./components/files.css";
 .nc-pf { padding-top: var(--space-5); }
 
 /* ── Head ──────────────────────────────────────────────────── */
@@ -81,7 +82,23 @@
 .nc-pf-sentinel { height: 1px; }
 
 /* ── Notes ─────────────────────────────────────────────────── */
-.nc-pf-notes { list-style: none; margin: 0; padding: 0; max-width: 44rem; }
+.nc-pf-notes { list-style: none; margin: 0; padding: 0; }
+/* Reads well up to here; the row and its pictures take the whole column. */
+.nc-pf-note-text { max-width: 44rem; }
+
+/* The notes, and the last files beside them while there is room. */
+.nc-pf-side { display: none; }
+@media (min-width: 1024px) {
+	.nc-pf-with-side { display: grid; grid-template-columns: minmax(0, 1fr) clamp(19rem, 30vw, 26rem); gap: var(--space-7); align-items: start; }
+	.nc-pf-with-side[hidden] { display: none; }
+	.nc-pf-side { display: block; position: sticky; top: calc(var(--nav-height, 4.25rem) + var(--space-5)); padding-top: var(--space-4); }
+}
+.nc-pf-side-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-3); }
+.nc-pf-side-head h2 { margin: 0; font-size: var(--text-lg); }
+.nc-pf-side-head a { font-size: var(--text-sm); color: var(--ink); text-underline-offset: 3px; }
+.nc-pf-side .nc-files { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); max-height: none; overflow: visible; }
+.nc-pf-side .nc-files::after { content: none; }
+.nc-pf-side .nc-files li { width: auto; height: auto; aspect-ratio: 1; }
 .nc-pf-note {
 	padding: var(--space-4) 0;
 	border-bottom: 1px solid var(--border-subtle);

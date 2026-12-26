@@ -300,6 +300,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     const registered = req.session.metadata.usernames.length > 0;
     if (!registered && !req.params.param1) return loadRegisterPage(req,res,version);
     if (!registered && banned) return loadNotFoundPage(req, res);
+    res.locals.lastFiles = isModuleEnabled("media", req.hostname) && !banned ? await lastFilesOf(req, identifier) : [];
 
     // What search engines and link previews get: the person's own name, bio and
     // picture from the newest kind 0 this relay holds, and /u/<name> as the address.
@@ -737,10 +738,12 @@ const profilesFor = async (hexes: string[]): Promise<Map<string, { name: string,
 	return found;
 };
 
-// When each registered key last wrote a note or uploaded something public, and how many
-// public files it has. Worked out for everyone at once every ten minutes.
+// When something of each registered key last got here (a note, a repost, a reaction, its profile
+// or its follows, a public file), and how many public files it has. Worked out for everyone at
+// once every half an hour.
 interface DirectoryActivity { last: Map<string, number>, files: Map<string, number> }
-const ACTIVITY_MS = 10 * 60 * 1000;
+const ACTIVITY_MS = 30 * 60 * 1000;
+const ACTIVITY_KINDS = [0, 1, 3, 6, 7];
 let activity: DirectoryActivity | null = null;
 let activityAt = 0;
 let activityRunning: Promise<void> | null = null;
@@ -748,10 +751,10 @@ const refreshActivity = async (): Promise<void> => {
 	const now = Math.floor(Date.now() / 1000);
 	const fresh: DirectoryActivity = { last: new Map(), files: new Map() };
 	const [notes, uploads] = await Promise.all([
-		dbMultiSelect(["hex", "(SELECT e.created_at FROM events e WHERE e.pubkey = registered.hex AND e.kind = 1 AND e.created_at <= ? ORDER BY e.created_at DESC LIMIT 1) AS last"], "registered", "active = '1'", [now], false),
+		dbMultiSelect(["hex", `GREATEST(${ACTIVITY_KINDS.map(kind => `IFNULL((SELECT MAX(e.created_at) FROM events e WHERE e.pubkey = registered.hex AND e.kind = ${kind} AND e.created_at <= ${now}), 0)`).join(", ")}) AS last`], "registered", "active = '1'", [], false),
 		dbMultiSelect(["pubkey", "COUNT(*) AS files", "UNIX_TIMESTAMP(MAX(date)) AS last"], "mediafiles", "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' GROUP BY pubkey", [], false),
 	]);
-	for (const row of notes) if (row.last) fresh.last.set(String(row.hex), Number(row.last));
+	for (const row of notes) if (Number(row.last) > 0) fresh.last.set(String(row.hex), Number(row.last));
 	for (const row of uploads) {
 		const hex = String(row.pubkey);
 		fresh.files.set(hex, Number(row.files));
@@ -999,6 +1002,22 @@ const firstPublicFiles = (req: Request): Promise<{ files: any[], next: number | 
         next: rows.length == GALLERY_FIRST ? Number(rows[rows.length - 1].id) : null,
     };
 }, 3);
+
+// The last public files of a key, beside the notes of its profile.
+const PROFILE_FILES = 9;
+const lastFilesOf = async (req: Request, pubkey: string): Promise<any[]> => {
+    const rows = await dbMultiSelect(
+        ["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
+        "mediafiles",
+        "pubkey = ? AND active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT ?",
+        [pubkey, PROFILE_FILES], false);
+    return (await withoutBanned(rows)).map((r: any) => ({
+        ...r,
+        hash: r.original_hash || r.hash || "",
+        url: getFileUrl(r.filename, r.pubkey, req.hostname),
+        ext: String(r.filename || "").split(".").pop()?.toLowerCase() || "",
+    }));
+};
 
 const loadCdnPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 

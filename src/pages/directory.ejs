@@ -7,14 +7,11 @@
 	// the profiles this relay doesn't have from a few public ones.
 	const dir = locals.directory || { users: [], total: 0, page: 1, pages: 1, q: '', domain: '', domains: [] };
 	const fmt = (n) => Number(n || 0).toLocaleString('en');
-	// "today", "3 days ago"; past a year, the year is enough.
-	const ago = (seconds) => {
-		const days = Math.floor((Date.now() / 1000 - seconds) / 86400);
-		if (days < 1) return 'today';
-		if (days < 2) return 'yesterday';
-		if (days < 45) return days + ' days ago';
-		if (days < 365) return Math.round(days / 30.4) + ' months ago';
-		return 'in ' + new Date(seconds * 1000).getUTCFullYear();
+	// Only said of who has been around lately: most people use other relays, and an old date
+	// here would only mean that this server has not seen them.
+	const lately = (seconds) => {
+		const days = (Date.now() / 1000 - seconds) / 86400;
+		return !seconds || days > 30 ? '' : days < 1 ? 'Active today' : days < 7 ? 'Active this week' : 'Active this month';
 	};
 	const month = (seconds) => new Date(seconds * 1000).toLocaleDateString('en', { year: 'numeric', month: 'short', timeZone: 'UTC' });
 	const link = (page) => {
@@ -71,7 +68,7 @@
 			<% } else { -%>
 			<%# One row per person. On a single-domain server the domain says nothing, so the address is just the username. %>
 			<% const oneDomain = dir.domains.length <= 1; -%>
-			<div class="nc-dir-cols" aria-hidden="true"><span></span><span>Name</span><span>About</span><span>Last seen</span><span>Files</span><span>Here since</span></div>
+			<div class="nc-dir-cols" aria-hidden="true"><span></span><span>Name</span><span>About</span><span>Files</span><span>Here since</span></div>
 			<ul class="nc-dir-list" data-directory>
 				<% for (const u of dir.users) {
 					const title = u.name || u.username;
@@ -83,11 +80,10 @@
 							<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
 						</span>
 						<span class="nc-person-who">
-							<span class="nc-person-name"><span data-field="name"><%= title %></span><% if (u.zaps) { %><svg class="nc-icon" role="img" aria-label="Takes zaps"><title>Takes zaps</title><use href="<%= asset('icons.svg') %>#bolt"/></svg><% } %></span>
+							<span class="nc-person-name"><span data-field="name"><%= title %></span><% if (u.zaps) { %><svg class="nc-icon" role="img" aria-label="Takes zaps"><title>Takes zaps</title><use href="<%= asset('icons.svg') %>#bolt"/></svg><% } %><% if (lately(u.last)) { %><span class="nc-person-lately"<% if (Date.now() / 1000 - u.last < 604800) { %> data-week<% } %>><%= lately(u.last) %></span><% } %></span>
 							<span class="nc-person-nip05"><%= oneDomain ? u.username : u.username + '@' + u.domain %></span>
 						</span>
 						<span class="nc-person-about" data-field="about"><%= u.about %></span>
-						<span class="nc-person-fact" data-fact="last"<% if (u.last && Date.now() / 1000 - u.last < 604800) { %> data-lately<% } %>><% if (u.last) { %><span class="nc-sr">Last seen </span><%= ago(u.last) %><% } %></span>
 						<span class="nc-person-fact" data-fact="files"><% if (u.files) { %><%= fmt(u.files) %><span class="nc-sr"> files</span><% } %></span>
 						<span class="nc-person-fact" data-fact="since"><% if (u.since) { %><span class="nc-sr">Here since </span><%= month(u.since) %><% } %></span>
 					</a>

@@ -12,6 +12,7 @@
 	const usernames = Array.isArray(meta.usernames) ? meta.usernames : [];
 	const first = usernames[0] || { username: '', domain: '' };
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	const lastFiles = locals.lastFiles || [];
 	const icons = asset('icons.svg');
 	const shortNpub = meta.npub ? meta.npub.slice(0, 14) + '…' + meta.npub.slice(-6) : '';
 	const hue = parseInt(String(meta.pubkey || '0').slice(0, 6), 16) % 360;
@@ -66,11 +67,19 @@
 				<button type="button" role="tab" id="tab-userRelays" aria-controls="userRelays" aria-selected="false" tabindex="-1" data-pf-tab="userRelays">Relays</button>
 			</div>
 
-			<section class="nc-pf-panel" id="nostrNotes" role="tabpanel" aria-labelledby="tab-nostrNotes">
-				<ol class="nc-pf-notes" data-note-group data-pf-notes></ol>
-				<p class="nc-pf-state" data-pf-notes-state aria-live="polite"></p>
-				<noscript><p class="nc-pf-state">Notes come from Nostr relays and need JavaScript.</p></noscript>
-				<div class="nc-pf-sentinel" data-pf-notes-more></div>
+			<section class="nc-pf-panel<% if (lastFiles.length > 0) { %> nc-pf-with-side<% } %>" id="nostrNotes" role="tabpanel" aria-labelledby="tab-nostrNotes">
+				<div class="nc-pf-main">
+					<ol class="nc-pf-notes" data-note-group data-pf-notes></ol>
+					<p class="nc-pf-state" data-pf-notes-state aria-live="polite"></p>
+					<noscript><p class="nc-pf-state">Notes come from Nostr relays and need JavaScript.</p></noscript>
+					<div class="nc-pf-sentinel" data-pf-notes-more></div>
+				</div>
+				<% if (lastFiles.length > 0) { -%>
+				<aside class="nc-pf-side" aria-labelledby="pf-side-title">
+					<div class="nc-pf-side-head"><h2 id="pf-side-title">Latest files</h2><a href="#hostedFiles">See all</a></div>
+					<%- include('./components/recent-files', { files: lastFiles }); %>
+				</aside>
+				<% } -%>
 			</section>
 
 			<section class="nc-pf-panel" id="hostedFiles" role="tabpanel" aria-labelledby="tab-hostedFiles" hidden>
