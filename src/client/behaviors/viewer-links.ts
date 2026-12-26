@@ -7,11 +7,30 @@
  * The viewer module is only fetched on the first click.
  */
 import type { ViewerItem } from '../lib/viewer.js';
+import { el } from '../lib/dom.js';
 import { playOnHover } from '../lib/hover-video.js';
+
+// A thumbnail that doesn't load, the second time either, leaves its place to the format in words.
+const nameBrokenThumbs = (group: HTMLElement): void => {
+	const tried = new WeakSet<HTMLImageElement>();
+	const failed = (img: HTMLImageElement): void => {
+		if (!tried.has(img)) {
+			tried.add(img);
+			window.setTimeout(() => { img.src = img.src; }, 2500);
+			return;
+		}
+		const format = /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(img.src)?.[1] || 'file';
+		img.replaceWith(el('span', 'nc-file-ext', format.toUpperCase()));
+	};
+	group.addEventListener('error', event => { if (event.target instanceof HTMLImageElement) failed(event.target); }, true);
+	// Some may have failed before this ran.
+	for (const img of group.querySelectorAll('img')) if (img.complete && img.naturalWidth == 0 && img.currentSrc) failed(img);
+};
 
 const initViewerLinks = (): void => {
 
 	for (const group of document.querySelectorAll<HTMLElement>('[data-viewer-group]')) {
+		nameBrokenThumbs(group);
 		playOnHover(group, 'a[data-video]', tile => (tile as HTMLAnchorElement).href);
 		group.addEventListener('click', async event => {
 			const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-viewer-item]');
