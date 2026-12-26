@@ -22,9 +22,8 @@ const bruteForce = (events: Event[], filters: Filter[], maxLimit: number): { ids
 		if (matches.length > limit) more = true;
 		for (const event of matches.slice(0, limit)) merged.set(event.id, event);
 	}
-	const all = Array.from(merged.values()).sort(byNewest);
-	if (all.length > maxLimit) more = true;
-	return { ids: all.slice(0, maxLimit).map(event => event.id), more };
+	// max_limit is for each filter (NIP-01, NIP-11), not for all of them together.
+	return { ids: Array.from(merged.values()).sort(byNewest).map(event => event.id), more };
 };
 
 describe("relay store queries against brute force", () => {
@@ -281,8 +280,9 @@ describe("relay store query semantics", () => {
 		// key:value looks at the metadata; a URL is just text.
 		expect(ids({ search: "language:es" })).toEqual([spanish.id]);
 		expect(ids({ search: "https://example" })).toEqual([link.id]);
-		// Too short to be a search: the filter without it.
-		expect(ids({ search: "bi", kinds: [7] })).toEqual([reaction.id]);
+		// Two letters are a word in some languages; blanks are no search at all.
+		expect(ids({ search: "ho" })).toEqual([spanish.id]);
+		expect(ids({ search: "  ", kinds: [7] })).toEqual([reaction.id]);
 
 		const cut = queryEvents(store, [{ search: "bitcoin", limit: 1 }], 100);
 		// With a limit the walk stops at the newest matches, limit and a half, and ranks those.
@@ -293,6 +293,88 @@ describe("relay store query semantics", () => {
 		const bounded = queryEvents(store, [{ search: "bitcoin" }], 100, { searchMaxScanned: 2 });
 		expect(bounded.events.map(event => event.id)).toEqual([late.id]);
 		expect(bounded.complete).toBe(false);
+	});
+
+	it("walks the smallest index, whatever the filter names first", async () => {
+		const store = openTempStore();
+		const reader = "1c9849383bdea883b0bd16fece1ed36d37e37cdde3ce43b17ea4e9192ec11281";
+		const crowd = Array.from({ length: 6000 }, (_, i) => makeEvent({ kind: 7, created_at: 1700000000 + i, tags: [["k", "1"], ["t", "nostr"]] }));
+		const mine = [1, 2, 3].map(i => makeEvent({ pubkey: pk, kind: 7, created_at: 1690000000 + i, tags: [["k", "1"]] }));
+		const mention = makeEvent({ kind: 1, created_at: 1690000000, tags: [["t", "nostr"], ["p", reader]] });
+		await putEvents(store, [...crowd, ...mine, mention], { scope: 0, enforce: false });
+		const run = (filter: Filter) => queryEvents(store, [filter], 100);
+
+		const reactions = run({ authors: [pk], kinds: [7], "#k": ["1"] });
+		expect(reactions.events.length).toBe(3);
+		expect(reactions.plans).toEqual(["authors+kinds"]);
+		expect(reactions.scanned).toBeLessThan(10);
+		const anyKind = run({ authors: [pk], "#k": ["1"] });
+		expect(anyKind.events.length).toBe(3);
+		expect(anyKind.scanned).toBeLessThan(10);
+		const mentions = run({ "#t": ["nostr"], "#p": [reader] });
+		expect(mentions.events.map(event => event.id)).toEqual([mention.id]);
+		expect(mentions.scanned).toBeLessThan(10);
+		const notes = run({ kinds: [1], "#t": ["nostr"] });
+		expect(notes.events.map(event => event.id)).toEqual([mention.id]);
+		expect(notes.scanned).toBeLessThan(10);
+	});
+
+	it("doesn't read on for long once the limit is full", async () => {
+		const store = openTempStore();
+		await putEvents(store, [makeEvent({ pubkey: pk, created_at: 1700010000 }), ...Array.from({ length: 5000 }, (_, i) => makeEvent({ created_at: 1700000000 + i }))], { scope: 0, enforce: false });
+		// Too many authors for a cursor each: a walk by kind, checking the author.
+		const result = queryEvents(store, [{ kinds: [1], authors: [pk, "a".repeat(64)], limit: 1 }], 100, { maxCursors: 1 });
+		expect(result.events.length).toBe(1);
+		expect(result.scanned).toBeLessThan(2100);
+		expect({ more: result.more, complete: result.complete, timedOut: result.timedOut }).toEqual({ more: false, complete: false, timedOut: false });
+	});
+
+	it("gives each filter its limit, and its share when they are too many together", async () => {
+		const store = openTempStore();
+		const profile = makeEvent({ pubkey: pk, kind: 0, created_at: 100 });
+		await putEvents(store, [profile, ...Array.from({ length: 60 }, (_, i) => makeEvent({ created_at: 1000 + i }))], { scope: 0, enforce: false });
+		const filters: Filter[] = [{ kinds: [1], limit: 50 }, { authors: [pk], kinds: [0], limit: 1 }];
+		const all = queryEvents(store, filters, 50);
+		expect(all.events.length).toBe(51);
+		expect(all.events[50].id).toBe(profile.id);
+		const cut = queryEvents(store, filters, 50, { maxTotal: 10 });
+		expect(cut.events.length).toBe(10);
+		expect(cut.events[9].id).toBe(profile.id);
+		expect(cut.more).toBe(true);
+	});
+
+	it("doesn't let a slow filter take the time of the others, and caps the bytes", async () => {
+		const store = openTempStore();
+		const wanted = makeEvent({ pubkey: pk, created_at: 5 });
+		await putEvents(store, [wanted, ...Array.from({ length: 3000 }, () => makeEvent({ content: "x".repeat(1000) }))], { scope: 0, enforce: false });
+		const result = queryEvents(store, [{ kinds: [1], search: "not there" }, { ids: [wanted.id] }], 100, { budgetMs: 4 });
+		expect(result.events.map(event => event.id)).toEqual([wanted.id]);
+
+		const heavy = queryEvents(store, [{ kinds: [1] }, { ids: [wanted.id] }], 5000, { maxBytes: 100000 });
+		expect(heavy.events.length).toBeGreaterThan(50);
+		expect(heavy.events.length).toBeLessThan(100);
+		expect(heavy.events.some(event => event.id == wanted.id)).toBe(true);
+		expect(heavy.more).toBe(true);
+	});
+
+	it("keeps the events of isolated tenants from the readers of the others", async () => {
+		const store = openTempStore();
+		const [shared, isolated] = [makeEvent({ pubkey: pk, tenantid: 1 }), makeEvent({ pubkey: pk, tenantid: 5 })];
+		await putEvents(store, [shared], { scope: 0, enforce: false });
+		await putEvents(store, [isolated], { scope: 5, enforce: false });
+		const options = { excludeTenants: [5] };
+		for (const filter of [{ authors: [pk] }, { ids: [shared.id, isolated.id] }, { kinds: [1] }]) {
+			expect(queryEvents(store, [filter], 100, options).events.map(event => event.id)).toEqual([shared.id]);
+			expect(collectRecords(store, filter, 100, options).records.map(record => record.id)).toEqual([shared.id]);
+		}
+	});
+
+	it("collects an address without a d tag the way a REQ matches it", async () => {
+		const store = openTempStore();
+		await putEvents(store, [makeEvent({ pubkey: pk, kind: 30023 })], { scope: 0, enforce: false });
+		const filter = { authors: [pk], kinds: [30023], "#d": [""] };
+		expect(queryEvents(store, [filter], 100).events).toEqual([]);
+		expect(collectRecords(store, filter, 100).records).toEqual([]);
 	});
 
 	it("stops at the time budget without claiming to be complete", async () => {

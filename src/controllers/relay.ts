@@ -30,7 +30,7 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
-import { initRelayStore, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
+import { getIsolatedTenants, initRelayStore, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
@@ -80,6 +80,10 @@ setInterval(() => { closeFormerMembers().catch(error => logger.error(`closeForme
 
 // NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one) are
 // only served to the parties of the message, once they have authenticated (NIP-42).
+// The isolated relays on this server: a client of another one gets nothing from them.
+const getOtherTenants = (socket: ExtendedWebSocket): number[] =>
+  getIsolatedTenants().filter(id => id !== Number(socket.reqInfo.domainId));
+
 const PRIVATE_KINDS = new Set([4, 14, 1059, 21059]);
 const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (isRelayHidden(event)) return false;
@@ -96,7 +100,7 @@ const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
 // The same rule for the LMDB store reader, which applies it in its worker: who is reading,
 // the bans, and the deletions that have not reached the store yet.
 const getStoreVisibility = (socket: ExtendedWebSocket): StoreQueryOptions =>
-  ({ visibility: true, authed: [...(authSessions.get(socket) || [])], ...getRelayBans() });
+  ({ visibility: true, authed: [...(authSessions.get(socket) || [])], excludeTenants: getOtherTenants(socket), ...getRelayBans() });
 
 // NIP-43: join (28934) and leave (28936) requests carry their own signature, so they get past
 // auth_required; so do REQs that only ask for the membership list or roles, so a client can see
@@ -126,6 +130,9 @@ const MIN_BURST = 100;
 const MESSAGE_COST: Record<string, number> = { "COUNT": 5, "NEG-OPEN": 10 };
 // Extra tokens for a REQ that memory lookups can't answer and goes to the worker pool.
 const SCAN_COST = 2;
+// The same for one the LMDB store took long to answer: a token for each of these, up to a cap.
+const STORE_COST_MS = 250;
+const STORE_COST_MAX = 8;
 // What a client is told when the LMDB store leaves its event out.
 const STORE_REFUSALS: Record<string, string> = {
   superseded: "duplicate: a newer version of this event is already stored",
@@ -1287,6 +1294,11 @@ const getLiveEventJson = (event: MetadataEvent): string => {
 const LIVE_BUFFER_MAX = 8 * 1024 * 1024;
 // Events a subscription holds while its stored ones are sent; past this they go out at once.
 const HELD_MAX = 1000;
+// NIP-50 on live events: matchFilter knows nothing about searches.
+const matchesLiveSearch = (filter: Filter, event: MetadataEvent): boolean => {
+  const search = typeof filter.search === "string" ? filter.search.trim().toLowerCase() : "";
+  return search === "" || event.content.toLowerCase().includes(search);
+};
 // Time a REQ may spend in the LMDB store.
 const STORE_REQ_BUDGET_MS = 4000;
 
@@ -1410,11 +1422,12 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       if (socket.readyState !== WebSocket.OPEN) return;
       if (isIsolated && event.tenantid !== socket.reqInfo.domainId) return;
       if (!canReadEvent(socket, event)) return;
-      if (!clientFilters.some((f) => matchFilter(f, event))) return;
+      if (!clientFilters.some((f) => matchFilter(f, event) && matchesLiveSearch(f, event))) return;
       if (held && held.length < HELD_MAX) {
         held.push(event);
         return;
       }
+      if (held) sentIds.add(event.id);
       deliver(event);
     };
     if (!addSubscription(subId, socket, listener)) return;
@@ -1427,9 +1440,16 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    // relay.storage = "lmdb": the store has everything accepted so far and hides by itself
    // what this client can't read. Without an answer from it, the engine below gives one.
    const fromStore = storedFilters.length > 0 && isServingFromStore()
-     ? await queryRelayStore(storedFilters, maxLimit, { ...getStoreVisibility(socket), tenantid: tenantFilter, budgetMs: STORE_REQ_BUDGET_MS })
+     ? await queryRelayStore(storedFilters, maxLimit, { ...getStoreVisibility(socket), tenantid: tenantFilter, budgetMs: STORE_REQ_BUDGET_MS }, () => isCurrent() && socket.readyState === WebSocket.OPEN)
      : null;
-   if (!isCurrent()) return;
+   if (!isCurrent() || fromStore?.status == "dropped") return;
+   if (fromStore?.status == "busy") {
+     logger.warn(`handleReqOrCount - Too many reads waiting for the LMDB store: ${subId} |`, socket.reqInfo.ip);
+     removeSubscription(subId, socket);
+     await socketSafeSend(socket, ["CLOSED", subId, "error: the relay is busy, try again in a moment"]);
+     return;
+   }
+   if (fromStore && fromStore.ms >= STORE_COST_MS) chargeWSConnection(getRateKey(socket), Math.min(STORE_COST_MAX, Math.floor(fromStore.ms / STORE_COST_MS)));
    const storeAnswer: StoredEventsResult | null = fromStore?.status == "success"
      ? { events: fromStore.events as MetadataEvent[], more: fromStore.more, complete: fromStore.complete }
      : null;
@@ -1447,7 +1467,11 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    const stored = storeAnswer ?? addPendingEvents(storedFilters, withArchive, maxLimit, tenantFilter);
    // Expired events stay in memory until the next flush, and in the workers' cache for a while.
    const now = Math.floor(Date.now() / 1000);
-   const eventsList = stored.events.filter(event => canReadEvent(socket, event) && !isExpiredEvent(event, now));
+   // The store left out the events of isolated relays; the engine only tells them apart here.
+   const otherTenants = new Set(storeAnswer ? [] : getOtherTenants(socket));
+   const eventsList = stored.events.filter(event => canReadEvent(socket, event) && !isExpiredEvent(event, now) && !otherTenants.has(Number((event as MetadataEvent).tenantid)));
+   // The store already put a cap on the whole answer.
+   const sendLimit = storeAnswer ? Infinity : maxLimit;
 
    // LMDB shadow: the store hides what canReadEvent hides, and is told when this answer
    // lost events to that after the limit, which the store does before it.
@@ -1473,11 +1497,11 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
      const membershipList = await getMembershipList(socket.reqInfo.domain);
      if (membershipList && clientFilters.some(f => matchFilter(f, membershipList))) eventsList.unshift(membershipList);
    }
-   if (hintable && eventsList.length > maxLimit) eoseHint = "more";
+   if (hintable && eventsList.length > sendLimit) eoseHint = "more";
 
     if (type === "COUNT") {
-      // Cut at the limit, there are more than these.
-      await socketSafeSend(socket, ["COUNT", subId, stored.more ? { count: eventsList.length, approximate: true } : { count: eventsList.length }]);
+      // Cut at the limit or by time, there are more than these.
+      await socketSafeSend(socket, ["COUNT", subId, stored.more || (storeAnswer && !storeAnswer.complete) ? { count: eventsList.length, approximate: true } : { count: eventsList.length }]);
       return;
     }
 
@@ -1490,14 +1514,16 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       for (const event of batch) {
         if (socket.readyState !== WebSocket.OPEN) { aborted = true; break; }
         if (type === "REQ") {
+          // Went out live while the stored ones were read.
+          if (sentIds.has(event.id)) continue;
           sent++;
           sentIds.add(event.id);
           const sentOK = await socketSafeSend(socket, ["EVENT", subId, event]);
           if (!sentOK) { aborted = true; break; }
-          if (sent >= maxLimit) break;
+          if (sent >= sendLimit) break;
         }
       }
-      if (sent >= maxLimit) break;
+      if (sent >= sendLimit) break;
       await new Promise(resolve => setImmediate(resolve));
     }
 

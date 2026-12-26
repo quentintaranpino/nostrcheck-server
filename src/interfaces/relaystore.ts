@@ -88,7 +88,12 @@ interface StoreWriteResult {
 interface StoreQueryOptions {
 	// Only events received by this tenant (isolated mode).
 	tenantid?: number;
+	// Events of these tenants stay out: the isolated ones, for a reader of the shared relay.
+	excludeTenants?: number[];
 	budgetMs?: number;
+	// Cap of the whole answer, all filters together, in events and in bytes of JSON.
+	maxTotal?: number;
+	maxBytes?: number;
 	maxCursors?: number;
 	// NIP-50: events a search may read before it gives up (default in query.ts).
 	searchMaxScanned?: number;
@@ -102,19 +107,24 @@ interface StoreQueryOptions {
 	hiddenIds?: string[];
 }
 
+// busy: too many reads waiting. dropped: nobody was waiting for it any more.
+type StoreReadStatus = "success" | "error" | "unsupported" | "busy" | "dropped";
+
 interface StoreQueryResult {
-	status: "success" | "error" | "unsupported";
+	status: StoreReadStatus;
 	message: string;
 	events: Event[];
 	more: boolean;
 	complete: boolean;
+	// The time budget cut it: there may be matches it did not reach.
+	timedOut: boolean;
 	plans: string[];
 	scanned: number;
 	ms: number;
 }
 
 interface StoreRecordsResult {
-	status: "success" | "error" | "unsupported";
+	status: StoreReadStatus;
 	message: string;
 	// id, created_at and pubkey of each match: what COUNT, its HLL and negentropy need.
 	records: { id: string, created_at: number, pubkey: string }[];
@@ -122,6 +132,7 @@ interface StoreRecordsResult {
 	tooBig: boolean;
 	// False when the cap or the time budget cut the walk.
 	complete: boolean;
+	timedOut: boolean;
 	plan: string;
 	// True when no event had to be opened.
 	indexOnly: boolean;
@@ -129,4 +140,4 @@ interface StoreRecordsResult {
 	ms: number;
 }
 
-export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult };
+export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
