@@ -191,26 +191,25 @@ const isPubkeyBanned = async (pubkey: string): Promise<boolean> => {
 }
 
 /**
- * Validates a user's password by comparing it with the hashed password stored in the database.
+ * Checks a username and password. The same username can exist on several domains, so the
+ * password, the active flag and the pubkey always come from the same row, and rows waiting
+ * for their OTC don't count.
  * @param {string} username - The username of the user.
  * @param {string} password - The password provided by the user to be validated.
  * @param {boolean} [checkAdminPrivileges=true] - A boolean indicating whether to check if the user has admin privileges. Optional, default is true.
- * @returns {Promise<boolean>} A promise that resolves to a boolean indicating whether the provided password matches the hashed password stored in the database for the given username. Returns false if an error occurs.
+ * @returns {Promise<string>} The hex pubkey the credentials belong to, or an empty string if they are not valid.
  */
-const isUserPasswordValid = async (username:string, password:string, checkAdminPrivileges = true ): Promise<boolean> => {
+const getPasswordUser = async (username: string, password: string, checkAdminPrivileges = true): Promise<string> => {
 
-	const pubkey = await dbSelect("SELECT hex FROM registered WHERE username = ?", "hex", [username]) as string;
-	if (await isPubkeyRegistered(pubkey) == false) {return false;}
-	if (await isPubkeyBanned(pubkey) == true) {return false;}
-	if (await isPubkeyActive(pubkey) == false) {return false;}
-	if (checkAdminPrivileges && await isPubkeyAllowed(pubkey) == false) {return false;}
+	if (typeof username != "string" || typeof password != "string" || username == "" || password == "") {return "";}
 
-	const userDBPassword = await dbSelect("SELECT password FROM registered WHERE username = ?", 
-							"password", 
-							[username]) as string;
+	const users = await dbMultiSelect(["hex", "password"], "registered", "username = ? AND active = 1 AND pendingotc = 0", [username], false);
+	for (const user of users) {
+		if (!user.password || !await validateHash(password, user.password)) {continue;}
+		if (await isPubkeyValid(user.hex, checkAdminPrivileges)) {return user.hex;}
+	}
+	return "";
 
-	return (await validateHash(password, userDBPassword));
-	
 };
 
 
@@ -228,19 +227,26 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
 
     try {
 		const decoded = jwt.verify(authString, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as { identifier: string, allowed: boolean, exp: number };
-		if ((decoded.exp - Math.floor(Date.now() / 1000)) < 900){
-			authString = generateAuthToken(decoded.identifier, decoded.allowed);
-		} 
-
 		if (checkActive && await isPubkeyActive(decoded.identifier) == false) {
 			logger.warn(`isAuthkeyValid - Unauthorized request, user is not active. pubkey: ${decoded.identifier}`);
 			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
 		}
 
-        if (checkAdminPrivileges && !decoded.allowed) {
+		if (await isPubkeyBanned(decoded.identifier)) {
+			logger.warn(`isAuthkeyValid - Unauthorized request, user is banned. pubkey: ${decoded.identifier}`);
+			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
+		}
+
+		// Read now, not from the token: it may be older than the last change of privileges.
+		const allowed = await isPubkeyAllowed(decoded.identifier);
+        if (checkAdminPrivileges && !allowed) {
 			logger.warn(`isAuthkeyValid - Unauthorized request, insufficient privileges. pubkey: ${decoded.identifier}`);
             return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
         }
+
+		if ((decoded.exp - Math.floor(Date.now() / 1000)) < 900){
+			authString = generateAuthToken(decoded.identifier, allowed);
+		} 
 
         return {
             status: "success",
@@ -270,10 +276,11 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
  * @param {boolean} [returnHashed=false] - Returns the hashed password instead of the plain text. Optional.
  * @param {boolean} [sendDM=false] - Indicates whether to send a direct message with the new password. Optional.
  * @param {boolean} [onlyGenerate=false] - Indicates whether to only generate the password without saving it to the database and sending a DM. Optional.
+ * @param {number} [userid=0] - Change only this registered row instead of every row of the public key. Optional.
  * @returns {Promise<string>} The newly generated password, or an empty string if an error occurs or if the database update fails.
  * @throws {Error} If an error occurs during the password generation or the database update or sending the direct message.
  */
-const generatePassword = async (tenant: string, pubkey :string, returnHashed: boolean = false, sendDM : boolean = false, onlyGenerate : boolean = false, checkActive : boolean = true): Promise<string> => {
+const generatePassword = async (tenant: string, pubkey :string, returnHashed: boolean = false, sendDM : boolean = false, onlyGenerate : boolean = false, checkActive : boolean = true, userid : number = 0): Promise<string> => {
     try {
 
 		if (onlyGenerate) {
@@ -289,7 +296,7 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 
 		const credential = crypto.randomBytes(13).toString('hex');
 		const hashedCredential = await hashString(credential, 'password');
-		const update = await dbUpdate("registered", {"password" : hashedCredential}, ["hex"], [pubkey]);
+		const update = await dbUpdate("registered", {"password" : hashedCredential}, userid > 0 ? ["id"] : ["hex"], [userid > 0 ? userid : pubkey]);
 		if (update){
 			logger.debug(`generatePassword - New password generated and saved to database`);
 			if (pubkey != "" && sendDM){
@@ -363,7 +370,7 @@ const generateAuthToken = (identifier: string, allowed: boolean): string => {
 export { 	isPubkeyValid, 
 			isPubkeyRegistered, 
 			isPubkeyAllowed,
-			isUserPasswordValid, 
+			getPasswordUser, 
 			isAuthkeyValid, 
 			generatePassword,
 			generateOTC,

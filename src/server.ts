@@ -39,6 +39,29 @@ const startServer = async () => {
     const listenHost = process.env.SERVER_LISTENHOST || getConfig(null, ["server", "listenHost"]);
     const server = listenHost ? app.listen(listenPort, listenHost) : app.listen(listenPort);
 
+    // Stop (systemd, Docker): no more clients, then what the relay holds in RAM goes to disk.
+    let stopping = false;
+    const stop = async (signal: string): Promise<void> => {
+        if (stopping) return;
+        stopping = true;
+        console.log(`${signal} received, saving the relay events`);
+        // Docker kills at 10 seconds.
+        setTimeout(() => { console.error("stop - Not finished in time"); process.exit(1); }, 9000).unref();
+        try {
+            server.close();
+            const { wss } = await import("./routes/relay.route.js");
+            wss?.clients.forEach(client => client.close(1012, "relay restarting"));
+            const { drainRelay } = await import("./lib/relay/workers.js");
+            const left = await drainRelay();
+            if (left > 0) console.error(`stop - ${left} relay events could not be stored`);
+        } catch (error) {
+            console.error("stop - Error:", error);
+        }
+        process.exit(0);
+    };
+    process.on("SIGTERM", () => { stop("SIGTERM"); });
+    process.on("SIGINT", () => { stop("SIGINT"); });
+
     // Initialise API modules
     const { loadAPIs } = await import("./routes/routes.js");
     await loadAPIs(app, server);
@@ -89,13 +112,8 @@ const startServer = async () => {
     await cleanStuckModeration();
 
     // Initialise plugins
-    const { initPlugins } = await import("./lib/plugins/core.js");
-    await initPlugins("");
-    const { getTenants } = await import("./lib/config/core.js");
-    const tenants = getTenants();
-    for (const tenant of tenants) {
-        await initPlugins(tenant.domain);
-    }
+    const { initAllPlugins } = await import("./lib/plugins/core.js");
+    await initAllPlugins();
 
     // Show server startup message
     const { serverBanner } = await import("./lib/utils.js");

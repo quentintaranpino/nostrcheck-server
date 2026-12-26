@@ -8,7 +8,7 @@
     <p>
       In this section, you can configure the plugins engine of your server.
       You can see more information about the plugins
-      <a target="_blank" href="https://github.com/quentintaranpino/nostrcheck-server/blob/main/PLUGINS.md">here</a>.
+      <a target="_blank" href="https://github.com/quentintaranpino/nostrcheck-server/wiki">here</a>.
     </p>
 
     <div class="mb-4">
@@ -39,12 +39,11 @@
   </form>
   <div class="alert alert-warning mt-3" role="alert">
     <i class="fa-solid fa-triangle-exclamation"></i>
-    Every plugin must have a unique name and module. The order is used to determine the order of execution. and the enabled field is used to enable or disable the plugin.
-    The module is used to select which server module will be affected by the plugin.
+    A plugin takes its name from its file. It runs in the module set in the file (relay or media), or in both if it is empty, and accepts or rejects what goes through it.
   </div>
   <%- include('../table', {
     tableName:"Plugins list", 
-    tableDesc:"Here you can see the list of plugins that are currently installed in your server. You can change the name, order and enable or disable the plugins editing the plugin files.",
+    tableDesc:"Here you can see the list of plugins that are currently installed in your server. Select one to enable or disable it. Its module and order are in the plugin file.",
     tableId:"pluginsData", 
     buttons:[
       ['add','hide'],

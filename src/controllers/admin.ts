@@ -36,7 +36,7 @@ import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
 import { getConfig, getTenants, isConfigList, isModuleEnabled, setConfig, toConfigList } from "../lib/config/core.js";
 import { acceptedSettigsFiles, settingsFileConfig } from "../interfaces/appearance.js";
-import { listPlugins } from "../lib/plugins/core.js";
+import { initAllPlugins, listPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
 import { IpInfo } from "../interfaces/security.js";
@@ -190,8 +190,9 @@ const StopServer = async (req: Request, res: Response): Promise<Response> => {
         status: "success",
         message: "Stopping server...",
         };
-    res.status(200).json(result);
-    process.exit(0);
+    // The server saves the relay events before leaving.
+    res.once("finish", () => process.emit("SIGTERM", "SIGTERM"));
+    return res.status(200).json(result);
 };
 
 /**
@@ -293,7 +294,9 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
     let update;
     if (table == "plugins"){
         // Special case for plugins
-        update = await setConfig(req.body.tenant, ["plugins", "list", req.body.id, "enabled"], Boolean(req.body.value));
+        const known = (await listPlugins(req.body.tenant)).some((p) => p.name === req.body.id);
+        update = known && await setConfig(req.body.tenant, ["plugins", "list", req.body.id, "enabled"], [true, 1, "1", "true"].includes(req.body.value));
+        if (update) await initAllPlugins();
     }else {
         // Update table with new value
         update = await dbUpdate(table, { [req.body.field]: req.body.value }, ["id"], [req.body.id]);
@@ -1001,7 +1004,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         const allPlugins =  (await listPlugins(tenant)).map((p) => ({
             id: p.name,
             name: p.name,
-            module: p.module,
+            module: p.module || (p.enabled ? "all" : ""),
             order: p.order ?? 0,
             enabled: p.enabled ? 1 : 0
         }));
