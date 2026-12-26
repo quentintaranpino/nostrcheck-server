@@ -160,7 +160,7 @@ const Workbench = ({ relay }: { relay: string }) => {
 				onDragLeave={e => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(false); }}
 				onDrop={e => { e.preventDefault(); setOver(false); const dropped = e.dataTransfer?.files[0]; if (dropped) take(dropped); else type(e.dataTransfer?.getData('text') || ''); }}>
 				<label class="nc-sr" for="tool-input">A key, an event, a filter, a link or a relay</label>
-				<textarea id="tool-input" ref={box} value={raw} rows={isEvent ? 16 : 5} placeholder="Paste anything from Nostr, or drop a file" onInput={e => type(e.currentTarget.value)} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} />
+				<textarea id="tool-input" ref={box} value={raw} rows={isEvent ? 16 : 5} placeholder="Paste a key: npub, nsec or hex" onInput={e => type(e.currentTarget.value)} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} />
 				<div class="nc-tool-bar">
 					<button type="button" class="nc-button nc-button-small" onClick={() => file.current?.click()}><Icon name="file" />Choose a file</button>
 					<button type="button" class="nc-button nc-button-small" onClick={generate}><Icon name="key" />New keypair</button>
@@ -191,14 +191,18 @@ const Workbench = ({ relay }: { relay: string }) => {
 				{text != '' && url == '' && !filter && (isEvent ? <EventResult raw={text} relay={relay} /> : isAddress(text) ? <AddressResult address={text} relay={relay} onOpen={open} /> : <KeyResult raw={text} relay={relay} onOpen={open} />)}
 
 				{empty && (
+					<>
+					<p class="nc-tool-text nc-tool-also">The box takes more than keys. A relay is only asked when you press its button.</p>
 					<dl class="nc-tool-takes">
-						<div><dt><Icon name="key" />Keys and links</dt><dd>npub, nsec, note, nevent, naddr or hex, in all their forms. And looks for them.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleKey}>Try one<span class="nc-sr"> key</span></button></dd></div>
+						<div><dt><Icon name="key" />Keys</dt><dd>npub to hex, hex to npub, nsec to its npub.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleKey}>Try one<span class="nc-sr"> key</span></button></dd></div>
+						<div><dt><Icon name="link" />Links</dt><dd>note, nevent, nprofile or naddr: what they point at, and looks for it.</dd><dd></dd></div>
 						<div><dt><Icon name="check-circle" />Events</dt><dd>Whether its author signed it and nobody changed it. Then you can send it.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleEvent}>Try one<span class="nc-sr"> event</span></button></dd></div>
 						<div><dt><Icon name="search" />Filters</dt><dd>Asks a relay and shows the events it gives.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleFilter}>Try one<span class="nc-sr"> filter</span></button></dd></div>
 						<div><dt><Icon name="relay" />Relays</dt><dd>Whether it answers, how fast, its limits and its NIPs.</dd><dd><button type="button" class="nc-linkbutton" onClick={() => type(relay || 'wss://relay.damus.io')}>Try one<span class="nc-sr"> relay</span></button></dd></div>
 						<div><dt><Icon name="at" />Nostr addresses</dt><dd>name@domain: the key behind it.</dd><dd></dd></div>
 						<div><dt><Icon name="file" />Files</dt><dd>Its sha256, the id it has in Blossom.</dd><dd></dd></div>
 					</dl>
+					</>
 				)}
 			</div>
 		</div>

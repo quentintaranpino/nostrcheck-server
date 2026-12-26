@@ -5,8 +5,8 @@
 		<%- include('./layout/nav', { active: 'tools' }); %>
 		<main id="main" class="nc-main">
 			<header class="nc-tools-head">
-				<h1>Nostr tools</h1>
-				<p class="nc-tools-lede">Your keys never leave this browser. A relay is only asked when you press its button.</p>
+				<h1>Key converter and Nostr tools</h1>
+				<p class="nc-tools-lede">Paste an npub, an nsec or a hex key and get it in every form. Your keys never leave this browser.</p>
 			</header>
 
 			<div data-island="tools" data-props='<%- JSON.stringify({ relay: locals.relayUrl || "" }).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>'>

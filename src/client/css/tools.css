@@ -2,7 +2,7 @@
    of it (islands/tools). Loaded only by /tools. */
 .nc-tools-head { margin-bottom: var(--space-5); }
 .nc-tools-head h1 { margin: 0 0 var(--space-2); }
-.nc-tools-lede { margin: 0; max-width: 64ch; color: var(--ink-muted); line-height: var(--leading-normal); }
+.nc-tools-lede { margin: 0; max-width: 76ch; color: var(--ink-muted); line-height: var(--leading-normal); }
 .nc-tools-lede strong { color: var(--ink); font-weight: 600; }
 
 .nc-tool { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-7); align-items: start; }
@@ -19,6 +19,7 @@
 .nc-tool-clear { margin-left: auto; color: var(--ink-muted); font-size: var(--text-sm); }
 
 /* What it takes, while there is nothing in the box. */
+.nc-tool-text.nc-tool-also { margin: 0 0 var(--space-5); }
 .nc-tool-takes { margin: 0; }
 .nc-tool-takes > div:first-child { padding-top: 0; border-top: 0; }
 .nc-tool-takes > div { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr) auto; align-items: start; gap: var(--space-1) var(--space-5); padding: var(--space-4) 0; border-top: 1px solid var(--border-subtle); }

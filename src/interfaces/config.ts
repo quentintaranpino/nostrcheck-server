@@ -405,7 +405,7 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"tools":     { 	"title": "Nostr tools — {server.host}",
+			"tools":     { 	"title": "Nostr key converter (npub, hex, nsec) and tools — {server.host}",
 							"description": "",
 							"noindex": false
 			},
