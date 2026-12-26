@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
-import { applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
+import { withFacet, applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
 import type { ModFacet, ModField, ModFilters, ModPrevious, ModRow, ModSort, ModStatus } from '../../lib/mod-queue.js';
 import { ActionBar } from '../dashboard/ActionBar.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
@@ -608,7 +608,7 @@ const Queue = ({ categories }: QueueProps) => {
 			<div class="nc-mod-filters nc-mod-panel" id="mod-panel" hidden={!more}>
 				{CONDITIONS.map(item => (
 					<label key={item.key}>{item.label}
-						<select class="nc-input nc-select" value={filters.facets[item.key]} onChange={e => { const value = e.currentTarget.value; setFilters(now => ({ ...now, facets: { ...now.facets, [item.key]: value } })); }}>
+						<select class="nc-input nc-select" value={filters.facets[item.key]} onChange={e => { const value = e.currentTarget.value; setFilters(now => ({ ...now, facets: withFacet(now.facets, item.key, value) })); }}>
 							<option value="">Any</option>
 							<option value="1">{item.yes}</option>
 							<option value="0">{item.no}</option>

@@ -1,11 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { applyField, counterParts, isRetryable, kindOf, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
+import { withFacet, applyField, counterParts, isRetryable, kindOf, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
 import { mediaModerationStatusFacets } from "../src/interfaces/admin.js";
 import type { ModFilters, ModStatus } from "../src/client/lib/mod-queue.js";
 
 // The rules of the moderation queue (src/client/lib/mod-queue.ts). No server needed.
 
 const file = (over: Record<string, unknown> = {}) => toRow({ id: "7", pubkey: "ab", filename: "f.webp", mimetype: "image/webp", filesize: "1200", checked: "0", active: 1, visibility: "1", nsfw: 0, banned: 0, date: "2026-07-01 10:00", ...over });
+
+describe("asking for the banned files", () => {
+	it("lets go of the conditions a ban breaks, and keeps the rest", () => {
+		expect(withFacet({ active: "1", checked: "0", nsfw: "1", banned: "0" }, "banned", "1")).toEqual({ active: "", checked: "", nsfw: "1", banned: "1" });
+		expect(withFacet({ active: "", checked: "", nsfw: "", banned: "1" }, "checked", "0")).toEqual({ active: "", checked: "0", nsfw: "", banned: "1" });
+	});
+});
 
 describe("mod-queue: rows", () => {
 
@@ -194,6 +201,10 @@ describe("the files people reported", () => {
 		expect(matchesFilters(reported, filters)).toBe(true);
 		expect(matchesFilters({ ...reported, banned: 1 }, filters)).toBe(false);
 		expect(matchesFilters({ ...reported, reports: null }, filters)).toBe(false);
+		const nudity = { ...reported, nsfw: 1, reports: { count: 1, types: ["nudity"], texts: [], since: 1 } };
+		expect(matchesFilters(nudity, filters)).toBe(false);
+		expect(matchesFilters({ ...nudity, nsfw: 0 }, filters)).toBe(true);
+		expect(matchesFilters({ ...reported, nsfw: 1 }, filters)).toBe(true);
 		expect(queryOf(filters, {})).toContain("reported=1");
 	});
 });

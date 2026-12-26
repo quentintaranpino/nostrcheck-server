@@ -249,7 +249,7 @@ const pickedFile = (name: string): File | null => {
 const paintSecret = (field: Field): void => {
 	const stored = isStored(field);
 	const control = field.controls[0];
-	control.setAttribute('placeholder', stored ? 'Unchanged' : control.dataset.placeholder || '');
+	control.setAttribute('placeholder', stored ? 'Stored, type to replace it' : control.dataset.placeholder || ' ');
 	const kept = field.row.querySelector<HTMLElement>('[data-kept]');
 	if (kept) kept.textContent = stored ? 'Stored' : 'Not set';
 };

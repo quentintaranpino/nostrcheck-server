@@ -698,4 +698,4 @@ const dbSelectNotificationStatusBulk = async (origintable: string, ids: number[]
 	return result;
 };
 
-export { dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };
+export { dbCountPendingOverview, dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };

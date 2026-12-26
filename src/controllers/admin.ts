@@ -27,7 +27,7 @@ import { loadTenants } from "../lib/config/tenant.js";
 import { settingProblem, settingValue } from "../lib/config/validate.js";
 import { findSetting } from "../lib/frontend/settings/index.js";
 import { addInvites } from "../lib/invitations.js";
-import { dismissFileReports, filesByHash, readOpenReports } from "../lib/reports.js";
+import { dismissFileReports, filesByHash, isNudity, readOpenReports, typeOf } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { dropFileTags } from "../lib/filetags.js";
@@ -1165,6 +1165,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             row.blob_active = last ? last.active : null;
             row.blob_filename = last ? last.filename : null;
             row.blob_banned = banned ? 1 : 0;
+            row.blob_nsfw = copies.some(file => file.nsfw) ? 1 : 0;
             // Files of the report that are here and still up keep it open.
             row.blobs_open = new Set(namedRows.filter(named => named.event_id == row.event_id).map(named => String(named.tag_value).toLowerCase())
                 .filter(hash => { const all = copiesOf(hash); return all.length > 0 && !all.some(file => file.banned); })).size;
@@ -1179,7 +1180,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         };
         for (const row of reportRows) {
             const banned = Number(row.blob_banned) == 1;
-            row.state = banned ? "banned" : Number(row.checked) == 1 ? "dismissed" : row.blob_id == null ? "gone" : "todo";
+            row.state = banned ? "banned" : row.blob_nsfw == 1 && isNudity(typeOf(row.report_type_extra)) ? "nsfw" : Number(row.checked) == 1 ? "dismissed" : row.blob_id == null ? "gone" : "todo";
             row.state_date = banned ? dayOf(bans, row.blob_id) : row.state == "dismissed" ? dayOf(closings, row.id) : "";
         }
 

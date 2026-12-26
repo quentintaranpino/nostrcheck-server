@@ -34,6 +34,7 @@
 - Download your notes, or bring them from other relays.
 - Bring your files from other Blossom servers.
 - Add the server to your Nostr relay and media lists in one click.
+- Your files: all on one page as you scroll, with the columns you choose, and a list you can sort by size or date.
 - Invites: on domains by invitation each user can make a few from their account (`register.invitesPerUser`, 3 by default), with a link that brings the code. They work once and never expire.
 
 ### Storage and payments
@@ -48,7 +49,8 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
-- Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one.
+- Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer.
+- Choose how many columns the moderation gallery has. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain.
 - Rows are edited in their place, and files open in the viewer.
 - Settings rebuilt: a search box, one place to save changes, and wrong values are caught before saving.

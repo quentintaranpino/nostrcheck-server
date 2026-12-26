@@ -250,12 +250,12 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "reports") {
 		return {
 			...base, id: "reportsData", module: "reports", title: "Reports", object: "report",
-			description: "Files that people reported (BUD-09). One is handled when its file is banned, wherever you do it, or when you dismiss it. A report tagged CSAM hides the file until it is reviewed, up to 10 files a day per reporter.",
+			description: "Files that people reported (BUD-09). One is handled when its file is banned, wherever you do it, or when you dismiss it. For nudity, marking the file as NSFW is enough. A report tagged CSAM hides the file until it is reviewed, up to 10 files a day per reporter.",
 			columns: [
 				col("state", "reportstate", "", "status"), col("blob_hash", "blob", "", "file"), col("blob_active", "blobactive", "n", "file state"), col("report_type_extra", "text", "", "type"),
 				col("reporter", "pubkey"), col("content", "long", "n"), col("created_at", "time", "", "date"), col("blob_id", "text", "h"), col("event_id", "mono", "h"),
 			],
-			actions: ["accept", "dismiss", "blobhide", "blobshow"],
+			actions: ["acceptnsfw", "accept", "dismiss", "blobhide", "blobshow"],
 			// The pending ones are the work queue.
 			filters: [{ field: "todo", label: "To handle only", value: "1", on: true }],
 		};
@@ -429,8 +429,8 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 		},
 		{
 			label: "Review", module: "media", metrics: [
-				{ key: "reports", label: "Reported files", section: "reports", also: ["moderation"], source: insight("reportsOpen") },
-				{ key: "review-pending", label: "Waiting for review", source: insight("reviewPending") },
+				{ key: "reports", label: "Reported files", section: "reports", source: insight("reportsOpen") },
+				{ key: "review-pending", label: "Waiting for review", section: "moderation", source: insight("reviewPending") },
 				{ key: "review-done", label: "Reviewed, 24 h", source: insight("reviewed24h") },
 				{ key: "review-oldest", label: "Oldest waiting", unit: "days", source: insight("reviewOldest") },
 			],

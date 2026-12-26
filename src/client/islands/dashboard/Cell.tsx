@@ -79,6 +79,7 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			const when = text(row.state_date) != '' ? <> <span class="nc-dt-quiet">{text(row.state_date)}</span></> : null;
 			if (value == 'todo') return tag('to handle', 'warning', 'The file is here and nobody has decided about it');
 			if (value == 'banned') return <>{tag('file banned', 'ok', 'Handled: the file is banned')}{when}</>;
+			if (value == 'nsfw') return tag('marked NSFW', 'ok', 'Handled: it was reported as nudity and the file is NSFW');
 			if (value == 'dismissed') return <>{tag('dismissed', '', 'Handled: looked at, nothing was done to the file')}{when}</>;
 			return tag('file not here', '', 'Nothing to handle: this server does not have the file');
 		}

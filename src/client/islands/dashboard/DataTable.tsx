@@ -9,7 +9,7 @@ import { pollVisible } from '../../lib/poll.js';
 import type { DashColumn, DashFilter, DashTable } from '../../../lib/frontend/dashboard.js';
 import { ActionBar } from './ActionBar.js';
 import type { BarAction } from './ActionBar.js';
-import { actionsFor, named } from './actions.js';
+import { isNudityReport, actionsFor, named } from './actions.js';
 import type { ActionSpec, Ask, Given } from './actions.js';
 import { AskDialog } from './AskDialog.js';
 import type { Category } from './AskDialog.js';
@@ -542,7 +542,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			{peek && (
 				<FileViewer table={STORED_FILES} categories={categories} rows={[peek.file]} query={{ ...query, offset: 0 }} total={1} start={peek.file} single
 					cover={table.id == 'bannedData' || /csam/i.test(text(peek.row.report_type_extra))} paused={open != null} onClose={closePeek}
-					extra={table.id == 'reportsData' ? actions.filter(action => action.key == 'accept' || action.key == 'dismiss').map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, [peek.row]) })) : []} />
+					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action, [peek.row]) })) : []} />
 			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
 			{open?.kind == 'edit' && open.row == null && form(null, false)}

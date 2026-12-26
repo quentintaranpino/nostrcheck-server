@@ -25,6 +25,7 @@ import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
+import { dbCountPendingOverview } from "../lib/admin.js";
 import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
@@ -149,9 +150,13 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0,
         res.locals.version || "");
-    // The reported files wait in both places.
-    const reported = modules.includes("media") ? (await readOpenReports()).files.size : 0;
-    res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: reported });
+    // What waits in each place: the reported files, and the ones nobody has reviewed.
+    const media = modules.includes("media");
+    const [reported, unreviewed] = await Promise.all([
+        media ? readOpenReports().then(open => open.files.size) : 0,
+        media ? dbCountPendingOverview().then(pending => pending.total) : 0,
+    ]);
+    res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: unreviewed });
     res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
 };

@@ -90,6 +90,9 @@ const setField = (field: string, value: number, done: string, label: string, key
 
 const hasBlob = (rows: Row[]): string => rows.every(row => !!row.blob_id) ? '' : 'A selected report is about a file this server does not host';
 
+/** What was reported is only nudity: the answer is the NSFW mark, not a ban. */
+const isNudityReport = (row: Row): boolean => text(row.report_type_extra).replace(/[[\]"]/g, '') == 'nudity';
+
 const closeReport = (id: unknown): Promise<Answer> => postJson(`${API}/updaterecord/`, { table: 'eventsData', field: 'checked', value: 1, id });
 
 /**
@@ -170,8 +173,21 @@ const ACTIONS: ActionSpec[] = [
 
 	// Reports act on two tables: the report itself and the file it is about.
 	{
+		key: 'acceptnsfw', label: 'Accept: mark as NSFW', needs: 'some', main: true, done: 'marked as NSFW', blocked: hasBlob,
+		run: async (rows, _table) => {
+			const outcome = await each(rows, { id: 'filesData', object: 'reported file' }, 'marked as NSFW', async row => {
+				const answer = await postJson(`${API}/bulkmoderate`, { table: 'filesData', ids: [Number(row.blob_id)], field: 'nsfw', value: '1', reason: '', category: '' });
+				const refused = answer.ok && ((answer.data.failed as unknown[]) || []).length > 0;
+				return refused ? { ...answer, ok: false, message: 'The file could not be updated' } : answer;
+			});
+			const accepted = rows.filter(row => !(outcome.left || []).includes(row));
+			for (const id of finishedReports(accepted)) await closeReport(id);
+			return outcome;
+		},
+	},
+	{
 		key: 'accept', label: 'Accept: ban the file', needs: 'some', danger: true, main: true, done: 'accepted', blocked: hasBlob,
-		ask: rows => ({ title: rows.length == 1 ? `Ban the reported file ${shorten(text(rows[0].blob_hash))}` : `Ban ${countOf(rows.length, 'reported file')}`, body: 'The report is closed too, unless it names more files that are still up.', confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: '', value: 'Reported via BUD-09', required: false } }),
+		ask: rows => ({ title: rows.length == 1 ? `Ban the reported file ${shorten(text(rows[0].blob_hash))}` : `Ban ${countOf(rows.length, 'reported file')}`, body: `${rows.some(isNudityReport) ? 'Reported as nudity: marking it as NSFW is usually enough. ' : ''}The report is closed too, unless it names more files that are still up.`, confirm: 'Ban', danger: true, categories: true, input: { label: 'Comment', placeholder: '', value: 'Reported via BUD-09', required: false } }),
 		run: async (rows, _table, given) => {
 			const outcome = await each(rows, { id: 'filesData', object: 'reported file' }, 'banned', row => postJson(`${API}/ban`, { id: row.blob_id, table: 'filesData', reason: given.input.trim(), category: given.category }));
 			const accepted = rows.filter(row => !(outcome.left || []).includes(row));
@@ -241,5 +257,5 @@ const actionsFor = (keys: string[]): ActionSpec[] => {
 	return keys.map(key => ACTIONS.find(action => action.key == key)).filter((action): action is ActionSpec => action != undefined);
 };
 
-export { actionsFor, finishedReports, named };
+export { isNudityReport, actionsFor, finishedReports, named };
 export type { ActionSpec, Ask, Given, Outcome, TableInfo };

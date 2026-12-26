@@ -186,6 +186,8 @@
 .nc-set-control .nc-input:disabled, .nc-set-control input:disabled { opacity: 1; color: var(--ink-muted); background-color: transparent; border-style: dashed; cursor: not-allowed; }
 .nc-set-textarea { padding-block: var(--space-2); line-height: var(--leading-snug); resize: vertical; }
 .nc-set-reveal { min-height: 40px; padding-inline: var(--space-3); font-size: var(--text-sm); font-weight: 500; }
+/* What is stored never leaves the server: there is only something to show once it is typed. */
+input:placeholder-shown ~ .nc-set-reveal { display: none; }
 
 .nc-set-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); margin: var(--space-2) 0 0; font-size: var(--text-xs); }
 .nc-set-state:not(:has(> :not([hidden]))) { display: none; }

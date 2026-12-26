@@ -34,7 +34,7 @@
 <%= value %></textarea>
 		<% } else if (secret) { -%>
 		<div class="nc-input-group">
-			<input type="password" class="nc-input nc-mono" name="<%= key %>" id="<%= key %>" value="" placeholder="<%= field.stored ? 'Unchanged' : field.placeholder || '' %>" data-placeholder="<%= field.placeholder || '' %>" autocomplete="new-password" spellcheck="false" aria-describedby="<%= described %>"<%= off %>>
+			<input type="password" class="nc-input nc-mono" name="<%= key %>" id="<%= key %>" value="" placeholder="<%= field.stored ? 'Stored, type to replace it' : field.placeholder || ' ' %>" data-placeholder="<%= field.placeholder || '' %>" autocomplete="new-password" spellcheck="false" aria-describedby="<%= described %>"<%= off %>>
 			<button type="button" class="nc-button nc-set-reveal" data-reveal aria-pressed="false">Show</button>
 		</div>
 		<% } else if (type == "checkbox") { -%>

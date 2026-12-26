@@ -36,6 +36,8 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 .nc-mod-grid[data-blur] .nc-mod-tile:is([data-state="pending"], [data-state="banned"]):not(:hover) .nc-mod-media { filter: blur(24px); }
 /* Banned stays visible so a false positive shows at a glance; CSAM keeps a fixed cover. */
 .nc-mod-tile[data-cover] .nc-mod-media { filter: blur(24px) brightness(0.35) !important; }
+.nc-mod-uncover { position: absolute; top: 50%; left: 50%; translate: -50% -50%; min-height: 36px; padding: 0 var(--space-4); border: 1px solid oklch(1 0 0 / 0.5); border-radius: var(--radius-sm); background: oklch(0.16 0 0 / 0.82); color: oklch(0.97 0 0); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.nc-mod-uncover:focus-visible { outline: 2px solid oklch(0.97 0 0); outline-offset: 2px; }
 .nc-mod-preparing { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 2px var(--space-2); border-radius: 2px; background: oklch(0.16 0 0 / 0.82); color: oklch(0.97 0 0); font-size: var(--text-xs); white-space: nowrap; pointer-events: none; }
 
 .nc-mod-fallback { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-3) 3.5rem; text-align: center; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }

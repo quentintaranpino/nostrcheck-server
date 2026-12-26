@@ -3,7 +3,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
 import { bytes } from '../../lib/dash-format.js';
-import { fileUrl, isRetryable, kindOf, videoUrl } from '../../lib/mod-queue.js';
+import { hasReports, fileUrl, isRetryable, kindOf, videoUrl } from '../../lib/mod-queue.js';
 import type { ModRow } from '../../lib/mod-queue.js';
 import { usePreparing } from './preparing.js';
 import type { Videos } from './videos.js';
@@ -110,13 +110,17 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 		if (spent != null || (event.target as HTMLElement).closest('button, input, audio, a')) return;
 		on(row.id, 'pick', event);
 	};
+	// Kept covered until asked for, one by one: a false positive has to be seen to be undone.
+	const [uncovered, setUncovered] = useState(false);
+	const covered = row.banned == 1 && row.bancategory == 'CSAM' && !uncovered;
 	const big = kindOf(row.mimetype, row.filename) == 'video' && row.filesize > BIG_BYTES;
 	return (
-		<li class="nc-mod-tile" data-id={row.id} data-state={stateOf(row)} data-cover={row.banned == 1 && row.bancategory == 'CSAM' ? '' : undefined} data-picked={picked ? '' : undefined} data-spent={spent != null ? '' : undefined} aria-busy={busy} title={tooltip(row)} onClick={pick}>
+		<li class="nc-mod-tile" data-id={row.id} data-state={stateOf(row)} data-cover={covered ? '' : undefined} data-picked={picked ? '' : undefined} data-spent={spent != null ? '' : undefined} aria-busy={busy} title={tooltip(row)} onClick={pick}>
 			<Media row={row} videos={videos} spent={spent != null} on={on} />
 			{spent == null && <input type="checkbox" class="nc-mod-check" checked={picked} aria-label={`Select file ${row.id}`} onClick={act('pick')} />}
+			{covered && spent == null && <button type="button" class="nc-mod-uncover" onClick={() => setUncovered(true)}>Show</button>}
 			<p class="nc-mod-marks">
-				{row.reports && row.banned != 1 && <span data-tone="danger" title={row.reports.texts.join('\n') || 'Without a comment'}>{row.reports.count == 1 ? 'reported' : `${row.reports.count} reports`} · {row.reports.types.join(', ')}</span>}
+				{row.reports && hasReports(row) && <span data-tone="danger" title={row.reports.texts.join('\n') || 'Without a comment'}>{row.reports.count == 1 ? 'reported' : `${row.reports.count} reports`} · {row.reports.types.join(', ')}</span>}
 				{row.banned == 1 && <span data-tone="danger">banned{row.bancategory != '' ? ` · ${row.bancategory}` : ''}</span>}
 				{row.nsfw == 1 && <span data-tone="warning" title="Reviewed, kept out of every public listing. Still reachable by direct URL.">NSFW</span>}
 				{row.nsfw != 1 && row.checked == 1 && <span data-tone="ok">checked</span>}
@@ -140,7 +144,7 @@ const TileView = ({ row, picked, busy, spent, videos, on }: TileProps) => {
 					<button type="button" disabled={busy} aria-pressed={row.active == 1} title={row.active == 1 ? 'Deactivate the file' : 'Activate the file'} onClick={act('active')}>Active</button>
 					<button type="button" disabled={busy || row.banned == 1} data-tone="danger" title="Ban the file" onClick={act('ban')}>Ban</button>
 					<button type="button" disabled={busy} data-tone="danger" title="Delete the file and its record for good. Cannot be undone." onClick={act('delete')}>Delete</button>
-					{row.reports && row.banned != 1 && <button type="button" disabled={busy} title="Looked at, and the file stays: its reports are handled" onClick={act('dismiss')}>Dismiss report{row.reports.count == 1 ? '' : 's'}</button>}
+					{row.reports && hasReports(row) && <button type="button" disabled={busy} title="Looked at, and the file stays: its reports are handled" onClick={act('dismiss')}>Dismiss report{row.reports.count == 1 ? '' : 's'}</button>}
 					{isRetryable(row) && <button type="button" disabled={busy} title={row.notification?.lasterror ? `Queue the notification again (${row.notification.attempts} attempt(s), last error: ${row.notification.lasterror})` : 'Queue the notification again'} onClick={act('retry')}>Retry notice</button>}
 					<button type="button" data-open title="Open the file in the viewer: moderate and step through with the keyboard" onClick={act('open')}>Open</button>
 				</div>

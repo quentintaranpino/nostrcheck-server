@@ -2,7 +2,8 @@ import { dbMultiSelect, dbUpdate } from "./database/core.js";
 
 // Reports of files (BUD-09, kind 1984 with x tags). One is still to handle while a file it
 // names is on this server, is not banned, and nobody dismissed the report. Banning the file is
-// an answer too, wherever it is done from.
+// an answer too, wherever it is done from, and so is marking it NSFW when all that was said of
+// it is that it shows nudity.
 
 interface FileReports {
 	count: number;
@@ -14,7 +15,7 @@ interface FileReports {
 }
 
 interface NamedFile { report: number; hash: string; type: string; text: string; at: number }
-interface HostedFile { id: number; hash: string; original_hash: string; banned: boolean }
+interface HostedFile { id: number; hash: string; original_hash: string; banned: boolean; nsfw: boolean }
 
 interface OpenReports {
 	files: Map<number, FileReports>;
@@ -26,6 +27,9 @@ interface OpenReports {
 
 const TEXTS_MAX = 5;
 const CACHE_MS = 10 * 1000;
+
+/** Whether a report asks for nothing more than the NSFW mark. */
+const isNudity = (type: string): boolean => type == "nudity";
 
 const typeOf = (extra: unknown): string => {
 	try {
@@ -47,16 +51,18 @@ const matchReports = (named: NamedFile[], hosted: HostedFile[]): OpenReports => 
 	// a ban on any of them is one on the file.
 	const byHash = new Map<string, HostedFile>();
 	const banned = new Set<string>();
+	const nsfw = new Set<string>();
 	for (const file of hosted) {
 		for (const hash of [file.hash, file.original_hash]) {
 			if (!hash) continue;
 			if (file.banned) banned.add(hash);
+			if (file.nsfw) nsfw.add(hash);
 			if (file.id > (byHash.get(hash)?.id ?? 0)) byHash.set(hash, file);
 		}
 	}
 	for (const row of named) {
 		const file = byHash.get(row.hash);
-		if (file && !banned.has(row.hash)) {
+		if (file && !banned.has(row.hash) && !(isNudity(row.type) && nsfw.has(row.hash))) {
 			open.hashes.add(row.hash);
 			const waiting = open.reports.get(row.report) || new Set<number>();
 			const again = waiting.has(file.id);
@@ -83,9 +89,9 @@ const filesByHash = async (hashes: string[]): Promise<(HostedFile & { active: nu
 		const part = wanted.slice(i, i + 500);
 		for (const column of ["original_hash", "hash"]) {
 			const found = await dbMultiSelect(
-				["mediafiles.id", "mediafiles.hash", "mediafiles.original_hash", "mediafiles.active", "mediafiles.filename", "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1') AS banned"],
+				["mediafiles.id", "mediafiles.hash", "mediafiles.original_hash", "mediafiles.active", "mediafiles.nsfw", "mediafiles.filename", "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1') AS banned"],
 				"mediafiles", `mediafiles.${column} IN (${part.map(() => "?").join(", ")})`, part, false);
-			for (const row of found) files.set(Number(row.id), { id: Number(row.id), hash: String(row.hash || ""), original_hash: String(row.original_hash || ""), banned: Number(row.banned) == 1, active: Number(row.active), filename: String(row.filename || "") });
+			for (const row of found) files.set(Number(row.id), { id: Number(row.id), hash: String(row.hash || ""), original_hash: String(row.original_hash || ""), banned: Number(row.banned) == 1, nsfw: Number(row.nsfw) == 1, active: Number(row.active), filename: String(row.filename || "") });
 		}
 	}
 	return [...files.values()];
@@ -131,5 +137,5 @@ const dismissFileReports = async (files: number[]): Promise<{ dismissed: number[
 	return { dismissed, left };
 };
 
-export { filesByHash, matchReports, readOpenReports, dismissFileReports, forgetReports, typeOf };
+export { filesByHash, isNudity, matchReports, readOpenReports, dismissFileReports, forgetReports, typeOf };
 export type { FileReports, OpenReports };

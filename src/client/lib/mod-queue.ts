@@ -175,6 +175,18 @@ const matchesFacets = (row: ModRow, facets: ModFacets): boolean => {
 	return FACETS.every(key => facets[key] == '' || on(row[key]) == (facets[key] == '1'));
 };
 
+/**
+ * The conditions after changing one. A ban turns the file off, so asking for the banned ones
+ * lets go of "active" and "not reviewed": with them nearly all of the banned would stay out.
+ * @param facets - The conditions now.
+ * @param key - The one that changes.
+ * @param value - "1" yes, "0" no, "" any.
+ */
+const withFacet = (facets: ModFacets, key: ModFacet, value: string): ModFacets => {
+	const next = { ...facets, [key]: value };
+	return key == 'banned' && value == '1' ? { ...next, active: '', checked: '' } : next;
+};
+
 /** What the state of a file comes to, in a sentence: who can see it and where. */
 const stateWords = (row: Pick<ModRow, 'banned' | 'active' | 'checked' | 'nsfw' | 'visibility'>): string => {
 	if (row.banned == 1) return 'Banned. Nobody can open it.';
@@ -186,9 +198,13 @@ const stateWords = (row: Pick<ModRow, 'banned' | 'active' | 'checked' | 'nsfw' |
 	return 'Reviewed and public. It can show in the gallery.';
 };
 
-/** Whether a row is still in what the filters show. A banned file has its reports answered. */
+/** Whether a file has reports to handle. A ban answers them all, and the NSFW mark the ones about nudity. */
+const hasReports = (row: ModRow): boolean =>
+	row.reports != null && row.banned != 1 && !(row.nsfw == 1 && row.reports.types.every(type => type == 'nudity'));
+
+/** Whether a row is still in what the filters show. */
 const matchesFilters = (row: ModRow, filters: ModFilters): boolean =>
-	matchesFacets(row, filters.facets) && (!filters.reported || (row.reports != null && row.banned != 1));
+	matchesFacets(row, filters.facets) && (!filters.reported || hasReports(row));
 
 /** Whether the file still waits for review, whatever the filter says. Nobody is served an inactive file, so it doesn't wait. */
 const isPending = (row: ModRow): boolean => matchesFacets(row, PRESETS.pending);
@@ -320,5 +336,5 @@ const counterParts = (preset: ModStatus | 'reported' | '', pending: number | nul
 	return parts;
 };
 
-export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, matchesFilters, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, matchesFilters, hasReports, withFacet, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
 export type { ModStatus, ModFacet, ModFacets, ModSort, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModNotification };
