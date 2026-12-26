@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.8.0
+
+### Before you upgrade
+
+- Make a copy of the database and of `config/local.json`.
+- There are new dependencies: after a `git pull` run `npm install` and `npm run build`. The updater and Docker do it for you.
+- The first start adds new settings and tables, and may restart the server once by itself.
+- Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
+- `/converter` is now part of `/tools` and redirects there.
+- Page titles you have already saved stay as they are.
+
+### Frontend
+
+- Every page is new, with one layout for all, and works on a phone and with the keyboard.
+- New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
+- Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid.
+- Directory with search, last time seen, public files, date and zaps, by newest or by activity.
+- One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
+- Search palette for people, files and notes (Ctrl+K).
+- Public profiles with followers and notes, also for keys without an address here.
+- Tools: a key converter, events, files, and questions to other relays.
+- Register shows how your address will look while you type it.
+- Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
+- Pages only run the server's own scripts.
+
+### Your account
+
+- New account pages: files, notes, relays and media servers, storage and balance.
+- Private tags, search, filters and bulk actions for your files, with a right button menu.
+- Statistics: downloads per day and most downloaded files.
+- Download your notes, or bring them from other relays.
+- Bring your files from other Blossom servers.
+- Add the server to your Nostr relay and media lists in one click.
+
+### Storage and payments
+
+- Storage limit per account (`media.quota`), off by default, with a different size for accounts with and without an address.
+- Extra storage per month, paid from the balance or with an invoice.
+- Balance over Lightning, off by default (`payments.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
+- Many files can be paid with one invoice. An invoice is credited once, and a file is never charged twice.
+- Unpaid files stay locked until they are paid.
+
+### Admin
+
+- New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
+- Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
+- Rows are edited in their place, and files open in the viewer.
+- Settings rebuilt: a search box, one place to save changes, and wrong values are caught before saving.
+- Appearance: themes, accent color, background, fonts, corners, logos and cover, with a preview in light and dark.
+- Secrets are never shown again: an empty field keeps the saved one.
+
+### Relay
+
+- Events are no longer lost when the server restarts.
+- New storage engine for events, LMDB. Experimental and off by default (`relay.storage`): `shadow` follows and compares it with the database, `lmdb` answers from it. It needs an import first, `node scripts/relay-lmdb-import.mjs`.
+- Bans apply at once and reach the web feed and the search.
+- A refused event no longer removes the version it was going to replace.
+- Expired events are left out of the counts, and deleted ones are not served while the relay loads.
+- Members removed from the relay are disconnected.
+- Up to 20 filters per request in new installs.
+
+### Media and Blossom
+
+- `PUT /media` can answer at once and convert later (`Prefer: respond-async`).
+- Images no longer wait behind videos.
+- GPS data is removed from converted videos.
+- Hidden and banned files can't be uploaded again, and a banned file gets the same answer on every URL.
+- Failed conversions say so instead of processing for ever.
+- A limit on how many files a reporter can hide per day.
+
+### Security
+
+- Limits for searches, video conversions, one-time codes and registrations.
+- Tenants keep their own settings and module switches, and secrets don't travel between them.
+- No known high or critical advisories in the dependencies the server runs.
+
+### Plugins, installer and Docker
+
+- Plugins show up in settings again and run on the cdn and relay domains. A plugin that fails refuses the request.
+- The ipCountry plugin can use IP2Location.io. Thanks to IP2Location for the contribution.
+- The installer removes the build tools when it finishes.
+
 ## 0.7.1
 
 ### Before you upgrade
