@@ -15,7 +15,6 @@
 	const icons = asset('icons.svg');
 	const shortNpub = meta.npub ? meta.npub.slice(0, 14) + '…' + meta.npub.slice(-6) : '';
 	const hue = parseInt(String(meta.pubkey || '0').slice(0, 6), 16) % 360;
-	const props = JSON.stringify({ source: 'vanity', pubkey: meta.pubkey }).replace(/</g, '\\u003c');
 -%>
 	<%- include('./layout/head', { styles: ['gallery.css', 'profile.css'], islands: ['gallery'] }); %>
 	<body data-section="identity">
@@ -75,9 +74,7 @@
 			</section>
 
 			<section class="nc-pf-panel" id="hostedFiles" role="tabpanel" aria-labelledby="tab-hostedFiles" hidden>
-				<div data-island="gallery" data-props='<%- props %>'>
-					<noscript><p class="nc-pf-state">The files need JavaScript to load.</p></noscript>
-				</div>
+				<%- include('./components/gallery', { path: '/api/v2/media/vanity/' + meta.pubkey, size: 'small' }); %>
 			</section>
 
 			<section class="nc-pf-panel" id="userRelays" role="tabpanel" aria-labelledby="tab-userRelays" hidden>

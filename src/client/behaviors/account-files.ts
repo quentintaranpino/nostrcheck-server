@@ -17,7 +17,7 @@ import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { toast } from '../lib/toast.js';
-import { videoTile } from '../lib/video-tile.js';
+import { playOnHover } from '../lib/hover-video.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
 import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
 import type { Facets, Patch, Suggestion } from '../lib/file-search.js';
@@ -82,20 +82,23 @@ const initAccountFiles = (): void => {
 		history.replaceState(null, '', location.pathname + (search ? '?' + search : ''));
 	};
 
+	playOnHover(items, '[data-video]', tile => tile.dataset.video || '');
+
 	// ── One file, as a tile or a row ───────────────────────────────────
 	const thumb = (file: OwnFile, index: number): HTMLButtonElement => {
 		const button = el('button', 'nc-af-thumb');
 		button.type = 'button';
 		button.setAttribute('aria-label', `Open ${kind(file.type)} from ${dateText(file.uploaded)}`);
-		if (/^image\//.test(file.type)) {
+		if (/^(image|video)\//.test(file.type)) {
+			const video = /^video/.test(file.type);
 			const img = el('img');
 			img.src = /svg/.test(file.type) ? file.url : thumbUrl(file.url, view.mode == 'list' ? 48 : 190); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.draggable = false;
 			img.addEventListener('error', () => { img.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
 			button.append(img);
-		} else if (/^video\//.test(file.type)) {
-			const video = videoTile(file.url, button, () => { video.remove(); mark.remove(); button.append(el('span', 'nc-file-ext', kind(file.type))); });
-			const mark = el('span', 'nc-file-kind', 'Video');
-			button.append(video, ...(view.mode == 'list' ? [] : [mark]));
+			if (video) {
+				button.dataset.video = file.url;
+				if (view.mode != 'list') button.append(el('span', 'nc-file-kind', 'Video'));
+			}
 		} else {
 			const symbol = /^audio\//.test(file.type) ? 'music' : /^model\/|stl/.test(file.type) ? 'box' : 'file';
 			button.append(...(view.mode == 'list' ? [] : [icon(symbol)]), el('span', 'nc-file-ext', kind(file.type)));

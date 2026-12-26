@@ -1,6 +1,5 @@
-/* Gallery: full-bleed grid of square tiles and the <dialog> viewer. Loaded
-   only by /gallery. The grid is virtual: .nc-gal-wrapper takes the whole
-   height, .nc-gal-grid is translated to the rows on screen. */
+/* The gallery, on its page and in the files of a profile (components/gallery.ejs,
+   islands/gallery): a grid of square tiles with only the rows on screen in it. */
 .nc-main.nc-gal { padding: 0 var(--space-5) var(--space-8); }
 .nc-gal-head {
 	padding: var(--space-6) 0 var(--space-5);
@@ -14,15 +13,19 @@
 .nc-gal-noscript { max-width: 68rem; margin: 0 auto; color: var(--ink-muted); }
 
 /* ── Grid ──────────────────────────────────────────────────── */
-.nc-gal-wrapper { position: relative; }
-.nc-gal-grid {
-	position: absolute;
-	inset: 0 0 auto 0;
+/* The columns are decided here, by the room there is; the script reads them. */
+.nc-gallery { --tile: 220px; --gap: 4px; }
+.nc-gallery[data-size="small"] { --tile: 150px; }
+@media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --tile: 108px; --gap: 3px; } }
+.nc-gal-wrapper { position: relative; overflow-anchor: none; }
+.nc-gal-grid, .nc-gal-skeleton {
 	display: grid;
-	grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
-	gap: 4px;
-	will-change: transform;
+	grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 50% - var(--gap)), 1fr));
+	gap: var(--gap);
 }
+.nc-gal-grid { list-style: none; margin: 0; padding: 0; outline: none; }
+/* Once the script runs: only the rows on screen, moved into place. */
+.nc-gal-wrapper[data-live] .nc-gal-grid { position: absolute; inset: 0 0 auto 0; will-change: transform; }
 .nc-gal-cell { min-width: 0; }
 .nc-gal-tile {
 	position: relative;
@@ -36,19 +39,20 @@
 	background: var(--surface);
 	color: var(--ink-muted);
 	overflow: hidden;
+	contain: layout paint style;
 	cursor: zoom-in;
-	font: inherit;
+	text-decoration: none;
 }
 .nc-gal-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 1; }
 .nc-gal-tile > * { grid-area: 1 / 1; }
-.nc-gal-blur, .nc-gal-tile img, .nc-gal-tile video {
+.nc-gal-tile img, .nc-gal-tile video {
 	width: 100%;
 	height: 100%;
 	object-fit: cover;
 	display: block;
 }
-.nc-gal-tile img, .nc-gal-tile video { opacity: 0; transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
-.nc-gal-tile img.is-loaded, .nc-gal-tile video.is-loaded { opacity: 1; }
+.nc-gal-tile img { transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out); }
+.nc-gal-tile img.is-coming { opacity: 0; }
 .nc-gal-tile:hover img, .nc-gal-tile:hover video { transform: scale(1.03); }
 .nc-gal-ext { font-size: var(--text-lg); font-weight: 600; color: var(--ink); }
 .nc-gal-kind {
@@ -74,13 +78,7 @@
 }
 .nc-gal-status:empty { padding: 0; }
 .nc-gal-status p { margin: 0; }
-.nc-gal-status[data-kind="loading"] { display: block; padding: 4px 0 0; }
-/* Skeleton tiles: same columns and gap as the grid, a slow sheen across. */
-.nc-gal-skeleton {
-	display: grid;
-	grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
-	gap: 4px;
-}
+.nc-gal-status[data-kind="loading"] { display: block; padding: var(--gap) 0 0; }
 .nc-gal-skel { aspect-ratio: 1; border-radius: var(--radius-sm); }
 
 @media (max-width: 480px) {

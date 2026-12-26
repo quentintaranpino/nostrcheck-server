@@ -68,3 +68,8 @@
 	.nc-files::after { content: none; }
 	.nc-files li { height: 140px; }
 }
+
+/* The player of lib/hover-video.ts, over the still picture of a tile. */
+.nc-hover-video { opacity: 0; transition: opacity var(--dur-base) var(--ease-out); }
+.nc-hover-video.is-playing { opacity: 1; }
+.nc-file .nc-hover-video { position: absolute; inset: 0; }

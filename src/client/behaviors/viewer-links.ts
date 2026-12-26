@@ -7,10 +7,12 @@
  * The viewer module is only fetched on the first click.
  */
 import type { ViewerItem } from '../lib/viewer.js';
+import { playOnHover } from '../lib/hover-video.js';
 
 const initViewerLinks = (): void => {
 
 	for (const group of document.querySelectorAll<HTMLElement>('[data-viewer-group]')) {
+		playOnHover(group, 'a[data-video]', tile => (tile as HTMLAnchorElement).href);
 		group.addEventListener('click', async event => {
 			const link = (event.target as Element).closest<HTMLAnchorElement>('a[data-viewer-item]');
 			if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.button != 0) return;

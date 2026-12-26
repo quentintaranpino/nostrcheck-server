@@ -153,14 +153,14 @@ describe("Blob URL variants", () => {
 		}
 	});
 
-	test("cdn prefix moves thumbnails; a video gets none; a legacy name no root route", () => {
+	test("cdn prefix moves thumbnails; so does a video; a legacy name no root route", () => {
 		const cdn = blobUrlVariants({ filename: `${H}.png`, hash: H, original_hash: H, pubkey: P, mimetype: "image/png" }, "nostrcheck.me", true);
 		expect(cdn.rest).toContain(`https://cdn.nostrcheck.me/${H}.png?w=200`);
 		expect(cdn.rest).toContain(`https://cdn.nostrcheck.me/${P}/${H}.png?w=400`);
 		expect(cdn.rest).not.toContain(`https://nostrcheck.me/${H}.png?w=200`);
 		const video = blobUrlVariants({ filename: `${H}.mp4`, hash: H, original_hash: H, pubkey: P, mimetype: "video/mp4" }, "npubhaus.com");
-		expect([...video.hash, ...video.rest].some(url => url.includes("?w="))).toBe(false);
-		expect(video.hash.length + video.rest.length).toBe(10);
+		expect(video.rest).toContain(`https://npubhaus.com/media/${P}/${H}.mp4?w=400`);
+		expect(video.hash.length + video.rest.length).toBe(16);
 		const legacy = blobUrlVariants({ filename: "old_upload.png", pubkey: null }, "nostrcheck.me");
 		expect(legacy.hash).toEqual(["https://cdn.nostrcheck.me/old_upload.png"]);
 	});

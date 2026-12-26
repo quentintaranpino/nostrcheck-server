@@ -16,7 +16,8 @@ const readProps = (el: HTMLElement): Record<string, unknown> => {
 
 /**
  * Mounts every `<div data-island="name" data-props='{...}'>` on the page.
- * Whatever the server rendered inside the element is replaced on mount.
+ * Whatever the server rendered inside the element is replaced on mount, unless
+ * it has `data-keep`: then the island goes on from it.
  */
 const mountIslands = (): void => {
 
@@ -29,7 +30,7 @@ const mountIslands = (): void => {
 		}
 		load()
 			.then(mod => {
-				el.replaceChildren();
+				if (el.dataset.keep === undefined) el.replaceChildren();
 				mod.mount(el, readProps(el));
 				el.dataset.mounted = 'true';
 			})

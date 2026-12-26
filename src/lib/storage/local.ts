@@ -3,6 +3,7 @@ import { logger } from "../logger.js";
 import crypto from "crypto";
 import { getConfig } from "../config/core.js";
 import sharp from "sharp";
+import ffmpeg from "fluent-ffmpeg";
 import { createSlots } from "../utils.js";
 import { registerGauge, registerPeakGauge } from "../diagnostics.js";
 
@@ -102,7 +103,8 @@ const thumbnailJobs = new Map<string, Promise<string>>();
 // Every job decodes the whole original: two at a time, a short wait, and the caller
 // serves the original when the queue is full.
 const thumbnailSlots = createSlots(2);
-const THUMBNAIL_MAX_WAITING = 20;
+// A page of the gallery asks for 60 at once.
+const THUMBNAIL_MAX_WAITING = 80;
 const THUMBNAIL_WAIT_MS = 5000;
 // Thumbnails are for photos and memes, not 200 MP scans (~700 MB decoded each)
 const THUMBNAIL_MAX_PIXELS = 50_000_000;
@@ -111,18 +113,36 @@ const thumbnailFailures = new Map<string, number>();
 const THUMBNAIL_FAILURE_TTL_MS = 6 * 60 * 60 * 1000;
 const THUMBNAIL_FAILURE_MAX = 10000;
 
+// One video at a time: a frame costs far more than shrinking a picture.
+const posterSlots = createSlots(1);
+const POSTER_TIMEOUT_MS = 15000;
+
+// A frame that says something about the video (the first one is often black), as a picture.
+const saveVideoFrame = (videoPath: string, framePath: string): Promise<void> => new Promise((resolve, reject) => {
+    const command = ffmpeg(videoPath)
+        .inputOptions(["-protocol_whitelist", "file", "-threads", "1"])
+        .outputOptions(["-an", "-frames:v", "1", "-vf", "thumbnail=30,scale='min(1600,iw)':-2", "-f", "image2", "-c:v", "mjpeg"])
+        .on("end", () => { clearTimeout(timer); resolve(); })
+        .on("error", (err: Error) => { clearTimeout(timer); reject(err); });
+    const timer = setTimeout(() => command.kill("SIGKILL"), POSTER_TIMEOUT_MS);
+    command.save(framePath);
+});
+
 const fileExists = async (filePath: string): Promise<boolean> =>
     fs.promises.access(filePath).then(() => true, () => false);
 
 /**
- * Get the path of a webp thumbnail for an image, generating it next to the
+ * Get the path of a webp thumbnail for an image or a video, generating it next to the
  * original the first time. Square and centred, the same crop the grid tiles
  * show with object-fit: cover. Animated files keep only their first frame.
  * @param filePath The path of the original file
  * @param width The thumbnail width, one of thumbnailWidths
+ * @param isVideo A video: the thumbnail is one of its frames
  * @returns The thumbnail path, or "" if there is none (undecodable, too big or busy)
  */
-const getLocalThumbnail = async (filePath: string, width: number) : Promise<string> => {
+const getLocalThumbnail = async (filePath: string, width: number, isVideo: boolean = false) : Promise<string> => {
+
+    const slots = isVideo ? posterSlots : thumbnailSlots;
 
     const thumbPath = `${filePath}.t${width}.webp`;
     if (await fileExists(thumbPath)) return thumbPath;
@@ -137,14 +157,16 @@ const getLocalThumbnail = async (filePath: string, width: number) : Promise<stri
     const running = thumbnailJobs.get(thumbPath);
     if (running) return running;
 
-    if (thumbnailSlots.waiting() >= THUMBNAIL_MAX_WAITING) return "";
+    if (slots.waiting() >= THUMBNAIL_MAX_WAITING) return "";
 
     const job = (async () => {
-        if (!await thumbnailSlots.acquire(THUMBNAIL_WAIT_MS)) return "";
+        if (!await slots.acquire(isVideo ? POSTER_TIMEOUT_MS * 2 : THUMBNAIL_WAIT_MS)) return "";
         const tmpPath = `${thumbPath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+        const framePath = `${tmpPath}.jpg`;
         try {
+            if (isVideo) await saveVideoFrame(filePath, framePath);
             const maxPixels = Math.min(Number(getConfig(null, ["media", "maxInputPixels"])) || THUMBNAIL_MAX_PIXELS, THUMBNAIL_MAX_PIXELS);
-            const image = sharp(filePath, { pages: 1, limitInputPixels: maxPixels });
+            const image = sharp(isVideo ? framePath : filePath, { pages: 1, limitInputPixels: maxPixels });
             const { width: w = width, height: h = width } = await image.metadata();
             // Never upscale: a 100px image or a 4000x300 panorama crops at its short side
             const side = Math.min(width, w, h);
@@ -167,7 +189,8 @@ const getLocalThumbnail = async (filePath: string, width: number) : Promise<stri
             thumbnailFailures.set(filePath, Date.now());
             return "";
         } finally {
-            thumbnailSlots.release();
+            if (isVideo) await fs.promises.unlink(framePath).catch(() => {});
+            slots.release();
         }
     })().finally(() => thumbnailJobs.delete(thumbPath));
 

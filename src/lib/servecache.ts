@@ -40,7 +40,8 @@ const CDN_PURGEABLE_TTL = 30 * 24 * 60 * 60;
 const HEX64 = /^[a-f0-9]{64}$/;
 // What the root route (/<sha256>.ext) takes, lowercase only: the purge sends lowercase.
 const ROOT_NAME = /^[a-f0-9]{64}(\.[a-zA-Z0-9._-]{1,15})?$/;
-const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "tif", "tiff"];
+// Files with thumbnails: pictures, and a frame of the videos.
+const THUMB_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "tif", "tiff", "mp4", "mov", "webm"];
 const LOOKUP_CHUNK = 500;
 
 /**
@@ -132,8 +133,8 @@ const blobUrlVariants = (file: ServedFile, domain: string, useCdnPrefix: boolean
 	}
 
 	const mimetype = String(file.mimetype || "");
-	const isImage = mimetype != "" ? mimetype.startsWith("image/") : IMAGE_EXTENSIONS.includes(path.extname(filename).slice(1).toLowerCase());
-	if (isImage) {
+	const hasThumbs = mimetype != "" ? /^(image|video)\//.test(mimetype) : THUMB_EXTENSIONS.includes(path.extname(filename).slice(1).toLowerCase());
+	if (hasThumbs) {
 		const bases = useCdnPrefix ? [`https://cdn.${domain}/${filename}`] : [`https://${domain}/${filename}`];
 		if (HEX64.test(owner)) bases.push(useCdnPrefix ? `https://cdn.${domain}/${owner}/${filename}` : `https://${domain}/media/${owner}/${filename}`);
 		for (const base of bases) {

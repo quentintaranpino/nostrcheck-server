@@ -16,9 +16,7 @@
 				<a class="nc-button nc-button-primary" href="/media" data-upload-open><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#upload"/></svg>Upload</a>
 			</header>
 
-			<div data-island="gallery" data-props='<%- JSON.stringify({ source: "public" }).replace(/</g, "\\u003c") %>'>
-				<noscript><p class="nc-gal-noscript">The gallery needs JavaScript to load the files.</p></noscript>
-			</div>
+			<%- include('./components/gallery', { path: '/api/v2/media/listpublic', first: locals.gallery }); %>
 
 		</main>
 		<%- include('./layout/foot'); %>

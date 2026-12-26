@@ -1418,13 +1418,15 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// Get files and total from database
-	const result = await withoutBanned(await dbMultiSelect(["id", "filename", "mimetype",  "original_hash", "hash", "filesize", "dimensions", "date", "blurhash", "pubkey", "transactionid", "visibility", "nsfw"],
+	const rows = await dbMultiSelect(["id", "filename", "mimetype",  "original_hash", "hash", "filesize", "dimensions", "date", "blurhash", "pubkey", "transactionid", "visibility", "nsfw"],
 										"mediafiles",
 										`${whereStatement}`,
-										whereFields, false));
+										whereFields, false);
+	const result = await withoutBanned(rows);
+	// Where the next page starts, from what was read and not from what is left after
+	// the bans: a page with a banned file is shorter and is not the last one.
+	const next = useCursor && rows.length == count ? Number(rows[rows.length - 1].id) : null;
 
-
-	
 	// Only for NIP96 / Public / Vanity
 	let total;
 	if (listType === "NIP96") {
@@ -1433,6 +1435,9 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 			"count",
 			[eventHeader.pubkey]
 		);
+	} else if (useCursor) {
+		// Who follows a cursor doesn't need the count, and it reads the whole index.
+		total = undefined;
 	} else if (listType === "public") {
 		// Same predicate as the listing above, or total wouldn't match the rows.
 		total = await dbSelect(
@@ -1513,7 +1518,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 	if (listType !== "Blossom") {
 	return res.status(200).send({
 		count: files.length,
-		total: total || 0,
+		...(useCursor ? { next } : { total: total || 0 }),
 		page,
 		files
 	});
@@ -2189,8 +2194,9 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		// is no thumbnail (busy, undecodable) the original goes out under the ?w= URL for a
 		// few minutes only, so the edge asks again instead of keeping the original for a year.
 		const thumbWidth = Number(req.query.w);
-		if (fileType.startsWith("image/") && thumbnailWidths.includes(thumbWidth)) {
-			const thumbPath = await getLocalThumbnail(fileName, thumbWidth);
+		const isVideo = fileType.startsWith("video/");
+		if ((isVideo || fileType.startsWith("image/")) && thumbnailWidths.includes(thumbWidth)) {
+			const thumbPath = await getLocalThumbnail(fileName, thumbWidth, isVideo);
 			if (thumbPath != "") {
 				try {
 					const thumbStat = await fs.promises.stat(thumbPath);
@@ -2198,6 +2204,12 @@ const getMediabyURL = async (req: Request, res: Response) => {
 				} catch (err) {
 					logger.warn(`getMediabyURL - Thumbnail vanished, serving the original: ${thumbPath}: ${err}`, "|", reqInfo.ip);
 				}
+			}
+			if (isVideo) {
+				// Whoever asked wants a picture, not the whole video.
+				res.setHeader("Cache-Control", adminOnly ? "no-store, private" : `public, max-age=${THUMBNAIL_FALLBACK_MAX_AGE}`);
+				res.setHeader("X-Reason", "No thumbnail for this video");
+				return res.status(404).end();
 			}
 			return serveFile(req, res, fileName, fileSize, fileType, reqInfo.ip, adminOnly, undefined, THUMBNAIL_FALLBACK_MAX_AGE);
 		}
@@ -2805,6 +2817,7 @@ export { uploadBlossom,
 		uploadNip96,
 		getMedia,
 		getMediaList,
+		withoutBanned,
 		headMedia,
 		getUploadJob,
 		getMediabyURL,

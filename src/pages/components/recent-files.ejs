@@ -14,9 +14,9 @@
 		const isVid = ['mp4','mov','webm'].includes(ext) || mime.startsWith('video/');
 		const ar = ratio(m.dimensions) || (isImg || isVid ? '1' : '0.8');
 	-%>
-	<li style="--ar: <%= ar %>"><a href="<%= m.url %>" class="nc-file<%= isImg || isVid ? '' : ' nc-file-doc' %>" title="<%= m.filename %>" data-viewer-item data-mime="<%= mime %>" data-hash="<%= m.hash || '' %>" data-dim="<%= m.dimensions || '' %>" data-pubkey="<%= m.pubkey || '' %>" data-size="<%= Number(m.filesize) || 0 %>" data-created="<%= Number(m.created) || 0 %>">
+	<li style="--ar: <%= ar %>"><a href="<%= m.url %>" class="nc-file<%= isImg || isVid ? '' : ' nc-file-doc' %>" title="<%= m.filename %>"<% if (isVid) { %> data-video<% } %> data-viewer-item data-mime="<%= mime %>" data-hash="<%= m.hash || '' %>" data-dim="<%= m.dimensions || '' %>" data-pubkey="<%= m.pubkey || '' %>" data-size="<%= Number(m.filesize) || 0 %>" data-created="<%= Number(m.created) || 0 %>">
 		<% if (isImg) { %><img loading="lazy" decoding="async" src="<%= m.url %>?w=400" alt=""><% }
-		else if (isVid) { %><video preload="metadata" muted playsinline src="<%= m.url %>#t=0.1"></video><span class="nc-file-kind">Video</span><% }
+		else if (isVid) { %><img loading="lazy" decoding="async" src="<%= m.url %>?w=400" alt=""><span class="nc-file-kind">Video</span><% }
 		else { %><span class="nc-file-ext"><%= (ext || 'file').toUpperCase() %></span><% if (size(m.filesize)) { %><span class="nc-file-size"><%= size(m.filesize) %></span><% } %><% } %>
 		<span class="nc-sr"><%= m.filename %></span>
 	</a></li>

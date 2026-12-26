@@ -53,6 +53,8 @@ interface ViewerSession {
 	// suggest. Resolves to what went wrong, empty when it was saved.
 	setTag?: (item: ViewerItem, tag: string, add: boolean) => Promise<string>;
 	knownTags?: () => string[];
+	// It was closed on this file.
+	closed?: (index: number) => void;
 }
 
 const IMAGE_EXT = ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'];
@@ -167,6 +169,15 @@ const clearStage = (): void => {
 	stage.replaceChildren();
 };
 
+const NEXT_MAX = 6 * 1048576;
+const preloadNext = (): void => {
+	if ((navigator as unknown as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+	const items = session?.items() || [];
+	for (const item of [items[viewing + 1], items[viewing - 1]]) {
+		if (item && kindOf(item) == 'image' && item.size < NEXT_MAX) new Image().src = item.url;
+	}
+};
+
 const renderStage = (item: ViewerItem): void => {
 	clearStage();
 	const kind = kindOf(item);
@@ -175,6 +186,8 @@ const renderStage = (item: ViewerItem): void => {
 		const img = el('img');
 		img.alt = '';
 		img.src = item.url;
+		// Once it is there, the ones next to it, so the arrows don't wait.
+		img.addEventListener('load', () => { if (img.isConnected) preloadNext(); }, { once: true });
 		stage.append(img);
 	} else if (kind == 'video') {
 		const video = el('video');
@@ -443,7 +456,7 @@ const build = (): void => {
 		from = null;
 		if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
 	}, { passive: true });
-	dialog.addEventListener('close', () => { clearStage(); viewing = -1; });
+	dialog.addEventListener('close', () => { const last = viewing; clearStage(); viewing = -1; session?.closed?.(last); });
 	// A click on the backdrop (the dialog box itself, outside its content) closes.
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {

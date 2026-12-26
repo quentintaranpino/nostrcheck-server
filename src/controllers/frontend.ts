@@ -6,6 +6,8 @@ import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
+import { blurColor } from "../lib/frontend/blur-color.js";
+import { withoutBanned } from "./media.js";
 import { DRAWING_POLICY } from "../lib/frontend/csp.js";
 import { siteImagesVersion, siteLook } from "../lib/frontend/look.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
@@ -701,6 +703,8 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
     // Check admin privileges. Only for information, never used for authorization
     req.session.allowed = await isPubkeyAllowed(req.session.identifier);
 
+    res.locals.gallery = isModuleEnabled("media", req.hostname) ? await firstPublicFiles(req) : { files: [], next: null };
+
     res.render("gallery.ejs", {request: req});
 };
 
@@ -909,6 +913,32 @@ const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname |
         ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
     }));
 });
+
+const GALLERY_FIRST = 48;
+
+// The first files of the gallery, drawn by the server so they show before any script
+// runs. The browser goes on from `next` (GET /api/v2/media/listpublic?before=).
+const firstPublicFiles = (req: Request): Promise<{ files: any[], next: number | null }> => homeFeedCache(`gallery:${req.hostname || "default"}:first`, 20, async () => {
+    const rows = await dbMultiSelect(
+        ["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
+        "mediafiles",
+        "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT ?",
+        [GALLERY_FIRST], false);
+    return {
+        files: (await withoutBanned(rows)).map((r: any) => ({
+            id: r.id,
+            url: getFileUrl(r.filename, r.pubkey, req.hostname),
+            mime: r.mimetype || "",
+            hash: r.original_hash || r.hash || "",
+            dim: r.dimensions || "",
+            size: Number(r.filesize) || 0,
+            created: Number(r.created) || 0,
+            pubkey: r.pubkey || "",
+            color: blurColor(r.blurhash),
+        })),
+        next: rows.length == GALLERY_FIRST ? Number(rows[rows.length - 1].id) : null,
+    };
+}, 3);
 
 const loadCdnPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
