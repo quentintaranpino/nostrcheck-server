@@ -15,6 +15,7 @@ import { AskDialog } from './AskDialog.js';
 import type { Category } from './AskDialog.js';
 import { Cell } from './Cell.js';
 import { EditDialog } from './EditDialog.js';
+import { createPicking } from '../../lib/pick.js';
 import { FileViewer } from './FileViewer.js';
 import { Trend } from './Trend.js';
 
@@ -217,17 +218,15 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 	};
 
 	// The last row picked by hand: with Shift, all from it to the one clicked.
-	const anchor = useRef('');
+	const picking = useRef(createPicking<string>()).current;
 	const shift = useRef(false);
 	const toggle = (key: string, range: boolean = false): void => {
-		const keys = rows.map(rowKey);
-		const from = keys.indexOf(anchor.current);
-		const to = keys.indexOf(key);
-		if (range && from != -1 && to != -1 && from != to) {
-			setSelected(current => [...new Set([...current, ...keys.slice(Math.min(from, to), Math.max(from, to) + 1)])]);
+		const added = range ? picking.range(rows.map(rowKey), key) : null;
+		if (added) {
+			setSelected(current => [...new Set([...current, ...added])]);
 			return;
 		}
-		anchor.current = key;
+		picking.note(key, !selected.includes(key));
 		setSelected(current => current.includes(key) ? current.filter(item => item != key) : [...current, key]);
 	};
 	// A click with Ctrl or Shift on the row itself picks it, as in a file manager. Links and buttons keep theirs.
@@ -238,7 +237,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		toggle(key, e.shiftKey);
 	};
 	const allPicked = rows.length > 0 && picked.length == rows.length;
-	const toggleAll = (): void => setSelected(allPicked ? [] : rows.map(rowKey));
+	const toggleAll = (): void => { picking.forget(); setSelected(allPicked ? [] : rows.map(rowKey)); };
 
 	const finish = (outcome: Notice): void => {
 		setNotice(outcome);
@@ -438,7 +437,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 			{/* One line for the actions and for what they answered: the table never moves under the pointer. */}
 			<div class="nc-dt-actions">
-				{picked.length > 0 && <ActionBar count={picked.length} label="Actions on the selected rows" actions={barActions} busy={busy} onClear={() => setSelected([])} />}
+				{picked.length > 0 && <ActionBar count={picked.length} label="Actions on the selected rows" actions={barActions} busy={busy} onClear={() => { picking.forget(); setSelected([]); }} />}
 				<p class="nc-dt-notice" role="status" tabIndex={-1} data-focus-home data-state={failure != '' ? 'bad' : notice ? (notice.ok ? 'ok' : 'bad') : ''}>
 					{failure != ''
 						? <>{failure}. <button type="button" class="nc-linkbutton" onClick={() => load().catch(() => undefined)}>Try again</button></>

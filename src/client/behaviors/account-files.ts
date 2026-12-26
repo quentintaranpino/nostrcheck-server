@@ -17,6 +17,7 @@ import { swapAccountSide } from '../lib/account-side.js';
 import { el, icon } from '../lib/dom.js';
 import { thumbUrl } from '../lib/thumb.js';
 import { toast } from '../lib/toast.js';
+import { createPicking } from '../lib/pick.js';
 import { playOnHover } from '../lib/hover-video.js';
 import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
 import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
@@ -66,8 +67,7 @@ const initAccountFiles = (): void => {
 	let total = 0;
 	let selecting = false;
 	const selected = new Set<string>();
-	// The last one picked by hand: a click with Shift goes from it to the one clicked.
-	let anchor = '';
+	const picking = createPicking<string>();
 	let loadId = 0;
 	// Until the first page arrives, the placeholders the server drew stay.
 	let loaded = false;
@@ -437,7 +437,7 @@ const initAccountFiles = (): void => {
 	};
 	// Unticking the last one leaves selection.
 	const toggle = (file: OwnFile, on = !selected.has(file.sha256)): void => {
-		anchor = file.sha256;
+		picking.note(file.sha256, on);
 		if (on) selected.add(file.sha256); else selected.delete(file.sha256);
 		if (!on && selected.size == 0 && selecting) { setSelecting(false); return; }
 		updateSelection();
@@ -445,10 +445,9 @@ const initAccountFiles = (): void => {
 	// As in a file manager: Ctrl adds or takes one, Shift takes all from the last one picked.
 	const pickMore = (file: OwnFile, range: boolean): void => {
 		if (!selecting) setSelecting(true, false);
-		const from = files.findIndex(f => f.sha256 == anchor);
-		const to = files.indexOf(file);
-		if (!range || from == -1 || to == -1) { toggle(file); return; }
-		for (const f of files.slice(Math.min(from, to), Math.max(from, to) + 1)) selected.add(f.sha256);
+		const added = range ? picking.range(files.map(f => f.sha256), file.sha256) : null;
+		if (!added) { toggle(file); return; }
+		for (const sha of added) selected.add(sha);
 		updateSelection();
 	};
 	const setSelecting = (on: boolean, focus = true): void => {
@@ -456,7 +455,7 @@ const initAccountFiles = (): void => {
 		selectToggle.setAttribute('aria-pressed', on ? 'true' : 'false');
 		selectToggle.hidden = on;
 		selBar.hidden = !on;
-		if (!on) { selected.clear(); anchor = ''; }
+		if (!on) { selected.clear(); picking.forget(); }
 		root.toggleAttribute('data-selecting', on);
 		updateSelection();
 		if (on && focus) selBar.querySelector<HTMLButtonElement>('[data-af-all]')?.focus();
@@ -465,6 +464,7 @@ const initAccountFiles = (): void => {
 	$('[data-af-done]')?.addEventListener('click', () => { setSelecting(false); selectToggle.focus(); });
 	$('[data-af-all]')?.addEventListener('click', () => {
 		const all = files.every(f => selected.has(f.sha256));
+		picking.forget();
 		for (const f of files) { if (all) selected.delete(f.sha256); else selected.add(f.sha256); }
 		if (selected.size == 0) { setSelecting(false); selectToggle.focus(); return; }
 		updateSelection();

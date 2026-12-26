@@ -10,6 +10,7 @@ import type { Ask, Given } from '../dashboard/actions.js';
 import { Tile } from './Tile.js';
 import type { TileAct } from './Tile.js';
 import { Viewer } from './Viewer.js';
+import { createPicking } from '../../lib/pick.js';
 import { createVideos } from './videos.js';
 
 type QueueProps = { categories: Category[] };
@@ -78,7 +79,7 @@ const Queue = ({ categories }: QueueProps) => {
 		// Every reset starts a new run: an answer of an older one is dropped.
 		run: 0,
 		needFacets: true,
-		lastPicked: null as number | null,
+		picking: createPicking<number>(),
 	}).current;
 	const [, redraw] = useState(0);
 	const draw = (): void => redraw(n => n + 1);
@@ -170,7 +171,7 @@ const Queue = ({ categories }: QueueProps) => {
 		data.cursorSize = 0;
 		data.exhausted = false;
 		data.loading = false;
-		data.lastPicked = null;
+		data.picking.forget();
 		if (facetsToo) data.needFacets = true;
 		videos.stopAll();
 		setTotal(null);
@@ -468,17 +469,13 @@ const Queue = ({ categories }: QueueProps) => {
 		const row = data.rows.get(id);
 		if (!row) return;
 		if (what == 'pick') {
-			const ids = order();
-			const from = data.lastPicked != null ? ids.indexOf(data.lastPicked) : -1;
-			const to = ids.indexOf(id);
-			if (event.shiftKey && from != -1 && to != -1 && from != to) {
-				for (let i = Math.min(from, to); i <= Math.max(from, to); i++) data.picked.add(ids[i]);
-			} else if (data.picked.has(id)) {
-				data.picked.delete(id);
-			} else {
-				data.picked.add(id);
+			const range = event.shiftKey ? data.picking.range(order(), id) : null;
+			if (range) for (const other of range) data.picked.add(other);
+			else {
+				const on = !data.picked.has(id);
+				if (on) data.picked.add(id); else data.picked.delete(id);
+				data.picking.note(id, on);
 			}
-			data.lastPicked = id;
 			draw();
 		}
 		else if (what == 'checked') act([id], 'checked', row.checked == 1 ? 0 : 1);
@@ -536,8 +533,8 @@ const Queue = ({ categories }: QueueProps) => {
 		videos.reconcile();
 	};
 
-	const pickAll = (): void => { for (const id of order()) data.picked.add(id); draw(); };
-	const pickNone = (): void => { data.picked.clear(); draw(); };
+	const pickAll = (): void => { data.picking.forget(); for (const id of order()) data.picked.add(id); draw(); };
+	const pickNone = (): void => { data.picking.forget(); data.picked.clear(); draw(); };
 
 	const applyPubkey = (value: string): void => {
 		window.clearTimeout(pubkeyTimer.current);
