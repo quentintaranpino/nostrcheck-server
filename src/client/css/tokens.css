@@ -80,6 +80,9 @@
 	--tracking-snug: -0.01em;
 
 	/* space (4px scale) */
+	/* the column of every public page, its top bar and its footer */
+	--page: 84rem;
+
 	--space-1: 0.25rem;
 	--space-2: 0.5rem;
 	--space-3: 0.75rem;

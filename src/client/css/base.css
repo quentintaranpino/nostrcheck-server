@@ -42,6 +42,7 @@ h1, h2 {
 	letter-spacing: var(--tracking-display);
 	word-spacing: var(--display-words);
 }
+/* One size and one height for the title of every page. Only the home has a larger one. */
 h1 { font-size: var(--text-3xl); font-weight: 700; line-height: 1.05; }
 h2 { font-size: var(--text-xl); font-weight: 650; }
 h3 { font-size: var(--text-lg); line-height: var(--leading-snug); }
@@ -70,12 +71,10 @@ code, kbd, .nc-mono { font-family: var(--font-mono); }
 .nc-main {
 	flex: 1;
 	width: 100%;
-	max-width: 68rem;
+	max-width: var(--page);
 	margin: 0 auto;
 	padding: var(--space-6) var(--space-5) var(--space-8);
 }
-/* Two widths: centred to read and fill in, full for lists and pictures. */
-.nc-main[data-width="full"] { max-width: none; }
 @media (max-width: 480px) {
 	.nc-main { padding-inline: var(--space-4); }
 }

@@ -37,8 +37,8 @@
 
 				<form id="auth-otc" role="tabpanel" aria-labelledby="tab-otc" data-auth-pane="otc" hidden novalidate>
 					<div class="nc-field" data-otc-step="key">
-						<label for="otc-key">Your public key</label>
-						<input id="otc-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" spellcheck="false">
+						<label for="otc-key">Your key or Nostr address</label>
+						<input id="otc-key" class="nc-input nc-mono" type="text" placeholder="npub1…, hex or you@domain" autocomplete="off" spellcheck="false" autocapitalize="none">
 						<p class="nc-field-hint">We'll send a one-time code to this key as a Nostr direct message.</p>
 					</div>
 					<div class="nc-field" data-otc-step="code" hidden>

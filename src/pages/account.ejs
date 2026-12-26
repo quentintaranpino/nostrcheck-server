@@ -187,12 +187,16 @@
 			<% if (locals.month) { -%>
 			<section class="nc-acct-month" aria-labelledby="acct-month">
 				<div class="nc-acct-head"><h2 id="acct-month">Last 30 days</h2><a class="nc-acct-more" href="/account/stats">Statistics</a></div>
+				<% const days = locals.month.days, top = Math.max(1, ...days); -%>
+				<div class="nc-bars" role="img" aria-label="Downloads each day: <%= count(locals.month.downloads) %> in all">
+					<% for (const [i, n] of days.entries()) { const ago = days.length - 1 - i; %><span style="--part: <%= (n / top).toFixed(3) %>" title="<%= ago ? ago + (ago == 1 ? ' day' : ' days') + ' ago' : 'Today' %>: <%= count(n) %>"></span><% } %>
+				</div>
+				<p class="nc-acct-bars-note" aria-hidden="true"><span>Downloads each day</span><span>Today</span></p>
 				<dl>
 					<div><dt><%= locals.month.uploads == 1 ? 'upload' : 'uploads' %></dt><dd><%= count(locals.month.uploads) %></dd></div>
 					<div><dt>added</dt><dd><%= bytes(locals.month.bytes) %></dd></div>
 					<div><dt><%= locals.month.downloads == 1 ? 'download' : 'downloads' %></dt><dd><%= count(locals.month.downloads) %></dd></div>
 				</dl>
-				<% if (locals.month.top) { %><%- include('./components/account-file-list', { files: [locals.month.top], figure: (m) => 'Most downloaded, ' + count(m.downloads) }) %><% } %>
 			</section>
 			<% } -%>
 
@@ -203,7 +207,7 @@
 					<% if (connect.blossom) { -%>
 					<div><dt>Media server <span>Blossom</span></dt><dd><code><%= connect.blossom %></code><%- include('./components/copy', { value: connect.blossom, label: 'Copy the Blossom address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= connect.blossom %>">Add to Nostr</button></dd></div>
 					<% } if (connect.relay) { -%>
-					<div><dt>Relay</dt><dd><code><%= connect.relay %></code><%- include('./components/copy', { value: connect.relay, label: 'Copy the relay address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
+					<div><dt>Relay <span>NIP-01</span></dt><dd><code><%= connect.relay %></code><%- include('./components/copy', { value: connect.relay, label: 'Copy the relay address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= connect.relay %>">Add to Nostr</button></dd></div>
 					<% } if (own) { -%>
 					<div><dt>Address <span>NIP-05</span></dt><dd><code><%= own %></code><%- include('./components/copy', { value: own, label: 'Copy your address' }) %><button type="button" class="nc-button nc-button-small" data-nostr-add="address" data-value="<%= own %>">Add to Nostr</button></dd></div>
 					<% } -%>

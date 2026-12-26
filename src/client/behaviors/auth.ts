@@ -2,6 +2,7 @@
  * Sign-in and register pages ([data-auth="login" | "register"]). Errors and confirmations show inline in [data-auth-msg] instead of modals.
  */
 
+import { isAddress, keyOfAddress } from '../lib/nip05.js';
 import { drawInvoice } from '../lib/qr.js';
 import { wireTabs } from '../lib/tabs.js';
 
@@ -108,30 +109,34 @@ const initLogin = (root: HTMLElement): void => {
 		if (otcSubmit) otcSubmit.textContent = step == 'key' ? 'Send me a code' : 'Sign in';
 		(step == 'key' ? keyInput : codeInput)?.focus();
 	};
+	// Who the code went to, in the form the server takes.
+	let otcKey = '';
 	root.querySelector('[data-otc-back]')?.addEventListener('click', () => { say(''); showStep('key'); });
 	otcForm?.addEventListener('submit', event => {
 		event.preventDefault();
 		busy(otcSubmit, 'One moment…', async () => {
 			if (codeStep?.hidden) {
 				const key = (keyInput?.value || '').trim();
-				if (!key) { say('Enter your npub or hex public key.'); keyInput?.focus(); return; }
+				if (!key) { say('Enter your npub, hex key or Nostr address.'); keyInput?.focus(); return; }
 				// A private key never leaves the browser: it would travel in the URL.
 				if (/^nsec1/i.test(key)) {
 					if (keyInput) keyInput.value = '';
 					say('That is your private key (nsec). Never paste it into a website. Use your public key (npub) here.');
 					return;
 				}
-				const data = await postJson(`${endpoint}/${encodeURIComponent(key)}`, {});
+				otcKey = isAddress(key) ? await keyOfAddress(key) : key;
+				if (!otcKey) { say(`We could not find the key of ${key}. Check it, or use your npub.`); return; }
+				const data = await postJson(`${endpoint}/${encodeURIComponent(otcKey)}`, {});
 				if (data.status != 'success') { say(String(data.message || 'Could not send the code.')); return; }
 				const to = root.querySelector<HTMLElement>('[data-otc-to]');
-				if (to) to.textContent = key.length > 20 ? `${key.slice(0, 12)}…${key.slice(-6)}` : key;
+				if (to) to.textContent = key.length > 20 && !isAddress(key) ? `${key.slice(0, 12)}…${key.slice(-6)}` : key;
 				say('Code sent. Check your Nostr direct messages.', 'ok');
 				showStep('code');
 				return;
 			}
 			const code = (codeInput?.value || '').trim();
 			if (!code) { say('Paste the code from your Nostr inbox.'); return; }
-			const data = await postJson(endpoint, { otc: code, otcKey: (keyInput?.value || '').trim(), rememberMe: remember() });
+			const data = await postJson(endpoint, { otc: code, otcKey, rememberMe: remember() });
 			if (data.status == 'success') done(); else say(String(data.message || 'That code did not work.'));
 		});
 	});

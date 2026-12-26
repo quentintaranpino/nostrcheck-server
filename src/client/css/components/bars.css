@@ -1,0 +1,5 @@
+/* A small chart of bars over time: the relay's day, an account's month. The height of
+   each is its part of the tallest (--part); the last one is now. */
+.nc-bars { --bar: var(--accent); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: end; gap: 3px; height: 72px; border-bottom: 1px solid var(--border); }
+.nc-bars > span { height: max(2px, calc(var(--part) * 100%)); border-radius: 2px 2px 0 0; background: color-mix(in oklab, var(--bar) 45%, var(--surface)); transition: height var(--dur-base) var(--ease-out); }
+.nc-bars > span:last-child, .nc-bars > span:hover { background: var(--bar); }

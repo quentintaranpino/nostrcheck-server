@@ -3,6 +3,7 @@
    rules, not cards; the numbers in tabular figures; one primary action per
    section. Loaded by every account page. */
 @import "./components/nostr-add.css";
+@import "./components/bars.css";
 @import "./components/profile-head.css";
 @import "./components/relay-list.css";
 
@@ -63,7 +64,7 @@
 .nc-acct-first { padding-bottom: var(--space-6); }
 /* Room to spare: blocks go side by side instead of growing long lines. */
 @container acct (min-width: 62rem) {
-	.nc-acct-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--space-6); align-items: start; margin-bottom: var(--space-6); }
+	.nc-acct-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--space-5); margin-bottom: var(--space-6); }
 	.nc-acct-intro > * { margin-bottom: 0; }
 	.nc-acct-intro > :only-child { grid-column: 1 / -1; }
 	.nc-acs-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-7); align-items: start; }
@@ -76,20 +77,21 @@
 
 /* ── What to paste in a Nostr app ──────────────────────────── */
 /* The last 30 days, in three figures and the file most asked for. */
-.nc-acct-month { margin-bottom: var(--space-6); }
-.nc-acct-month .nc-acct-head { margin-bottom: var(--space-3); }
-.nc-acct-month dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; border-block: 1px solid var(--border-subtle); }
-.nc-acct-month dl > div { display: grid; align-content: start; gap: 2px; padding: var(--space-3) var(--space-4) var(--space-3) 0; }
-.nc-acct-month dl > div + div { padding-left: var(--space-4); border-left: 1px solid var(--border-subtle); }
+/* Two panels like the one above them. */
+.nc-acct-month, .nc-acct-connect { display: flex; flex-direction: column; min-width: 0; margin-bottom: var(--space-5); padding: var(--space-5) var(--space-5) 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); }
+.nc-acct-intro h2 { margin: 0; font-size: var(--text-lg); }
+.nc-acct-month .nc-acct-head { margin-bottom: var(--space-4); }
+.nc-acct-month .nc-bars { --bar: var(--line-media); height: 64px; }
+.nc-acct-bars-note { display: flex; justify-content: space-between; margin: var(--space-1) 0 var(--space-4); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-acct-month dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: auto calc(-1 * var(--space-5)) 0; border-top: 1px solid var(--border-subtle); }
+.nc-acct-month dl > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-3) var(--space-5); }
+.nc-acct-month dl > div + div { border-left: 1px solid var(--border-subtle); }
 .nc-acct-month dt { order: 1; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-acct-month dd { margin: 0; font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; line-height: var(--leading-tight); }
-.nc-acct-month .nc-acs-largest { border-top: 0; }
-.nc-acct-connect { margin-bottom: var(--space-6); }
-.nc-acct-connect h2 { margin: 0 0 var(--space-3); }
-.nc-acct-connect dl { margin: 0; border-top: 1px solid var(--border-subtle); }
-.nc-acct-connect dl > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-subtle); }
-.nc-acct-connect dt { font-weight: 600; }
-.nc-acct-connect dt span { margin-left: var(--space-1); font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-acct-month dd { margin: 0; font-size: var(--text-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
+.nc-acct-connect dl { flex: 1; display: grid; margin: var(--space-3) calc(-1 * var(--space-5)) 0; }
+.nc-acct-connect dl > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); }
+.nc-acct-connect dt { font-weight: 600; line-height: var(--leading-tight); }
+.nc-acct-connect dt span { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-acct-connect dd { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; min-width: 0; }
 .nc-acct-connect dd > .nc-button { flex: none; }
 .nc-acct-connect code { flex: 1; min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; user-select: all; }

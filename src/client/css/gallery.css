@@ -10,11 +10,11 @@
 .nc-gal-head h1 { margin: 0 0 var(--space-2); }
 .nc-gal-lede { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); max-width: 64ch; }
 .nc-gal-lede strong { color: var(--ink); font-weight: 600; }
-.nc-gal-noscript { max-width: 68rem; margin: 0 auto; color: var(--ink-muted); }
+.nc-gal-noscript { margin: 0; color: var(--ink-muted); }
 
 /* ── Grid ──────────────────────────────────────────────────── */
 /* The columns are decided here, by the room there is; the script reads them. */
-.nc-gallery { --tile: 220px; --gap: 4px; }
+.nc-gallery { --tile: 200px; --gap: 4px; }
 .nc-gallery[data-size="small"] { --tile: 150px; }
 @media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --tile: 108px; --gap: 3px; } }
 .nc-gal-wrapper { position: relative; overflow-anchor: none; }

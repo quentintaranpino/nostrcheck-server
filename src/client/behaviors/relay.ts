@@ -183,6 +183,16 @@ const initCounters = (): void => {
 		previous[key] = value;
 	};
 
+	const bars = document.querySelectorAll<HTMLElement>('[data-relay-hours] > span');
+	const drawHours = (hours: number[]): void => {
+		if (hours.length != bars.length) return;
+		const top = Math.max(1, ...hours);
+		hours.forEach((events, i) => {
+			bars[i].style.setProperty('--part', (events / top).toFixed(3));
+			bars[i].title = `${i == hours.length - 1 ? 'This hour' : `${hours.length - 1 - i} h ago`}: ${events.toLocaleString('en')}`;
+		});
+	};
+
 	const refresh = async (): Promise<void> => {
 		if (document.hidden) return;
 		try {
@@ -191,6 +201,7 @@ const initCounters = (): void => {
 			if (!data || data.status != 'success') return;
 			set('total', Number(data.total) || 0);
 			set('recent', Number(data.recent) || 0);
+			drawHours(Array.isArray(data.hours) ? data.hours.map(Number) : []);
 		} catch { /* next tick tries again */ }
 	};
 

@@ -12,9 +12,6 @@
 /* The figure dissolves into the hero grid, so the svg and the copy can share
    one area: the svg is absolutely placed in it and the copy sets its height. */
 .nc-hero {
-	/* The hero spans the window, so its text can sit left of the page column:
-	   about 12% of it, never closer than 1.5rem to the window edge. */
-	--hero-shift: max(0px, min(8rem, (100vw - 100%) / 2 - 1.5rem));
 	position: relative;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -44,7 +41,6 @@
 body:has(.nc-mesh-bleed) { overflow-x: clip; }
 .nc-hero-copy {
 	grid-area: ground;
-	margin-left: calc(-1 * var(--hero-shift));
 	position: relative;
 	z-index: 1;
 	align-self: start;
@@ -86,7 +82,7 @@ body:has(.nc-mesh-bleed) { overflow-x: clip; }
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: calc(32rem - var(--hero-shift));
+	left: 32rem;
 	right: calc((100% - 100vw) / 2);
 	overflow: hidden;
 	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 10%, #000 88%, transparent), linear-gradient(to right, transparent 3rem, #000 17rem);
@@ -169,7 +165,7 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
 .nc-mesh-legend {
 	grid-area: legend;
 	list-style: none;
-	margin: 0 0 0 calc(-1 * var(--hero-shift));
+	margin: 0;
 	padding: var(--space-3) 0 0;
 	display: flex;
 	flex-wrap: wrap;
@@ -208,7 +204,6 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
 	.nc-mesh-bleed { left: 0; right: 0; }
 	.nc-hero-cover { position: relative; left: 0; right: 0; min-height: 0; margin-top: var(--space-3); border-radius: var(--radius-md); -webkit-mask-image: none; mask-image: none; }
 	.nc-hero[data-cover="none"] { grid-template-rows: auto auto; grid-template-areas: "copy" "legend"; }
-	.nc-hero { --hero-shift: 0px; }
 }
 
 /* ── Sections ──────────────────────────────────────────────── */

@@ -1,3 +1,5 @@
+@import "./components/nostr-add.css";
+@import "./components/bars.css";
 /* Relay page: the relay's numbers, its address, and the public notes it holds.
    Loaded only by /relay. Everything sits on the relay line. */
 .nc-relay-head { margin-bottom: var(--space-6); }
@@ -14,16 +16,29 @@
 	align-items: start;
 }
 .nc-relay-side { grid-column: 2; grid-row: 1; position: sticky; top: calc(68px + var(--space-5)); display: grid; gap: var(--space-5); }
-.nc-relay-facts { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-relay-facts li { padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+/* One panel for the relay itself, on its line like the sign-in form is on its own. */
+.nc-relay-panel { padding: var(--space-5); background: var(--surface); border: 1px solid var(--border-subtle); border-top: 3px solid var(--line-relay); border-radius: var(--radius-md); }
+.nc-relay-panel > * + .nc-relay-day, .nc-relay-kpis, .nc-relay-facts { margin-top: var(--space-5); }
+.nc-relay-label { margin: 0 0 var(--space-2); font-weight: 600; }
+.nc-relay-address { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-left: var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.nc-relay-address .nc-copy { border-color: transparent; background: none; }
+.nc-relay-url { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.nc-relay-add { width: 100%; margin-top: var(--space-2); }
+
+.nc-relay-day { margin: 0; }
+.nc-relay-day figcaption { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-relay-day .nc-bars { --bar: var(--line-relay); }
+
+.nc-relay-facts { margin-bottom: 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border-subtle); list-style: none; display: grid; gap: var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-relay-facts li { display: flex; align-items: center; gap: var(--space-2); }
+.nc-relay-facts .nc-icon { width: 16px; height: 16px; color: var(--line-relay); }
 
 /* ── Counters ──────────────────────────────────────────────── */
 .nc-relay-kpis {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	column-gap: var(--space-4);
-	row-gap: var(--space-2);
-	margin: 0;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-4);
+	margin-bottom: 0;
 }
 .nc-relay-kpi { display: flex; flex-direction: column-reverse; gap: var(--space-1); }
 .nc-relay-kpi dt { font-size: var(--text-sm); color: var(--ink-muted); }
@@ -38,13 +53,9 @@
 }
 .nc-relay-kpi dd[data-bumped] { color: var(--line-relay); }
 .nc-relay-live {
-	grid-column: 1 / -1;
-	display: flex;
+	display: inline-flex;
 	align-items: center;
 	gap: var(--space-2);
-	margin: 0;
-	font-size: var(--text-xs);
-	color: var(--ink-muted);
 }
 .nc-relay-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-relay); }
 @media (prefers-reduced-motion: no-preference) {
@@ -54,20 +65,6 @@
 		70%, 100% { box-shadow: 0 0 0 7px transparent; }
 	}
 }
-
-/* ── Address ───────────────────────────────────────────────── */
-.nc-relay-connect {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
-	gap: var(--space-3);
-	padding: var(--space-4);
-	background: var(--surface);
-	border: 1px solid var(--border-subtle);
-	border-radius: var(--radius-md);
-}
-.nc-relay-connect-label { grid-column: 1 / -1; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-relay-url { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 
 /* ── Feed ──────────────────────────────────────────────────── */
 .nc-relay-feed { grid-column: 1; grid-row: 1; min-width: 0; }
@@ -135,6 +132,4 @@
 	.nc-relay-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 	.nc-relay-side { position: static; grid-column: 1; }
 	.nc-relay-feed { grid-row: 2; }
-	.nc-relay-connect { gap: var(--space-2) var(--space-3); }
-	.nc-relay-url { font-size: var(--text-base); }
 }

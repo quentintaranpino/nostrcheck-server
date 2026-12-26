@@ -1,11 +1,9 @@
 /* Documentation page (/documentation): the endpoints this server exposes,
    its API modules and the specs it implements. A contents list on the left
    that stays in view, the reference on the right. Loaded only by /documentation. */
-.nc-docs { padding-top: var(--space-7); }
-
 .nc-docs-head { margin-bottom: var(--space-7); max-width: 60rem; }
-.nc-docs-head h1 { margin: 0 0 var(--space-3); font-size: clamp(2.4rem, 4.6vw, 3.6rem); line-height: 1.02; }
-.nc-docs-lede { margin: 0 0 var(--space-3); color: var(--ink-muted); font-size: var(--text-lg); line-height: var(--leading-normal); max-width: 52ch; }
+.nc-docs-head h1 { margin: 0 0 var(--space-2); }
+.nc-docs-lede { margin: 0 0 var(--space-3); color: var(--ink-muted); line-height: var(--leading-normal); max-width: 64ch; }
 .nc-docs-facts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-docs-facts .nc-mono { color: var(--ink); }
 
@@ -218,7 +216,6 @@
 /* Folded by the script on a phone; hidden until it has run, so the page doesn't jump. */
 @media (scripting: enabled) and (max-width: 900px) { .nc-docs-toc details:not([data-ready]) ol { display: none; } }
 @media (max-width: 900px) {
-	.nc-docs { padding-top: var(--space-5); }
 	.nc-docs-head { margin-bottom: var(--space-5); }
 	.nc-docs-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
 	/* The contents fold into one line above the reference. */

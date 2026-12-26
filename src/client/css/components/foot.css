@@ -9,8 +9,11 @@
 	flex-wrap: wrap;
 	gap: var(--space-3);
 	width: 100%;
+	max-width: var(--page);
+	margin-inline: auto;
 	padding-inline: var(--space-5);
 }
+.nc-foot[data-full] .nc-foot-inner { max-width: none; }
 /* padding, not bare text: the links were ~20px tall, under the 24px floor */
 .nc-foot a {
 	color: var(--ink-muted);

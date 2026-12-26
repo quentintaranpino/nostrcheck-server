@@ -1,5 +1,6 @@
 <%#
 	v8 layout, top bar. Params: active - page key of the current page
+	                            full   - true where the page takes the whole window
 -%>
 <%
 	// Each link needs its module.
@@ -18,7 +19,7 @@
 	].filter(item => item.on);
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>
-<header class="nc-nav" data-nav>
+<header class="nc-nav" data-nav<%- locals.full ? " data-full" : "" %>>
 	<div class="nc-nav-inner">
 		<a href="/" class="nc-nav-brand">
 			<img class="nc-nav-logo nc-nav-logo-light" src="/static/resources/appearance-server-logo-light.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>" height="40" loading="lazy">

@@ -8,10 +8,12 @@
 	const fmt = (n) => Number(n || 0).toLocaleString('en');
 	const notes = locals.lastRelayNotes || [];
 	const nips = Number(locals.relaySupportedNipsCount) || 0;
+	const hours = locals.relayHours || [];
+	const top = Math.max(1, ...hours);
 -%>
 	<body data-section="relay">
 		<%- include('./layout/nav', { active: 'relay' }); %>
-		<main id="main" class="nc-main nc-relay" data-width="full" data-relay>
+		<main id="main" class="nc-main nc-relay" data-relay>
 
 			<header class="nc-relay-head">
 				<h1><%= locals.pageTitle || 'Relay' %></h1>
@@ -21,30 +23,40 @@
 
 			<div class="nc-relay-layout">
 				<aside class="nc-relay-side" aria-label="About this relay">
-					<% if (locals.relayUrl) { -%>
-					<div class="nc-relay-connect">
-						<span class="nc-relay-connect-label">Add it to your client</span>
-						<code class="nc-relay-url"><%= locals.relayUrl %></code>
-						<%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the relay address' }) %>
+					<div class="nc-relay-panel" data-connect="<%= request.session.identifier || '' %>" data-relay="<%= locals.relayUrl || '' %>">
+						<% if (locals.relayUrl) { -%>
+						<p class="nc-relay-label">Add it to your apps</p>
+						<div class="nc-relay-address">
+							<code class="nc-relay-url"><%= locals.relayUrl %></code>
+							<%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the relay address' }) %>
+						</div>
+						<button type="button" class="nc-button nc-button-primary nc-relay-add" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button>
+						<%- include('./components/account-add') %>
+						<% } -%>
+
+						<figure class="nc-relay-day">
+							<figcaption><span>Last 24 hours</span><span class="nc-relay-live" title="Refreshed every 15 seconds"><span class="nc-relay-dot" aria-hidden="true"></span>Live</span></figcaption>
+							<div class="nc-bars" role="img" aria-label="<%= fmt(hours.reduce((a, b) => a + b, 0)) %> events in the last 24 hours" data-relay-hours>
+								<% for (const [i, n] of hours.entries()) { %><span style="--part: <%= (n / top).toFixed(3) %>" title="<%= i == 23 ? 'This hour' : (23 - i) + ' h ago' %>: <%= fmt(n) %>"></span><% } %>
+							</div>
+						</figure>
+
+						<dl class="nc-relay-kpis" aria-live="polite">
+							<div class="nc-relay-kpi">
+								<dt>events stored</dt>
+								<dd data-relay-kpi="total"><%= fmt(locals.relayTotalEvents) %></dd>
+							</div>
+							<div class="nc-relay-kpi">
+								<dt>in the last hour</dt>
+								<dd data-relay-kpi="recent"><%= fmt(locals.relayRecentEvents) %></dd>
+							</div>
+						</dl>
+
+						<ul class="nc-relay-facts">
+							<li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= locals.relayAuthRequired ? 'key' : 'check-circle' %>"/></svg><%= locals.relayAuthRequired ? 'Sign-in required to write' : 'Open to read and write' %></li>
+							<% if (nips) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#file"/></svg><a href="/documentation#nips"><%= nips %> NIPs supported</a></li><% } %>
+						</ul>
 					</div>
-					<% } -%>
-
-					<dl class="nc-relay-kpis" aria-live="polite">
-						<div class="nc-relay-kpi">
-							<dt>Events stored</dt>
-							<dd data-relay-kpi="total"><%= fmt(locals.relayTotalEvents) %></dd>
-						</div>
-						<div class="nc-relay-kpi">
-							<dt>Last hour</dt>
-							<dd data-relay-kpi="recent"><%= fmt(locals.relayRecentEvents) %></dd>
-						</div>
-						<p class="nc-relay-live"><span class="nc-relay-dot" aria-hidden="true"></span>Live, refreshed every 15 s</p>
-					</dl>
-
-					<ul class="nc-relay-facts">
-						<li><%= locals.relayAuthRequired ? 'Sign-in required to write' : 'Open to read and write' %></li>
-						<% if (nips) { %><li><a href="/documentation#nips"><%= nips %> NIPs supported</a></li><% } %>
-					</ul>
 				</aside>
 
 				<section class="nc-relay-feed" aria-labelledby="feed-title">
