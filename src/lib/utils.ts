@@ -211,6 +211,8 @@ const getHostInfo = (domain: string): { hostname: string, port: string, url: str
  * @returns {T} - The parsed object or the default value
  */
 const safeJSONParse = <T>(str: string, defaultVal: T): T => {
+	// Some database drivers hand it over already parsed.
+	if (typeof str == "object" && str !== null) return str as T;
 	try {
 		return JSON.parse(str);
 	} catch (e) {

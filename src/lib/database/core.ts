@@ -81,7 +81,8 @@ const connect = async (source: string | (() => string), name: PoolName = "core")
 	}
 
 	try {
-		const pool = await createPool({ ...connOptions, ...poolLimits[name] });
+		// JSON always as text, whatever the driver version makes of it: the callers parse it.
+		const pool = await createPool({ ...connOptions, ...poolLimits[name], jsonStrings: true });
 		pools[name] = pool;
 
 		const conn = await pool.getConnection();

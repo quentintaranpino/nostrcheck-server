@@ -134,11 +134,12 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
 	transition: opacity var(--dur-base) var(--ease-out), stroke-width var(--dur-base) var(--ease-out);
 }
 /* The one authored moment: the strands draw from the key to this server,
-   then rest. */
+   then rest. Twice their length: the strokes don't scale with the drawing, and
+   on a big one the dash fell short of the servers. */
 @media (prefers-reduced-motion: no-preference) {
 	.nc-mesh-strands path {
-		stroke-dasharray: 100;
-		stroke-dashoffset: 100;
+		stroke-dasharray: 200;
+		stroke-dashoffset: 200;
 		animation: nc-strand 600ms var(--ease-out) calc(150ms + var(--i) * 120ms) forwards;
 	}
 }
@@ -147,8 +148,8 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
    another: this server is one of several. */
 @media (prefers-reduced-motion: no-preference) {
 	.nc-mesh-reach line {
-		stroke-dasharray: 100;
-		stroke-dashoffset: 100;
+		stroke-dasharray: 200;
+		stroke-dashoffset: 200;
 		animation: nc-strand 520ms var(--ease-out) calc(700ms + var(--i) * 110ms) forwards;
 	}
 }
