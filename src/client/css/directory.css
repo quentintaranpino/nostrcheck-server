@@ -62,18 +62,16 @@
 .nc-dir-clear:hover { color: var(--ink); }
 
 /* ── List: one ruled row per person ────────────────────────── */
-.nc-dir-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-}
+.nc-dir { --dir-cols: 40px minmax(11rem, 17rem) minmax(0, 1fr) 7.5rem 4rem 6.5rem; }
+.nc-dir-cols { display: grid; grid-template-columns: var(--dir-cols); gap: var(--space-4); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-xs); color: var(--ink-muted); }
+.nc-dir-list { list-style: none; margin: 0; padding: 0; }
 .nc-dir-list li { border-bottom: 1px solid var(--border-subtle); }
 .nc-person {
 	display: grid;
-	grid-template-columns: 32px minmax(8rem, 14rem) minmax(10rem, 18rem) minmax(0, 1fr);
+	grid-template-columns: var(--dir-cols);
 	align-items: center;
 	gap: var(--space-4);
-	min-height: 56px;
+	min-height: 68px;
 	padding: var(--space-2) 0;
 	color: var(--ink);
 	text-decoration: none;
@@ -87,7 +85,14 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-.nc-person-name { font-weight: 600; }
+.nc-person-who { display: grid; min-width: 0; }
+.nc-dir .nc-person-avatar { width: 40px; height: 40px; }
+.nc-person-name { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.nc-person-name > span { overflow: hidden; text-overflow: ellipsis; }
+.nc-person-name .nc-icon { flex: none; width: 15px; height: 15px; color: var(--line-pay); }
+.nc-person-fact { font-size: var(--text-sm); color: var(--ink-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nc-person-fact[data-lately] { color: var(--ink); }
+.nc-person-fact[data-fact="files"], .nc-dir-cols > :nth-child(5) { text-align: right; }
 .nc-person-nip05 { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-person-about { font-size: var(--text-sm); color: var(--ink-muted); }
 
@@ -110,13 +115,14 @@
 }
 .nc-pager-where { font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
-@media (max-width: 760px) {
-	/* Two lines: name and address, then the about; the avatar beside both. */
-	.nc-person { grid-template-columns: 32px minmax(0, auto) minmax(0, 1fr); align-items: baseline; row-gap: 2px; column-gap: var(--space-3); padding-block: var(--space-3); }
-	.nc-person-avatar { grid-row: 1 / 3; align-self: center; }
-	.nc-person-name { max-width: 12rem; }
+@media (max-width: 920px) {
+	/* Who and when they were last seen; the rest is on their profile. */
+	.nc-dir { --dir-cols: 40px minmax(0, 1fr) auto; }
+	.nc-dir-cols { display: none; }
+	.nc-person { row-gap: 2px; padding-block: var(--space-3); }
+	.nc-person-avatar { grid-row: 1 / 3; align-self: start; }
 	.nc-person-about { grid-column: 2 / 4; grid-row: 2; }
-	.nc-person-about:empty { display: none; }
+	.nc-person-about:empty, .nc-person-fact:not([data-fact="last"]) { display: none; }
 }
 @media (max-width: 640px) {
 	/* The button stays beside its field; the domain goes under both. */
