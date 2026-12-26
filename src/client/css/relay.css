@@ -115,6 +115,7 @@
 .nc-feed-pics img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface); display: block; }
 /* Alone it is shown whole, as tall as a screen can take without pushing the next note away. */
 .nc-feed-pics[data-count="1"] img { width: auto; max-width: 100%; aspect-ratio: auto; max-height: min(30rem, 60vh); object-fit: contain; }
+.nc-feed-video { display: block; max-width: 100%; max-height: min(30rem, 60vh); margin-top: var(--space-3); border-radius: var(--radius-sm); background: var(--surface); }
 .nc-feed-sentinel { height: 1px; }
 .nc-feed-status, .nc-feed-empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
 

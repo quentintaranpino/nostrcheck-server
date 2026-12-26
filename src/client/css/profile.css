@@ -83,8 +83,9 @@
 
 /* ── Notes ─────────────────────────────────────────────────── */
 .nc-pf-notes { list-style: none; margin: 0; padding: 0; }
-/* Reads well up to here; the row and its pictures take the whole column. */
 .nc-pf-note-text { max-width: 44rem; }
+/* Without files beside them, the notes go down the middle. */
+.nc-pf-panel:not(.nc-pf-with-side) > .nc-pf-main { max-width: 44rem; margin-inline: auto; }
 
 /* The notes, and the last files beside them while there is room. */
 .nc-pf-side { display: none; }

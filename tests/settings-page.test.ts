@@ -45,7 +45,7 @@ const BEFORE = [
 	...under('payments', 'paymentProviders.lnbits.nodeUrl paymentProviders.lnbits.readKey paymentProviders.nwc.url'),
 	...under('payments.satoshi', 'balanceMaxSatoshi mediaMaxSatoshi registerMaxSatoshi'),
 	...under('register', 'maxUsernameLength minPasswordLength minUsernameLength requireinvite'),
-	...under('relay', 'contact description icon isolated language_tags tags workers'),
+	...under('relay', 'contact description feedHiddenTags feedHideSensitive icon isolated language_tags tags workers'),
 	...under('relay.limitation', 'auth_required created_at_lower_limit created_at_upper_limit max_content_length max_event_tags max_filters max_limit max_message_length max_subid_length max_subscriptions min_pow_difficulty'),
 	...under('security', 'maxDefaultRequestMinute media.maxUploadsMinute register.maxRegisterDay relay.maxMessageMinute'),
 	...under('security.cloudflare', 'accountId apiToken enabled listName'),
@@ -64,7 +64,7 @@ const ADDED = [
 
 describe('the definition of the settings', () => {
 	it('has the settings of before, those added and nothing else', () => {
-		expect(BEFORE.length).toBe(175);
+		expect(BEFORE.length).toBe(177);
 		expect(settings().map(setting => setting.key).sort()).toEqual([...BEFORE.filter(key => !DROPPED.includes(key)), ...ADDED].sort());
 	});
 	it('has every section of the side bar', () => {

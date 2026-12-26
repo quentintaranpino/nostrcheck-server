@@ -15,6 +15,7 @@ interface RelayNote { id: number; event_id: string; pubkey: string; created_at: 
 const PAGE = 30;
 const POLL_MS = 15000;
 const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
+const VID = /https?:\/\/\S+\.(?:mp4|webm|mov)(?:\?\S*)?/gi;
 
 const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
 	const node = document.createElement(name);
@@ -35,20 +36,21 @@ const tagsOf = (tags: RelayNote['tags']): string[][] => {
 
 // Same shaping as the server partial: pictures apart, other links to their
 // host, nostr: references shortened.
-const shape = (raw: string): { text: string, pics: string[] } => {
+const shape = (raw: string): { text: string, pics: string[], video: string } => {
 	const pics = (raw.match(IMG) || []).slice(0, 4);
-	const text = raw.replace(IMG, ' ')
+	const video = pics.length ? '' : (raw.match(VID) || [])[0] || '';
+	const text = raw.replace(IMG, ' ').replace(VID, link => link == video ? ' ' : link)
 		.replace(/https?:\/\/([^/\s]+)\S*/g, (_m, host: string) => host.replace(/^www\./, '') + '/…')
 		// nostr: references to people and events read as a short id.
 		.replace(/nostr:((?:npub|note|nevent|nprofile|naddr)1[0-9a-z]+)/g, (_m, id: string) => id.slice(0, 10) + '…' + id.slice(-4))
 		.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-	return { text, pics };
+	return { text, pics, video };
 };
 
 const renderNote = (note: RelayNote): HTMLLIElement => {
 	const pk = String(note.pubkey || '');
 	const created = Number(note.created_at) || 0;
-	const { text, pics } = shape(String(note.content || ''));
+	const { text, pics, video } = shape(String(note.content || ''));
 
 	const li = el('li', 'nc-feed-note');
 	li.dataset.noteItem = '';
@@ -98,6 +100,13 @@ const renderNote = (note: RelayNote): HTMLLIElement => {
 			box.append(img);
 		}
 		body.append(box);
+	} else if (video) {
+		const player = el('video', 'nc-feed-video');
+		player.src = video;
+		player.controls = true;
+		player.preload = 'metadata';
+		player.playsInline = true;
+		body.append(player);
 	}
 
 	li.append(avatar, body);

@@ -19,6 +19,12 @@ const relay: SettingSection = {
 			{ key: "relay.isolated", type: "checkbox", label: "Isolated", help: "Each domain's relay keeps its events apart from the other domains." },
 		],
 	}, {
+		label: "Notes on the web",
+		fields: [
+			{ key: "relay.feedHiddenTags", type: "list", label: "Hidden hashtags", placeholder: "nsfw, porn", help: "Their notes don't show on the pages. The relay keeps them. Separated by commas." },
+			{ key: "relay.feedHideSensitive", type: "checkbox", label: "Hide sensitive notes", help: "The ones their author marked with a content warning." },
+		],
+	}, {
 		label: "Limits",
 		fields: [
 			{ key: "relay.limitation.auth_required", type: "checkbox", label: "Members only", help: "Clients have to log in to read or publish (NIP-42)." },

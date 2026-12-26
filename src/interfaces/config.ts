@@ -335,6 +335,10 @@ const defaultConfig = {
 		},
 		"language_tags": ["en", "es"],
 		"tags": [],
+		// Notes with these hashtags, or marked as sensitive by their author, stay out of the
+		// public pages. The relay keeps serving them.
+		"feedHiddenTags": ["nsfw", "nsfl", "porn", "xxx"],
+		"feedHideSensitive": true,
 		"workers": 2,
 		"isolated": false,
 		"memoryDays": 90,

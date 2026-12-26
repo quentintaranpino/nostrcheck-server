@@ -11,8 +11,10 @@
 	// Pictures show as thumbnails, not as their URL; other links shrink to their
 	// host and nostr: references to a short id.
 	const IMG = /https?:\/\/\S+\.(?:jpe?g|png|webp|gif|avif)(?:\?\S*)?/gi;
+	const VID = /https?:\/\/\S+\.(?:mp4|webm|mov)(?:\?\S*)?/gi;
 	const pics = (raw.match(IMG) || []).slice(0, 4);
-	const text = raw.replace(IMG, ' ').replace(/https?:\/\/([^\/\s]+)\S*/g, (m, host) => host.replace(/^www\./, '') + '/…').replace(/nostr:((?:npub|note|nevent|nprofile|naddr)1[0-9a-z]+)/g, (m, id) => id.slice(0, 10) + '…' + id.slice(-4)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+	const video = pics.length ? '' : (raw.match(VID) || [])[0] || '';
+	const text = raw.replace(IMG, ' ').replace(VID, (m) => m == video ? ' ' : m).replace(/https?:\/\/([^\/\s]+)\S*/g, (m, host) => host.replace(/^www\./, '') + '/…').replace(/nostr:((?:npub|note|nevent|nprofile|naddr)1[0-9a-z]+)/g, (m, id) => id.slice(0, 10) + '…' + id.slice(-4)).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 	let tags = [];
 	try { tags = typeof n.tags == 'string' ? JSON.parse(n.tags || '[]') : (n.tags || []); } catch { tags = []; }
 	const title = n.kind == 30023 ? ((tags.find(t => t[0] == 'title') || [])[1] || '') : '';
@@ -30,6 +32,6 @@
 		</p>
 		<% if (title) { %><p class="nc-feed-title"><%= title %></p><% } %>
 		<% if (text) { %><p class="nc-feed-text"><%= text.slice(0, 600) %></p><% } %>
-		<% if (pics.length) { %><div class="nc-feed-pics" data-count="<%= pics.length %>"><% for (const p of pics) { %><img src="<%= p %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></div><% } %>
+		<% if (pics.length) { %><div class="nc-feed-pics" data-count="<%= pics.length %>"><% for (const p of pics) { %><img src="<%= p %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></div><% } else if (video) { %><video class="nc-feed-video" src="<%= video %>" controls preload="metadata" playsinline></video><% } %>
 	</div>
 </li>

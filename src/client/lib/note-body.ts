@@ -20,10 +20,23 @@ const renderBody = (content: string): DocumentFragment => {
 	const out = document.createDocumentFragment();
 	const media: HTMLElement[] = [];
 	let last = 0;
+	// A picture moves under the text: the blank lines around its link go with it.
+	let moved = false;
+	const write = (text: string): void => {
+		if (moved && out.lastChild instanceof Text) {
+			const before = out.lastChild.data;
+			const gap = (before.match(/\s*$/)?.[0] || '') + (text.match(/^\s*/)?.[0] || '');
+			out.lastChild.data = before.trimEnd();
+			const lines = Math.min(2, gap.split('\n').length - 1);
+			text = (lines ? '\n'.repeat(lines) : ' ') + text.trimStart();
+		}
+		moved = false;
+		out.append(text);
+	};
 	for (const match of content.matchAll(TOKEN)) {
 		const token = match[0];
 		const at = match.index || 0;
-		if (at > last) out.append(content.slice(last, at));
+		if (at > last) write(content.slice(last, at));
 		last = at + token.length;
 		if (token.startsWith('http')) {
 			const url = token.replace(/[),.;:!?]+$/, '');
@@ -35,12 +48,14 @@ const renderBody = (content: string): DocumentFragment => {
 				img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
 				link.append(img);
 				media.push(link);
+				moved = true;
 				continue;
 			}
 			if (VIDEO.test(url)) {
 				const video = el('video', 'nc-nv-video');
 				video.src = url; video.controls = true; video.preload = 'metadata';
 				media.push(video);
+				moved = true;
 				continue;
 			}
 			const link = el('a', '', url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) + (url.length > 68 ? '…' : ''));
@@ -67,7 +82,7 @@ const renderBody = (content: string): DocumentFragment => {
 		}
 		out.append(el('span', 'nc-nv-tag', token));
 	}
-	if (last < content.length) out.append(content.slice(last));
+	if (last < content.length) write(content.slice(last));
 	// The line breaks that led to a picture now lead nowhere.
 	if (out.lastChild instanceof Text) out.lastChild.data = out.lastChild.data.trimEnd();
 	if (media.length) {

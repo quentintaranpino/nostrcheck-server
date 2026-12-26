@@ -24,6 +24,7 @@ import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
+import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
 import { supported_nips } from "../interfaces/nostr.js";
@@ -524,7 +525,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
             // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
             // for the metadata chips (otherwise the popup looks bare when opened from home).
             // Restricted to kind 1 — the home preview shows short notes, not long-form.
-            const notes = await fetchRelayNotes(null, 8, 30, [1]);
+            const notes = await fetchRelayNotes(req.hostname, null, 8, 30, [1]);
             const profiles = await profilesFor(notes.map((n: any) => String(n.pubkey || "")));
             return notes.map((n: any) => {
                 const p = profiles.get(n.pubkey);
@@ -536,7 +537,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.homeStats = stats;
     res.locals.homeMedia = recentMedia;
     res.locals.homeUsers = recentUsers;
-    res.locals.homeNotes = visibleNotes(recentNotes);
+    res.locals.homeNotes = visibleNotes(recentNotes, req.hostname);
     const lightningEnabled = isModuleEnabled("payments", req.hostname);
     res.locals.homeFlags = { media: mediaEnabled, relay: relayEnabled, register: registerEnabled, lightning: lightningEnabled };
 
@@ -796,7 +797,7 @@ const getDirectoryPage = async (req: Request) => {
 	const current = Math.min(page, pages);
 
 	const active = await getActivity();
-	const sort = req.query.sort === "active" && active ? "active" : "new";
+	const sort = req.query.sort !== "new" && active ? "active" : "new";
 	const offset = (current - 1) * DIRECTORY_PAGE_SIZE;
 	let order = `${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${offset}`;
 	let shown: number[] = [];
@@ -1114,17 +1115,21 @@ const fetchRelayStats = async (hostname: string): Promise<{total: number, recent
 };
 
 // What the relay hides (bans, deletions waiting for the flush, expired events) is hidden on
-// the web too. Applied to cached lists as well, so a ban shows at once.
-const visibleNotes = (rows: any[]): any[] => {
+// the web too, and what the admin leaves out of the pages by hashtag. Applied to cached lists as
+// well, so a ban shows at once.
+const visibleNotes = (rows: any[], host: string): any[] => {
     const now = Math.floor(Date.now() / 1000);
+    const isShown = createNoteFilter(getConfig(host, ["relay", "feedHiddenTags"]), getConfig(host, ["relay", "feedHideSensitive"]) !== false);
     return rows.filter(row => {
+        if (!isShown(row)) return false;
         if (isRelayHidden({ id: row.event_id, pubkey: row.pubkey }) || eventStore.pendingDelete.has(row.event_id)) return false;
         const expiration = /\["expiration", ?"(\d+)"/.exec(String(row.tags || ""))?.[1];
         return expiration == undefined || Number(expiration) >= now;
     });
 };
 
-const fetchRelayNotes = async (before: number | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
+const NOTES_MAX_ROUNDS = 5;
+const fetchRelayNotes = async (host: string, before: number | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
     const sinceTimestamp = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
     // Public-facing kinds with visual content: kind 1 (short notes) + kind 30023 (long-form
     // articles) by default. Caller can narrow the set (e.g. the home page uses only kind 1
@@ -1132,19 +1137,24 @@ const fetchRelayNotes = async (before: number | null = null, limit: number = 30,
     const safeKinds = (kinds && kinds.length > 0 ? kinds : [1]).map(n => Number(n)).filter(n => Number.isFinite(n));
     const kindsClause = safeKinds.map(() => "?").join(",");
     const banned = getBannedWhere();
-    let where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?${banned.where}`;
+    const where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?${banned.where}`;
     const params: (string | number)[] = ["1", ...safeKinds.map(k => String(k)), sinceTimestamp, ...banned.params];
-    if (before != null && Number.isFinite(before) && before > 0) {
-        where += " AND id < ?";
-        params.push(before);
-    }
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
-    const order = `ORDER BY id DESC LIMIT ${safeLimit}`;
     // Tags live in a separate `eventtags` table. Bringing them inline as a JSON string
     // lets the event modal render metadata chips (hashtags, mentions, client, reply
     // context, title for kind 30023, etc.) without an extra round-trip per click.
     const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
-    return visibleNotes(await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events", where, params, false, order));
+    // What is hidden leaves gaps: read on until the page is full, an empty one would look like the end.
+    const notes: any[] = [];
+    let from = before != null && Number.isFinite(before) && before > 0 ? before : null;
+    for (let round = 0; round < NOTES_MAX_ROUNDS && notes.length < safeLimit; round++) {
+        const rows = await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events",
+            where + (from != null ? " AND id < ?" : ""), from != null ? [...params, from] : params, false, `ORDER BY id DESC LIMIT ${safeLimit}`);
+        notes.push(...visibleNotes(rows, host));
+        if (rows.length < safeLimit) break;
+        from = Number(rows[rows.length - 1].id);
+    }
+    return notes.slice(0, safeLimit);
 };
 
 const getRelayStatsAPI = async (req: Request, res: Response): Promise<Response> => {
@@ -1175,7 +1185,7 @@ const getRelayNotesAPI = async (req: Request, res: Response): Promise<Response> 
 
     const before = req.query.before ? Number(req.query.before) : null;
     const limit = req.query.limit ? Number(req.query.limit) : 30;
-    const notes = await fetchRelayNotes(before, limit, 30);
+    const notes = await fetchRelayNotes(req.hostname, before, limit, 30);
     return res.status(200).send({status: "success", notes});
 };
 
@@ -1220,7 +1230,7 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
 
     // Specific locals
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
-    res.locals.lastRelayNotes = await fetchRelayNotes(null, 30, 30);
+    res.locals.lastRelayNotes = await fetchRelayNotes(req.hostname, null, 30, 30);
 
     // KPIs for the relay hero: total event count + last-hour count (live indicator).
     // Cached for 10s in fetchRelayStats so the same warm key serves both the SSR and
@@ -1541,7 +1551,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
         return { users, media: mediaWithUrl, events };
     }, 1);
 
-    return res.json({ ...result, events: visibleNotes(result.events) });
+    return res.json({ ...result, events: visibleNotes(result.events, req.hostname) });
 };
 
 // Sizes logged by lib/diagnostics.ts, to see what grows.

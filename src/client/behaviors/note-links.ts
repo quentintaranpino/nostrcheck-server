@@ -29,7 +29,7 @@ const initNoteLinks = (): void => {
 		const group = item?.closest<HTMLElement>('[data-note-group]');
 		if (!item || !group) return;
 		// A link inside the note (author, "Open") goes where it says.
-		const control = target.closest<HTMLElement>('a, button');
+		const control = target.closest<HTMLElement>('a, button, video');
 		if (control && control.dataset.noteOpen == undefined) return;
 		event.preventDefault();
 		open(group, item);

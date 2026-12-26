@@ -60,6 +60,7 @@
 - A refused event no longer removes the version it was going to replace.
 - Expired events are left out of the counts, and deleted ones are not served while the relay loads.
 - Members removed from the relay are disconnected.
+- Notes with some hashtags, or marked as sensitive, can stay out of the public pages (`relay.feedHiddenTags`, `relay.feedHideSensitive`). The relay keeps serving them.
 - Up to 20 filters per request in new installs.
 
 ### Media and Blossom
