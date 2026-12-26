@@ -41,7 +41,8 @@ const ORDERS: [ModSort, string][] = [['newest', 'Newest'], ['oldest', 'Oldest'],
 const SPEEDS = ['1', '1.5', '2', '3', '5'];
 
 // The same keys as the page this replaces, so its preferences carry over.
-const STORE = { filters: 'moderationGalleryFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', columns: 'moderationGalleryColumns', advance: 'moderationGalleryAdvance' };
+// filters: a new name since the reports and the files of a key stopped being kept as the usual view.
+const STORE = { filters: 'moderationFilters', autoplay: 'moderationGalleryAutoplay', blur: 'moderationGallerySafetyBlur', speed: 'moderationGalleryVideoSpeed', columns: 'moderationGalleryColumns', advance: 'moderationGalleryAdvance' };
 
 const stored = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string): void => { try { localStorage.setItem(key, value); } catch { /* storage blocked */ } };
@@ -189,7 +190,8 @@ const Queue = ({ categories }: QueueProps) => {
 	useEffect(() => {
 		reset(lastFacets.current != filters.facets);
 		lastFacets.current = filters.facets;
-		store(STORE.filters, JSON.stringify({ facets: filters.facets, mimetype: filters.mimetype, sort: filters.sort }));
+		// The reports and the files of one key are a visit, not how the queue is left for the next time.
+		if (!filters.reported && filters.pubkey == '') store(STORE.filters, JSON.stringify({ facets: filters.facets, mimetype: filters.mimetype, sort: filters.sort }));
 	}, [filters]);
 
 	useEffect(() => {
@@ -569,7 +571,7 @@ const Queue = ({ categories }: QueueProps) => {
 		<div class="nc-mod" data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-mod-filters">
 				<label>Status
-					<select class="nc-input nc-select" value={filters.reported ? 'reported' : preset || 'custom'} onChange={e => { const status = e.currentTarget.value; setFilters(now => status == 'reported' ? { ...now, facets: { ...PRESETS.all }, mimetype: '', reported: true } : { ...now, facets: { ...PRESETS[status as ModStatus] }, reported: false }); }}>
+					<select class="nc-input nc-select" value={filters.reported ? 'reported' : preset || 'custom'} onChange={e => { const status = e.currentTarget.value; setFilters(now => status == 'reported' ? { ...now, facets: { ...PRESETS.all }, mimetype: '', reported: true } : { ...now, facets: { ...PRESETS[status as ModStatus] }, mimetype: now.reported ? 'visual' : now.mimetype, reported: false }); }}>
 						<option value="reported">Reported, to handle</option>
 						{STATUSES.map(item => <option key={item[0]} value={item[0]}>{item[1]}</option>)}
 						{preset == '' && !filters.reported && <option value="custom" disabled>Custom, in more options</option>}
