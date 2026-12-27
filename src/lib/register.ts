@@ -8,6 +8,7 @@ import { logger } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { calculateSatoshi, releaseTransaction } from "./payments/core.js";
 import { PENDING_PAYMENT } from "./payments/ledger.js";
+import { acquireLock } from "./storage/locks.js";
 
 /**
  * 
@@ -45,6 +46,9 @@ const isPubkeyOnDomainAvailable = async (pubkey: string, domain: string): Promis
     return true;
 }
 
+// One at a time per address: two keys asking at once both found it free.
+const lockAddress = (username: string, domain: string): Promise<() => void> => acquireLock(`address:${username}@${domain}`.toLowerCase());
+
 /**
  * 
  * @param username - The username to be added.
@@ -71,6 +75,8 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
 		password = await generatePassword(domain, pubkey, false, false, true, false);
 	}
 
+    const unlock = await lockAddress(username, domain);
+    try {
     if (await isUsernameAvailable(username, domain, pubkey) == false) {return 0}
     if (await isPubkeyOnDomainAvailable(pubkey, domain) == false) {return 0}
 
@@ -119,6 +125,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     if (createUsername == 0) {return 0}
 
     return createUsername;
+    } finally { unlock(); }
 }
 
 /**
@@ -154,10 +161,10 @@ const getPendingRegistration = async (hex: string, domain: string): Promise<Pend
 
 /**
  * The registration of a key that only waits for its payment, so whoever left the
- * page can come back to the invoice.
+ * page can come back to the invoice. Without a name, whichever it is.
  */
-const getUnpaidRegistration = async (hex: string, domain: string, username: string): Promise<PendingRegistration | null> =>
-    toPendingRegistration((await dbMultiSelect(pendingFields, "registered", "hex = ? and domain = ? and username = ? and pendingotc = 0 and active = 0 and comments = ?", [hex, domain, username, PENDING_PAYMENT], true))[0]);
+const getUnpaidRegistration = async (hex: string, domain: string, username: string = ""): Promise<PendingRegistration | null> =>
+    toPendingRegistration((await dbMultiSelect(pendingFields, "registered", "hex = ? and domain = ? and (? = '' or username = ?) and pendingotc = 0 and active = 0 and comments = ?", [hex, domain, username, username, PENDING_PAYMENT], true))[0]);
 
 /**
  * The key proved it is theirs with the one-time code: the registration becomes
@@ -170,6 +177,8 @@ const confirmRegistration = async (hex: string, domain: string): Promise<"active
 
     const registration = await getPendingRegistration(hex, domain);
     if (!registration) return "none";
+    const unlock = await lockAddress(registration.username, domain);
+    try {
     if (!await isUsernameAvailable(registration.username, domain, hex)) return "taken";
 
     // Without an invoice yet (the wallet can take a while) the price says whether there will be one.
@@ -185,6 +194,7 @@ const confirmRegistration = async (hex: string, domain: string): Promise<"active
     if (Number(transaction?.paid) != 1) return "payment";
     await activateRegistration(registration.id);
     return "active";
+    } finally { unlock(); }
 };
 
 /**

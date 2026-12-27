@@ -7,13 +7,14 @@ import { getLogGroups, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
 import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
-import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
+import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
-import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
+import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
+import { SPENDABLE_QUERY } from "../lib/payments/ledger.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
 import { banEntity, unbanEntity, deleteBannedObjects } from "../lib/security/banned.js";
@@ -742,6 +743,9 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             logger.debug(`deleteDBRecord - Attempt to delete public user`, "|", reqInfo.ip);
             return res.status(400).send(result);
         }
+        // Its sats would stay in the ledger without an owner.
+        const balance = Number(await dbSelect(SPENDABLE_QUERY, "balance", [formatAccountNumber(Number(req.body.id)).toString()])) || 0;
+        if (balance > 0) return res.status(409).send({ status: "error", message: `It has a balance of ${balance.toLocaleString("en")} sats. Take it out first, with Add balance and a negative amount` });
     }
 
     // The redirect goes with the row.

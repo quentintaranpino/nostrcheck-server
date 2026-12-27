@@ -21,8 +21,14 @@ function getNwc(): NWCClient | null {
 
     // recreate client if url changed
     if (!nwc || nwcUrl !== url) {
-        nwc = new NWCClient({ nostrWalletConnectUrl: url });
-        nwcUrl = url;
+        try {
+            nwc = new NWCClient({ nostrWalletConnectUrl: url });
+            nwcUrl = url;
+        } catch {
+            // Without the error: it can carry the connection.
+            logger.error("getNwc - The wallet connection string is not valid");
+            return null;
+        }
     }
     return nwc;
 }

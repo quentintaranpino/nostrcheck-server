@@ -2,6 +2,7 @@ import { logger } from "../logger.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
 import { dbMultiSelect, dbTransaction } from "../database/core.js";
 import { addDeposit, DEPOSIT } from "./ledger.js";
+import { acquireLock } from "../storage/locks.js";
 import { formatAccountNumber, getKeyBalance, requestInvoice } from "./core.js";
 
 // An invoice asked for again is the same one while it has this long left.
@@ -40,6 +41,9 @@ const createDeposit = async (tenant: string, pubkey: string, amount: number, cov
 	if (!address) return refuse(403, "Register an address to add funds");
 	const accountid = formatAccountNumber(Number(address.id));
 
+	// One at a time per key: asked for at once, none saw the others.
+	const unlock = await acquireLock(`deposit:${pubkey}`);
+	try {
 	const balance = await getKeyBalance(tenant, pubkey);
 	const missing = cover ? amount - balance : amount;
 	if (missing <= 0) return refuse(200, "Your balance covers it");
@@ -50,10 +54,13 @@ const createDeposit = async (tenant: string, pubkey: string, amount: number, cov
 	const open = (await dbMultiSelect(["paymentrequest", "paymenthash", "satoshi", "expirydate"], "transactions", "accountid = ? AND type = ? AND paid = 0", [accountid, DEPOSIT], false))
 		.map(row => ({ paymentRequest: String(row.paymentrequest), paymentHash: String(row.paymenthash), satoshi: Number(row.satoshi), expires: new Date(row.expirydate).getTime() || 0 }))
 		.filter(row => row.expires > Date.now());
+	// The ones waiting can still be paid, all of them. Changing the amount leaves one behind, so
+	// together they get as much room again as the balance.
+	const waiting = open.reduce((sum, row) => sum + row.satoshi, 0);
 	let invoice = open.find(row => row.satoshi == missing && row.expires - Date.now() > REUSE_MS);
 
 	if (!invoice) {
-		if (open.length >= MAX_OPEN) return refuse(429, "You have several invoices waiting. Pay one of them or try again later");
+		if (open.length >= MAX_OPEN || balance + waiting + missing > maxBalance() * 2) return refuse(429, "You have several invoices waiting. Pay one of them or try again later");
 		const issued = await requestInvoice(missing);
 		if (!issued) return refuse(503, "The Lightning wallet of this server is not answering, try again later");
 		const transactionid = await dbTransaction(`deposit to ${accountid}`, conn => addDeposit(conn, accountid, missing, issued));
@@ -63,6 +70,7 @@ const createDeposit = async (tenant: string, pubkey: string, amount: number, cov
 	}
 
 	return { code: 200, message: "Invoice ready", amount: missing, paymentRequest: invoice.paymentRequest, paymentHash: invoice.paymentHash, expiresAt: Math.floor(invoice.expires / 1000) };
+	} finally { unlock(); }
 };
 
 export { DepositResult, areDepositsOpen, createDeposit, maxBalance };

@@ -17,6 +17,34 @@ import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { asSentence } from "../lib/plugins/manifest.js";
 import { getDomains } from "../lib/domains.js";
 
+/**
+ * The invoice of a registration, made or brought back. Free or paid already, it is activated.
+ * @returns failed: there is something to pay and no invoice for it, the wallet did not answer.
+ */
+const chargeRegistration = async (id: number, username: string, domain: string, hex: string): Promise<{ paymentRequest: string, satoshi: number, active: boolean, failed: boolean }> => {
+	const transaction: Transaction = await checkTransaction(
+		domain,
+		"0",
+		id.toString(),
+		"registered",
+		username.length,
+		getConfig(domain, ["register", "minUsernameLength"]),
+		getConfig(domain, ["register", "maxUsernameLength"]),
+		getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]),
+		hex
+	);
+	if (transaction.transactionid != 0 && !transaction.isPaid) return { paymentRequest: transaction.paymentRequest, satoshi: transaction.satoshi, active: false, failed: false };
+	if (transaction.transactionid == 0 && transaction.satoshi != 0) {
+		logger.error(`chargeRegistration - No invoice for ${username}@${domain}`);
+		return { paymentRequest: "", satoshi: transaction.satoshi, active: false, failed: true };
+	}
+	// Paid already (from the balance, or in a previous try), or free.
+	await activateRegistration(id);
+	return { paymentRequest: "", satoshi: 0, active: true, failed: false };
+};
+
+const NO_INVOICE = "The Lightning wallet of this server is not answering, so there is no invoice yet";
+
 const registerUsername = async (req: Request, res: Response): Promise<Response> => {
 
     // Check if the request IP is allowed
@@ -135,7 +163,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	if (requirePayment) activateUser = false;
 
 	// Paid, but its code was never confirmed: the payment is good for a name of that price.
-	if (requirePayment && pending?.paid) {
+	if (requirePayment && pending?.paid && pending.username.toLowerCase() != username.toLowerCase()) {
 		const price = calculateSatoshi(domain, "reversed", username.length, getConfig(domain, ["register", "minUsernameLength"]), getConfig(domain, ["register", "maxUsernameLength"]), getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]));
 		if (price > pending.satoshi) {
 			logger.info(`registerUsername - 406 Not Acceptable - Already paid for ${pending.username}`, "|", reqInfo.ip);
@@ -169,43 +197,23 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	let paymentRequest = "";
 	let satoshi = 0;
 
-	if (requirePayment && isModuleEnabled("payments", domain)) {
-		
-		const transaction : Transaction = await checkTransaction(
-			domain,
-			"0",
-			addUsername.toString(),
-			"registered",
-			username.length,
-			getConfig(domain, ["register", "minUsernameLength"]),
-			getConfig(domain, ["register", "maxUsernameLength"]),
-			getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]),
-			hex
-		);
-
-		if (transaction.transactionid != 0 && transaction.isPaid == false) {
-			paymentRequest = transaction.paymentRequest;
-			satoshi = transaction.satoshi;
-		}else if (transaction.transactionid != 0 || transaction.satoshi == 0) {
-			// Paid already (from the balance, or in a previous try), or free.
-			logger.debug(`registerUsername - Nothing to pay, transaction: ${transaction.transactionid}`, "|", reqInfo.ip);
-			if (!needOTC) {
-				await activateRegistration(addUsername);
-				activateUser = true;
-			}
-		}else{
-			// If the payment request is not generated, we will delete the user from the database
-			logger.error(`registerUsername - Failed to generate payment request`, "|", reqInfo.ip);
+	// With a one-time code the invoice comes once it is confirmed: until then the name isn't
+	// held for anyone, and it could be paid and lost.
+	if (requirePayment && !needOTC) {
+		const charge = await chargeRegistration(addUsername, username, domain, hex);
+		if (charge.failed) {
 			if (!unpaid) await deleteRegistration(addUsername);
-			return res.status(500).send({status: "error", message: "Failed to generate payment request"});
+			return res.status(503).send({status: "error", message: `${NO_INVOICE}. Try again in a few minutes`});
 		}
+		({ paymentRequest, satoshi } = charge);
+		if (charge.active) activateUser = true;
 	} else if (unpaid) {
 		// The domain stopped charging since.
 		await activateRegistration(addUsername);
 		activateUser = true;
 	}
 
-	// If needOTC is true, generate OTC and send it to the user. After the invoice, so the code can't come first.
+	// If needOTC is true, generate OTC and send it to the user.
 	if (needOTC) {
 		const OTC = await generateOTC(domain, pubkey, reqInfo.ip)
 		if (OTC == false){
@@ -289,7 +297,13 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 	}
 	if (confirmed == "payment") {
 		logger.info(`validateRegisterOTC - OTC verified, waiting for the payment`, "|", reqInfo.ip);
-		return res.status(200).send({status: "success", message: "Code verified, your account will be active once the payment arrives"});
+		// The name is held for a day: registering it again brings the invoice.
+		const waiting = await getUnpaidRegistration(validOTC, req.body.domain);
+		if (!waiting) return res.status(500).send({status: "error", message: "Failed to activate user"});
+		const charge = await chargeRegistration(waiting.id, waiting.username, req.body.domain, validOTC);
+		if (charge.failed) return res.status(200).send({status: "success", message: `Code verified. ${NO_INVOICE}. Register the same name again in a few minutes to pay for it`, payment_request: "", satoshi: charge.satoshi});
+		if (charge.active) return res.status(200).send({status: "success", message: "User activated successfully"});
+		return res.status(200).send({status: "success", message: "Code verified, your account will be active once the payment arrives", payment_request: charge.paymentRequest, satoshi: charge.satoshi});
 	}
 
 	logger.info(`validateRegisterOTC - OTC verified successfully`, "|", reqInfo.ip);

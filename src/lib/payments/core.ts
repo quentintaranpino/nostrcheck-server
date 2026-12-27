@@ -293,8 +293,10 @@ const generateInvoice = async (accountid: number, satoshi: number, originTable :
 const releaseTransaction = async (transactionid: number) : Promise<"gone" | "paid" | "pending"> => {
 
     if (!transactionid) return "gone";
-    const [row] = await dbMultiSelect(["id", "paid", "paymenthash", "expirydate"], "transactions", "id = ?", [transactionid], true);
-    if (!row) return "gone";
+    const [row] = await dbMultiSelect(["transactions.id AS id", "transactions.paid AS paid", "transactions.paymenthash AS paymenthash", "transactions.expirydate AS expirydate"], "(SELECT 1 AS ok) AS probe LEFT JOIN transactions ON transactions.id = ?", "1 = 1", [transactionid], true);
+    // There is always a row: without one the query failed, and what was paid could be deleted.
+    if (!row) return "pending";
+    if (row.id == null) return "gone";
     if (Number(row.paid) == 1) return "paid";
 
     if (row.paymenthash) {
@@ -343,8 +345,11 @@ const getBalance = async (tenant: string, accountid: number) : Promise<number> =
 
 const _addBalance = async (tenant: string, accountid: number, amount: number) : Promise<boolean> => {
 
-    amount = Math.trunc(Number(amount));
-    if (!accountid || !amount) return false;
+    amount = Number(amount);
+    if (!accountid || !amount || !Number.isSafeInteger(amount)) return false;
+    if ((await dbMultiSelect(["id"], "registered", "id = ?", [formatRegisteredId(accountid)], true)).length == 0) return false;
+    // Taking away is how an account is emptied, never below zero.
+    if (amount < 0 && await _getBalance(accountid) + amount < 0) return false;
 
     const transaction = await dbTransaction(`add balance to ${accountid}`, conn => addCredit(conn, accountid, amount));
     if (!transaction) return false;

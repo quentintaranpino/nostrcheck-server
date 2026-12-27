@@ -106,9 +106,11 @@
 
 				<div class="nc-auth-step" data-reg-pay hidden>
 					<h3>Pay <span data-reg-sats></span> sats</h3>
-					<p>Scan with any Lightning wallet. This page moves on by itself once the payment arrives.</p>
-					<div class="nc-auth-qr" data-reg-qr></div>
-					<div class="nc-auth-actions">
+					<p data-reg-invoice>Scan with any Lightning wallet. This page moves on by itself once the payment arrives. You pay once, and it can't be refunded.</p>
+					<div class="nc-auth-qr" data-reg-qr data-reg-invoice></div>
+					<p class="nc-field-hint" data-reg-wait role="status"></p>
+					<button type="button" class="nc-button nc-button-primary" data-reg-again hidden>New invoice</button>
+					<div class="nc-auth-actions" data-reg-invoice>
 						<a class="nc-button nc-button-primary" data-reg-wallet href="#">Open in wallet</a>
 						<%- include('./components/copy', { value: '', label: 'Copy the invoice', size: 'large', attrs: 'data-reg-copy' }) %>
 					</div>
@@ -125,10 +127,11 @@
 				<% if (locals.relayUrl || locals.blossomUrl) { -%>
 				<div class="nc-auth-step" data-reg-lists hidden>
 					<h3>Add to your Nostr lists</h3>
-					<p>What you already have on them stays.</p>
+					<p data-reg-sign>What you already have on them stays.</p>
+					<p data-reg-byhand hidden>This browser can't sign for you. Copy each address and add it in your Nostr app, under relays or media servers.</p>
 					<ul class="nc-reg-adds">
-						<% if (locals.relayUrl) { %><li data-reg-add="relay"><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button></li><% } %>
-						<% if (locals.blossomUrl) { %><li data-reg-add="blossom"><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>">Add to Nostr</button></li><% } %>
+						<% if (locals.relayUrl) { %><li data-reg-add="relay"><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.relayUrl %></code><%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the address' }) %></span></li><% } %>
+						<% if (locals.blossomUrl) { %><li data-reg-add="blossom"><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.blossomUrl %></code><%- include('./components/copy', { value: locals.blossomUrl, label: 'Copy the address' }) %></span></li><% } %>
 					</ul>
 				</div>
 				<%- include('./components/account-add') %>

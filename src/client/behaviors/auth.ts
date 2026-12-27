@@ -192,7 +192,7 @@ const initRegister = (root: HTMLElement): void => {
 		const who = invite?.querySelector<HTMLAnchorElement>('[data-reg-invite-who]');
 		if (who) who.href = `/directory?domain=${encodeURIComponent(domain())}`;
 		if (terms) {
-			const parts = [info?.requirepayment ? 'Paid: shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
+			const parts = [info?.requirepayment ? 'Paid once, no refunds. Shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
@@ -299,7 +299,10 @@ const initRegister = (root: HTMLElement): void => {
 		const [{ mountAddToNostr }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/add-to-nostr.js'), import('../lib/nostr.js')]);
 		const ours = root.dataset.relay || '';
 		const open = mountAddToNostr(root, { pubkey: hexKey(), readRelays: () => [...new Set([...(ours ? [ours] : []), ...DEFAULT_RELAYS])] });
-		if (signer()) for (const what of wanted) await open(what);
+		if (signer()) { for (const what of wanted) await open(what); return; }
+		// Nothing here can sign: they add it in the app that holds their key.
+		for (const part of lists.querySelectorAll<HTMLElement>('[data-reg-sign]')) part.hidden = true;
+		for (const part of lists.querySelectorAll<HTMLElement>('[data-reg-byhand]')) part.hidden = false;
 	};
 
 	const showPayment = async (invoice: string, sats: number): Promise<void> => {
@@ -313,6 +316,16 @@ const initRegister = (root: HTMLElement): void => {
 		if (copy) copy.dataset.copy = invoice;
 		const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
 		if (box) await drawInvoice(box, invoice, 1);
+		const wait = payStep.querySelector<HTMLElement>('[data-reg-wait]');
+		const parts = payStep.querySelectorAll<HTMLElement>('[data-reg-invoice]');
+		const again = payStep.querySelector<HTMLElement>('[data-reg-again]');
+		const expired = (yes: boolean): void => {
+			for (const part of parts) part.hidden = yes;
+			if (again) again.hidden = !yes;
+		};
+		expired(false);
+		if (wait) wait.textContent = 'Waiting for the payment…';
+		window.clearInterval(polling);
 		polling = window.setInterval(async () => {
 			try {
 				const data = await (await fetch(`/api/v2/payments/invoices/${encodeURIComponent(invoice)}`)).json();
@@ -320,12 +333,22 @@ const initRegister = (root: HTMLElement): void => {
 					window.clearInterval(polling);
 					payStep.hidden = true;
 					finishIfClear();
+					return;
 				}
+				// Asked again past its end: the last payment may still have been on its way.
+				const ends = new Date(data?.invoice?.expiryDate).getTime();
+				if (ends && Date.now() > ends + 20000) {
+					window.clearInterval(polling);
+					expired(true);
+					if (wait) wait.textContent = 'This invoice expired. The name is still yours for a day.';
+				} else if (ends && wait) wait.textContent = `Waiting for the payment. The invoice is good until ${new Date(ends).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
 			} catch { /* try again next tick */ }
 		}, 5000);
 	};
 
+	let lastType = 'otc';
 	const submit = async (type: string): Promise<void> => {
+		lastType = type;
 		say('');
 		const username = clean(nameInput?.value || '');
 		const dom = domain();
@@ -390,6 +413,14 @@ const initRegister = (root: HTMLElement): void => {
 		busy(button, 'Registering…', () => submit(button.dataset.regSubmit || 'otc')).finally(() => { for (const b of others) b.disabled = false; });
 	});
 
+	// A new invoice for the same registration.
+	const renew = root.querySelector<HTMLButtonElement>('[data-reg-again]');
+	renew?.addEventListener('click', () => busy(renew, 'Asking for it…', async () => {
+		await submit(lastType);
+		const problem = root.querySelector('[data-auth-msg]')?.textContent;
+		if (problem) sayOtc(problem);
+	}));
+
 	const otcForm = root.querySelector<HTMLFormElement>('[data-reg-otc]');
 	const otcButton = root.querySelector<HTMLButtonElement>('[data-reg-otc-submit]');
 	const sayOtc = (text: string): void => { const box = root.querySelector<HTMLElement>('[data-reg-msg]'); if (box) { box.textContent = text; box.dataset.state = 'bad'; } };
@@ -399,7 +430,13 @@ const initRegister = (root: HTMLElement): void => {
 		if (!otc) { sayOtc('Paste the code from your Nostr inbox.'); input?.focus(); return; }
 		sayOtc('');
 		const data = await postJson('/api/v2/register/validate', { otc, domain: domain(), pubkey: (keyInput?.value || '').trim() });
-		if (data.status == 'success') { if (otcStep) otcStep.hidden = true; finishIfClear(); }
+		if (data.status == 'success') {
+			if (otcStep) otcStep.hidden = true;
+			if (data.payment_request) await showPayment(String(data.payment_request), Number(data.satoshi) || 0);
+			// Something to pay, and no invoice yet.
+			else if (Number(data.satoshi) > 0) { sayOtc(String(data.message)); return; }
+			finishIfClear();
+		}
 		else sayOtc(String(data.message || 'That code did not work.'));
 	}); });
 

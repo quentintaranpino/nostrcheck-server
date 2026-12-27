@@ -226,6 +226,25 @@ describe.skipIf(!hasSqlite)("deposits", () => {
 		Object.assign(state, { wallet: "unpaid", issued: 0, takes: 0, asked: 0, max: 5000 });
 	});
 
+	it("takes no more than it says, one after another or at once", async () => {
+		const amounts = [4999, 4998, 4997, 4996, 4995, 4994];
+		const answers = await Promise.all(amounts.map(amount => deposit(amount)));
+		// Twice the most, for who changes the amount.
+		expect(answers.filter(answer => answer.code == 200).length).toBe(2);
+		expect((await deposit(4000)).code).toBe(429);
+		// The same amount is the same invoice.
+		expect((await deposit(4999)).paymentRequest).toBe(answers[0].paymentRequest);
+	});
+
+	it("an admin takes out what there is, never more, and only from who exists", async () => {
+		expect(await addBalance("site.test", USER, 300)).toBe(true);
+		expect(await addBalance("site.test", USER, -301)).toBe(false);
+		expect(await addBalance("site.test", USER, 1.5)).toBe(false);
+		expect(await addBalance("site.test", 1100000099, 100)).toBe(false);
+		expect(await addBalance("site.test", USER, -300)).toBe(true);
+		expect(await balance()).toBe(0);
+	});
+
 	it("credits the sats when they arrive, once, and they are revenue when spent", async () => {
 		expect(await deposit(1000)).toMatchObject({ code: 200, amount: 1000, paymentRequest: "lnbc1" });
 		expect(await balance()).toBe(0);

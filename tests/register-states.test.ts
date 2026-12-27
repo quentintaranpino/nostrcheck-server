@@ -1,3 +1,4 @@
+import { getPublicKey } from "nostr-tools/pure";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 
@@ -16,10 +17,14 @@ vi.mock("../src/lib/database/core.js", () => ({
 		(await state.db.execute(`UPDATE ${table} SET ${Object.keys(fields).map(key => `${key} = ?`).join(", ")} WHERE ${where.map(key => `${key} = ?`).join(" AND ")}`, [...Object.values(fields), ...values]))[0].affectedRows > 0,
 	dbDelete: async (table: string, where: string[], values: any[]) =>
 		(await state.db.execute(`DELETE FROM ${table} WHERE ${where.map(key => `${key} = ?`).join(" AND ")}`, values))[0].affectedRows > 0,
-	dbUpsert: vi.fn(),
+	dbUpsert: async (table: string, row: any) => {
+		const { pubkey: _pubkey, password: _password, allowed: _allowed, ...rest } = row;
+		await new Promise(resolve => setTimeout(resolve, 5));
+		return (await state.db.execute(`INSERT INTO ${table} (${Object.keys(rest).join(", ")}) VALUES (${Object.keys(rest).map(() => "?").join(", ")})`, Object.values(rest)))[0].insertId;
+	},
 }));
 
-import { cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isUsernameAvailable } from "../src/lib/register.js";
+import { addNewUsername, cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isUsernameAvailable } from "../src/lib/register.js";
 
 const add = (row: any): void => {
 	const all = { hex: "a", username: "bob", domain: "paid.test", active: 0, pendingotc: 0, comments: "", transactionid: null, balance: 0, date: new Date(), ...row };
@@ -66,6 +71,12 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 		add({ id: 2, hex: "b", pendingotc: 1, domain: "free.test" });
 		expect(await confirmRegistration("b", "free.test")).toBe("active");
 		expect(await confirmRegistration("a", "free.test")).toBe("taken");
+	});
+
+	it("gives it to one of two that ask at once", async () => {
+		const keys = [1, 2].map(n => getPublicKey(new Uint8Array(32).fill(n)));
+		const ids = await Promise.all(keys.map(key => addNewUsername("ana", key, "password", "free.test", "", true, "", false)));
+		expect(ids.filter(id => id > 0).length).toBe(1);
 	});
 
 	it("a paid name is taken, one that only waits for its code isn't", async () => {

@@ -10,6 +10,7 @@ import { invoiceReturnMessage } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { isModuleEnabled } from "../lib/config/core.js";
+import { logAuditEvent } from "../lib/audit/core.js";
 
 /**
  * Pays an item from the expenses account.
@@ -57,6 +58,7 @@ const payTransaction = async (req: Request, res: Response): Promise<Response> =>
             status: "success",
             message: 1,
             };
+        await logAuditEvent({ eventtype: "invoice_marked_paid", origintable: "transactions", originid: String(req.body.transactionid), actor: EventHeader.pubkey, source: "admin", tenant: req.hostname, ip: reqInfo.ip, notify: false });
         logger.info(`payTransaction - Paid for intem successfully: ${req.body.transactionid} | ${reqInfo.ip}`);
         return res.status(200).send(result);
     }
@@ -101,6 +103,7 @@ const addBalanceUser = async (req: Request, res: Response): Promise<Response> =>
     const balance = await addBalance(req.hostname, accountid, req.body.amount)
     if (balance) {
         const userBalance = await getBalance(req.hostname, accountid);
+        await logAuditEvent({ eventtype: "balance_added", origintable: "registered", originid: String(req.body.id), actor: EventHeader.pubkey, source: "admin", tenant: req.hostname, ip: reqInfo.ip, previous_value: String(userBalance - Number(req.body.amount)), new_value: String(userBalance), notify: false });
 
         const result : ResultMessagev2 = {
             status: "success",
@@ -110,7 +113,7 @@ const addBalanceUser = async (req: Request, res: Response): Promise<Response> =>
         return res.status(200).send(result);
     }
     logger.error(`addBalanceUser - Failed to add balance | ${reqInfo.ip}`);
-    return res.status(500).send({"status": "error", "message": "Failed to add balance"});
+    return res.status(500).send({"status": "error", "message": "The balance was not changed: it takes whole sats, and can't go below zero"});
 }
 
 const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> => {
