@@ -36,4 +36,21 @@
 	<symbol id="key" viewBox="0 0 24 24"><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/><circle cx="7.5" cy="15.5" r="5.5"/></symbol>
 	<symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
 	<symbol id="flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/></symbol>
+	<symbol id="list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+	<symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></symbol>
+	<symbol id="user-plus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M19 8v6M22 11h-6"/></symbol>
+	<symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.500-7.660 8.950a1 1 0 0 1-.67-.01C7.500 20.500 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.500-1.200 6.240-2.720a1.170 1.170 0 0 1 1.520 0C14.510 3.810 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+	<symbol id="ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.900 4.900 14.200 14.200"/></symbol>
+	<symbol id="clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M8 11h8M8 16h5"/></symbol>
+	<symbol id="message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+	<symbol id="network" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="4.500" cy="5" r="2"/><circle cx="19.500" cy="5" r="2"/><circle cx="4.500" cy="19" r="2"/><circle cx="19.500" cy="19" r="2"/><path d="m6 6.500 3.800 3.400M18 6.500l-3.800 3.400M6 17.500l3.800-3.400M18 17.500l-3.800-3.400"/></symbol>
+	<symbol id="card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></symbol>
+	<symbol id="grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+	<symbol id="database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.660 4 3 9 3s9-1.340 9-3V5M3 12c0 1.660 4 3 9 3s9-1.340 9-3"/></symbol>
+	<symbol id="scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.650-1.920 1-3 1s-2.130-.35-3-1M2 16l3-8 3 8c-.87.650-1.920 1-3 1s-2.130-.35-3-1M7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+	<symbol id="brush" viewBox="0 0 24 24"><path d="m14.620 17.900-10.680-2.900M18.380 2.600a2.120 2.120 0 0 1 3 3L17.400 9.600l1 1a2 2 0 0 1 0 2.800l-1 1a.5.5 0 0 1-.7 0L9.600 7.300a.5.5 0 0 1 0-.7l1-1a2 2 0 0 1 2.800 0l1 1zM9 8c-1.800 2.710-3.970 3.460-6.580 3.950a.5.5 0 0 0-.3.800l7.320 8.880a1 1 0 0 0 1.180.200C12.200 20.900 16 16.800 16 15"/></symbol>
+	<symbol id="layout" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M9 21V9"/></symbol>
+	<symbol id="disk" viewBox="0 0 24 24"><path d="M22 12H2M5.450 5.110 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.450-6.890A2 2 0 0 0 16.760 4H7.240a2 2 0 0 0-1.790 1.110zM6 16h.01M10 16h.01"/></symbol>
+	<symbol id="plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></symbol>
+	<symbol id="bell" viewBox="0 0 24 24"><path d="M10.270 21a2 2 0 0 0 3.460 0M3.260 15.330A1 1 0 0 0 4 17h16a1 1 0 0 0 .740-1.670C19.410 13.960 18 12.500 18 8A6 6 0 0 0 6 8c0 4.500-1.410 5.960-2.740 7.330"/></symbol>
 </svg>

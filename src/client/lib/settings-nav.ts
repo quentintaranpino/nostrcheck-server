@@ -94,11 +94,11 @@ const paintNav = (changes: Change[]): void => {
 	const groups = bySection(changes);
 	for (const link of links()) {
 		const count = groups.find(group => group.slug == slugOf(link.pathname))?.changes.length || 0;
-		let mark = link.querySelector<HTMLElement>('.nc-adm-pending');
+		let mark = link.querySelector<HTMLElement>('.nc-side-count');
 		if (count == 0) { mark?.remove(); continue; }
 		if (!mark) {
 			mark = document.createElement('span');
-			mark.className = 'nc-adm-pending';
+			mark.className = 'nc-side-count';
 			const words = document.createElement('span');
 			words.className = 'nc-sr';
 			words.textContent = ' not saved';

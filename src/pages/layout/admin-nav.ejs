@@ -3,17 +3,17 @@
 	Used with layout/head (styles: ['admin.css']) by every page of the admin area.
 	Params: area      - 'settings' | 'dashboard', the area the page belongs to
 	        areaLabel - what the side bar lists, e.g. "Settings"
-	        groups    - side bar groups: [{ label, items: [{ label, href, current, off }] }]
+	        items     - entries of the side menu (layout/side-menu.ejs)
 	        scope     - optional tenant picker: { action, domains, selected }
 	        finder    - true for the box that finds a setting (behaviors/settings-finder.ts)
 -%>
 <%
 	const icons = asset('icons.svg');
 	const area = locals.area || "";
-	const groups = locals.groups || [];
+	const items = locals.items || [];
 	const scope = locals.scope || null;
 	const isSettings = area == "settings";
-	const currentItem = groups.flatMap(group => group.items).find(item => item.current);
+	const currentItem = items.find(item => item.current);
 -%>
 <% if (isSettings) { -%>
 <%- include("./settings-bar", { scopeLabel: scope ? (scope.selected ? "Editing " + scope.selected : "Editing all domains") : "" }) -%>
@@ -24,6 +24,7 @@
 		<a href="/" class="nc-nav-brand" title="Back to the site">
 <%- include('./logo') -%>
 		</a>
+		<a href="/dashboard" class="nc-adm-area"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#gauge"/></svg><%= locals.areaLabel || "" %></a>
 
 		<div class="nc-nav-actions">
 			<a href="/" class="nc-adm-site">View site</a>
@@ -39,8 +40,6 @@
 				<div class="nc-nav-menu">
 					<a href="/" class="nc-adm-menu-area">View site</a>
 					<a href="/account">Account</a>
-					<div class="nc-nav-menu-sep"></div>
-					<a href="/settings"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg>Settings</a>
 					<div class="nc-nav-menu-sep"></div>
 					<a href="/api/v2/logout" data-logout>Log out</a>
 				</div>
@@ -58,9 +57,6 @@
 			<span><%= locals.areaLabel || "" %><% if (currentItem) { %> <span class="nc-adm-toggle-sep" aria-hidden="true">/</span> <strong><%= currentItem.label %></strong><% } %></span>
 			<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-right"/></svg>
 		</button>
-		<% if (!isSettings) { -%>
-		<p class="nc-adm-area"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#gauge"/></svg><%= locals.areaLabel || "" %></p>
-		<% } -%>
 		<div class="nc-adm-nav" id="adm-nav">
 			<% if (scope) { -%>
 			<form class="nc-adm-scope" method="GET" action="<%= scope.action %>" data-adm-scope>
@@ -84,16 +80,7 @@
 				<ul class="nc-adm-found" id="adm-found" data-finder-list></ul>
 			</div>
 			<% } -%>
-			<nav aria-label="<%= locals.areaLabel || 'Sections' %>" data-adm-sections>
-				<% for (const group of groups) { -%>
-				<h2 class="nc-adm-group"><%= group.label %></h2>
-				<ul>
-					<% for (const item of group.items) { -%>
-					<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><span><%= item.label %></span><% if (item.off) { %><span class="nc-adm-off">off</span><% } %><% if (item.count !== undefined) { %><span class="nc-adm-pending" data-nav-count="<%= item.slug %>" data-count="<%= item.count %>"<%= item.count ? "" : " hidden" %> title="<%= item.count %> to handle"><%= item.count > 9999 ? Math.round(item.count / 1000) + 'k' : Number(item.count).toLocaleString('en') %></span><% } %><% if (item.note) { %><span class="nc-adm-off"><%= item.note %></span><% } %></a></li>
-					<% } -%>
-				</ul>
-				<% } -%>
-			</nav>
+			<%- include('./side-menu', { label: locals.areaLabel || 'Sections', items, attrs: 'data-adm-sections' }) -%>
 		</div>
 	</aside>
 	<main id="main" class="nc-adm-main">

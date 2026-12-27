@@ -235,41 +235,60 @@ const isoWeek = (date: Date): number => {
 	return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
 };
 
+type Bucket = 'day' | 'week' | 'month' | 'year';
+type Point = { label: string; count: number };
+
+const BUCKETS: Bucket[] = ['day', 'week', 'month', 'year'];
+// How many of each a chart shows. The server doesn't count further back (dbCountBucketModuleData).
+const BUCKET_SIZES: Record<Exclude<Bucket, 'year'>, number> = { day: 30, week: 26, month: 24 };
+
+/** "today", "last week"... for the current one (0) and the one before (1). */
+const bucketName = (bucket: Bucket, ago: 0 | 1): string =>
+	bucket == 'day' ? ['today', 'yesterday'][ago] : `${['this', 'last'][ago]} ${bucket}`;
+
+const two = (n: number): string => String(n).padStart(2, '0');
+
+// The year an ISO week belongs to is the one of its Thursday.
+const weekKey = (monday: Date): string => `${new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3).getFullYear()}-${two(isoWeek(monday))}`;
+
 /**
- * Lays the counts the server grouped by week, month or year on a fixed run
- * of buckets ending now, so a bucket with nothing in it still has its place.
- * @param bucket - Size of the bucket.
+ * Lays the counts the server grouped on a fixed run of days, weeks, months or
+ * years ending now, so one with nothing in it still has its place.
+ * @param bucket - What each count is of.
  * @param data - Rows of /admin/modulecountdata?action=bucketCount: { bucket: "2026-12", count }.
- * @param size - How many buckets, the last one being the current.
- * @param now - Today, for tests.
+ * @param now - Today.
+ * @param size - How many, the last one being the current.
  * @returns One { label, count } per bucket, oldest first.
  */
-const bucketSeries = (bucket: 'week' | 'month' | 'year', data: { bucket?: unknown; count?: unknown }[], size: number, now: Date = new Date()): { label: string; count: number }[] => {
-	const series: { label: string; count: number }[] = [];
-	for (let i = size - 1; i >= 0; i--) {
-		if (bucket == 'month') {
-			const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-			series.push({ label: `${d.toLocaleString('en', { month: 'short' })} ${String(d.getFullYear()).slice(2)}`, count: 0 });
+const bucketSeries = (bucket: Bucket, data: { bucket?: unknown; count?: unknown }[], now: Date = new Date(), size?: number): Point[] => {
+	const counts = new Map(data.map(row => [text(row.bucket), Number(row.count) || 0]));
+	const years = [...counts.keys()].map(Number).filter(year => year > 2000 && year <= now.getFullYear());
+	const length = size || (bucket == 'year' ? Math.min(20, Math.max(5, now.getFullYear() - Math.min(now.getFullYear(), ...years) + 1)) : BUCKET_SIZES[bucket]);
+	const [year, month, date] = [now.getFullYear(), now.getMonth(), now.getDate()];
+	const short = (d: Date): string => `${d.toLocaleString('en', { month: 'short' })} ${d.getDate()}`;
+
+	return Array.from({ length }, (_, index) => {
+		const ago = length - 1 - index;
+		let key = '';
+		let label = '';
+		if (bucket == 'day') {
+			const d = new Date(year, month, date - ago);
+			key = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+			label = short(d);
 		} else if (bucket == 'week') {
-			const d = new Date(now);
-			d.setDate(d.getDate() - i * 7);
-			series.push({ label: `W${isoWeek(d)}`, count: 0 });
+			const monday = new Date(year, month, date - ((now.getDay() + 6) % 7) - ago * 7);
+			key = weekKey(monday);
+			label = short(monday);
+		} else if (bucket == 'month') {
+			const d = new Date(year, month - ago, 1);
+			key = `${d.getFullYear()}-${two(d.getMonth() + 1)}`;
+			label = `${d.toLocaleString('en', { month: 'short' })} ${String(d.getFullYear()).slice(2)}`;
 		} else {
-			series.push({ label: String(now.getFullYear() - i), count: 0 });
+			key = label = String(year - ago);
 		}
-	}
-	for (const row of data) {
-		const key = text(row.bucket);
-		if (key == '') continue;
-		const parts = key.split('-').map(Number);
-		let ago = -1;
-		if (bucket == 'month') ago = (now.getFullYear() - parts[0]) * 12 + (now.getMonth() - (parts[1] - 1));
-		else if (bucket == 'week') ago = (now.getFullYear() - parts[0]) * 52 + (isoWeek(now) - parts[1]);
-		else ago = now.getFullYear() - parts[0];
-		if (ago >= 0 && ago < size) series[size - 1 - ago].count += Number(row.count) || 0;
-	}
-	return series;
+		return { label, count: counts.get(key) || 0 };
+	});
 };
 
-export { text, rowKey, lastOffset, inSentence, fieldLabel, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, AUDIT_INCIDENTS };
-export type { Row, TableQuery };
+export { text, rowKey, lastOffset, inSentence, fieldLabel, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, bucketName, BUCKETS, AUDIT_INCIDENTS };
+export type { Bucket, Point, Row, TableQuery };

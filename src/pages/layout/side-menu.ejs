@@ -1,0 +1,17 @@
+<%#
+	The side menu of an area with pages of its own: the account, the dashboard
+	and the settings (client/css/components/side-menu.css).
+	Params: label - what the menu is of, for screen readers
+	        items - [{ label, href, icon, group, current, slug?, count?, off? }], in order.
+	                A group's name is written once, over its first item; "" for none.
+	        attrs - extra attributes of the <nav>
+-%>
+<nav class="nc-side" aria-label="<%= label %>"<%- locals.attrs ? ' ' + attrs : '' %>>
+	<ul>
+		<% let group = ''; for (const item of items) { if (item.group != group) { group = item.group; if (group) { -%>
+		<li class="nc-side-group"><%= group %></li>
+		<% } } -%>
+		<li><a href="<%= item.href %>"<% if (item.current) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= item.icon %>"/></svg><span><%= item.label %></span><% if (item.off) { %><span class="nc-side-off">off</span><% } %><% if (item.count !== undefined) { %><span class="nc-side-count" data-nav-count="<%= item.slug %>" data-count="<%= item.count %>"<%= item.count ? "" : " hidden" %> title="<%= item.count %> to handle"><%= item.count > 9999 ? Math.round(item.count / 1000) + 'k' : Number(item.count).toLocaleString('en') %></span><% } %></a></li>
+		<% } -%>
+	</ul>
+</nav>

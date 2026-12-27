@@ -98,14 +98,23 @@ describe('counts', () => {
 describe('bucketSeries', () => {
 	const now = new Date(2026, 11, 7);
 	it('months end in the current one and keep the empty ones', () => {
-		const series = bucketSeries('month', [{ bucket: '2026-12', count: 4 }, { bucket: '2026-10', count: '7' }, { bucket: '2020-01', count: 99 }], 3, now);
+		const series = bucketSeries('month', [{ bucket: '2026-12', count: 4 }, { bucket: '2026-10', count: '7' }, { bucket: '2020-01', count: 99 }], now, 3);
 		expect(series).toEqual([{ label: 'Oct 26', count: 7 }, { label: 'Nov 26', count: 0 }, { label: 'Dec 26', count: 4 }]);
 	});
 	it('years', () => {
-		expect(bucketSeries('year', [{ bucket: '2025', count: 2 }], 2, now)).toEqual([{ label: '2025', count: 2 }, { label: '2026', count: 0 }]);
+		expect(bucketSeries('year', [{ bucket: '2025', count: 2 }], now, 2)).toEqual([{ label: '2025', count: 2 }, { label: '2026', count: 0 }]);
 	});
 	it('weeks', () => {
-		const series = bucketSeries('week', [{ bucket: '2026-50', count: 3 }, { bucket: '2026-49', count: 1 }], 2, now);
-		expect(series.map(point => point.count)).toEqual([1, 3]);
+		const series = bucketSeries('week', [{ bucket: '2026-50', count: 3 }, { bucket: '2026-49', count: 1 }], now, 2);
+		expect(series).toEqual([{ label: 'Nov 30', count: 1 }, { label: 'Dec 7', count: 3 }]);
+	});
+	it('weeks over a new year, with a week 53', () => {
+		const series = bucketSeries('week', [{ bucket: '2027-01', count: 5 }, { bucket: '2026-53', count: 3 }, { bucket: '2026-52', count: 1 }], new Date(2027, 0, 5), 3);
+		expect(series.map(point => point.count)).toEqual([1, 3, 5]);
+	});
+	it('days, the last one being today', () => {
+		const series = bucketSeries('day', [{ bucket: '2026-12-01', count: 2 }, { bucket: '2026-11-30', count: '4' }], new Date(2026, 11, 1));
+		expect(series).toHaveLength(30);
+		expect(series.slice(-3)).toEqual([{ label: 'Nov 29', count: 0 }, { label: 'Nov 30', count: 4 }, { label: 'Dec 1', count: 2 }]);
 	});
 });

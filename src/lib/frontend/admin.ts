@@ -6,6 +6,8 @@ interface AdminSection {
 	slug: string;
 	label: string;
 	group: string;
+	// Name in client/icons.svg.
+	icon: string;
 	// Module whose settings these are. The section stays reachable with the
 	// module off, it just says so.
 	module?: string;
@@ -17,31 +19,24 @@ interface AdminNavItem extends AdminSection {
 	off: boolean;
 	// How many things wait there for the admin.
 	count?: number;
-	// A word next to the label, e.g. "old page".
-	note?: string;
-}
-
-interface AdminNavGroup {
-	label: string;
-	items: AdminNavItem[];
 }
 
 const settingsSections: AdminSection[] = [
-	{ slug: "server", label: "Server", group: "Instance" },
-	{ slug: "modules", label: "Modules", group: "Instance" },
-	{ slug: "database", label: "Database", group: "Instance" },
-	{ slug: "logging", label: "Logging", group: "Instance" },
-	{ slug: "legal", label: "Legal", group: "Instance" },
-	{ slug: "appearance", label: "Appearance", group: "Site" },
-	{ slug: "pages", label: "Pages", group: "Site" },
-	{ slug: "register", label: "Register", group: "Services", module: "register" },
-	{ slug: "media", label: "Files", group: "Services", module: "media" },
-	{ slug: "storage", label: "Storage", group: "Services", module: "media" },
-	{ slug: "relay", label: "Relay", group: "Services", module: "relay" },
-	{ slug: "payments", label: "Payments", group: "Services", module: "payments" },
-	{ slug: "plugins", label: "Plugins", group: "Services", module: "plugins" },
-	{ slug: "security", label: "Security", group: "Safety", module: "security" },
-	{ slug: "notifications", label: "Notifications", group: "Safety" },
+	{ slug: "server", label: "Server", group: "Instance", icon: "server" },
+	{ slug: "modules", label: "Modules", group: "Instance", icon: "grid" },
+	{ slug: "database", label: "Database", group: "Instance", icon: "database" },
+	{ slug: "logging", label: "Logging", group: "Instance", icon: "list" },
+	{ slug: "legal", label: "Legal", group: "Instance", icon: "scale" },
+	{ slug: "appearance", label: "Appearance", group: "Site", icon: "brush" },
+	{ slug: "pages", label: "Pages", group: "Site", icon: "layout" },
+	{ slug: "register", label: "Register", group: "Services", icon: "user-plus", module: "register" },
+	{ slug: "media", label: "Files", group: "Services", icon: "image", module: "media" },
+	{ slug: "storage", label: "Storage", group: "Services", icon: "disk", module: "media" },
+	{ slug: "relay", label: "Relay", group: "Services", icon: "relay", module: "relay" },
+	{ slug: "payments", label: "Payments", group: "Services", icon: "card", module: "payments" },
+	{ slug: "plugins", label: "Plugins", group: "Services", icon: "plug", module: "plugins" },
+	{ slug: "security", label: "Security", group: "Safety", icon: "shield", module: "security" },
+	{ slug: "notifications", label: "Notifications", group: "Safety", icon: "bell" },
 ];
 
 const defaultSettingsSection = "server";
@@ -56,33 +51,21 @@ const getSettingsSection = (slug: string): AdminSection | null => {
 };
 
 /**
- * Builds the side bar of the settings area.
+ * Builds the side menu of the settings area.
  * @param current - Slug of the section being shown.
  * @param availableModules - server.availableModules of the global config, to mark sections whose module is off.
  * @param domain - Tenant being edited, or null for the global settings. Every link keeps it.
- * @returns The groups in display order, each with its links.
+ * @returns The entries in order (layout/side-menu.ejs).
  */
-const settingsNav = (current: string, availableModules: { [name: string]: { enabled?: boolean } }, domain: string | null): AdminNavGroup[] => {
-
-	const groups: AdminNavGroup[] = [];
+const settingsNav = (current: string, availableModules: { [name: string]: { enabled?: boolean } }, domain: string | null): AdminNavItem[] => {
 	const query = domain ? `?domain=${encodeURIComponent(domain)}` : "";
-
-	for (const section of settingsSections) {
-		let group = groups.find(g => g.label == section.group);
-		if (!group) {
-			group = { label: section.group, items: [] };
-			groups.push(group);
-		}
-		group.items.push({
-			...section,
-			href: `/settings/${section.slug}${query}`,
-			current: section.slug == current,
-			off: section.module != undefined && !(availableModules?.[section.module]?.enabled),
-		});
-	}
-
-	return groups;
+	return settingsSections.map(section => ({
+		...section,
+		href: `/settings/${section.slug}${query}`,
+		current: section.slug == current,
+		off: section.module != undefined && !(availableModules?.[section.module]?.enabled),
+	}));
 };
 
 export { settingsSections, defaultSettingsSection, getSettingsSection, settingsNav };
-export type { AdminSection, AdminNavItem, AdminNavGroup };
+export type { AdminSection, AdminNavItem };

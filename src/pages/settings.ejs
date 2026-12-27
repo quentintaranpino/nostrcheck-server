@@ -13,7 +13,7 @@
 	<%- include('./layout/admin-nav', {
 		area: 'settings',
 		areaLabel: 'Settings',
-		groups: locals.adminNav || [],
+		items: locals.adminNav || [],
 		finder: true,
 		scope: locals.multiTenancy ? { action: `/settings/${current}`, domains: locals.domainsList || [], selected: domain } : null
 	}) %>

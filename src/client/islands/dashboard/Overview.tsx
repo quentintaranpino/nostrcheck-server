@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../lib/dash-api.js';
 import type { DashMetricGroup, DashTrend } from '../../../lib/frontend/dashboard.js';
-import { FigureList, useFigures } from './Figures.js';
+import { FigureRows, useFigures } from './Figures.js';
 import type { Figure } from './Figures.js';
-import { Trend } from './Trend.js';
+import { Activity } from './Activity.js';
 
-type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[]; version: string };
+type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
 type Todo = { key: string; what: string; detail: string; href: string; warning: boolean };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
@@ -14,13 +14,16 @@ const ASKS: { key: string; say: (figure: Figure) => string; href?: string; alway
 	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
 	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main}`, href: '/settings/storage' },
 	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'errors'} in the log` },
-	{ key: 'restarts', say: figure => `${figure.main} restarts` },
+	{ key: 'relay-quiet', say: figure => `No events for ${figure.main} minutes` },
+	{ key: 'restarts', say: figure => `${figure.main} restarts in 24 h` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },
 	{ key: 'top-uploader', say: figure => `One key uploaded ${figure.main} files` },
 	{ key: 'uploads', say: figure => `${figure.main} uploads in 24 h`, href: '/dashboard/files' },
 	// A queue is work to do even on a normal day.
 	{ key: 'review-pending', say: figure => `${figure.main} ${figure.main == '1' ? 'file' : 'files'} to review`, always: true },
 ];
+
+const COLUMNS = ['Server', 'People and files', 'Relay and payments'];
 
 const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always }) => {
 	const figure = figures[key];
@@ -36,9 +39,10 @@ type Update = { latest: string; url: string };
  * how it has grown, and where to go for each thing. One poller reads every
  * figure, and stops while the page is hidden or scrolled away.
  */
-const Overview = ({ groups, trends, version }: OverviewProps) => {
+const Overview = ({ groups, trends }: OverviewProps) => {
 	const root = useRef<HTMLDivElement>(null);
-	const { figures, reading } = useFigures(groups.flatMap(group => group.metrics), root);
+	const metrics = groups.flatMap(group => group.metrics).filter(metric => metric.on != undefined || ASKS.some(ask => ask.key == metric.key));
+	const { figures, reading } = useFigures(metrics, root);
 	const [update, setUpdate] = useState<Update | null>(null);
 
 	useEffect(() => {
@@ -61,9 +65,8 @@ const Overview = ({ groups, trends, version }: OverviewProps) => {
 	const todos = todosOf(figures);
 
 	return (
-		<div class="nc-ov">
+		<div class="nc-ov" ref={root}>
 			<p class="nc-ov-state" role="status" data-state={reading.failed ? 'bad' : ''}>
-				{version != '' && <span>Version {version}</span>}
 				<span>{reading.at == '' ? 'Reading…' : reading.failed ? `Some figures did not answer at ${reading.at}; trying again` : `Read at ${reading.at}`}</span>
 			</p>
 
@@ -89,20 +92,19 @@ const Overview = ({ groups, trends, version }: OverviewProps) => {
 				{todos.length == 0 && <p>{reading.at == '' ? <span class="nc-skel" style={{ width: '24ch' }}>&nbsp;</span> : 'Nothing right now.'}</p>}
 			</section>
 
-			<div ref={root}>
-				{groups.map(group => (
-					<section class="nc-ov-group" key={group.label} aria-labelledby={`ov-${group.label}`}>
-						<h2 id={`ov-${group.label}`}>{group.label}</h2>
-						<FigureList metrics={group.metrics} figures={figures} links />
-					</section>
-				))}
-			</div>
+			{trends.length > 0 && <Activity trends={trends} />}
 
-			{trends.length > 0 && (
-				<div class="nc-ov-trends">
-					{trends.map(trend => <Trend key={trend.section} module={trend.module} chart={trend.chart} href={`/dashboard/${trend.section}`} />)}
-				</div>
-			)}
+			<div class="nc-ov-cols">
+				{COLUMNS.map(name => {
+					const rows = metrics.filter(metric => metric.on == name);
+					return rows.length > 0 && (
+						<section key={name} aria-label={name}>
+							<h2>{name}</h2>
+							<FigureRows metrics={rows} figures={figures} />
+						</section>
+					);
+				})}
+			</div>
 		</div>
 	);
 };

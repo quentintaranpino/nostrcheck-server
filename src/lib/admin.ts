@@ -170,59 +170,65 @@ const dbCountMonthModuleData = async (module: string, field: string): Promise<ob
 	return dbCountBucketModuleData(module, field, "month");
 };
 
+type CountBucket = "day" | "week" | "month" | "year";
+
+// How each one is written, and how far back it is counted (0 for everything). The charts show no
+// more (BUCKET_SIZES in client/lib/dash-format.ts).
+const countBuckets: Record<CountBucket, { format: string; days: number }> = {
+	day: { format: "%Y-%m-%d", days: 32 },
+	week: { format: "%x-%v", days: 27 * 7 },
+	month: { format: "%Y-%m", days: 25 * 31 },
+	year: { format: "%Y", days: 0 },
+};
+
+// The dates that have a chart, by module: with their type known the count reads only the days asked
+// for, off the index of the column.
+const chartDates: Record<string, "unix" | "date"> = {
+	"relay.received_at": "unix",
+	"nostraddress.date": "date",
+	"media.date": "date",
+	"payments.createddate": "date",
+	"visits.day": "date",
+};
+
 /**
- * Counts rows grouped by time bucket (week / month / year).
- * - week: last 52 ISO weeks
- * - month: last 60 months (5 years)
- * - year: all years present in the table
- * The field can be either a datetime column or a unix timestamp (s or ms).
+ * Counts rows grouped by day, week (ISO), month or year.
+ * @param module - Module of the data, or "visits" for the visitors of the site.
+ * @param field - The date to group by: a datetime column or a unix timestamp (s or ms).
+ * @param bucket - What to group by.
+ * @returns { bucket, count } rows, the newest first.
  */
-const dbCountBucketModuleData = async (module: string, field: string, bucket: "week" | "month" | "year" = "month"): Promise<object> => {
+const dbCountBucketModuleData = async (module: string, field: string, bucket: CountBucket = "month"): Promise<object> => {
 
-	const table = ModuleDataTables[module];
-	if (!table) return {};
+	const visits = module == "visits";
+	const table = visits ? "pagevisits" : ModuleDataTables[module];
+	const kind = chartDates[`${module}.${field}`];
+	if (!table || (visits && !kind)) return {};
 
-	const formatByBucket: Record<string, { fmt: string; limit: number }> = {
-		week:  { fmt: "%x-%v", limit: 52 },
-		month: { fmt: "%Y-%m", limit: 60 },
-		year:  { fmt: "%Y",    limit: 100 },
-	};
-	const { fmt, limit } = formatByBucket[bucket] || formatByBucket.month;
+	const { format, days } = countBuckets[bucket] || countBuckets.month;
 
-	// Grouped counts can't come from information_schema either, and this one
-	// scans the whole table to bucket it. Memoised, query untouched.
-	const cacheKey = `admincount:v1:bucket:global:${module}:${field}:${bucket}`;
-	const cached = await countCacheGet(cacheKey);
-	if (cached !== null) {
-		try {
-			return JSON.parse(cached);
-		} catch (error) {
-			logger.debug(`dbCountBucketModuleData - cached value for ${cacheKey} was unreadable, querying again`);
-		}
-	}
-
-	const data = await dbMultiSelect(
-		[
-		`COUNT(*) as 'count'`,
-		`DATE_FORMAT(
-			IF(
+	const date = kind == "date" ? field : kind == "unix" ? `FROM_UNIXTIME(${field})` : `IF(
 				CAST(${field} AS CHAR) REGEXP '^[0-9]+$',
 				IF(${field} > 9999999999, FROM_UNIXTIME(${field} / 1000), FROM_UNIXTIME(${field})),
 				${field}
-			),
-			'${fmt}') as bucket`
-		],
-		`${table}`,
-		`1=1 GROUP BY bucket ORDER BY bucket DESC LIMIT ${limit}`,
-		[],
-		false
-	);
+			)`;
+	const where = [visits ? "kind = 'visitors'" : "1=1"];
+	if (days > 0 && kind == "date") where.push(`${field} >= CURDATE() - INTERVAL ${days} DAY`);
+	if (days > 0 && kind == "unix") where.push(`${field} >= UNIX_TIMESTAMP(CURDATE() - INTERVAL ${days} DAY)`);
 
-	// An empty result is what dbMultiSelect returns when the query fails, so it
-	// never gets cached: a chart frozen empty for the TTL reads as "no activity".
-	if (data && data.length > 0) await countCacheSet(cacheKey, JSON.stringify(data));
-
-	return data;
+	const counted = await countCacheRefreshed(`admincount:v2:bucket:global:${module}:${field}:${bucket}`, async () => {
+		const rows = await dbMultiSelect(
+			[`${visits ? "SUM(visits)" : "COUNT(*)"} as 'count'`, `DATE_FORMAT(${date}, '${format}') as bucket`],
+			table,
+			`${where.join(" AND ")} GROUP BY bucket ORDER BY bucket DESC LIMIT 100`,
+			[],
+			false
+		);
+		// An empty result is also what a failed query returns, so it is never kept: a chart
+		// frozen empty reads as "no activity".
+		return rows && rows.length > 0 ? JSON.stringify(rows) : null;
+	});
+	return counted ? JSON.parse(counted) : [];
 };
 
 // Splits a select list on its top-level commas (not the ones inside functions or quotes).

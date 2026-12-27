@@ -13,15 +13,7 @@
 .nc-acs { flex: 1; display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: start; width: 100%; }
 .nc-acs-side { align-self: stretch; padding: var(--space-5) var(--space-3); border-right: 1px solid var(--border-subtle); }
 .nc-acs-stick { position: sticky; top: calc(68px + var(--space-5)); }
-.nc-acs-side ul { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0; }
-.nc-acs-nav a { display: flex; align-items: center; gap: var(--space-3); min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; white-space: nowrap; transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
-.nc-acs-side .nc-icon { flex: none; font-size: 1.125rem; }
-.nc-acs-nav a:hover { color: var(--ink); background: var(--surface); }
-.nc-acs-nav a[aria-current="page"] { color: var(--ink); background: var(--surface); font-weight: 600; }
-.nc-acs-nav a[aria-current="page"] .nc-icon { color: var(--accent); }
 .nc-acs-side a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* The pages whose data lives on Nostr go under their own heading. */
-.nc-acs-group { padding: var(--space-4) var(--space-3) var(--space-1); color: var(--ink-muted); font-size: var(--text-xs); }
 /* Storage and balance, under the menu on every page. */
 .nc-acs-plan { display: grid; gap: var(--space-4); margin: var(--space-5) 0 0; padding: var(--space-4) var(--space-3) 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); }
 .nc-acs-plan > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--space-2); }
@@ -40,13 +32,13 @@
 	.nc-acs-main { padding: 0; }
 	.nc-acs-side { min-width: 0; margin-inline: calc(-1 * var(--space-4)); padding: 0; border-right: 0; }
 	.nc-acs-stick { position: static; }
-	.nc-acs-nav { border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
-	.nc-acs-nav::-webkit-scrollbar { display: none; }
-	.nc-acs-side ul { display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
-	.nc-acs-nav a { min-height: 48px; padding-inline: 10px; border-radius: 0; }
-	.nc-acs-nav a:focus-visible { outline-offset: -3px; }
-	.nc-acs-nav a[aria-current="page"] { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
-	.nc-acs-side .nc-icon, .nc-acs-group { display: none; }
+	.nc-acs-side .nc-side { border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
+	.nc-acs-side .nc-side::-webkit-scrollbar { display: none; }
+	.nc-acs-side .nc-side ul { display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
+	.nc-acs-side .nc-side a { min-height: 48px; padding-inline: 10px; border-radius: 0; }
+	.nc-acs-side .nc-side a:focus-visible { outline-offset: -3px; }
+	.nc-acs-side .nc-side a[aria-current="page"] { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+	.nc-acs-side .nc-side .nc-icon, .nc-acs-side .nc-side-group { display: none; }
 	/* One line for each half; Home already opens with both. */
 	.nc-acs-plan { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: var(--space-3) var(--space-4); border-top: 0; border-bottom: 1px solid var(--border-subtle); }
 	.nc-acs-plan > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); align-content: start; }

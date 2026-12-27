@@ -106,32 +106,45 @@ const useFigures = (metrics: DashMetric[], root: RefObject<HTMLElement | null>):
 	return { figures, reading };
 };
 
-type FigureListProps = { metrics: DashMetric[]; figures: Record<string, Figure>; links?: boolean };
+type FigureListProps = { metrics: DashMetric[]; figures: Record<string, Figure> };
+
+const Value = ({ metric, figure }: { metric: DashMetric; figure: Figure | undefined }) => (
+	<dd data-wait={figure ? undefined : ''} data-state={figure?.failed ? 'bad' : figure?.bad ? 'alert' : undefined} title={figure?.approximate ? 'An estimate: the table is too large to count on every read' : figure?.failed ? 'Did not answer' : ''}>
+		{figure ? <>{figure.approximate ? '~' : ''}{figure.main}{metric.unit && !figure.failed && <span class="nc-ov-unit"> {metric.unit}</span>}</> : '\u00a0'}
+	</dd>
+);
 
 /**
  * A row of figures: the number, what it counts and, when there is one, the
  * part of it that matters. A figure not read yet keeps its place with a
  * placeholder of the same size, so nothing moves when the number arrives.
  */
-const FigureList = ({ metrics, figures, links = false }: FigureListProps) => (
+const FigureList = ({ metrics, figures }: FigureListProps) => (
 	<dl class="nc-ov-figures">
 		{metrics.map(metric => {
 			const figure = figures[metric.key];
 			const twoLines = metric.note != undefined || metric.source.from == 'insights' || (metric.source.from == 'count' && metric.source.show == 'both');
-			const body = (
-				<>
+			return (
+				<div class="nc-ov-figure" key={metric.key}>
 					<dt>{metric.label}</dt>
-					<dd data-wait={figure ? undefined : ''} data-state={figure?.failed ? 'bad' : figure?.bad ? 'alert' : undefined} title={figure?.approximate ? 'An estimate: the table is too large to count on every read' : figure?.failed ? 'Did not answer' : ''}>
-						{figure ? <>{figure.approximate ? '~' : ''}{figure.main}{metric.unit && !figure.failed && <span class="nc-ov-unit"> {metric.unit}</span>}</> : '\u00a0'}
-					</dd>
+					<Value metric={metric} figure={figure} />
 					{twoLines && <dd class="nc-ov-sub" data-wait={figure || metric.note ? undefined : ''}>{metric.note || (figure && figure.sub != '' ? figure.sub : '\u00a0')}</dd>}
-				</>
+				</div>
 			);
-			const href = figure?.href || (metric.section ? `/dashboard/${metric.section}` : '');
-			return links && href != ''
-				? <a class="nc-ov-figure" key={metric.key} href={href}>{body}</a>
-				: <div class="nc-ov-figure" key={metric.key}>{body}</div>;
 		})}
+	</dl>
+);
+
+/** The same figures one under another, name on the left and number on the right: the quiet part of the overview. */
+const FigureRows = ({ metrics, figures }: FigureListProps) => (
+	<dl class="nc-ov-rows">
+		{metrics.map(metric => (
+			<div key={metric.key}>
+				<dt>{metric.section ? <a href={`/dashboard/${metric.section}`}>{metric.label}</a> : metric.label}</dt>
+				{(metric.note || figures[metric.key]?.sub) && <dd class="nc-ov-sub">{metric.note || figures[metric.key].sub}</dd>}
+				<Value metric={metric} figure={figures[metric.key]} />
+			</div>
+		))}
 	</dl>
 );
 
@@ -146,5 +159,5 @@ const FigureStrip = ({ metrics }: { metrics: DashMetric[] }) => {
 	return <div class="nc-strip" ref={root}><FigureList metrics={metrics} figures={figures} /></div>;
 };
 
-export { useFigures, FigureList, FigureStrip };
+export { useFigures, FigureRows, FigureStrip };
 export type { Figure, Reading };

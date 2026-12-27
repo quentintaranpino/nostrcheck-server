@@ -1,11 +1,9 @@
 import fs from "fs";
 import { logger, countRecentLogs } from "./logger.js";
-import { getConfig } from "./config/core.js";
+import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
 import { readOpenReports } from "./reports.js";
-import { readVisits } from "./visits.js";
-import { dayKey } from "./frontend/account.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -18,6 +16,9 @@ const CACHE_MS = 60 * 1000;
 const BURST = 3;
 // One key with more than this share of the day's uploads stands out.
 const TOP_SHARE = 0.25;
+// A relay with this many events a day that gets none for these minutes has a problem.
+const BUSY_RELAY = 1000;
+const QUIET_MIN = 30;
 
 // A figure as the overview draws it: the value, a line under it, and whether it needs attention.
 interface Insight {
@@ -36,6 +37,11 @@ const banned = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediaf
 
 const round = (n: number, digits = 1): number => Math.round(n * 10 ** digits) / 10 ** digits;
 const plural = (n: number, one: string, many: string): string => `${n.toLocaleString("en")} ${n == 1 ? one : many}`;
+
+const agoWords = (ms: number): string => {
+	const minutes = Math.floor(ms / 60000);
+	return minutes < 60 ? plural(minutes, "minute", "minutes") : plural(Math.floor(minutes / 60), "hour", "hours");
+};
 
 // Boots of the server, newest last, kept in jobstate so a restart can be counted.
 const BOOTS_KEY = "server-boots";
@@ -109,7 +115,7 @@ const reviewInsights = async (): Promise<Insights> => {
 	const reviewed = Number(await dbSelect(
 		"SELECT COUNT(DISTINCT originid) AS n FROM auditlog WHERE source = 'admin' AND createddate >= UTC_TIMESTAMP() - INTERVAL 1 DAY AND origintable = 'mediafiles' AND eventtype IN ('checked_set', 'nsfw_set', 'banned')",
 		"n", [])) || 0;
-	out.reviewed24h = { value: reviewed, sub: "files decided in the last 24 h" };
+	out.reviewed24h = { value: reviewed };
 	return out;
 };
 
@@ -143,26 +149,26 @@ const serverInsights = (): Insights => {
 	const logs = countRecentLogs(since);
 	const uptime = process.uptime() * 1000;
 	const window = uptime < DAY_MS ? "since the start" : "in the last 24 h";
-	const restarts = boots.filter(at => at >= Date.now() - 7 * DAY_MS).length - 1;
+	const restarts = boots.filter(at => at >= since).length;
 	return {
 		errors24h: { value: logs.errors, sub: `${plural(logs.warnings, "warning", "warnings")} ${logs.complete ? window : "in the last 10,000 lines"}`, state: logs.errors > 0 ? "bad" : undefined, href: "/dashboard/logs" },
-		restarts7d: { value: Math.max(0, restarts), sub: "in the last 7 days", state: restarts >= 3 ? "bad" : undefined },
+		restarts24h: { value: restarts, sub: uptime < 60000 ? "the last just now" : `the last ${agoWords(uptime)} ago`, state: restarts >= 3 ? "bad" : undefined },
 	};
 };
 
-const visitInsights = async (): Promise<Insights> => {
-	const now = new Date();
-	const today = dayKey(now);
-	const rows = await readVisits(dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)));
-	const sum = (kind: string, isToday: boolean): number => rows.filter(row => row.kind == kind && (row.day == today) == isToday).reduce((all, row) => all + row.visits, 0);
-	return {
-		visitorsToday: { value: sum("visitors", true), sub: `${sum("visitors", false).toLocaleString("en")} yesterday` },
-		pagesToday: { value: sum("page", true), sub: `${sum("page", false).toLocaleString("en")} yesterday` },
-	};
+// A relay that gets events all day and suddenly none: nothing fails, so nobody notices.
+const relayInsights = async (): Promise<Insights> => {
+	if (!isModuleEnabled("relay", "")) return {};
+	const now = Math.floor(Date.now() / 1000);
+	const last = Number(await dbSelect("SELECT MAX(received_at) AS at FROM events", "at", [])) || 0;
+	if (last == 0) return {};
+	const day = Number(await dbSelect("SELECT COUNT(*) AS n FROM events WHERE received_at >= ?", "n", [String(now - 86400)])) || 0;
+	const minutes = Math.max(0, Math.floor((now - last) / 60));
+	return { lastEvent: { value: minutes, sub: `${plural(day, "event", "events")} in the last 24 h`, state: day >= BUSY_RELAY && minutes >= QUIET_MIN ? "bad" : undefined, href: "/dashboard/relay" } };
 };
 
 const readInsights = async (): Promise<Insights> => {
-	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), visitInsights()]);
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights()]);
 	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 

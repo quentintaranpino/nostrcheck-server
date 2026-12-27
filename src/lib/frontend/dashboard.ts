@@ -3,7 +3,7 @@
 // these to the "dashboard" island, which draws it against /admin/moduledata.
 // Kept free of project imports so templates, routes and scripts can share it.
 
-import type { AdminNavGroup } from "./admin.js";
+import type { AdminNavItem } from "./admin.js";
 
 // How a cell reads. Anything that is a state says it in a word.
 type DashCellKind =
@@ -37,12 +37,11 @@ interface DashFilter {
 }
 
 interface DashChart {
+	// Date column the rows are counted by (chartDates in lib/admin.ts).
 	field: string;
 	name: string;
-	bucket: "week" | "month" | "year";
-	// Column counted for "N of total", e.g. checked.
-	share: string;
-	shareLabel: string;
+	// Shorter, for the list of the overview.
+	label: string;
 }
 
 interface DashTable {
@@ -82,6 +81,8 @@ interface DashMetric {
 	section?: string;
 	// More sections that show it on top.
 	also?: string[];
+	// Column of the overview that lists it. The ones without are read there only to say when something is wrong.
+	on?: string;
 	source: DashMetricSource;
 }
 
@@ -101,7 +102,9 @@ interface DashTrend {
 interface DashSection {
 	slug: string;
 	label: string;
+	// Heads it in the side menu; "" for the ones about the whole server.
 	group: string;
+	icon: string;
 	// Module that has to be active for the section to exist.
 	module: string;
 }
@@ -115,23 +118,23 @@ interface DashContext {
 
 const dashboardSections: DashSection[] = [
 	// Not a table: charts drawn by the server (components/admin/visits.ejs).
-	{ slug: "visits", label: "Visits", group: "Server", module: "frontend" },
-	{ slug: "users", label: "Users", group: "People", module: "nostraddress" },
-	{ slug: "invites", label: "Invites", group: "People", module: "register" },
-	{ slug: "domains", label: "Domains", group: "People", module: "domains" },
-	{ slug: "lightning", label: "Lightning redirects", group: "People", module: "lightning" },
-	{ slug: "files", label: "Files", group: "Files", module: "media" },
-	{ slug: "filetypes", label: "File types", group: "Files", module: "media" },
-	{ slug: "reports", label: "Reports", group: "Files", module: "media" },
+	{ slug: "visits", label: "Visits", group: "", icon: "chart", module: "frontend" },
+	{ slug: "payments", label: "Transactions", group: "", icon: "card", module: "payments" },
+	{ slug: "logs", label: "Logs", group: "", icon: "list", module: "logger" },
+	{ slug: "users", label: "Users", group: "People", icon: "users", module: "nostraddress" },
+	{ slug: "invites", label: "Invites", group: "People", icon: "user-plus", module: "register" },
+	{ slug: "domains", label: "Domains", group: "People", icon: "globe", module: "domains" },
+	{ slug: "lightning", label: "Lightning redirects", group: "People", icon: "bolt", module: "lightning" },
+	{ slug: "files", label: "Files", group: "Files", icon: "image", module: "media" },
+	{ slug: "filetypes", label: "File types", group: "Files", icon: "file", module: "media" },
+	{ slug: "reports", label: "Reports", group: "Files", icon: "flag", module: "media" },
 	// Not a table: the queue of files to review, drawn by the "moderation" island.
-	{ slug: "moderation", label: "Moderation", group: "Files", module: "media" },
-	{ slug: "payments", label: "Transactions", group: "Payments", module: "payments" },
-	{ slug: "security", label: "IP addresses", group: "Safety", module: "security" },
-	{ slug: "banned", label: "Banned", group: "Safety", module: "security" },
-	{ slug: "audit", label: "Audit log", group: "Safety", module: "security" },
-	{ slug: "relay", label: "Events", group: "Relay", module: "relay" },
-	{ slug: "connections", label: "Connections", group: "Relay", module: "relay" },
-	{ slug: "logs", label: "Logs", group: "Server", module: "logger" },
+	{ slug: "moderation", label: "Moderation", group: "Files", icon: "eye", module: "media" },
+	{ slug: "relay", label: "Events", group: "Relay", icon: "message", module: "relay" },
+	{ slug: "connections", label: "Connections", group: "Relay", icon: "network", module: "relay" },
+	{ slug: "security", label: "IP addresses", group: "Safety", icon: "shield", module: "security" },
+	{ slug: "banned", label: "Banned", group: "Safety", icon: "ban", module: "security" },
+	{ slug: "audit", label: "Audit log", group: "Safety", icon: "clipboard", module: "security" },
 ];
 
 // Why a ban exists, as the dialog offers it. Mirrors banCategories in
@@ -188,7 +191,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 			...base, id: "registeredData", module: "nostraddress", title: "Users", object: "user", columns,
 			actions: ["add", "edit", "enable", "disable", "admin", "password", ...(payments ? ["pay", "balance"] : []), "ban", "remove"],
 			filters: [unchecked(), bannedOnly],
-			chart: { field: "date", name: "Registered pubkeys", bucket: "week", share: "checked", shareLabel: "checked" },
+			chart: { field: "date", name: "New users", label: "New users" },
 		};
 	}
 
@@ -236,7 +239,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 			...base, id: "filesData", module: "media", title: "Files", object: "file", columns,
 			actions: ["edit", "enable", "disable", "show", "hide", ...(context.inspector ? ["moderate"] : []), ...(payments ? ["pay"] : []), "ban", "remove"],
 			filters: [unchecked(), bannedOnly],
-			chart: { field: "date", name: "Hosted files", bucket: "month", share: "checked", shareLabel: "checked" },
+			chart: { field: "date", name: "Uploads", label: "Uploads" },
 		};
 	}
 
@@ -271,7 +274,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 				col("createddate"), col("expirydate", "text", "hn"), col("paiddate", "text", "n"), col("comments", "long", "en"),
 			],
 			actions: ["edit", "pay"],
-			chart: { field: "createddate", name: "Transactions", bucket: "month", share: "paid", shareLabel: "paid" },
+			chart: { field: "createddate", name: "Transactions", label: "Transactions" },
 		};
 	}
 
@@ -328,7 +331,8 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 				col("pubkey", "pubkey", "hn"), col("content", "long", "hn"), col("created_at", "time", "", "created"), col("received_at", "time", "", "received"),
 			],
 			actions: ["edit", "enable", "disable", "ban", "remove"],
-			chart: { field: "created_at", name: "Relay events", bucket: "month", share: "active", shareLabel: "active" },
+			// When it arrived, not the date its author wrote on it.
+			chart: { field: "received_at", name: "Events received", label: "Events" },
 		};
 	}
 
@@ -389,7 +393,7 @@ const count = (module: string, field: string, every: number, action: string = "c
 };
 
 /**
- * Every figure of the dashboard, grouped as the overview shows them.
+ * Every figure of the dashboard, by module.
  * @param modules - Names of the active modules of the host.
  * @param memoryDays - relay.memoryDays: how many days of events the relay keeps in memory, 0 for all.
  * @returns The groups whose module is active.
@@ -401,74 +405,68 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 	const groups: DashMetricGroup[] = [
 		{
 			label: "Server", module: "", metrics: [
-				{ key: "uptime", label: "Uptime", source: { from: "status", field: "uptime" } },
-				{ key: "ram", label: "Memory", unit: "MB", source: { from: "status", field: "ramUsage" } },
-				{ key: "cpu", label: "CPU", unit: "%", source: { from: "status", field: "cpuUsage" } },
+				{ key: "uptime", label: "Uptime", on: "Server", source: { from: "status", field: "uptime" } },
+				{ key: "ram", label: "Memory", unit: "MB", on: "Server", source: { from: "status", field: "ramUsage" } },
+				{ key: "cpu", label: "CPU", unit: "%", on: "Server", source: { from: "status", field: "cpuUsage" } },
 				{ key: "errors", label: "Errors, 24 h", section: "logs", source: insight("errors24h") },
-				{ key: "restarts", label: "Restarts", source: insight("restarts7d") },
-			],
-		},
-		{
-			label: "Visits", module: "frontend", metrics: [
-				{ key: "visitors", label: "Visitors today", section: "visits", source: insight("visitorsToday") },
-				{ key: "pages", label: "Pages opened today", section: "visits", source: insight("pagesToday") },
+				{ key: "restarts", label: "Restarts, 24 h", also: ["logs"], source: insight("restarts24h") },
 			],
 		},
 		{
 			label: "People", module: "nostraddress", metrics: [
-				{ key: "users", label: "Users", section: "users", source: count("nostraddress", "checked", 12) },
+				{ key: "users", label: "Users", section: "users", on: "People and files", source: count("nostraddress", "checked", 12) },
 				{ key: "domains", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
 			],
 		},
 		{
 			label: "Files", module: "media", metrics: [
-				{ key: "files", label: "Files", section: "files", source: count("media", "checked", 12) },
-				{ key: "queue", label: "Classifier queue", also: ["files", "moderation"], source: { from: "status", field: "moderationQueue" } },
+				{ key: "files", label: "Files", section: "files", on: "People and files", source: count("media", "checked", 12) },
 				{ key: "uploads", label: "Uploads, 24 h", section: "files", source: insight("uploads24h") },
-				{ key: "top-uploader", label: "Top uploader, 24 h", unit: "files", source: insight("topUploader") },
+				{ key: "top-uploader", label: "Top uploader, 24 h", unit: "files", also: ["files"], source: insight("topUploader") },
+				{ key: "disk-growth", label: "Growth", unit: "GB", also: ["files"], source: insight("diskGrowth") },
 			],
 		},
 		{
 			label: "Storage", module: "media", metrics: [
-				{ key: "disk-used", label: "Disk used", unit: "%", source: insight("diskUsed") },
-				{ key: "disk-growth", label: "Growth", unit: "GB", source: insight("diskGrowth") },
-				{ key: "disk-days", label: "Disk full in", source: insight("diskDaysLeft") },
+				{ key: "disk-used", label: "Disk used", unit: "%", on: "Server", also: ["files"], source: insight("diskUsed") },
+				{ key: "disk-days", label: "Disk full in", on: "Server", source: insight("diskDaysLeft") },
 			],
 		},
 		{
 			label: "Review", module: "media", metrics: [
 				{ key: "reports", label: "Reported files", section: "reports", source: insight("reportsOpen") },
 				{ key: "review-pending", label: "Waiting for review", section: "moderation", source: insight("reviewPending") },
-				{ key: "review-done", label: "Reviewed, 24 h", source: insight("reviewed24h") },
-				{ key: "review-oldest", label: "Oldest waiting", unit: "days", source: insight("reviewOldest") },
+				{ key: "review-done", label: "Reviewed, 24 h", on: "People and files", source: insight("reviewed24h") },
+				{ key: "queue", label: "Classifier queue", on: "People and files", source: { from: "status", field: "moderationQueue" } },
 			],
 		},
 		...(inspector ? [{
 			label: "AI moderation", module: "media", metrics: [
-				{ key: "ai-state", label: "Classifier", source: insight("aiState") },
+				{ key: "ai-state", label: "Classifier", on: "People and files", source: insight("aiState") },
 				{ key: "ai-failed", label: "Failed, 24 h", source: insight("aiFailed") },
 			] as DashMetric[],
 		}] : []),
 		{
-			label: "Payments", module: "payments", metrics: [
-				{ key: "transactions", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
-				{ key: "unpaid", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
-				{ key: "balance", label: "Server balance", unit: "sats", also: ["payments"], source: count("payments", "", 12, "serverBalance", "total") },
+			label: "Relay", module: "relay", metrics: [
+				{ key: "events", label: "Events", section: "relay", on: "Relay and payments", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
+				{ key: "relay-quiet", label: "Last event", also: ["relay"], unit: "min ago", source: insight("lastEvent") },
+				{ key: "connections", label: "Connections", section: "connections", on: "Relay and payments", source: { from: "relay", field: "websocketConnections" } },
+				{ key: "pending", label: "Pending writes", also: ["relay"], on: "Relay and payments", source: { from: "relay", field: "pendingEvents" } },
+				{ key: "pending-delete", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
+				{ key: "workers", label: "Workers", also: ["connections"], source: { from: "relay", field: "workerCount" } },
+				{ key: "queue-events", label: "Queue, events", also: ["connections"], source: { from: "relay", field: "queueLength" } },
+				{ key: "queue-heavy", label: "Queue, heavy", also: ["connections"], source: { from: "relay", field: "heavyTasksLength" } },
+				{ key: "queue-light", label: "Queue, light", also: ["connections"], source: { from: "relay", field: "lightTasksLength" } },
+				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
+				// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
+				{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["connections"], source: { from: "relay", field: "usedMemory" } },
 			],
 		},
 		{
-			label: "Relay", module: "relay", metrics: [
-				{ key: "events", label: "Events", section: "relay", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
-				{ key: "connections", label: "Connections", section: "connections", also: ["relay"], source: { from: "relay", field: "websocketConnections" } },
-				{ key: "workers", label: "Workers", also: ["relay"], source: { from: "relay", field: "workerCount" } },
-				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
-				// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
-				{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["relay"], source: { from: "relay", field: "usedMemory" } },
-				{ key: "queue-events", label: "Queue, events", also: ["relay"], source: { from: "relay", field: "queueLength" } },
-				{ key: "queue-heavy", label: "Queue, heavy", also: ["relay"], source: { from: "relay", field: "heavyTasksLength" } },
-				{ key: "queue-light", label: "Queue, light", also: ["relay"], source: { from: "relay", field: "lightTasksLength" } },
-				{ key: "pending", label: "Pending writes", also: ["relay"], source: { from: "relay", field: "pendingEvents" } },
-				{ key: "pending-delete", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
+			label: "Payments", module: "payments", metrics: [
+				{ key: "transactions", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
+				{ key: "unpaid", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
+				{ key: "balance", label: "Server balance", unit: "sats", also: ["payments"], on: "Relay and payments", source: count("payments", "", 12, "serverBalance", "total") },
 			],
 		},
 		{
@@ -493,18 +491,18 @@ const dashboardSectionMetrics = (slug: string, modules: string[], memoryDays: nu
 };
 
 /**
- * The charts of the dashboard: the ones under each table, also shown together on the overview.
+ * What the overview counts by day, week, month or year: the charts over the tables, and the visitors.
  * @param context - Active modules of the host.
- * @returns One entry per table that has a chart.
+ * @returns One entry per chart, the busiest data first.
  */
 const dashboardTrends = (context: DashContext): DashTrend[] => {
-	const trends: DashTrend[] = [];
-	for (const section of dashboardSections) {
-		if (!context.modules.includes(section.module)) continue;
-		const table = dashboardTable(section.slug, context);
-		if (table && table.chart) trends.push({ module: table.module, section: section.slug, chart: table.chart });
-	}
-	return trends;
+	return ["relay", "files", "visits", "users", "payments"].flatMap(slug => {
+		const section = getDashboardSection(slug);
+		if (!section || !context.modules.includes(section.module)) return [];
+		if (slug == "visits") return [{ module: "visits", section: slug, chart: { field: "day", name: "Visitors", label: "Visitors" } }];
+		const table = dashboardTable(slug, context);
+		return table?.chart ? [{ module: table.module, section: slug, chart: table.chart }] : [];
+	});
 };
 
 /**
@@ -512,40 +510,29 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @param slug - The section, "" for the overview.
  * @param context - Active modules of the host.
  * @param memoryDays - relay.memoryDays.
- * @param version - Version of the server, shown on the overview.
  * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
-const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number, version: string): Record<string, unknown> => {
-	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context), version };
+const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
 	if (slug == "visits") return { visits: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
 };
 
 /**
- * Builds the side bar of the dashboard: the overview, then every section whose module is active.
+ * Builds the side menu of the dashboard: the overview, then every section whose module is active.
  * @param current - Slug of the section being shown, "" for the overview.
  * @param modules - Names of the active modules of the host.
- * @returns The groups in display order, each with its links.
+ * @param waiting - How many things wait in a section, by slug.
+ * @returns The entries in order (layout/side-menu.ejs).
  */
-const dashboardNav = (current: string, modules: string[], waiting: Record<string, number> = {}): AdminNavGroup[] => {
-
-	const groups: AdminNavGroup[] = [
-		{ label: "Server", items: [{ slug: "", label: "Overview", group: "Server", href: "/dashboard", current: current == "", off: false }] },
-	];
-
-	for (const section of dashboardSections) {
-		if (!modules.includes(section.module)) continue;
-		let group = groups.find(g => g.label == section.group);
-		if (!group) {
-			group = { label: section.group, items: [] };
-			groups.push(group);
-		}
-		group.items.push({ slug: section.slug, label: section.label, group: section.group, href: `/dashboard/${section.slug}`, current: section.slug == current, off: false, count: waiting[section.slug] || 0 });
-	}
-
-	return groups;
-};
+const dashboardNav = (current: string, modules: string[], waiting: Record<string, number> = {}): AdminNavItem[] => [
+	{ slug: "", label: "Overview", group: "", icon: "gauge", href: "/dashboard", current: current == "", off: false },
+	...dashboardSections.filter(section => modules.includes(section.module)).map(section => ({
+		slug: section.slug, label: section.label, group: section.group, icon: section.icon,
+		href: `/dashboard/${section.slug}`, current: section.slug == current, off: false, count: waiting[section.slug] || 0,
+	})),
+];
 
 export { dashboardSections, dashboardBanCategories, dashboardTable, dashboardMetrics, dashboardSectionMetrics, dashboardTrends, dashboardPageProps, getDashboardSection, dashboardNav };
 export type { DashCellKind, DashColumn, DashFilter, DashChart, DashTable, DashSection, DashContext, DashMetric, DashMetricGroup, DashMetricSource, DashTrend };

@@ -19,7 +19,6 @@ import { Cell } from './Cell.js';
 import { EditDialog } from './EditDialog.js';
 import { createPicking } from '../../lib/pick.js';
 import { FileViewer } from './FileViewer.js';
-import { Trend } from './Trend.js';
 
 type DataTableProps = { table: DashTable; categories: Category[] };
 // waiting: how many reported files are still to handle, with the reports.
@@ -606,8 +605,6 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					<button type="button" class="nc-button nc-button-small" disabled={current >= pages || loading} onClick={() => goTo(current + 1)}>Next</button>
 				</nav>
 			</div>
-
-			{table.chart && <Trend module={table.module} chart={table.chart} />}
 
 			{viewing && page && <FileViewer table={table} categories={categories} rows={rows} query={query} total={page.total} start={viewing} onClose={closeViewer} />}
 			{peek && (

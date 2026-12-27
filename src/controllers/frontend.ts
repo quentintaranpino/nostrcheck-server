@@ -157,8 +157,8 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     res.locals.dashboardProps = dashboardPageProps(
         section,
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
-        Number(getConfig(null, ["relay", "memoryDays"])) || 0,
-        res.locals.version || "");
+        Number(getConfig(null, ["relay", "memoryDays"])) || 0
+    );
     if (section == "visits") {
         const range = readRange(req.query.range);
         const now = new Date();

@@ -11,6 +11,7 @@ import { dbDelete, dbInsert, dbMultiSelect, dbSimpleSelect, dbUpdate, dbUpdateBy
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
+import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
@@ -1276,12 +1277,9 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
 
     if (action == "bucketCount") {
         const bucketParam = (req.query.bucket || "month").toString();
-        const bucket: "week" | "month" | "year" =
-            (["week","month","year"] as const).includes(bucketParam as any)
-                ? (bucketParam as "week" | "month" | "year")
-                : "month";
+        const bucket = (["day", "week", "month", "year"] as const).find(option => option == bucketParam) || "month";
         const count = await dbCountBucketModuleData(module, field, bucket);
-        return res.status(200).send({data: count, bucket});
+        return res.status(200).send({data: count, bucket, today: dayKey(new Date())});
     }
 
     if (field != "" && field != undefined && field != 'undefined') {
