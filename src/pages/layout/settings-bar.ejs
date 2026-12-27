@@ -1,10 +1,13 @@
 <%#
 	Top bar of the settings: a mode you enter and leave, not one more page. No
-	logo nor menus, only where you are and the way back.
+	menus, only the logo, where you are and the way back.
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>
 <header class="nc-nav nc-adm-bar" data-nav data-mode="settings">
 	<div class="nc-nav-inner">
+		<a href="/" class="nc-nav-brand" title="Back to the site">
+<%- include('./logo') -%>
+		</a>
 		<p class="nc-adm-mode"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#sliders"/></svg>Settings<% if (locals.scopeLabel) { %> <span class="nc-adm-mode-scope"><%= locals.scopeLabel %></span><% } %></p>
 		<div class="nc-nav-actions">
 			<button type="button" class="nc-nav-icon" data-theme-toggle aria-pressed="false" aria-label="Switch theme">
