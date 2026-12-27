@@ -24,7 +24,8 @@ const payments: SettingSection = {
 		label: "Prices and limits",
 		fields: [
 			{ key: "payments.satoshi.mediaMaxSatoshi", type: "number", label: "Upload, at most (sats)", placeholder: "1000", help: "0: free." },
-			{ key: "payments.satoshi.registerMaxSatoshi", type: "number", label: "Registration, at most (sats)", placeholder: "1000", help: "0: free." },
+			{ key: "payments.satoshi.registerMaxSatoshi", type: "number", label: "Registration, at most (sats)", placeholder: "1000", help: "What the shortest username costs. 0: free." },
+			{ key: "payments.satoshi.registerMinSatoshi", type: "number", label: "Registration, at least (sats)", min: 1, placeholder: "1", help: "What the longest one costs, while the one above isn't 0." },
 			{ key: "payments.satoshi.balanceMaxSatoshi", type: "number", label: "Balance of a user, at most (sats)", global: true, placeholder: "50000", help: "There are no refunds. 0: no balances." },
 			{ key: "payments.allowUnpaidUploads", type: "checkbox", label: "Accept uploads before they are paid" },
 		],

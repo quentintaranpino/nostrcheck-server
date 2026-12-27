@@ -247,6 +247,8 @@ const defaultConfig = {
 		"satoshi" : {
 				"mediaMaxSatoshi": 1000,
 				"registerMaxSatoshi": 1000,
+				// The longest username. The ones in between cost something in between.
+				"registerMinSatoshi": 1,
 				"balanceMaxSatoshi": 0,
 		},
 		"allowUnpaidUploads": true,
@@ -269,6 +271,9 @@ const defaultConfig = {
 		"requireinvite": false,
 		// Invites each address can make on a domain that asks for one. They don't expire.
 		"invitesPerUser": 3,
+		// Whether people are offered to add them to their Nostr lists, when they register and once in the account.
+		"offerRelay": true,
+		"offerFiles": true,
 	},
 	"security" : {
 		"maxDefaultRequestMinute": 300,

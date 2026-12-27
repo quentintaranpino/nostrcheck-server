@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 
 // checkTransaction over a real SQL engine, with a wallet that says what each test needs.
-const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0, max: 5000 }));
+const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0, max: 5000, min: 1 }));
 
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: vi.fn(async () => true) }));
 vi.mock("../src/lib/nostr/NIP47.js", () => ({ generateNwcInvoice: vi.fn(), isInvoicePaidNwc: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
-	getConfig: (_tenant: string | null, path: string[]) => path[2] == "balanceMaxSatoshi" ? state.max : ({ LNAddress: "me@wallet.test", paymentProvider: "lnbits", invoicePaidInterval: 100000 } as any)[path[1]],
+	getConfig: (_tenant: string | null, path: string[]) => path[2] == "balanceMaxSatoshi" ? state.max : path[2] == "registerMinSatoshi" ? state.min : ({ LNAddress: "me@wallet.test", paymentProvider: "lnbits", invoicePaidInterval: 100000 } as any)[path[1]],
 	getTenants: () => [],
 	// Off for the pollers, which start with the module.
 	isModuleEnabled: (_name: string, tenant: string) => tenant == "site.test",
@@ -39,7 +39,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbUpdateByIds: async (table: string, fields: any, ids: number[]) => { for (const id of ids) await state.db.execute(`UPDATE ${table} SET transactionid = NULL WHERE id = ?`, [id]); return ids; },
 }));
 
-import { addBalance, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
+import { addBalance, calculateSatoshi, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
 import { createDeposit } from "../src/lib/payments/deposit.js";
 import { emptyTransaction } from "../src/interfaces/payments.js";
 
@@ -321,5 +321,23 @@ describe.skipIf(!hasSqlite)("a wallet that doesn't answer", () => {
 		await check();
 		await check();
 		expect(state.asked).toBe(2);
+	});
+});
+
+describe("what a username costs", () => {
+	const price = (length: number, max = 2100) => calculateSatoshi("site.test", "reversed", length, 3, 20, max);
+	afterEach(() => { state.min = 1; });
+
+	it("goes from the highest price to the lowest", () => {
+		expect([price(3), price(20)]).toEqual([2100, 1]);
+		state.min = 500;
+		expect([price(2), price(3), price(20), price(30)]).toEqual([2100, 2100, 500, 500]);
+		expect(price(8)).toBeGreaterThan(price(9));
+	});
+	it("a lowest price alone doesn't charge, and never passes the highest", () => {
+		state.min = 500;
+		expect(price(8, 0)).toBe(0);
+		expect([price(3, 100), price(20, 100)]).toEqual([100, 100]);
+		expect(calculateSatoshi("other.test", "reversed", 8, 3, 20, 2100)).toBe(0);
 	});
 });

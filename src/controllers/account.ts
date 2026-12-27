@@ -223,6 +223,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
 	};
 	if (view == "overview") {
+		res.locals.offer = { relay: getConfig(req.hostname, ["register", "offerRelay"]) !== false, files: getConfig(req.hostname, ["register", "offerFiles"]) !== false };
 		res.locals.cover = storageCover(res.locals.account.storage, res.locals.account.balance);
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.month = media ? await accountMonth(pubkey, req.hostname) : null;

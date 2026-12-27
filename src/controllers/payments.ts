@@ -122,12 +122,6 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
-    // Check if current module is enabled
-    if (!isModuleEnabled("payments", req.hostname)) {
-        logger.info(`getInvoiceStatus - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
-        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
-    }
-
     logger.info(`getInvoiceStatus - Request from:`, req.hostname, "|", reqInfo.ip);
     res.setHeader('Content-Type', 'application/json');
 
@@ -141,7 +135,15 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
         return res.status(400).send(result);
     }
 
-    const payment_hash = await dbMultiSelect(["paymenthash"], "transactions", "paymentrequest = ?", [req.params.payreq])
+    const payment_hash = await dbMultiSelect(["id", "paymenthash"], "transactions", "paymentrequest = ?", [req.params.payreq])
+
+    // An address can be registered from the page of another domain, one that may not charge.
+    const tenant = isModuleEnabled("payments", req.hostname) || payment_hash.length == 0 ? req.hostname
+        : String((await dbMultiSelect(["domain"], "registered", "transactionid = ?", [payment_hash[0].id]))[0]?.domain || req.hostname);
+    if (!isModuleEnabled("payments", tenant)) {
+        logger.info(`getInvoiceStatus - Attempt to access a non-active module: payments | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
     if (payment_hash.length == 0) {
         const result : ResultMessagev2 = {
             status: "error",
@@ -151,13 +153,13 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
         return res.status(404).send(result);
     }
 
-    const invoice = await getInvoice(req.hostname, payment_hash[0].paymenthash);
+    const invoice = await getInvoice(tenant, payment_hash[0].paymenthash);
     if (invoice.isPaid == false) {
-        const paidInfo = await isInvoicePaid(req.hostname, invoice.paymentHash);
+        const paidInfo = await isInvoicePaid(tenant, invoice.paymentHash);
         if (paidInfo.status == "paid") {
             invoice.paidDate = paidInfo.paiddate;
             invoice.preimage = paidInfo.preimage;
-            invoice.isPaid = await collectInvoice(req.hostname, invoice);
+            invoice.isPaid = await collectInvoice(tenant, invoice);
         }
     }
 

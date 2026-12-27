@@ -48,7 +48,7 @@ const checkTransaction = async (tenant: string, transactionid : string, originId
         return {...emptyTransaction};
     }
 
-    const satoshi = _calculateSatoshi(tableCalculateMode[originTable], size,minSize, maxSize, maxSatoshi);
+    const satoshi = _calculateSatoshi(tableCalculateMode[originTable], size,minSize, maxSize, maxSatoshi, _minSatoshi(tenant));
     if (satoshi == 0) {
         return {...emptyTransaction};
     }
@@ -506,9 +506,12 @@ const collectInvoice = async (tenant: string, invoice: Invoice, collectFromExpen
     return await _settle(invoice.transactionid, collectFromExpenses ? "expenses" : "payment", invoice.paidDate, invoice.preimage);
 }
 
-const _calculateSatoshi = (mode: "normal" | "reversed", size: number, minSize : number, maxSize : number, maxSatoshi: number): number => {
+/** What the longest username of a domain costs, while it charges for them. */
+const _minSatoshi = (tenant: string): number => Number(getConfig(tenant, ["payments", "satoshi", "registerMinSatoshi"])) || 1;
+
+const _calculateSatoshi = (mode: "normal" | "reversed", size: number, minSize : number, maxSize : number, maxSatoshi: number, minSatoshi = 1): number => {
     
-    if (size == null || minSize == null || maxSize == null || maxSatoshi == null) return 0;
+    if (size == null || minSize == null || maxSize == null || maxSatoshi == null || maxSatoshi <= 0) return 0;
 
     if (mode === "normal") {
       if (size <= minSize) return 0;
@@ -519,11 +522,12 @@ const _calculateSatoshi = (mode: "normal" | "reversed", size: number, minSize : 
     } 
     else if (mode === "reversed") {
       if (size <= minSize) return maxSatoshi;
-      if (size >= maxSize) return 1;
-      const m = (1 - maxSatoshi) / (maxSize - minSize);
+      const lowest = Math.max(1, Math.min(minSatoshi, maxSatoshi));
+      if (size >= maxSize) return lowest;
+      const m = (lowest - maxSatoshi) / (maxSize - minSize);
       const b = maxSatoshi - m * minSize;
       const satoshi = Math.round(m * size + b);
-      return satoshi < 1 ? 1 : satoshi ? satoshi : 0;
+      return satoshi < lowest ? lowest : satoshi ? satoshi : 0;
     }
   
     return 0;
@@ -533,7 +537,7 @@ const calculateSatoshi = (tenant: string, mode: "normal" | "reversed", size: num
     if (!isModuleEnabled("payments", tenant)) {
         return 0;
     }
-    return _calculateSatoshi(mode, size, minSize, maxSize, maxSatoshi);
+    return _calculateSatoshi(mode, size, minSize, maxSize, maxSatoshi, _minSatoshi(tenant));
 }
 
 const getUnpaidTransactionsBalance = async () : Promise<string> => {

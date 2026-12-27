@@ -24,6 +24,8 @@ const put = (config: any, key: string, value: unknown): void => {
 const SECRET = 'c0ffee'.repeat(8);
 const config: any = clone(defaultConfig);
 config.appearance.siteName = 'Global <site> & "name"';
+// Off by default, and some settings are only there with it on.
+config.server.availableModules.relay.enabled = true;
 
 const settings = (): Setting[] => allGroups(config).flatMap(group => group.fields);
 
@@ -60,7 +62,7 @@ const BEFORE = [
 // They could be edited, without any effect.
 const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.description', 'appearance.pages.dashboard.noindex', 'appearance.pages.settings.noindex'];
 const ADDED = [
-	'register.invitesPerUser', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
+	'register.invitesPerUser', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
 	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours site.icon home.cover'),
 ];
 
