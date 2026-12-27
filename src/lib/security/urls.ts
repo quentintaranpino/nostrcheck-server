@@ -98,18 +98,18 @@ const isPublicUrl = async (rawUrl: string): Promise<boolean> => {
 	try {
 		parsed = new URL(rawUrl);
 	} catch {
-		logger.warn(`isPublicUrl - Invalid URL: ${rawUrl}`);
+		logger.debug(`isPublicUrl - Invalid URL: ${rawUrl}`);
 		return false;
 	}
 
 	if (parsed.protocol != "http:" && parsed.protocol != "https:") {
-		logger.warn(`isPublicUrl - Rejected non http(s) scheme: ${parsed.protocol} | ${rawUrl}`);
+		logger.debug(`isPublicUrl - Rejected non http(s) scheme: ${parsed.protocol} | ${rawUrl}`);
 		return false;
 	}
 
 	const hostname = parsed.hostname;
 	if (hostname == "" || hostname == null) {
-		logger.warn(`isPublicUrl - Empty hostname: ${rawUrl}`);
+		logger.debug(`isPublicUrl - Empty hostname: ${rawUrl}`);
 		return false;
 	}
 
@@ -117,14 +117,14 @@ const isPublicUrl = async (rawUrl: string): Promise<boolean> => {
 	const ipVersion = isIP(hostname);
 	if (ipVersion == 4) {
 		if (isPrivateIPv4(hostname)) {
-			logger.warn(`isPublicUrl - Refused private IPv4 literal: ${hostname}`);
+			logger.debug(`isPublicUrl - Refused private IPv4 literal: ${hostname}`);
 			return false;
 		}
 		return true;
 	}
 	if (ipVersion == 6) {
 		if (isPrivateIPv6(hostname)) {
-			logger.warn(`isPublicUrl - Refused private IPv6 literal: ${hostname}`);
+			logger.debug(`isPublicUrl - Refused private IPv6 literal: ${hostname}`);
 			return false;
 		}
 		return true;
@@ -136,13 +136,13 @@ const isPublicUrl = async (rawUrl: string): Promise<boolean> => {
 		for (const { address, family } of addresses) {
 			const priv = family == 4 ? isPrivateIPv4(address) : isPrivateIPv6(address);
 			if (priv) {
-				logger.warn(`isPublicUrl - Hostname ${hostname} resolves to private ${address}`);
+				logger.debug(`isPublicUrl - Hostname ${hostname} resolves to private ${address}`);
 				return false;
 			}
 		}
 		return true;
 	} catch (error) {
-		logger.warn(`isPublicUrl - DNS lookup failed for ${hostname}: ${error}`);
+		logger.debug(`isPublicUrl - DNS lookup failed for ${hostname}: ${error}`);
 		return false;
 	}
 };

@@ -202,7 +202,7 @@ const getLocalThumbnail = async (filePath: string, width: number, isVideo: boole
             }
             return thumbPath;
         } catch (err) {
-            logger.warn(`getLocalThumbnail - Unable to generate thumbnail for ${filePath}: ${err}`);
+            logger.info(`getLocalThumbnail - Unable to generate thumbnail for ${filePath}: ${err}`);
             await fs.promises.unlink(tmpPath).catch(() => {});
             if (thumbnailFailures.size >= THUMBNAIL_FAILURE_MAX) thumbnailFailures.clear();
             thumbnailFailures.set(filePath, Date.now());

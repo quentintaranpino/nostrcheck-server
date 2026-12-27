@@ -1,5 +1,5 @@
 import fs from "fs";
-import { logger, countRecentLogs } from "./logger.js";
+import { logger, getLastDayLogs } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
@@ -146,12 +146,12 @@ const inspectorInsights = (): Insights => {
 
 const serverInsights = (): Insights => {
 	const since = Date.now() - DAY_MS;
-	const logs = countRecentLogs(since);
+	const logs = getLastDayLogs();
 	const uptime = process.uptime() * 1000;
 	const window = uptime < DAY_MS ? "since the start" : "in the last 24 h";
 	const restarts = boots.filter(at => at >= since).length;
 	return {
-		errors24h: { value: logs.errors, sub: `${plural(logs.warnings, "warning", "warnings")} ${logs.complete ? window : "in the last 10,000 lines"}`, state: logs.errors > 0 ? "bad" : undefined, href: "/dashboard/logs" },
+		errors24h: { value: logs.errors, sub: `${logs.errors > 0 ? `written ${plural(logs.errorTimes, "time", "times")}, ` : ""}${plural(logs.warnings, "warning", "warnings")} ${window}`, state: logs.errors > 0 ? "bad" : undefined, href: "/dashboard/logs" },
 		restarts24h: { value: restarts, sub: uptime < 60000 ? "the last just now" : `the last ${agoWords(uptime)} ago`, state: restarts >= 3 ? "bad" : undefined },
 	};
 };

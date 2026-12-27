@@ -362,7 +362,7 @@ const detectFileType = async (buffer: Buffer): Promise<FileTypeResult | undefine
 	try {
 		return await new SafeFileTypeParser().fromBuffer(buffer);
 	} catch (error) {
-		logger.warn(`detectFileType - Type not detected: ${error}`);
+		logger.debug(`detectFileType - Type not detected: ${error}`);
 		return undefined;
 	}
 };
@@ -469,14 +469,14 @@ const getMediaDimensions = async (file: string, fileData: { originalmime: string
 
 				ffmpeg.ffprobe(file, (err, metadata) => {
 					if (err) {
-						logger.warn(`getMediaDimensions - Error getting media dimensions of file: ${file}: ${err}`);
+						logger.debug(`getMediaDimensions - Error getting media dimensions of file: ${file}: ${err}`);
 						resolve({ width: 0, height: 0 });
 						return;
 					}
 
 					const videoStream = metadata.streams.find(stream => stream.codec_type === 'video');
 					if (!videoStream) {
-						logger.warn(`getMediaDimensions - Could not get media dimensions of file: ${file}, no video stream`);
+						logger.debug(`getMediaDimensions - Could not get media dimensions of file: ${file}, no video stream`);
 						resolve({ width: 0, height: 0 });
 						return;
 					}
@@ -631,7 +631,7 @@ const finalizeFileProcessing = async (filedata: FileData): Promise<boolean> => {
 			? filedata.originalmime
 			: ((await getMimeType(filedata.originalmime, true)) || filedata.originalmime);
 		if (!await dbUpdate('mediafiles', {'hash': finalHash, 'filesize': finalSize, 'dimensions': filedata.newFileDimensions, 'mimetype': filedata.mimetype, 'percentage': '100'}, ['id'], [filedata.fileid])) {
-			logger.warn(`finalizeFileProcessing - The upload was deleted while it was processed, not stored: ${filedata.filename}`);
+			logger.info(`finalizeFileProcessing - The upload was deleted while it was processed, not stored: ${filedata.filename}`);
 			return false;
 		}
 		if (!await saveFile(filedata, servedPath)) {
@@ -788,7 +788,7 @@ const extractVideoFrames = async (videoPath: string, outputDir: string): Promise
                 resolve(extractedFrames);
             })
             .on("error", (err) => {
-                logger.error(`extractVideoFrames - Error extracting frames from ${videoPath}: ${err}`);
+                logger.info(`extractVideoFrames - Error extracting frames from ${videoPath}: ${err}`);
                 resolve([]);
             })
 			.run();

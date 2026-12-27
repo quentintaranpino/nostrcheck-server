@@ -209,7 +209,7 @@ const defaultConfig = {
 		},
 	},
 	"logger" :  {
-		"minLevel": "5", 
+		"minLevel": "4",
 		"filename": "nostrcheck-api",
 		// Rotation. These are the names the logger reads; the values are what
 		// it was already falling back to.

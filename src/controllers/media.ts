@@ -8,6 +8,7 @@ import { Event } from "nostr-tools";
 
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
+import { noteRefusal } from "../lib/refusals.js";
 import { getNostrToken, parseAuthHeader } from "../lib//authorization.js";
 import { hasAccount } from "../lib/accounts.js";
 import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
@@ -248,7 +249,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	// Check if the request IP is allowed (already done by ipGateMiddleware on routes that read a file body)
 	const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`uploadMedia - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`uploadMedia - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		res.setHeader("X-Reason", reqInfo.comments);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
@@ -328,7 +329,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	const expectedKind = mode === "blossom" ? BUDKinds.BUD11_auth : 27235;
 	if (eventHeader.kind != expectedKind) {
 		const msg = `Auth event kind ${eventHeader.kind} does not match this endpoint (expected ${expectedKind})`;
-		logger.warn(`uploadMedia - ${msg} | ${reqInfo.ip}`);
+		logger.debug(`uploadMedia - ${msg} | ${reqInfo.ip}`);
 		res.setHeader("X-Reason", msg);
 		return res.status(401).send({ status: MediaStatus[1], message: msg });
 	}
@@ -402,7 +403,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			if (deadline.aborted) break;
 			const fetched = await mirrorFile(source, maxBytes, deadline);
 			if (fetched.status == "refused") {
-				logger.warn(`uploadMedia - ${fetched.probe ? "SSRF attempt on mirror" : "Mirror source on a private network"}: ${source}`, "|", reqInfo.ip);
+				logger.debug(`uploadMedia - ${fetched.probe ? "SSRF attempt on mirror" : "Mirror source on a private network"}: ${source}`, "|", reqInfo.ip);
 				if (fetched.probe) await addIpInfraction(reqInfo.ip, `SSRF attempt on mirror: ${source}`);
 				res.setHeader("X-Reason", fetched.message);
 				if(version != "v2"){return res.status(400).send({"result": false, "description" : fetched.message});}
@@ -529,7 +530,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	// File mime type. If not allowed reject the upload.
 	filedata.originalmime = await getFileMimeType(file);
 	if (filedata.originalmime == "") {
-		logger.warn(`uploadMedia - 415 Unsupported Media Type - file type not detected or not allowed: ${file.mimetype}`, "|", reqInfo.ip);
+		noteRefusal("uploads of a file type that is not allowed", reqInfo.ip);
+		logger.debug(`uploadMedia - 415 Unsupported Media Type - file type not detected or not allowed: ${file.mimetype}`, "|", reqInfo.ip);
 		if(version != "v2"){return res.status(400).send({"result": false, "description" : "file type not detected or not allowed"});}
 
 		const result: ResultMessagev2 = {
@@ -552,7 +554,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 
 	// Not accepting "avatar" or "banner" uploads with no_transform option
 	if (filedata.media_type != "media" && filedata.no_transform == true){
-		logger.warn(`uploadMedia - 400 Bad request - no_transform not allowed for this media type`, "|", reqInfo.ip);
+		logger.debug(`uploadMedia - 400 Bad request - no_transform not allowed for this media type`, "|", reqInfo.ip);
 		const result: ResultMessagev2 = {
 			status: MediaStatus[1],
 			message: "no_transform not allowed for this media type",
@@ -575,7 +577,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	// unbanned row and serve the content again under the very same URL. Reject by hash,
 	// the check headUpload already does on the BUD-06 pre-flight.
 	if (await isEntityBanned(filedata.originalhash, "mediafiles")) {
-		logger.warn(`uploadMedia - 403 Forbidden - SHA-256 hash banned: ${filedata.originalhash}`, "|", reqInfo.ip);
+		logger.debug(`uploadMedia - 403 Forbidden - SHA-256 hash banned: ${filedata.originalhash}`, "|", reqInfo.ip);
 
 		// A banned hash coming back through the door is intent, not an accident.
 		// Leave a record of who tried it before the request is dropped.
@@ -607,7 +609,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 
 	// Hidden files stay hidden: a new row for the same bytes would serve them again.
 	if (await isBlobHidden(filedata.originalhash)) {
-		logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a hidden file: ${filedata.originalhash}`, "|", reqInfo.ip);
+		logger.debug(`uploadMedia - 403 Forbidden - Same bytes as a hidden file: ${filedata.originalhash}`, "|", reqInfo.ip);
 		if(version != "v2"){return res.status(403).send({"result": false, "description" : HIDDEN_REASON});}
 		res.setHeader("X-Reason", HIDDEN_REASON);
 		return res.status(403).send({status: MediaStatus[1], message: HIDDEN_REASON});
@@ -684,7 +686,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		// converted bytes of a banned file, uploaded as a blob of their own, would otherwise come
 		// back attached to the banned file.
 		if (await areRowsBanned(sameFiles)) {
-			logger.warn(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
+			logger.debug(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
 			if(version != "v2"){return res.status(403).send({"result": false, "description" : "SHA-256 hash banned"});}
 			res.setHeader("X-Reason", "SHA-256 hash banned");
 			return res.status(403).send({status: MediaStatus[1], message: "SHA-256 hash banned"});
@@ -817,7 +819,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 						status: MediaStatus[1],
 						message: "File could not be processed",
 					};
-					logger.error(`uploadMedia - File blurhash could not be generated`, "|", reqInfo.ip);
+					logger.info(`uploadMedia - File blurhash could not be generated`, "|", reqInfo.ip);
 					res.setHeader("X-Reason", "Internal server error");
 					return res.status(500).send(result);
 				}
@@ -1155,7 +1157,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	const hash = String(raw).split(".")[0].toLowerCase();
 
 	if (!hash || !/^[a-f0-9]{64}$/.test(hash)) {
-		logger.warn(`headMedia - 400 Missing/invalid hash`, "|", reqInfo.ip);
+		logger.debug(`headMedia - 400 Missing/invalid hash`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Missing or invalid hash");
 		return res.status(400).send();
 	}
@@ -1178,7 +1180,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	// housekeeping, and it must not turn a 403 into a 404.
 	const rowState = blob.state;
 	if (rowState.banned) {
-		logger.warn(`headMedia - Forbidden - file is banned: ${hash}`, "|", reqInfo.ip);
+		logger.debug(`headMedia - Forbidden - file is banned: ${hash}`, "|", reqInfo.ip);
 		// The same code GET gives on this URL.
 		const refusal = bannedRefusal(req, true);
 		res.setHeader("X-Reason", refusal.reason);
@@ -1571,7 +1573,7 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 	const id = req.params.id || req.query.id || "";
 
 	if (!id) {
-		logger.warn(`getMediaStatusbyID - 400 Bad request - missing id`, "|", reqInfo.ip);
+		logger.debug(`getMediaStatusbyID - 400 Bad request - missing id`, "|", reqInfo.ip);
 
 		//v0 and v1 compatibility
 		if(version != "v2"){return res.status(400).send({"result": false, "description" : "missing id"});}
@@ -1593,7 +1595,7 @@ const getMediaStatusbyID = async (req: Request, res: Response, version:string): 
 												true);
 
 	if (!mediaFileData || mediaFileData.length == 0) {
-		logger.error(`getMediaStatusbyID - File not found in database: ${id}`, "|", reqInfo.ip);
+		logger.debug(`getMediaStatusbyID - File not found in database: ${id}`, "|", reqInfo.ip);
 
 		//v0 and v1 compatibility
 		if(version != "v2"){return res.status(404).send({"result": false, "description" : "The requested file was not found"});}
@@ -2168,7 +2170,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 		// Try to prevent directory traversal attacks
 		if (!path.normalize(path.resolve(fileName)).startsWith(mediaPath)) {
-			logger.warn(`getMediabyURL - 403 Forbidden - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
+			logger.debug(`getMediabyURL - 403 Forbidden - ${req.url}`, "| Returning not found media file.", reqInfo.ip);
 			res.setHeader("X-Reason", "Forbidden");
 			res.setHeader('X-Original-Content-Type', fileType);
 			return sendUnavailable(res, 403);
@@ -2428,7 +2430,7 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`updateMediaVisibility - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`updateMediaVisibility - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		res.setHeader("X-Reason", reqInfo.comments);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
@@ -2454,7 +2456,7 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 
 	//Check if fileId is not empty
 	if (!req.params.fileId) {
-		logger.warn("RES -> 400 Bad request - missing fileId", "|", reqInfo.ip);
+		logger.debug("RES -> 400 Bad request - missing fileId", "|", reqInfo.ip);
 		const result: ResultMessage = {
 			result: false,
 			description: "missing fileId",
@@ -2465,7 +2467,7 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 
 	//Check if visibility is valid
 	if (req.params.visibility != "1" && req.params.visibility != "0") {
-		logger.warn("RES -> Invalid visibility value", "|", reqInfo.ip);
+		logger.debug("RES -> Invalid visibility value", "|", reqInfo.ip);
 		const result: ResultMessage = {
 			result: false,
 			description: "Invalid visibility value",
@@ -2475,7 +2477,7 @@ const updateMediaVisibility = async (req: Request, res: Response, version: strin
 
 	const changed = await setOwnFileVisibility(eventHeader.pubkey, req.params.fileId, req.params.visibility, req.hostname, reqInfo.ip);
 	if (changed.status != "success") {
-		logger.warn(`updateMediaVisibility - ${changed.code} - ${changed.message}`, "|", reqInfo.ip);
+		logger.debug(`updateMediaVisibility - ${changed.code} - ${changed.message}`, "|", reqInfo.ip);
 		if (version != "v2") return res.status(changed.code).send({"result": false, "description" : changed.message});
 		res.setHeader("X-Reason", changed.code == 404 ? "Media file not found" : changed.message);
 		return res.status(changed.code).send({status: "error", message: changed.message} as ResultMessagev2);
@@ -2492,7 +2494,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`deleteMedia - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`deleteMedia - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		res.setHeader("X-Reason", reqInfo.comments);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
@@ -2506,7 +2508,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 
 	//Check if fileId is not empty
 	if (!req.params.id || req.params.id === "" || req.params.id === undefined || req.params.id === null) {
-		logger.warn(`deleteMedia - 400 Bad request - missing fileId`, "|", reqInfo.ip);
+		logger.debug(`deleteMedia - 400 Bad request - missing fileId`, "|", reqInfo.ip);
 		if(version != "v2"){return res.status(400).send({"result": false, "description" : "missing fileId"});}
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -2518,7 +2520,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 
 	//Check if fileId length is > 70
 	if (req.params.id.length > 70) {
-		logger.warn(`deleteMedia - 400 Bad request - fileId too long`, "|", reqInfo.ip);
+		logger.debug(`deleteMedia - 400 Bad request - fileId too long`, "|", reqInfo.ip);
 		if(version != "v2"){return res.status(400).send({"result": false, "description" : "fileId too long"});}
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -2553,7 +2555,7 @@ const deleteMedia = async (req: Request, res: Response, version:string): Promise
 
 	const deleted = await deleteOwnFile(eventHeader.pubkey, req.params.id, req.hostname, reqInfo.ip, eventHeader.kind != BUDKinds.BUD11_auth);
 	if (deleted.status != "success") {
-		logger.warn(`deleteMedia - ${deleted.code} - ${deleted.message}`, eventHeader.pubkey, req.params.id, "|", reqInfo.ip);
+		logger.debug(`deleteMedia - ${deleted.code} - ${deleted.message}`, eventHeader.pubkey, req.params.id, "|", reqInfo.ip);
 		//v0 and v1 compatibility
 		if (version != "v2") return res.status(deleted.code).send({"result": false, "description" : deleted.legacy});
 		res.setHeader("X-Reason", deleted.code == 500 ? "Internal Server Error" : deleted.message);
@@ -2604,7 +2606,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	// Check if the pubkey is banned
 	const isBanned = await isEntityBanned(eventHeader.pubkey, "registered");
 	if (isBanned) {
-		logger.warn(`headUpload - 403 Forbidden - Pubkey banned: ${eventHeader.pubkey}`, "|", reqInfo.ip);
+		logger.debug(`headUpload - 403 Forbidden - Pubkey banned: ${eventHeader.pubkey}`, "|", reqInfo.ip);
 		res.header("X-Reason", "Pubkey banned");
 		return res.status(403).send();
 	}
@@ -2661,13 +2663,13 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	const sameFiles = await dbMultiSelect(["id", "pubkey", "hash", "original_hash"], "mediafiles", "(original_hash = ? OR hash = ?)", [hash, hash], false, `LIMIT ${BLOB_ROWS_LIMIT}`);
 	const isHashBanned = await areRowsBanned(sameFiles, hash);
 	if (isHashBanned) {
-		logger.warn(`headUpload - 403 Forbidden - SHA-256 hash banned: ${hash}`, "|", reqInfo.ip);
+		logger.debug(`headUpload - 403 Forbidden - SHA-256 hash banned: ${hash}`, "|", reqInfo.ip);
 		res.header("X-Reason", "SHA-256 hash banned");
 		return res.status(403).send();
 	}
 
 	if (await isBlobHidden(hash)) {
-		logger.warn(`headUpload - 403 Forbidden - Same bytes as a hidden file: ${hash}`, "|", reqInfo.ip);
+		logger.debug(`headUpload - 403 Forbidden - Same bytes as a hidden file: ${hash}`, "|", reqInfo.ip);
 		res.header("X-Reason", HIDDEN_REASON);
 		return res.status(403).send();
 	}
@@ -2774,7 +2776,7 @@ const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 
 	// Body must be a NIP-56 / kind 1984 nostr event in JSON form.
 	if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
-		logger.warn(`reportBlob - 400 Bad request - Body is not a JSON object`, "|", reqInfo.ip);
+		logger.debug(`reportBlob - 400 Bad request - Body is not a JSON object`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Body must be a kind 1984 nostr event");
 		return res.status(400).send({status: "error", message: "Body must be a kind 1984 nostr event"});
 	}

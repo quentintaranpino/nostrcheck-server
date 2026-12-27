@@ -64,7 +64,7 @@ const generateBlurhash = async (path: string): Promise<string> =>
       .resize(32, 32, { fit: "inside" })
       .toBuffer((err, buffer, info) => {
         if (err || !info) {
-          logger.error(`generateBlurhash - Error processing image or 'info' is undefined for file: ${path} with error: ${err.cause} ${err.message}`);
+          logger.info(`generateBlurhash - Error processing image or 'info' is undefined for file: ${path} with error: ${err.cause} ${err.message}`);
           return resolve("");
         }
 

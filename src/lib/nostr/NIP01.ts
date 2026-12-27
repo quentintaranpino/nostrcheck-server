@@ -46,7 +46,7 @@ const getPubkeyMetadata = async (pubkey: string): Promise<nostrProfileData> => {
 				},
 			);
 		}catch (error) {
-			logger.error(`getPubkeyMetadata - Error retrieving pubkey metadata: ${error}`)
+			logger.info(`getPubkeyMetadata - Error retrieving pubkey metadata: ${error}`)
 			resolve(emptyNostrProfileData)
 		}
 	});
@@ -86,7 +86,7 @@ const getPubkeyFollowing = (pubkey : string) : Promise<string[]> => {
 				},
 			);
 		}catch (error) {
-			logger.error(`getPubkeyFollowing - Error retrieving pubkey following: ${error}`)
+			logger.info(`getPubkeyFollowing - Error retrieving pubkey following: ${error}`)
 			resolve([])
 		}
 	});
@@ -124,7 +124,7 @@ const getPubkeyFollowers = (pubkey : string) : Promise<string[]> => {
 				},
 			);
 		}catch (error) {
-			logger.error(`getPubkeyFollowers - Error retrieving pubkey followers: ${error}`)
+			logger.info(`getPubkeyFollowers - Error retrieving pubkey followers: ${error}`)
 			resolve([])
 		}
 	});

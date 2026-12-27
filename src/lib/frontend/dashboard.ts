@@ -7,7 +7,7 @@ import type { AdminNavItem } from "./admin.js";
 
 // How a cell reads. Anything that is a state says it in a word.
 type DashCellKind =
-	"text" | "long" | "mono" | "flag" | "sats" | "bytes" | "pubkey" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
+	"text" | "long" | "mono" | "flag" | "count" | "sats" | "bytes" | "pubkey" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
 	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
 	"reportstate" | "auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
 
@@ -348,9 +348,9 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 
 	if (slug == "logs") {
 		return {
-			...base, id: "loggerData", module: "logs", title: "Logs", object: "log line",
-			description: "Recent messages the server keeps in memory.",
-			columns: [col("severity", "severity"), col("message", "long"), col("date", "logdate")],
+			...base, id: "loggerData", module: "logs", title: "Logs", object: "message",
+			description: "What the server wrote since it started, repeated messages together.",
+			columns: [col("severity", "severity"), col("message", "long"), col("times", "count"), col("date", "logdate", "", "last time"), col("first", "logdate", "n", "first time")],
 			actions: [],
 			filters: [{ field: "severity", label: "levels", options: [["DEBUG", "Debug"], ["INFO", "Info"], ["WARN", "Warn"], ["ERROR", "Error"]] }],
 			poll: 15000,

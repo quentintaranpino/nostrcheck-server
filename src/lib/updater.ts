@@ -45,7 +45,7 @@ const getLatestRelease = async (): Promise<LatestRelease> => {
 		lastFetchTime = Date.now();
 		return cached;
 	} catch (error) {
-		logger.error(`getLatestRelease - Cannot fetch latest release from ${source} - ${error}`);
+		logger.warn(`getLatestRelease - Cannot fetch latest release from ${source} - ${error}`);
 		return { version: null, url: "" };
 	}
 };

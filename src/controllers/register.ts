@@ -20,13 +20,13 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`registerUsername - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`registerUsername - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("register", req.hostname)) {
-		logger.warn(`registerUsername - Attempt to access a non-active module: register | IP:`, reqInfo.ip);
+		logger.debug(`registerUsername - Attempt to access a non-active module: register | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 	
@@ -79,20 +79,20 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(400).send({status: "error", message: "Domain not provided"});
 	}
 	if (!Object.prototype.hasOwnProperty.call(await getDomains(), domain)) {
-		logger.warn(`registerUsername - 406 Not Acceptable - Invalid domain`, "|", reqInfo.ip);
+		logger.debug(`registerUsername - 406 Not Acceptable - Invalid domain`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Invalid domain"});
 	}
 
 	// The address belongs to that domain, whatever host the request came through.
 	if (!isModuleEnabled("register", domain)) {
-		logger.warn(`registerUsername - 403 Forbidden - Registration is closed on ${domain}`, "|", reqInfo.ip);
+		logger.debug(`registerUsername - 403 Forbidden - Registration is closed on ${domain}`, "|", reqInfo.ip);
 		return res.status(403).send({status: "error", message: `Registration is closed on ${domain}`});
 	}
 
 	let validUsername = validator.default.isLength(username, { min: getConfig(domain, ["register","minUsernameLength"]), max: getConfig(domain, ["register","maxUsernameLength"]) });
 	validUsername == true? validUsername = validator.default.matches(username, /^[a-zA-Z0-9-_]+$/) : validUsername = false;
 	if (!validUsername) {
-		logger.warn(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
+		logger.debug(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
 		return res.status(401).send({status: "error", message: "Invalid username format"});
 	}
 
@@ -229,20 +229,20 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`validateRegisterOTC - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`validateRegisterOTC - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("register", req.hostname)) {
-		logger.warn(`validateRegisterOTC - Attempt to access a non-active module: register | IP:`, reqInfo.ip);
+		logger.debug(`validateRegisterOTC - Attempt to access a non-active module: register | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
 	logger.info(`validateRegisterOTC - Request from:`, reqInfo.ip);
 
 	if (req.body.otc == undefined || req.body.otc == "" || req.body.otc == null ||  req.body.domain == undefined || req.body.domain == "" || req.body.domain == null || typeof req.body.domain != "string") {
-		logger.warn(`validateRegisterOTC - 400 Bad request - OTC or domain not provided`, "|", reqInfo.ip);
+		logger.debug(`validateRegisterOTC - 400 Bad request - OTC or domain not provided`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "OTC or domain not provided"});
 	}
 
@@ -252,24 +252,24 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 		validDomain = true;
 	}
 	if (!validDomain) {
-		logger.warn(`validateRegisterOTC - 406 Not Acceptable - Invalid domain`, "|", reqInfo.ip);
+		logger.debug(`validateRegisterOTC - 406 Not Acceptable - Invalid domain`, "|", reqInfo.ip);
 		return res.status(406).send({ status: "error", message: "Invalid domain" });
 	}
 
 	if (!isModuleEnabled("register", req.body.domain)) {
-		logger.warn(`validateRegisterOTC - 403 Forbidden - Registration is closed on ${req.body.domain}`, "|", reqInfo.ip);
+		logger.debug(`validateRegisterOTC - 403 Forbidden - Registration is closed on ${req.body.domain}`, "|", reqInfo.ip);
 		return res.status(403).send({status: "error", message: `Registration is closed on ${req.body.domain}`});
 	}
 
 	const validOTC = await verifyOTC(req.body.otc, req.body.pubkey, reqInfo.ip);
 	if(validOTC == "") {
-		logger.warn(`validateRegisterOTC - 401 Unauthorized - Invalid OTC`, "|", reqInfo.ip);
+		logger.debug(`validateRegisterOTC - 401 Unauthorized - Invalid OTC`, "|", reqInfo.ip);
 		return res.status(401).send({status: "error", message: "Invalid OTC"});
 	}
 
 	const confirmed = await confirmRegistration(validOTC, req.body.domain);
 	if (confirmed == "taken") {
-		logger.warn(`validateRegisterOTC - The username was registered by another key meanwhile`, "|", reqInfo.ip);
+		logger.debug(`validateRegisterOTC - The username was registered by another key meanwhile`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Username already registered"});
 	}
 	if (confirmed == "none") {

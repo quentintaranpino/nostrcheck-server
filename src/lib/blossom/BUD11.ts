@@ -182,7 +182,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		// here would reject a slightly fast clock before that check is reached.
 		const validEvent = await isEventValid(authevent, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
 		if (validEvent.status !== "success") {
-			logger.warn(`isBUD11AuthValid - Auth header event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
+			logger.debug(`isBUD11AuthValid - Auth header event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Auth header event is not valid: ${validEvent.message}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -195,7 +195,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	try {
 		const eventkind: number = +authevent.kind;
 		if (eventkind == null || eventkind == undefined || eventkind != BUDKinds.BUD11_auth) {
-			logger.warn(`isBUD11AuthValid - Auth header event kind is not 24242, event: ${authevent.id}, kind: ${eventkind} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - Auth header event kind is not 24242, event: ${authevent.id}, kind: ${eventkind} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "Auth header event kind is not 24242", authkey: "", pubkey: "", kind: 0};
 		}
 
@@ -212,7 +212,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 
         // Check if created_at is in the past
         if (!isCreatedAtValid(created_at, now)) {
-			logger.warn(`isBUD11AuthValid - Auth header event created_at is not in the past, header: ${created_at} <> server: ${now} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - Auth header event created_at is not in the past, header: ${created_at} <> server: ${now} | ${getClientInfo(req).ip}`);
             return {status: "error", message: `Auth header event created_at is not in the past: ${created_at}, server time ${now}`, authkey: "", pubkey: "", kind: 0};
         }
 	} catch (error) {
@@ -223,27 +223,27 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
     // Check if the expiration tag is set
     const expirationTag = authevent.tags.find(tag => tag[0] === "expiration");
     if (!expirationTag) {
-		logger.warn(`isBUD11AuthValid - Auth header event expiration tag is not set | ${getClientInfo(req).ip}`);
+		logger.debug(`isBUD11AuthValid - Auth header event expiration tag is not set | ${getClientInfo(req).ip}`);
         return {status: "error", message: "Auth header event expiration tag is not set", authkey: "", pubkey: "", kind: 0};
     }
 
     // Check if expiration tag is a unix timestamp
     const expiration = +expirationTag[1];
     if (isNaN(expiration)) {
-		logger.warn(`isBUD11AuthValid - Auth header event expiration tag is not a unix timestamp | ${getClientInfo(req).ip}`);
+		logger.debug(`isBUD11AuthValid - Auth header event expiration tag is not a unix timestamp | ${getClientInfo(req).ip}`);
         return {status: "error", message: "Auth header event expiration tag is not a unix timestamp", authkey: "", pubkey: "", kind: 0};
     }
 
     // Check if expiration is in the future
     const nowTs = Math.floor(Date.now() / 1000);
     if (expiration < nowTs) {
-        logger.warn(`isBUD11AuthValid - Auth header event expired: ${expiration} < ${nowTs} | ${getClientInfo(req).ip}`);
+        logger.debug(`isBUD11AuthValid - Auth header event expired: ${expiration} < ${nowTs} | ${getClientInfo(req).ip}`);
         return {status: "error", message: "Auth header event expired", authkey: "", pubkey: "", kind: 0};
     }
 
     // BUD-11 requires a human-readable `content` field. Warn if missing; do not block (backward compat).
     if (!authevent.content || authevent.content.trim() == "") {
-        logger.warn(`isBUD11AuthValid - Auth header event is missing content field | ${getClientInfo(req).ip}`);
+        logger.debug(`isBUD11AuthValid - Auth header event is missing content field | ${getClientInfo(req).ip}`);
     }
 
     // Event endpoint (`t` tag). One of them must be exactly the verb the endpoint requires.
@@ -255,10 +255,10 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 
 		const devMode = getConfig(null, ["environment"]) == "development";
 		if (devMode) {
-			logger.warn(`isBUD11AuthValid - DEVMODE: Setting 't'(endpoint) tag same as the endpoint URL: ${eventEndpoint} <> ${requiredVerb}`, "|", getClientInfo(req).ip);
+			logger.debug(`isBUD11AuthValid - DEVMODE: Setting 't'(endpoint) tag same as the endpoint URL: ${eventEndpoint} <> ${requiredVerb}`, "|", getClientInfo(req).ip);
 		}
 		if (!devMode && !hasEndpointVerb(authevent.tags, requiredVerb)) {
-			logger.warn(`isBUD11AuthValid - Auth header (Blossom) event endpoint is not valid: ${eventEndpoint} <> ${requiredVerb} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - Auth header (Blossom) event endpoint is not valid: ${eventEndpoint} <> ${requiredVerb} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: `Auth event has t=${eventEndpoint}, this endpoint needs t=${requiredVerb}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -272,7 +272,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
         const hosts = [req.hostname, getHostInfo(req.hostname).hostname];
         if (!isServerTagValid(authevent.tags, hosts)) {
             const serverTags = authevent.tags.filter(tag => tag[0] === "server").map(tag => tag[1]);
-            logger.warn(`isBUD11AuthValid - Auth header server tag does not include this host: ${serverTags.join(",")} <> ${hosts.join("|")} | ${getClientInfo(req).ip}`);
+            logger.debug(`isBUD11AuthValid - Auth header server tag does not include this host: ${serverTags.join(",")} <> ${hosts.join("|")} | ${getClientInfo(req).ip}`);
             return {status: "error", message: `Auth header server tag does not include this host, expected ${hosts[0]}`, authkey: "", pubkey: "", kind: 0};
         }
     } catch (error) {
@@ -282,7 +282,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 
     // This is not from BUD-11 spec, check local pubkey validation
 	if (await isPubkeyValid(authevent.pubkey, checkAdminPrivileges, checkRegistered, checkActive) == false) {
-		logger.warn(`isBUD11AuthValid - Auth header pubkey is not valid: ${authevent.pubkey} | ${getClientInfo(req).ip}`);
+		logger.debug(`isBUD11AuthValid - Auth header pubkey is not valid: ${authevent.pubkey} | ${getClientInfo(req).ip}`);
 		return {status: "error", message: "Auth header pubkey is not valid", authkey: "", pubkey: "", kind: 0};
 	}
 
@@ -294,13 +294,13 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	if (X_TAG_REQUIRED_ENDPOINTS.has(endpoint)) {
 		const xTags = authevent.tags.filter(tag => tag[0] === "x").map(tag => tag[1]);
 		if (xTags.length == 0) {
-			logger.warn(`isBUD11AuthValid - Missing x tag on ${endpoint} auth | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - Missing x tag on ${endpoint} auth | ${getClientInfo(req).ip}`);
 			return {status: "error", message: `Missing x tag on ${endpoint} auth, it must carry the blob sha256`, authkey: "", pubkey: "", kind: 0};
 		}
 
 		const xSha256Header = Array.isArray(req.headers['x-sha-256']) ? req.headers['x-sha-256'][0] : req.headers['x-sha-256'];
 		if (xSha256Header && !xTags.includes(xSha256Header)) {
-			logger.warn(`isBUD11AuthValid - x tag does not match X-SHA-256 header: ${xTags.join(",")} <> ${xSha256Header} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - x tag does not match X-SHA-256 header: ${xTags.join(",")} <> ${xSha256Header} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "x tag does not match X-SHA-256 header", authkey: "", pubkey: "", kind: 0};
 		}
 
@@ -309,7 +309,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		// event to the specific blob that the URL refers to, per BUD-11.
 		const urlHash = (req.params?.id || "").toLowerCase().split(".")[0];
 		if (/^[a-f0-9]{64}$/.test(urlHash) && !xTags.map(x => x.toLowerCase()).includes(urlHash)) {
-			logger.warn(`isBUD11AuthValid - x tag does not match URL blob hash: ${xTags.join(",")} <> ${urlHash} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD11AuthValid - x tag does not match URL blob hash: ${xTags.join(",")} <> ${urlHash} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "x tag does not match URL blob hash", authkey: "", pubkey: "", kind: 0};
 		}
 
@@ -318,7 +318,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		if (file && file.buffer) {
 			const fileHash = crypto.createHash("sha256").update(file.buffer).digest("hex");
 			if (!xTags.includes(fileHash)) {
-				logger.warn(`isBUD11AuthValid - Blob hash mismatch: ${xTags.join(",")} <> ${fileHash} | ${getClientInfo(req).ip}`);
+				logger.debug(`isBUD11AuthValid - Blob hash mismatch: ${xTags.join(",")} <> ${fileHash} | ${getClientInfo(req).ip}`);
 				return {status: "error", message: "Blob hash mismatch", authkey: "", pubkey: "", kind: 0};
 			}
 			bodyHash = fileHash;
@@ -330,7 +330,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 	// would be usable again however far its `expiration` is.
 	const checkReplay = !REPLAY_FREE_VERBS.has(requiredVerb);
 	if (checkReplay && Math.floor(Date.now() / 1000) - authevent.created_at > MAX_REPLAY_TTL) {
-		logger.warn(`isBUD11AuthValid - Auth event older than the replay window: ${authevent.id} | ${getClientInfo(req).ip}`);
+		logger.debug(`isBUD11AuthValid - Auth event older than the replay window: ${authevent.id} | ${getClientInfo(req).ip}`);
 		return {status: "error", message: "Auth event is older than 24 hours, sign a new one", authkey: "", pubkey: "", kind: 0};
 	}
 
@@ -351,7 +351,8 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 				logger.debug(`isBUD11AuthValid - Same upload sent again: ${authevent.id} | ${getClientInfo(req).ip}`);
 				return {status: "success", message: "Auth header is valid", authkey: "", pubkey: authevent.pubkey, kind: +authevent.kind};
 			}
-			logger.warn(`isBUD11AuthValid - ${used ? "Auth event already used (replay)" : "Replay check failed"}: ${authevent.id} | ${getClientInfo(req).ip}`);
+			if (used) logger.debug(`isBUD11AuthValid - Auth event already used (replay): ${authevent.id} | ${getClientInfo(req).ip}`);
+			else logger.warn(`isBUD11AuthValid - Replay check failed: ${authevent.id} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: used ? "Auth event already used, sign a new one" : "The authorization could not be checked, try again", authkey: "", pubkey: "", kind: 0};
 		}
 		// A refused request (unpaid, wrong type, failed mirror...) did nothing, so its token

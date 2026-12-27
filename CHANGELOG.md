@@ -53,6 +53,9 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Dashboard overview with events, uploads, visitors and new users by day, week, month or year. The chart of each section is now over its table.
+- Logs: repeated messages in one row with how many times, and only what an admin can do something about is a warning or an error.
+- Errors can be sent by DM, the same one once an hour at most. Warnings are not sent anymore.
+- The local classifier no longer stops in the middle of a file, and a video it could not look at waits for review instead of being marked unsafe.
 - Banned people are no longer listed in the directory, the home page and the search.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.

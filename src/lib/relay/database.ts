@@ -3,7 +3,7 @@ import crypto from "crypto";
 import { Event, Filter } from "nostr-tools";
 import { Pool, ResultSetHeader } from "mysql2/promise";
 import { connect, dbBulkInsert, dbDelete, dbSimpleSelect, dbUpdate} from "../database/core.js";
-import { logger } from "../logger.js";
+import { logger, logMeasure } from "../logger.js";
 import { CHUNK_SIZE, EventIndex, MetadataEvent, eventStore } from "../../interfaces/relay.js";
 import { decompressEvent, encodeChunk } from "./utils.js";
 import { createSlots, safeJSONParse, Slots } from "../utils.js";
@@ -132,7 +132,7 @@ const initEvents = async (): Promise<boolean> => {
         }
         if (loadedEvents.length === 0 ) {
           eventStore.relayEventsLoaded = true;
-          logger.warn(`initEvents - Loaded ${eventIndex.size} events in ${eventStore.sharedDBChunks.length} chunks in ${Math.round((Date.now() - started) / 1000)}s | db ${Math.round(dbMs / 1000)}s, encode ${Math.round(encodeMs / 1000)}s, index ${Math.round(indexMs / 1000)}s, longest hold ${maxHoldMs}ms`);
+          logMeasure(`initEvents - Loaded ${eventIndex.size} events in ${eventStore.sharedDBChunks.length} chunks in ${Math.round((Date.now() - started) / 1000)}s | db ${Math.round(dbMs / 1000)}s, encode ${Math.round(encodeMs / 1000)}s, index ${Math.round(indexMs / 1000)}s, longest hold ${maxHoldMs}ms`);
           break;
         } else {
           const batchEvents: MetadataEvent[] = [];
@@ -1014,7 +1014,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
       const tagColumns = ["event_id", "tag_name", "tag_value", "position", "extra_values", "created_at", "full_value"];
       const insertedTagRows = await dbBulkInsert("eventtags", tagColumns, allTagValues);
       if (insertedTagRows !== allTagValues.length) {
-        logger.error(`storeEvents - Failed to insert all event tags. Expected: ${allTagValues.length}, Inserted: ${insertedTagRows}`);
+        logger.error(`storeEvents - Failed to insert all event tags. Expected: ${allTagValues.length}, Inserted: ${insertedTagRows} | Events: ${[...new Set(allTagValues.map(row => row[0]))].slice(0, 5).join(", ")}`);
       }
     }
 

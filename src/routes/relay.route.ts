@@ -108,7 +108,7 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
   
     socket.on("error", (err: Error) => {
       const code = (err as { code?: string }).code || "unknown";
-      logger.warn(`Socket error | Code: ${code} | Reason: ${err.message}`);
+      logger.debug(`Socket error | Code: ${code} | Reason: ${err.message}`);
       removeAllSubscriptions(socket, 1011);
     });
 

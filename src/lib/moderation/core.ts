@@ -26,7 +26,7 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
     const taskData = await dbMultiSelect(isMedia ? ["id", "filename", "pubkey", "ip_address", "date", "held"] : ["id", "content"], task.originTable, "id = ?", [task.originId], true);
 
     if (!taskData || taskData.length === 0) {
-        logger.warn(`moderateFile - Record not found | ${task.originTable}#${task.originId}`);
+        logger.info(`moderateFile - Record not found | ${task.originTable}#${task.originId}`);
         return result;
     }
 
@@ -61,7 +61,11 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
     }
 
     const updateChecked: boolean = await dbUpdate(task.originTable, { checked: checkedValue }, ["id"], [task.originId]);
-    if (!updateChecked) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
+    if (!updateChecked) {
+        const still = await dbMultiSelect(["id"], task.originTable, "id = ?", [task.originId], true);
+        if (still.length > 0) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
+        else logger.info(`moderateFile - Deleted while it was classified | ${task.originTable}#${task.originId}`);
+    }
 
     // The verdict of a machine on somebody's file. Auditing it is what makes an
     // automatic rejection arguable later: which engine, what it answered, and

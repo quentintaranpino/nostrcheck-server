@@ -28,7 +28,7 @@ const sendMessage = async (message: string, sendToPubkey : string, tenant: strin
     }
 
     if (!message || !sendToPubkey || sendToPubkey.length != 64) {
-        logger.error(`sendMessage - Error: Invalid message or public key`)
+        logger.warn(`sendMessage - Error: Invalid message or public key`)
         return false
     }
 
@@ -58,7 +58,7 @@ const sendMessage = async (message: string, sendToPubkey : string, tenant: strin
         return await publishEvent(signedEvent)
 
     } catch (error) {
-        logger.fatal(`sendMessage - Error sending message: ${error}`)
+        logger.error(`sendMessage - Error sending message: ${error}`)
         return false
     }
 

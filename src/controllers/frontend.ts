@@ -258,7 +258,7 @@ const confirmSettings = async (req: Request, res: Response): Promise<Response> =
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`confirmSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`confirmSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: reqInfo.comments });
     }
 
@@ -1351,13 +1351,13 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`frontendLogin - Attempt to access ${req.path} with unauthorized IP:`, getClientInfo(req).ip);
+		logger.debug(`frontendLogin - Attempt to access ${req.path} with unauthorized IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
     // Check if current module is enabled
 	if (!isModuleEnabled("frontend", req.hostname)) {
-        logger.warn(`frontendLogin - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
+        logger.debug(`frontendLogin - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
@@ -1365,7 +1365,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
 
     // Check if secureCookie is true and if the request is not secure
     if (req.session.cookie.secure && !req.secure) {
-        logger.warn("Attempt to access a secure session over HTTP:","|","IP:", getClientInfo(req).ip);
+        logger.debug("Attempt to access a secure session over HTTP:","|","IP:", getClientInfo(req).ip);
         return res.status(400).send({"status": "error", "message": "Insecure connection"});
     }
 
@@ -1376,13 +1376,13 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
             logger.info(`frontendLogin - One-time code generated for ${req.params.param1}`, "|", getClientInfo(req).ip);
             return res.status(200).send({"status": "success", "message": "One-time code generated"});
         } else {
-            logger.warn(`frontendLogin - Failed to generate one-time code for ${req.params.param1}`, "|", getClientInfo(req).ip);
+            logger.debug(`frontendLogin - Failed to generate one-time code for ${req.params.param1}`, "|", getClientInfo(req).ip);
             return res.status(401).send({"status": "error", "message": "Failed to generate one-time code"});
         }
     }
 
     if ((req.body.pubkey === "" || req.body.pubkey == undefined) && (req.body.username === '' || req.body.password === '')){
-        logger.warn(`frontendLogin - No credentials used to login. Refusing`, getClientInfo(req).ip);
+        logger.debug(`frontendLogin - No credentials used to login. Refusing`, getClientInfo(req).ip);
         return res.status(401).send({"status": "error", "message": "No credentials used to login"});
     }
 
@@ -1418,7 +1418,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         }
     } 
     if (!canLogin) {
-        logger.warn(`frontendLogin - Failed login attempt for ${req.body.pubkey || req.body.username}`, "|", getClientInfo(req).ip);
+        logger.debug(`frontendLogin - Failed login attempt for ${req.body.pubkey || req.body.username || req.body.otcKey || "a one-time code"}`, "|", getClientInfo(req).ip);
         return res.status(401).send({"status": "error", "message": loginMessage});
     }
 
@@ -1462,13 +1462,13 @@ const loadResource = async (req: Request, res: Response): Promise<Response | voi
     
     const tenant = getConfig("", ["multiTenancy"]) ? req.query.domain || req.hostname : "" as string;
     if (typeof tenant !== "string") {
-        logger.error("loadResource - Invalid tenant name:", tenant, "|", getClientInfo(req).ip);
+        logger.debug("loadResource - Invalid tenant name:", tenant, "|", getClientInfo(req).ip);
         res.status(404).send();
         return;
     }
     const resourcePath = await getResource(tenant, req.params.filename || req.path.toString().split("/").pop() || "");
     if (resourcePath == null) {
-        logger.error(`loadResource - Resource not found: ${req.params.filename}`, "|", getClientInfo(req).ip);
+        logger.debug(`loadResource - Resource not found: ${req.params.filename || req.path}`, "|", getClientInfo(req).ip);
         res.status(404).send();
         return;
     }

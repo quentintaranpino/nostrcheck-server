@@ -1,5 +1,5 @@
 import { monitorEventLoopDelay, PerformanceObserver } from "perf_hooks";
-import { logger } from "./logger.js";
+import { logger, logMeasure, logRepeated } from "./logger.js";
 import { getConfig } from "./config/core.js";
 
 /**
@@ -62,7 +62,7 @@ const logMemoryStats = (): void => {
 	for (const [name, read] of gauges) {
 		try { parts.push(`${name}=${Math.round(read())}`); } catch { parts.push(`${name}=?`); }
 	}
-	logger.warn(`memstats - rss=${mb(mem.rss)} heapUsed=${mb(mem.heapUsed)} heapTotal=${mb(mem.heapTotal)} external=${mb(mem.external)} arrayBuffers=${mb(mem.arrayBuffers)} ${lag} | ${parts.join(" ")}`);
+	logMeasure(`memstats - rss=${mb(mem.rss)} heapUsed=${mb(mem.heapUsed)} heapTotal=${mb(mem.heapTotal)} external=${mb(mem.external)} arrayBuffers=${mb(mem.arrayBuffers)} ${lag} | ${parts.join(" ")}`);
 };
 
 const startDiagnostics = (): void => {
@@ -146,7 +146,10 @@ const startHangWatch = (describeOpen: (olderThan: number) => string): void => {
 	setInterval(() => {
 		let open = "";
 		try { open = describeOpen(Date.now() - HANG_LOG_MS); } catch { open = "?"; }
-		if (open) logger.warn(`hang - requests open over ${HANG_LOG_MS / 1000}s: ${open}`);
+		if (!open) return;
+		const message = `hang - requests open over ${HANG_LOG_MS / 1000}s: ${open}`;
+		logMeasure(message);
+		logRepeated("warn", "hang", message);
 	}, 15000).unref();
 };
 

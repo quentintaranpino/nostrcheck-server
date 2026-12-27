@@ -17,7 +17,7 @@ const hextoNpub = async (hex : string) : Promise<string> => {
         return await nip19.npubEncode(hex);
         
     } catch (error) {
-        logger.error(`hextoNpub - Error while encoding pubkey to npub: ${error}`);
+        logger.debug(`hextoNpub - Error while encoding pubkey to npub: ${error}`);
     }
 
     return "";
@@ -35,7 +35,7 @@ const npubToHex = async (npub : string) : Promise<string> => {
         return await nip19.decode(npub).data.toString();
 
     } catch (error) {
-        logger.error(`npubToHex - Error while decoding npub to hex: ${error}`);
+        logger.debug(`npubToHex - Error while decoding npub to hex: ${error}`);
     }
 
     return "";

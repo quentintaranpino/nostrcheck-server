@@ -62,7 +62,7 @@ const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPr
 	//Check if request has authorization header.
 	if (req.headers.authorization === undefined) {
 		if(endpoint != 'getMediaByURL' && endpoint != 'list' && endpoint != 'getMediaStatusbyID' && endpoint != 'registerUsername'){
-			logger.warn(`parseAuthHeader - Authorization header not found, endpoint: ${endpoint}, URL: ${req.url}`, "|", getClientInfo(req).ip);
+			logger.debug(`parseAuthHeader - Authorization header not found, endpoint: ${endpoint}, URL: ${req.url}`, "|", getClientInfo(req).ip);
 		} 
 		return {status: "error", message: "Authorization header not found", pubkey:"", authkey:"", kind: 0};
 	}
@@ -75,7 +75,7 @@ const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPr
 			authevent = JSON.parse(Buffer.from(getNostrToken(req.headers.authorization), "base64").toString("utf8"));
 			if (authevent === null || typeof authevent != "object") throw new Error("the token is not a JSON event");
 		} catch (error) {
-			logger.warn(`parseAuthHeader - 400 Bad request - ${error}`, "|", getClientInfo(req).ip);
+			logger.debug(`parseAuthHeader - 400 Bad request - ${error}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: "Malformed authorization header", pubkey:"", authkey : "", kind: 0};
 		}
 
@@ -93,12 +93,12 @@ const parseAuthHeader = async (req: Request, endpoint: string = "", checkAdminPr
 			return {status: "error", message: "The authorization could not be checked, try again", pubkey:"", authkey : "", kind: 0};
 		}
 
-		logger.warn(`parseAuthHeader - Unsupported auth event kind`, "|", getClientInfo(req).ip);
+		logger.debug(`parseAuthHeader - Unsupported auth event kind`, "|", getClientInfo(req).ip);
 		return toSafeReason({status: "error", message: `Unsupported auth event kind: ${authevent.kind} (expected ${BUDKinds.BUD11_auth} or ${NIPKinds.NIP98})`, pubkey:"", authkey:"", kind: 0});
 	}
 	
 	// If none of the above, return error
-	logger.warn(`parseAuthHeader - Unsupported Authorization scheme`, "|", getClientInfo(req).ip);
+	logger.debug(`parseAuthHeader - Unsupported Authorization scheme`, "|", getClientInfo(req).ip);
 	return {status: "error", message: "Unsupported Authorization scheme (expected Nostr)", pubkey:"", authkey:"", kind: 0};
 
 };
@@ -251,26 +251,26 @@ const isPasswordOf = async (pubkey: string, password: unknown): Promise<boolean>
  */
 const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean = true, checkActive: boolean = true, allowGuests: boolean = false): Promise<authHeaderResult> => {
     if (!authString) {
-		logger.warn(`isAuthkeyValid - Unauthorized request, no authorization header`);
+		logger.debug(`isAuthkeyValid - Unauthorized request, no authorization header`);
         return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
     }
 
     try {
 		const decoded = jwt.verify(authString, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as { identifier: string, allowed: boolean, exp: number };
 		if (checkActive && await isPubkeyActive(decoded.identifier) == false && !(allowGuests && !checkAdminPrivileges && await isPubkeyValid(decoded.identifier, false, false))) {
-			logger.warn(`isAuthkeyValid - Unauthorized request, user is not active. pubkey: ${decoded.identifier}`);
+			logger.debug(`isAuthkeyValid - Unauthorized request, user is not active. pubkey: ${decoded.identifier}`);
 			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
 		}
 
 		if (await isPubkeyBanned(decoded.identifier)) {
-			logger.warn(`isAuthkeyValid - Unauthorized request, user is banned. pubkey: ${decoded.identifier}`);
+			logger.debug(`isAuthkeyValid - Unauthorized request, user is banned. pubkey: ${decoded.identifier}`);
 			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
 		}
 
 		// Read now, not from the token: it may be older than the last change of privileges.
 		const allowed = await isPubkeyAllowed(decoded.identifier);
         if (checkAdminPrivileges && !allowed) {
-			logger.warn(`isAuthkeyValid - Unauthorized request, insufficient privileges. pubkey: ${decoded.identifier}`);
+			logger.debug(`isAuthkeyValid - Unauthorized request, insufficient privileges. pubkey: ${decoded.identifier}`);
             return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
         }
 
@@ -288,10 +288,10 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
 
     } catch (error) {
 		if (error instanceof Error && error.name === 'TokenExpiredError') {
-			logger.warn(`isAuthkeyValid - Unauthorized request, token expired`);
+			logger.debug(`isAuthkeyValid - Unauthorized request, token expired`);
             return { status: "error", message: "Token expired", authkey: "", pubkey: "", kind: 0 };
         } else {
-			logger.warn(`isAuthkeyValid - Unauthorized request, invalid token`);
+			logger.debug(`isAuthkeyValid - Unauthorized request, invalid token`);
             return { status: "error", message: "Invalid token", authkey: "", pubkey: "", kind: 0 };
         }
     }
@@ -379,7 +379,10 @@ const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Pr
 	
 	await redisCore.set(`otc:code:${pubkey}`, hashedOTC, { EX: OTC_SECONDS });
 	const DM = await sendMessage(`Your one-time code: ${otc}`, pubkey, tenant);
-	if(!DM) return false;
+	if(!DM) {
+		logger.warn(`generateOTC - The code could not be sent: ${pubkey}`);
+		return false;
+	}
 	await redisCore.set(`otc:sent:${pubkey}`, "1", { EX: OTC_PAUSE_SECONDS });
 
     return true;

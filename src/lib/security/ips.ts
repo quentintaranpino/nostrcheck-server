@@ -39,7 +39,7 @@ const logNewIp = async      (ip: string):
     }
   
     if ((!ip || ip.length < 2) && getConfig("", ["environment"]) !== "development") {
-        logger.error(`logNewIp - Invalid IP address: ${ip}`);
+        logger.debug(`logNewIp - Invalid IP address: ${ip}`);
         return {dbid: "0", active: "0", checked: "0", banned: "1", firstseen: "0", lastseen: "0", reqcount: "0", infractions: "0", comments: ""};
     }
 
@@ -192,7 +192,7 @@ const getClientInfo = (req: Request | IncomingMessage | string ): { ip: string; 
       const rawHost = r.hostname || r.headers.host || "";
       const host    = rawHost.split(":")[0];
       if (net.isIP(ip) === 0) {
-        logger.warn(`getClientInfo – invalid IP from HTTP: ${raw}`);
+        logger.debug(`getClientInfo – invalid IP from HTTP: ${raw}`);
         return { ip: "", host };
       }
       return { ip, host };
@@ -209,7 +209,7 @@ const getClientInfo = (req: Request | IncomingMessage | string ): { ip: string; 
     const rawHost = r.headers.host || "";
     const host    = rawHost.split(":")[0];
     if (net.isIP(ip) === 0) {
-      logger.warn(`getClientInfo – invalid IP from WS: ${raw}`);
+      logger.debug(`getClientInfo – invalid IP from WS: ${raw}`);
       return { ip: "", host };
     }
     return { ip, host };
@@ -234,7 +234,7 @@ const isIpAllowed = async (req: Request | IncomingMessage | string, maxRequestMi
     const { ip, host } = getClientInfo(req);
 
      if (!ip) {
-        logger.warn(`isIpAllowed - Invalid IP address: ${ip}`);
+        logger.debug(`isIpAllowed - Invalid IP address: ${ip}`);
         return {ip: "", reqcount: 0, banned: true, domainId: 1, domain: "", comments: ""};
     }
 
@@ -258,7 +258,7 @@ const isIpAllowed = async (req: Request | IncomingMessage | string, maxRequestMi
 
     // If the IP is not active, we consider it banned.
     if (active === "0") {
-        logger.warn(`isIpAllowed - Inactive IP: ${ip}`);
+        logger.debug(`isIpAllowed - Inactive IP: ${ip}`);
         return { ip: ip, reqcount: Number(reqcount), banned: true, domainId: clientDomain, domain: host, comments: "inactive ip" };
     }
 

@@ -16,7 +16,7 @@ const parseBody = (parser: RequestHandler): RequestHandler => (req: Request, res
 		if (!err) return next();
 		const status = Number(err.status) >= 400 && Number(err.status) < 500 ? Number(err.status) : 400;
 		const reason = status == 413 ? "Request body too large" : "Malformed request body";
-		logger.warn(`parseBody - ${reason}: ${err.message} | ${getClientInfo(req).ip}`);
+		logger.debug(`parseBody - ${reason}: ${err.message} | ${getClientInfo(req).ip}`);
 		res.setHeader("X-Reason", reason);
 		res.status(status).send({status: "error", message: reason});
 	});

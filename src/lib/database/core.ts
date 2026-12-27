@@ -152,20 +152,20 @@ const dbUpdate = async (
 		);
 
 		if (!result) {
-			logger.error(`dbUpdate - Error updating ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${JSON.stringify(fields)}`);
+			logger.error(`dbUpdate - Error updating ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${Object.keys(fields).join(", ")}`);
 			return false;
 		}
 
 		if (result.affectedRows === 0) {
-			logger.warn(`dbUpdate - No rows updated in ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${JSON.stringify(fields)}`);
+			logger.debug(`dbUpdate - No rows updated in ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${Object.keys(fields).join(", ")}`);
 			return false;
 		}
 
-		logger.debug(`dbUpdate - Updated ${result.affectedRows} rows in ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${JSON.stringify(fields)}`);
+		logger.debug(`dbUpdate - Updated ${result.affectedRows} rows in ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${Object.keys(fields).join(", ")}`);
 		return true;
 
 	} catch (error) {
-		logger.error(`Error updating ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${JSON.stringify(fields)} with error: ${error}`);
+		logger.error(`Error updating ${tableName} table | ${whereFieldName.join(', ')} : ${whereFieldValue.join(', ')} | Fields: ${Object.keys(fields).join(", ")} with error: ${error}`);
 		return false;
 	}
 };
@@ -193,15 +193,15 @@ const dbInsert = async (tableName: string, fields: string[], values: (string | n
 			values
 		);
 		if (!dbFileInsert) {
-			logger.error(`dbInsert - Error inserting data into ${tableName} table | Fields: ${fields.join(", ")} | Values: ${values.join(", ")}`);
+			logger.error(`dbInsert - Error inserting data into ${tableName} table | Fields: ${fields.join(", ")}`);
 			return 0;
 		}
 
 		logger.debug(`dbInsert - Inserted record into ${tableName}`,"with id:", JSON.parse(JSON.stringify(dbFileInsert)).insertId )
 		return JSON.parse(JSON.stringify(dbFileInsert)).insertId;
 	} catch (error) {
-		logger.error("Error inserting data into " + tableName + " table");
-		logger.debug(error, "Fields:", fields.join(", "), "Values:", values.join(", "));
+		logger.error(`dbInsert - Error inserting data into ${tableName} table: ${(error as Error)?.message}`);
+		logger.debug(error, "Fields:", fields.join(", "));
 		return 0;
 	}
 }
@@ -467,11 +467,11 @@ const dbUpdateByIds = async (tableName: string, fields: Record<string, any>, ids
 		);
 
 		if (!result) {
-			logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+			logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${Object.keys(fields).join(", ")}`);
 			return [];
 		}
 
-		logger.debug(`dbUpdateByIds - Updated ${result.affectedRows} of ${uniqueIds.length} rows in ${tableName} table | Fields: ${JSON.stringify(fields)}`);
+		logger.debug(`dbUpdateByIds - Updated ${result.affectedRows} of ${uniqueIds.length} rows in ${tableName} table | Fields: ${Object.keys(fields).join(", ")}`);
 		if (result.affectedRows >= uniqueIds.length) return uniqueIds;
 
 		// Some ids matched nothing. Which ones is not in the result, ask.
@@ -479,7 +479,7 @@ const dbUpdateByIds = async (tableName: string, fields: Record<string, any>, ids
 		return (rows as RowDataPacket[]).map(row => Number(row.id));
 
 	} catch (error) {
-		logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${JSON.stringify(fields)} with error: ${error}`);
+		logger.error(`dbUpdateByIds - Error updating ${uniqueIds.length} rows of ${tableName} table | Fields: ${Object.keys(fields).join(", ")} with error: ${error}`);
 		return [];
 	}
 };

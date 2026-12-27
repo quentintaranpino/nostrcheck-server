@@ -1645,13 +1645,13 @@ const getRelayStatus = async (req: Request, res: Response, wss: WebSocketServer)
   // Check if the request IP is allowed
   const reqInfo = await isIpAllowed(req);
   if (reqInfo.banned == true) {
-      logger.warn(`ServerStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+      logger.debug(`ServerStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
       return res.status(403).send({"status": "error", "message": reqInfo.comments});
   }
 
   // Check if current module is enabled
   if (!isModuleEnabled("relay", req.hostname)) {
-      logger.warn("ServerStatus - Attempt to access a non-active module:","relay","|","IP:", reqInfo.ip);
+      logger.debug("ServerStatus - Attempt to access a non-active module:","relay","|","IP:", reqInfo.ip);
       return res.status(403).send({"status": "error", "message": "Module is not enabled"});
   }
 

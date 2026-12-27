@@ -19,20 +19,20 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`redirectlightningddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`redirectlightningddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("lightning", req.hostname)) {
-        logger.warn(`redirectlightningddress - Attempt to access a non-active module: lightning | IP:`, reqInfo.ip);
+        logger.debug(`redirectlightningddress - Attempt to access a non-active module: lightning | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
 	const name = req.query.name || req.params.name as string;
 
 	if (typeof name !== "string") {
-		logger.warn(`redirectlightningddress - Attempt to access ${req.path} with invalid name:`, name, "|", reqInfo.ip);
+		logger.debug(`redirectlightningddress - Attempt to access ${req.path} with invalid name:`, name, "|", reqInfo.ip);
 
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -47,7 +47,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 
 	//If name is null return 400
 	if (!name || name.trim() == "") {
-		logger.warn(`redirectlightningddress - Bad request, name parameter not specified`, "|", reqInfo.ip);
+		logger.debug(`redirectlightningddress - Bad request, name parameter not specified`, "|", reqInfo.ip);
 
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -59,7 +59,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 
 	//If name is too long (>50) return 400
 	if (name.length > 50) {
-		logger.warn(`redirectlightningddress - Bad request, name is too long`, "|", reqInfo.ip);
+		logger.debug(`redirectlightningddress - Bad request, name is too long`, "|", reqInfo.ip);
 
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -138,7 +138,7 @@ const updateLightningRedirect = async (req: Request, res: Response): Promise<Res
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`updateLightningAddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`updateLightningAddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
@@ -158,7 +158,7 @@ const updateLightningRedirect = async (req: Request, res: Response): Promise<Res
 
 	//If lightningaddress is null return 400
 	if (!lightningaddress || lightningaddress.trim() == "") {
-		logger.warn(`updateLightningAddress - Lightningaddress parameter not specified`, "|", reqInfo.ip);
+		logger.debug(`updateLightningAddress - Lightningaddress parameter not specified`, "|", reqInfo.ip);
 
 		const result: ResultMessagev2 = {
 			status: "error",
@@ -248,7 +248,7 @@ const deleteLightningRedirect = async (req: Request, res: Response): Promise<Res
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`deleteLightningAddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`deleteLightningAddress - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 

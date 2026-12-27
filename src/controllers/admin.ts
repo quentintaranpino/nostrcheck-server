@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 
-import { getLogHistory, logger } from "../lib/logger.js";
+import { getLogGroups, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
 import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
@@ -87,13 +87,13 @@ const serverStatus = async (req: Request, res: Response): Promise<Response> => {
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`ServerStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`ServerStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("ServerStatus - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        logger.debug("ServerStatus - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -126,12 +126,12 @@ const serverInsights = async (req: Request, res: Response): Promise<Response> =>
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`serverInsights - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`serverInsights - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("serverInsights - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        logger.debug("serverInsights - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -159,13 +159,13 @@ const serverUpdates = async (req: Request, res: Response): Promise<Response> => 
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`serverUpdates - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`serverUpdates - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("serverUpdates - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        logger.debug("serverUpdates - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -204,13 +204,13 @@ const StopServer = async (req: Request, res: Response): Promise<Response> => {
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`StopServer - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`StopServer - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("StopServer - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        logger.debug("StopServer - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -245,13 +245,13 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`updateDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`updateDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("updateDBRecord - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        logger.debug("updateDBRecord - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -270,7 +270,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`updateDBRecord - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`updateDBRecord - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -281,7 +281,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid table name"
             };
-        logger.warn(`updateDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`updateDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -296,7 +296,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 status: "error",
                 message: "Invalid table name or field name"
             };
-            logger.warn(`updateDBRecord - Invalid table name or field name`, "|", reqInfo.ip);
+            logger.debug(`updateDBRecord - Invalid table name or field name`, "|", reqInfo.ip);
             return res.status(400).send(result);
     }
 
@@ -307,7 +307,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: req.body.field + " cannot be empty.",
             };
-        logger.warn(`updateDBRecord - ${req.body.field} cannot be empty`, "|", reqInfo.ip);
+        logger.debug(`updateDBRecord - ${req.body.field} cannot be empty`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -412,12 +412,12 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
 const updateSettingsFile = async (req: Request, res: Response): Promise<Response> => {    
     const reqInfo = res.locals.reqInfo ?? await isIpAllowed(req);
     if (reqInfo.banned) {
-        logger.warn(`updateSettingsFile - Unauthorized IP:`, reqInfo.ip);
+        logger.debug(`updateSettingsFile - Unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: reqInfo.comments });
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`updateSettingsFile - Admin module disabled | IP:`, reqInfo.ip);
+        logger.debug(`updateSettingsFile - Admin module disabled | IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: "Module is not enabled" });
     }
 
@@ -435,7 +435,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
     // Domain maps to a subdirectory, so it MUST be a simple tenant label.
     // Reject anything with path separators, traversal sequences, or non-safe chars.
     if (!/^[a-zA-Z0-9._-]+$/.test(domain) || domain == "." || domain == "..") {
-        logger.warn(`updateSettingsFile - Rejected unsafe domain value: ${domain} | ${reqInfo.ip}`);
+        logger.debug(`updateSettingsFile - Rejected unsafe domain value: ${domain} | ${reqInfo.ip}`);
         return res.status(400).send({ status: "error", message: "Invalid domain" });
     }
 
@@ -449,7 +449,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
 
         // Defence in depth: the resolved path must still sit inside the tenants dir.
         if (outputPath !== tenantsBase && !outputPath.startsWith(tenantsBase + path.sep)) {
-            logger.warn(`updateSettingsFile - Path escapes tenants dir: ${outputPath} | ${reqInfo.ip}`);
+            logger.debug(`updateSettingsFile - Path escapes tenants dir: ${outputPath} | ${reqInfo.ip}`);
             return res.status(400).send({ status: "error", message: "Invalid domain" });
         }
 
@@ -458,7 +458,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
                 logger.info(`updateSettingsFile - Removed override for ${settingKey}`, "|", reqInfo.ip);
                 return res.status(200).send({ status: "success", message: `Restored default for ${settingKey}` });
             }
-            logger.warn(`updateSettingsFile - No override found to delete for ${settingKey}`, "|", reqInfo.ip);
+            logger.debug(`updateSettingsFile - No override found to delete for ${settingKey}`, "|", reqInfo.ip);
             return res.status(404).send({ status: "error", message: `No override found to delete for ${settingKey}` });
         }
 
@@ -471,7 +471,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
                 return res.status(500).send({ status: "error", message: "The image could not be saved" });
             }
             if (problem != "") {
-                logger.warn(`updateSettingsFile - Image refused, field:${settingKey}: ${problem}`, "|", reqInfo.ip);
+                logger.debug(`updateSettingsFile - Image refused, field:${settingKey}: ${problem}`, "|", reqInfo.ip);
                 return res.status(400).send({ status: "error", message: problem });
             }
 
@@ -480,7 +480,7 @@ const updateSettingsFile = async (req: Request, res: Response): Promise<Response
         }
     }
 
-    logger.warn(`updateSettingsFile - No file or restore directive received`, "|", reqInfo.ip);
+    logger.debug(`updateSettingsFile - No file or restore directive received`, "|", reqInfo.ip);
     return res.status(400).send({ status: "error", message: "No valid file or restore directive received." });
 
 };
@@ -497,13 +497,13 @@ const resetUserPassword = async (req: Request, res: Response): Promise<Response>
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`resetUserPassword - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`resetUserPassword - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`resetUserPassword - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`resetUserPassword - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
    
@@ -521,7 +521,7 @@ const resetUserPassword = async (req: Request, res: Response): Promise<Response>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`resetUserPassword - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`resetUserPassword - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -556,13 +556,13 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`deleteDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`deleteDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`deleteDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`deleteDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -580,7 +580,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`deleteDBRecord - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`deleteDBRecord - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -590,7 +590,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid table parameter"
         };
-        logger.error(`deleteDBRecord - Invalid table parameter`, "|", reqInfo.ip);
+        logger.debug(`deleteDBRecord - Invalid table parameter`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -600,7 +600,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid id parameter"
         };
-        logger.error(`deleteDBRecord - Invalid id parameter`, "|", reqInfo.ip);
+        logger.debug(`deleteDBRecord - Invalid id parameter`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -611,7 +611,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid table name"
             };
-        logger.warn(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -621,7 +621,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid table name"
         };
-        logger.warn(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -641,7 +641,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 status: "error",
                 message: "Failed to delete record",
             };
-            logger.warn(`deleteDBRecord - Failed to delete record`, "|", reqInfo.ip);
+            logger.debug(`deleteDBRecord - Failed to delete record`, "|", reqInfo.ip);
             return res.status(400).send(result);
         }
         
@@ -666,7 +666,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 status: "error",
                 message: "Failed to delete record"
             };
-            logger.warn(`deleteDBRecord - Failed to delete record`, "|", reqInfo.ip);
+            logger.debug(`deleteDBRecord - Failed to delete record`, "|", reqInfo.ip);
             return res.status(400).send(result);
         }
         const eventId = eventData[0].event_id;
@@ -712,7 +712,7 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 status: "error",
                 message: "Cannot delete public user"
             };
-            logger.warn(`deleteDBRecord - Attempt to delete public user`, "|", reqInfo.ip);
+            logger.debug(`deleteDBRecord - Attempt to delete public user`, "|", reqInfo.ip);
             return res.status(400).send(result);
         }
     }
@@ -790,13 +790,13 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`insertDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`insertDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`insertDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`insertDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -814,7 +814,7 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`insertDBRecord - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`insertDBRecord - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -825,7 +825,7 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid table name"
             };
-        logger.warn(`insertDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`insertDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -843,13 +843,13 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
             !allowedFieldNamesAndValues.some(e => e.field === field) ||
             !allowedFieldNames.includes(field)     
             ){
-                logger.warn(`insertDBRecord - Invalid table name: ${table} or field name: ${field} | ${reqInfo.ip}`);
+                logger.debug(`insertDBRecord - Invalid table name: ${table} or field name: ${field} | ${reqInfo.ip}`);
                 errorFound = true;
         }
 
         // Check if the provided value is empty
         if (value === ""){
-            logger.warn(`insertDBRecord - ${field} cannot be empty | ${reqInfo.ip}`);
+            logger.debug(`insertDBRecord - ${field} cannot be empty | ${reqInfo.ip}`);
             errorFound = true;
         }
         
@@ -874,7 +874,7 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
                 status: "error",
                 message: "Invalid npub / hex",
                 };
-            logger.error(`insertDBRecord - Invalid npub / hex : ${req.body.row["pubkey"]} / ${req.body.row["hex"]} | ${reqInfo.ip}`);
+            logger.debug(`insertDBRecord - Invalid npub / hex : ${req.body.row["pubkey"]} / ${req.body.row["hex"]} | ${reqInfo.ip}`);
             return res.status(400).send(result);
         }
     }
@@ -925,12 +925,12 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
 const updateSettings = async (req: Request, res: Response): Promise<Response> => {
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned) {
-        logger.warn(`updateSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`updateSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: reqInfo.comments });
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`updateSettings - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`updateSettings - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({ status: "error", message: "Module is not enabled" });
     }
 
@@ -946,14 +946,14 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     const { name, value, domain, inherit } = req.body;
 
     if (!name || typeof name !== "string") {
-        logger.error(`updateSettings - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`updateSettings - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send({ status: "error", message: "Invalid parameters" });
     }
 
     // Only what the settings page offers: the rest of the config is not written from the web.
     const setting = findSetting(name, configStore.global);
     if (!setting) {
-        logger.warn(`updateSettings - Unknown setting, field:${name}`, "|", reqInfo.ip);
+        logger.debug(`updateSettings - Unknown setting, field:${name}`, "|", reqInfo.ip);
         return res.status(400).send({ status: "error", message: "There is no setting with that name" });
     }
 
@@ -963,7 +963,7 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
     // Back to global: the tenant drops its own value instead of storing a copy of the global one.
     if (inherit === true) {
         if (targetDomain == "") {
-            logger.warn(`updateSettings - Override removal without a domain, field:${name}`, "|", reqInfo.ip);
+            logger.debug(`updateSettings - Override removal without a domain, field:${name}`, "|", reqInfo.ip);
             return res.status(400).send({ status: "error", message: "A domain is required to go back to the global value" });
         }
         const removed = await removeTenantOverride(targetDomain, keyPath);
@@ -982,12 +982,12 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
 
     const problem = settingProblem(setting, newValue);
     if (problem != "") {
-        logger.warn(`updateSettings - Value rejected, field:${name}`, "|", reqInfo.ip);
+        logger.debug(`updateSettings - Value rejected, field:${name}`, "|", reqInfo.ip);
         return res.status(400).send({ status: "error", message: problem });
     }
 
     if (targetDomain != "" && setting.global) {
-        logger.warn(`updateSettings - Global setting for a domain, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
+        logger.debug(`updateSettings - Global setting for a domain, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
         return res.status(400).send({ status: "error", message: "This setting is the same for every domain" });
     }
 
@@ -1014,13 +1014,13 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`getModuleData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`getModuleData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`getModuleData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`getModuleData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1037,7 +1037,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`getModuleData - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`getModuleData - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1058,7 +1058,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
                 value: typeof value === 'string' ? value : JSON.stringify(value)
             }));
         }catch(e){
-            logger.error(`getModuleData - Invalid filter`, "|", reqInfo.ip);
+            logger.debug(`getModuleData - Invalid filter`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "Invalid filter"});
         }
     }
@@ -1068,7 +1068,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
     
     let data;
     if (module === "logs") {
-        data = await getLogHistory(offset, limit, order, sort, search, filterObject);
+        data = getLogGroups(offset, limit, order, sort, search, Array.isArray(filterObject) ? filterObject : []);
     } else if (module === "plugins") {
         const allPlugins =  (await listPlugins(tenant)).map((p) => ({
             id: p.name,
@@ -1215,13 +1215,13 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`getModuleCountData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`getModuleCountData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
     
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`getModuleCountData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`getModuleCountData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1238,7 +1238,7 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`getModuleCountData - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`getModuleCountData - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1247,7 +1247,7 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     const field : string = req.query.field as string;
     // The field goes into the SQL as a column name: only plain identifiers.
     if (field != undefined && field != "" && field != "undefined" && !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(field)) {
-        logger.warn(`getModuleCountData - Invalid field: ${String(field).slice(0, 80)}`, "|", reqInfo.ip);
+        logger.debug(`getModuleCountData - Invalid field: ${String(field).slice(0, 80)}`, "|", reqInfo.ip);
         return res.status(400).send({status: "error", message: "Invalid field"});
     }
 
@@ -1260,8 +1260,8 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
         return res.status(200).send({total: data, field: data});
     }
     if (module == "logger" && action == "countWarning") {
-        const logHistory = await getLogHistory(0, 0, "DESC", "date", "", [{ field: "severity", value: ["warn", "error"] }]);
-        return res.status(200).send({total: logHistory.total, field: logHistory.total});
+        const { total } = getLogGroups(0, 0, "desc", "date", "", [{ field: "severity", value: "WARN||ERROR" }]);
+        return res.status(200).send({total, field: total});
     }
     if (module == "relay" && action == "countSynced") {
         // The total may be an information_schema estimate on a table this size:
@@ -1297,13 +1297,13 @@ const moderateDBRecord = async (req: Request, res: Response): Promise<Response> 
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`moderateDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`moderateDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
   
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`moderateDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`moderateDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1328,7 +1328,7 @@ const moderateDBRecord = async (req: Request, res: Response): Promise<Response> 
             status: "error",
             message: "Invalid table name"
             };
-        logger.warn(`updateDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`updateDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1345,13 +1345,13 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`banDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`banDBRecord - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`banDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`banDBRecord - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1384,7 +1384,7 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
             status: "error",
             message: "A ban needs one of these categories: " + banCategoryNames.join(", "),
         }
-        logger.warn(`banDBRecord - Ban rejected, invalid category: ${banCategory}`, "|", reqInfo.ip);
+        logger.debug(`banDBRecord - Ban rejected, invalid category: ${banCategory}`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1395,7 +1395,7 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
             status: "error",
             message: "Invalid table name"
             };
-        logger.error(`banDBRecord - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`banDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
 
@@ -1611,7 +1611,7 @@ const dismissReports = async (req: Request, res: Response): Promise<Response> =>
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned) {
-        logger.warn(`dismissReports - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`dismissReports - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
     if (!isModuleEnabled("admin", req.hostname)) {
@@ -1646,12 +1646,12 @@ const getModerationVideoPreview = async (req: Request, res: Response): Promise<R
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`getModerationVideoPreview - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`getModerationVideoPreview - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`getModerationVideoPreview - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`getModerationVideoPreview - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1682,13 +1682,13 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`getMediaModerationData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`getMediaModerationData - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`getMediaModerationData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`getMediaModerationData - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1704,7 +1704,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     // pending queue, the default view. A malformed facet is an error, not "any".
     const conditions = parseMediaModerationFacets(req.query as Record<string, unknown>);
     if (conditions === null) {
-        logger.warn(`getMediaModerationData - Invalid facet filter`, "|", reqInfo.ip);
+        logger.debug(`getMediaModerationData - Invalid facet filter`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid filter, active/checked/nsfw/banned must be 1, 0 or any"});
     }
 
@@ -1713,7 +1713,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const requestedMimetype = typeof req.query.mimetype === "string" ? req.query.mimetype : "";
     const mimetype = requestedMimetype === "visual" || /^[a-zA-Z0-9.+-]+\/([a-zA-Z0-9.+-]+|\*)$/.test(requestedMimetype) ? requestedMimetype : "";
     if (requestedMimetype != "" && mimetype == "") {
-        logger.warn(`getMediaModerationData - Invalid mimetype filter: ${requestedMimetype}`, "|", reqInfo.ip);
+        logger.debug(`getMediaModerationData - Invalid mimetype filter: ${requestedMimetype}`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid mimetype filter"});
     }
 
@@ -1724,7 +1724,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const pubkeyWasNpub = pubkey.startsWith("npub");
     if (pubkeyWasNpub) pubkey = await npubToHex(pubkey);
     if ((pubkeyWasNpub && pubkey == "") || (pubkey != "" && !/^[a-f0-9]{64}$/i.test(pubkey))) {
-        logger.warn(`getMediaModerationData - Invalid pubkey filter`, "|", reqInfo.ip);
+        logger.debug(`getMediaModerationData - Invalid pubkey filter`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid pubkey filter"});
     }
 
@@ -1740,14 +1740,14 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const since = parseDay(req.query.since);
     const until = parseDay(req.query.until);
     if (since === null || until === null) {
-        logger.warn(`getMediaModerationData - Invalid date filter`, "|", reqInfo.ip);
+        logger.debug(`getMediaModerationData - Invalid date filter`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid date filter, expected YYYY-MM-DD"});
     }
 
     // Ban category, one of the closed set or nothing.
     const requestedCategory = typeof req.query.category === "string" ? req.query.category.trim().toUpperCase() : "";
     if (requestedCategory != "" && !banCategoryNames.includes(requestedCategory)) {
-        logger.warn(`getMediaModerationData - Invalid category filter: ${requestedCategory}`, "|", reqInfo.ip);
+        logger.debug(`getMediaModerationData - Invalid category filter: ${requestedCategory}`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid category filter"});
     }
     // Only meaningful for banned files; dropped otherwise so it can't empty a "not banned" view.
@@ -1857,13 +1857,13 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
     // Check if the request IP is allowed
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`bulkModerateRecords - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`bulkModerateRecords - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     // Check if current module is enabled
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`bulkModerateRecords - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`bulkModerateRecords - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -1877,26 +1877,26 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
 
     // Check if the request has the required parameters
     if (!req.body.table || !req.body.field || !Array.isArray(req.body.ids) || req.body.ids.length === 0) {
-        logger.error(`bulkModerateRecords - Invalid parameters`, "|", reqInfo.ip);
+        logger.debug(`bulkModerateRecords - Invalid parameters`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid parameters"});
     }
 
     // One batch, one bite. Bigger selections come back as more requests.
     if (req.body.ids.length > 500) {
-        logger.warn(`bulkModerateRecords - Too many records in a single batch: ${req.body.ids.length}`, "|", reqInfo.ip);
+        logger.debug(`bulkModerateRecords - Too many records in a single batch: ${req.body.ids.length}`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Too many records in a single batch (max 500)"});
     }
 
     const ids : number[] = req.body.ids.map((id: string | number) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0);
     if (ids.length === 0) {
-        logger.error(`bulkModerateRecords - No valid ids received`, "|", reqInfo.ip);
+        logger.debug(`bulkModerateRecords - No valid ids received`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "No valid ids received"});
     }
 
     // Don't show the user the real table names
     const table = moduleDataKeys[req.body.table];
     if (!table || !allowedTableNames.includes(table)) {
-        logger.warn(`bulkModerateRecords - Invalid table name`, "|", reqInfo.ip);
+        logger.debug(`bulkModerateRecords - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "Invalid table name"});
     }
 
@@ -1909,14 +1909,14 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
     if (field === "banned") {
 
         if (String(value) !== "0" && String(value) !== "1") {
-            logger.error(`bulkModerateRecords - Invalid value for banned field`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Invalid value for banned field`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "Invalid value for banned field"});
         }
 
         // One category for the whole batch, same closed set as the single ban.
         const batchCategory = typeof req.body.category === "string" ? req.body.category.trim().toUpperCase() : "";
         if (String(value) === "1" && !banCategoryNames.includes(batchCategory)) {
-            logger.warn(`bulkModerateRecords - Ban rejected, invalid category: ${batchCategory}`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Ban rejected, invalid category: ${batchCategory}`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "A ban needs one of these categories: " + banCategoryNames.join(", ")});
         }
 
@@ -1952,13 +1952,13 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // UPDATE so the pair can't come apart halfway through a 200 file batch. visibility is left alone on purpose,
         // that switch belongs to the uploader.
         if (String(value) !== "0" && String(value) !== "1") {
-            logger.error(`bulkModerateRecords - Invalid value for nsfw field`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Invalid value for nsfw field`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "Invalid value for nsfw field"});
         }
 
         // Only mediafiles carries these columns.
         if (table !== "mediafiles") {
-            logger.warn(`bulkModerateRecords - nsfw is only available for media files, table: ${table}`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - nsfw is only available for media files, table: ${table}`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "nsfw is only available for media files"});
         }
 
@@ -1970,7 +1970,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
             const nsfwRule = allowedFieldNamesAndValues.find(e => e.field === nsfwField);
             const nsfwAllowedValues = (nsfwRule?.values || []) as (string | number)[];
             if (!allowedFieldNames.includes(nsfwField) || !nsfwRule || !nsfwAllowedValues.includes(nsfwValue)) {
-                logger.warn(`bulkModerateRecords - nsfw would write a field that is not allowed: ${nsfwField}`, "|", reqInfo.ip);
+                logger.debug(`bulkModerateRecords - nsfw would write a field that is not allowed: ${nsfwField}`, "|", reqInfo.ip);
                 return res.status(400).send({"status": "error", "message": "Invalid field name"});
             }
         }
@@ -2014,7 +2014,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // Reporting adds to the ban, it does not replace it: the object stays
         // banned and `active` is not touched here.
         if (table != "banned") {
-            logger.warn(`bulkModerateRecords - reported is only available for banned objects, table: ${table}`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - reported is only available for banned objects, table: ${table}`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "reported is only available for banned objects"});
         }
 
@@ -2022,7 +2022,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // once and all of them have to point back to the same one.
         const reference = typeof value == "string" ? value.trim() : "";
         if (reference == "" || reference.length > 150) {
-            logger.warn(`bulkModerateRecords - Report rejected, reference of ${reference.length} character(s)`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Report rejected, reference of ${reference.length} character(s)`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "A report needs a reference of 1 to 150 characters"});
         }
 
@@ -2072,19 +2072,19 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
 
         // Check if the provided field name is allowed.
         if (!allowedFieldNames.includes(field) || !allowedFieldNamesAndValues.some(e => e.field === field)) {
-            logger.warn(`bulkModerateRecords - Invalid field name: ${field}`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Invalid field name: ${field}`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": "Invalid field name"});
         }
 
         // Redis index fields (filename, domain, ...) are not moderation flags,
         // rewriting them in bulk would desync the cache.
         if (moduleDataIndex[req.body.table] === field) {
-            logger.warn(`bulkModerateRecords - Field ${field} cannot be updated in bulk`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Field ${field} cannot be updated in bulk`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": `Field ${field} cannot be updated in bulk`});
         }
 
         if (value === "" || value === null || value === undefined) {
-            logger.error(`bulkModerateRecords - ${field} cannot be empty`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - ${field} cannot be empty`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": field + " cannot be empty."});
         }
 
@@ -2095,7 +2095,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         const allowedValues = (fieldRule?.values || []) as (string | number)[];
         const freeform = allowedValues.includes("string") || allowedValues.includes("number");
         if (fieldRule && !freeform && !allowedValues.includes(Number(value)) && !allowedValues.includes(String(value))) {
-            logger.warn(`bulkModerateRecords - Invalid value for field ${field}: ${value}`, "|", reqInfo.ip);
+            logger.debug(`bulkModerateRecords - Invalid value for field ${field}: ${value}`, "|", reqInfo.ip);
             return res.status(400).send({"status": "error", "message": `Invalid value for field ${field}`});
         }
 
@@ -2187,13 +2187,13 @@ const getBannedObjectStatus = async (req: Request, res: Response): Promise<Respo
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`getBannedObjectStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`getBannedObjectStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("admin", "")) {
-		logger.warn(`getBannedObjectStatus - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		logger.debug(`getBannedObjectStatus - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
@@ -2247,13 +2247,13 @@ const deleteBannedObject = async (req: Request, res: Response): Promise<Response
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`deleteBannedObject - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`deleteBannedObject - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("admin", "")) {
-		logger.warn(`deleteBannedObject - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		logger.debug(`deleteBannedObject - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
@@ -2269,7 +2269,7 @@ const deleteBannedObject = async (req: Request, res: Response): Promise<Response
 
 	const banRecord = await dbMultiSelect(["originid", "origintable", "reason"], "banned", "id = ?", [banId], true);
 	if (banRecord.length == 0) {
-		logger.warn(`deleteBannedObject - Ban not found: ${banId}`, "|", reqInfo.ip);
+		logger.debug(`deleteBannedObject - Ban not found: ${banId}`, "|", reqInfo.ip);
 		return res.status(404).send({status: "error", message: "Ban not found"});
 	}
 	if (banRecord[0].origintable != "mediafiles") {
@@ -2299,13 +2299,13 @@ const deleteBannedObjectsBulk = async (req: Request, res: Response): Promise<Res
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`deleteBannedObjectsBulk - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`deleteBannedObjectsBulk - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
 	// Check if current module is enabled
 	if (!isModuleEnabled("admin", "")) {
-		logger.warn(`deleteBannedObjectsBulk - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+		logger.debug(`deleteBannedObjectsBulk - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
@@ -2354,12 +2354,12 @@ const recategorizeBans = async (req: Request, res: Response): Promise<Response> 
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`recategorizeBans - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`recategorizeBans - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn(`recategorizeBans - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        logger.debug(`recategorizeBans - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
@@ -2420,12 +2420,12 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 
     const reqInfo = await isIpAllowed(req);
     if (reqInfo.banned == true) {
-        logger.warn(`applyCloudflareRules - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`applyCloudflareRules - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         return res.status(403).send({"status": "error", "message": reqInfo.comments});
     }
 
     if (!isModuleEnabled("admin", "")) {
-        logger.warn("applyCloudflareRules - Attempt to access a non-active module:", "admin", "|", "IP:", reqInfo.ip);
+        logger.debug("applyCloudflareRules - Attempt to access a non-active module:", "admin", "|", "IP:", reqInfo.ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 

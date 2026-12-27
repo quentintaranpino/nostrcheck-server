@@ -23,7 +23,7 @@ const payTransaction = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`payTransaction - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`payTransaction - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
@@ -47,7 +47,7 @@ const payTransaction = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`payTransaction - Invalid parameters | ${reqInfo.ip}`);
+        logger.debug(`payTransaction - Invalid parameters | ${reqInfo.ip}`);
         return res.status(400).send(result);
     }
 
@@ -69,7 +69,7 @@ const addBalanceUser = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`addBalanceUser - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`addBalanceUser - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
@@ -93,7 +93,7 @@ const addBalanceUser = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`addBalanceUser - Invalid parameters | ${reqInfo.ip}`);
+        logger.debug(`addBalanceUser - Invalid parameters | ${reqInfo.ip}`);
         return res.status(400).send(result);
     }
 
@@ -118,7 +118,7 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`getInvoiceStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`getInvoiceStatus - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
@@ -137,7 +137,7 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
             status: "error",
             message: "Invalid parameters"
             };
-        logger.error(`getInvoiceStatus - Invalid parameters | ${reqInfo.ip}`);
+        logger.debug(`getInvoiceStatus - Invalid parameters | ${reqInfo.ip}`);
         return res.status(400).send(result);
     }
 
@@ -147,7 +147,7 @@ const getInvoiceStatus = async (req: Request, res: Response): Promise<Response> 
             status: "error",
             message: "Invoice not found"
             };
-        logger.error(`getInvoiceStatus - Invoice not found | ${reqInfo.ip}`);
+        logger.debug(`getInvoiceStatus - Invoice not found | ${reqInfo.ip}`);
         return res.status(404).send(result);
     }
 
@@ -177,7 +177,7 @@ const getBalanceUser = async (req: Request, res: Response): Promise<Response> =>
     // Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`getBalanceUser - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`getBalanceUser - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({"status": "error", "message": reqInfo.comments});
 	}
 
@@ -202,7 +202,7 @@ const getBalanceUser = async (req: Request, res: Response): Promise<Response> =>
             status: "error",
             message: "User not found"
             };
-        logger.error(`getBalanceUser - User not found, pubkey: ${EventHeader.pubkey} | ${reqInfo.ip}`);
+        logger.debug(`getBalanceUser - User not found, pubkey: ${EventHeader.pubkey} | ${reqInfo.ip}`);
         return res.status(404).send(result);
     }
 

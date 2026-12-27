@@ -77,7 +77,7 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
 	try {
 		const validEvent = await isEventValid(reportEvent, Number.MAX_SAFE_INTEGER, 30);
 		if (validEvent.status !== "success") {
-			logger.warn(`isBUD09ReportValid - Report event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
+			logger.debug(`isBUD09ReportValid - Report event is not valid: ${validEvent.message}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Report event is not valid: ${validEvent.message}`};
 		}
 	} catch (error) {
@@ -89,7 +89,7 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
 	try {
 		const eventkind: number = +reportEvent.kind;
 		if (eventkind == null || eventkind == undefined || eventkind != BUDKinds.BUD09_report) {
-			logger.warn(`isBUD09ReportValid - Report event kind is not 1984, event: ${reportEvent.id}, kind: ${eventkind} | ${getClientInfo(req).ip}`);
+			logger.debug(`isBUD09ReportValid - Report event kind is not 1984, event: ${reportEvent.id}, kind: ${eventkind} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "Report event kind is not 1984"};
 		}
 	} catch (error) {
@@ -100,7 +100,7 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
 	// At least one `x` tag with a valid sha256 hex must be present.
 	const xTags = reportEvent.tags.filter(tag => tag[0] === "x" && /^[a-f0-9]{64}$/i.test(tag[1] || ""));
 	if (xTags.length == 0) {
-		logger.warn(`isBUD09ReportValid - Report event has no x tag with a valid sha256 | ${getClientInfo(req).ip}`);
+		logger.debug(`isBUD09ReportValid - Report event has no x tag with a valid sha256 | ${getClientInfo(req).ip}`);
 		return {status: "error", message: "Report event has no x tag with a valid sha256"};
 	}
 
@@ -128,7 +128,7 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 
 	const xTags = reportEvent.tags.filter(tag => tag[0] === "x" && /^[a-f0-9]{64}$/i.test(tag[1] || ""));
 	if (xTags.length == 0) {
-		logger.warn(`saveBlobReport - No reportable x tag in event ${reportEvent.id} | ${getClientInfo(req).ip}`);
+		logger.debug(`saveBlobReport - No reportable x tag in event ${reportEvent.id} | ${getClientInfo(req).ip}`);
 		return false;
 	}
 
@@ -141,7 +141,7 @@ const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean
 	try {
 		const inserted = await storeEvents(metadataEvent);
 		if (inserted == 0) {
-			logger.warn(`saveBlobReport - storeEvents inserted 0 rows (likely duplicate event_id): ${reportEvent.id}`);
+			logger.debug(`saveBlobReport - storeEvents inserted 0 rows (likely duplicate event_id): ${reportEvent.id}`);
 			return false;
 		}
 	} catch (error) {

@@ -567,7 +567,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 											<dl>
 												{Object.entries(row).map(([field, value]) => {
 													const fact = factOf(table.columns, field, value);
-													return <div key={field}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>;
+													return <div key={field} data-wide={field == 'latest' ? '' : undefined}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>;
 												})}
 											</dl>
 										</td>

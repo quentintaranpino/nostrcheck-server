@@ -18,12 +18,12 @@ const multipartUploadMiddleware  = (): RequestHandler => {
         });
         upload.any()(req, res, err => {
         if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-            logger.warn("uploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+            logger.debug("uploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
             res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
             return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
         }
         if (err instanceof multer.MulterError) {
-            logger.warn(`uploadFile - Upload attempt failed: ${err.code}`, "|", getClientInfo(req).ip);
+            logger.debug(`uploadFile - Upload attempt failed: ${err.code}`, "|", getClientInfo(req).ip);
             res.setHeader("X-Reason", "Too many parts, send one file per request");
             return res.status(400).send({ status: "error", message: "Too many parts, send one file per request" });
         }
@@ -55,12 +55,12 @@ const rawUploadMiddleware  = (): RequestHandler => {
         next();
       } catch (err: any) {
         if (err.type === "entity.too.large") {
-          logger.warn("rawUploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
+          logger.debug("rawUploadFile - Upload attempt failed: File too large", "|", getClientInfo(req).ip);
           res.setHeader("X-Reason", `File too large, max is ${maxMB}MB`);
           return res.status(413).send({ status: "error", message: `File too large, max is ${maxMB}MB` });
         }
         // Aborted or malformed body (raw-body sets the status): answer it here, with a reason.
-        logger.warn(`rawUploadFile - Upload attempt failed: ${err.message}`, "|", getClientInfo(req).ip);
+        logger.debug(`rawUploadFile - Upload attempt failed: ${err.message}`, "|", getClientInfo(req).ip);
         const status = Number(err.status) >= 400 && Number(err.status) < 500 ? Number(err.status) : 400;
         res.setHeader("X-Reason", "Malformed request body");
         return res.status(status).send({ status: "error", message: "Malformed request body" });
@@ -75,7 +75,7 @@ const ipGateMiddleware = (): RequestHandler => {
     return async (req: Request, res: Response, next: NextFunction) => {
       const reqInfo = await isIpAllowed(req);
       if (reqInfo.banned == true) {
-        logger.warn(`ipGate - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        logger.debug(`ipGate - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
         res.setHeader("X-Reason", reqInfo.comments);
         res.setHeader("Connection", "close");
         return res.status(403).send({ status: "error", message: reqInfo.comments });

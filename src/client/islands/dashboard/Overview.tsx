@@ -13,7 +13,7 @@ const ASKS: { key: string; say: (figure: Figure) => string; href?: string; alway
 	{ key: 'reports', say: figure => `${figure.main} reported ${figure.main == '1' ? 'file' : 'files'} to handle`, always: true },
 	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
 	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main}`, href: '/settings/storage' },
-	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'errors'} in the log` },
+	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'different errors'} in the log` },
 	{ key: 'relay-quiet', say: figure => `No events for ${figure.main} minutes` },
 	{ key: 'restarts', say: figure => `${figure.main} restarts in 24 h` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },

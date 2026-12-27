@@ -410,7 +410,7 @@ const releaseContagion = async (ids: number[], tenant: string): Promise<number[]
 			const files = [...byId.values()].map(toContagionFile);
 			// A cut or failed read can miss a flagged file: leave everything held.
 			if (byId.size > CONTAGION_LIMIT || !group.every(file => byId.has(file.id))) {
-				logger.warn(`releaseContagion - Too many files or a failed read around media ${group[0].id}, nothing released`);
+				logger.warn(`releaseContagion - Files around media ${group[0].id} stay held: ${byId.size > CONTAGION_LIMIT ? `more than ${CONTAGION_LIMIT} to look at` : "could not read them all"}`);
 				continue;
 			}
 			const records = await readTrail(files.map(file => file.id));

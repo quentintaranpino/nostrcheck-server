@@ -1,4 +1,4 @@
-import { logger } from "./logger.js";
+import { logger, logRepeated } from "./logger.js";
 import QRCode from 'qrcode';
 import sharp from "sharp";
 import fs from "fs";
@@ -216,7 +216,7 @@ const safeJSONParse = <T>(str: string, defaultVal: T): T => {
 	try {
 		return JSON.parse(str);
 	} catch (e) {
-		logger.warn("safeJSONParse - Error parsing JSON", e);
+		logRepeated("warn", "safeJSONParse", `safeJSONParse - Error parsing JSON: ${e}`);
 		return defaultVal;
 	}
 };

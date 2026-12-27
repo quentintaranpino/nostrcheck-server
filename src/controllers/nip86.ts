@@ -215,12 +215,12 @@ const handleNIP86 = async (req: Request, res: Response): Promise<Response> => {
 
 	const reqInfo = await isIpAllowed(req);
 	if (reqInfo.banned == true) {
-		logger.warn(`handleNIP86 - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		logger.debug(`handleNIP86 - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
 		return res.status(403).send({ error: reqInfo.comments });
 	}
 
 	if (!isModuleEnabled("relay", req.hostname)) {
-		logger.warn(`handleNIP86 - Attempt to access a non-active module: relay | IP:`, reqInfo.ip);
+		logger.debug(`handleNIP86 - Attempt to access a non-active module: relay | IP:`, reqInfo.ip);
 		return res.status(403).send({ error: "relay module is not enabled" });
 	}
 
@@ -228,12 +228,12 @@ const handleNIP86 = async (req: Request, res: Response): Promise<Response> => {
 
 	const auth = await parseAuthHeader(req, "nip86", true, true, true);
 	if (auth.status != "success" || auth.kind != 27235) {
-		logger.warn(`handleNIP86 - Unauthorized: ${auth.message} | IP:`, reqInfo.ip);
+		logger.debug(`handleNIP86 - Unauthorized: ${auth.message} | IP:`, reqInfo.ip);
 		return res.status(401).send({ error: "unauthorized" });
 	}
 	const bodyHash = crypto.createHash("sha256").update(body, "utf8").digest("hex");
 	if (getAuthPayloadTag(req) != bodyHash) {
-		logger.warn(`handleNIP86 - Payload tag does not match the body | IP:`, reqInfo.ip);
+		logger.debug(`handleNIP86 - Payload tag does not match the body | IP:`, reqInfo.ip);
 		return res.status(401).send({ error: "unauthorized: payload tag must be the sha256 of the request body" });
 	}
 

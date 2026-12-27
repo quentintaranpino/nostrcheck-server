@@ -55,7 +55,7 @@ const publishEvent = async (event : NostrEvent): Promise<boolean> => {
 			logger.debug(`publishEvent - Event published successfully: ${event.id}`)
 			return true
 	}catch (error) {
-			logger.error(`publishEvent - Error publishing event: ${error}`)
+			logger.warn(`publishEvent - Error publishing event: ${error}`)
 			return false
 	}
 }
@@ -69,7 +69,7 @@ const publishEventTo = async (event : NostrEvent, targetRelays: string[]): Promi
 			logger.debug(`publishEventTo - Event published successfully: ${event.id}`)
 			return true
 	}catch (error) {
-			logger.error(`publishEventTo - Error publishing event: ${error}`)
+			logger.warn(`publishEventTo - Error publishing event: ${error}`)
 			return false
 	}
 }

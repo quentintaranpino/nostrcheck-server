@@ -1,18 +1,30 @@
+import { AsyncLocalStorage } from "async_hooks";
 import { createStream } from "rotating-file-stream";
 import { Logger } from "tslog";
-import { LogEvent } from "../interfaces/logger.js";
 import { getNewDate } from "./utils.js";
 import { sendMessage } from "./nostr/NIP04.js";
 import { getConfig } from "./config/core.js";
+import { createLogGroups, messageShape } from "./log-groups.js";
 
-const logHistory: LogEvent[] = [];
+// Levels, for who reads the log:
+//   error  something of ours is broken or was lost, and somebody has to act
+//   warn   it works, but it deserves a look this week
+//   info   something normal happened
+//   debug  the fault is of who asked: a refused request, a bad signature, a client that hangs up
+// One failure is one line, with what failed and what happens now. One that can repeat goes through logRepeated.
+const HOUR_MS = 60 * 60 * 1000;
+const logGroups = createLogGroups(1000);
+
+// Sending a message can write to the log, and that must not send another.
+const sendingDM = new AsyncLocalStorage<boolean>();
+const lastDM = new Map<string, number>();
 
 const filename = (getConfig(null, ["logger", "filename"]) || 'server' ) + '.log'
 const fileInterval = getConfig(null, ["logger", "fileInterval"]) || '1d';
 const fileSize = getConfig(null, ["logger", "fileSize"]) || '10M';
 const fileCompress = getConfig(null, ["logger", "fileCompress"]) || 'gzip';
 const logPath = getConfig(null, ["logger", "logPath"]) || 'logs/';
-const minLevel = getConfig(null, ["logger", "minLevel"]) || 5;
+const minLevel = getConfig(null, ["logger", "minLevel"]) || 4;
 
 // Create a rotating write stream
 const stream = createStream(filename, {
@@ -53,6 +65,22 @@ const logger = new Logger({
 	},
 });
 
+// An error given apart from the message comes as an object.
+const partText = (part: any): string => {
+	if (typeof part != "object" || part === null) return String(part);
+	if (part.nativeError) return String(part.nativeError);
+	try { return JSON.stringify(part); } catch { return String(part); }
+};
+
+// The same error is told once an hour.
+const isDMDue = (message: string): boolean => {
+	const now = Date.now(), shape = messageShape(message);
+	if (now - (lastDM.get(shape) || 0) < HOUR_MS) return false;
+	if (lastDM.size > 1000) lastDM.clear();
+	lastDM.set(shape, now);
+	return true;
+};
+
 logger.attachTransport(async (log) => {
 	try{
 		const formattedLog = {
@@ -66,127 +94,55 @@ logger.attachTransport(async (log) => {
 			let logMessage: string = "";
 			for (let key in log) {
 				if (!isNaN(Number(key))) {
-					logMessage += " " + log[key];
+					logMessage += " " + partText(log[key]);
 				}
 			}
-			const logEvent: LogEvent = {
-				id : logHistory.length,
-				date : log._meta.date,
-				severity: log._meta.logLevelName,
-				message: logMessage,
-			};
+			const severity = log._meta.logLevelName;
+			logGroups.add(severity, logMessage, log._meta.date.getTime());
 
-			if (getConfig(null, ["logger", "sendDM"]) == true && log._meta.logLevelId >= 4){
-				await sendMessage(
-					`${logEvent.severity} message detected: ${logEvent.message}`, 
+			if (getConfig(null, ["logger", "sendDM"]) == true && log._meta.logLevelId >= 5 && !sendingDM.getStore() && isDMDue(logMessage)){
+				await sendingDM.run(true, () => sendMessage(
+					`${severity} message detected: ${logMessage}`, 
 					getConfig(null, ["logger", "sendPubkey"]) != "" ? 
 					getConfig(null, ["logger", "sendPubkey"]) : getConfig(null, ["server", "pubkey"]),
-					"");
+					""));
 			} 
-
-			logHistory.push(logEvent);
-			if (logHistory.length > 10000) logHistory.shift();
 	}catch(e){
 		logger.fatal(`Logger - Error writing to log file: ${e}`);
 	}
 	
 });
 
+const repeated = new Map<string, { at: number; more: number }>();
+
 /**
- * Retrieves a subset of log events from in-memory log history with optional text search, additional filtering, sorting, and pagination.
- *
- *
- * @param {number} offset - The starting index for pagination.
- * @param {number} limit - The maximum number of log entries to return.
- * @param {string} [order="DESC"] - The sort order ("ASC" for ascending or "DESC" for descending). Defaults to "DESC".
- * @param {string} sort - The field to sort by. Valid options are "id", "date", "severity", and "message". Defaults to "date" if an invalid value is provided.
- * @param {string} [search] - Optional text to search for within the log's message or severity fields (case-insensitive).
- * @param {any} filter - Additional filtering criteria as an array of objects, each having a "field" and a "value". This enables complex filtering (e.g., OR conditions).
- * @returns {{ total: number; totalNotFiltered: number; rows: LogEvent[] }} 
+ * Writes something that can repeat many times: the first one at once, and after that
+ * one an hour that tells how many more there were.
+ * @param level - Level of the message.
+ * @param key - What makes two of them the same.
+ * @param message - The message.
  */
-const getLogHistory = (offset: number, limit: number, order: string = "desc", sort: string, search: string, filter: any ): { total: number; totalNotFiltered: number; rows: LogEvent[] } => {
-
-	let logs = [...logHistory];
-	const totalNotFiltered = logs.length;
-
-	const allowedSortKeys: string[] = ["id", "date", "severity", "message"];
-	if (!allowedSortKeys.includes(sort)) sort = "date";
-
-	if (search && search.trim().length > 0) {
-		const searchLower = search.toLowerCase();
-		logs = logs.filter(
-			(log) =>
-			log.message.toLowerCase().includes(searchLower) ||
-			log.severity.toLowerCase().includes(searchLower)
-		);
+const logRepeated = (level: "warn" | "error", key: string, message: string): void => {
+	const now = Date.now(), last = repeated.get(key);
+	if (last && now - last.at < HOUR_MS) {
+		last.more++;
+		return;
 	}
-
-	if (filter && Array.isArray(filter) && filter.length > 0) {
-		filter.forEach((item: { field: string; value: any }) => {
-		  if (item.field && item.value !== undefined && item.value !== null) {
-			logs = logs.filter((log) => {
-			  const logValue = (log as any)[item.field];
-			  if (typeof item.value === "string" && item.value.includes("||")) {
-				const values = item.value.split("||").map(v => v.trim().toLowerCase());
-				if (typeof logValue === "string") {
-				  return values.includes(logValue.toLowerCase());
-				}
-				return values.includes(String(logValue).toLowerCase());
-			  }
-			  else if (Array.isArray(item.value)) {
-				if (typeof logValue === "string") {
-				  return item.value.map((v: any) => String(v).toLowerCase()).includes(logValue.toLowerCase());
-				}
-				return item.value.includes(logValue);
-			  }
-			  else {
-				if (typeof logValue === "string" && typeof item.value === "string") {
-				  return logValue.toLowerCase() === item.value.toLowerCase();
-				}
-				return logValue === item.value;
-			  }
-			});
-		  }
-		});
-	}
-
-	const total = logs.length;
-
-	logs.sort((a, b) => {
-		const key = sort as keyof LogEvent;
-		const valueA = a[key];
-		const valueB = b[key];
-		let cmp = 0;
-		
-		if (valueA instanceof Date && valueB instanceof Date) {
-		  cmp = valueA.getTime() - valueB.getTime();
-		} else if (typeof valueA === "number" && typeof valueB === "number") {
-		  cmp = valueA - valueB;
-		} else {
-		  cmp = String(valueA).localeCompare(String(valueB));
-		}
-		
-		return order.toLocaleLowerCase() === "asc" ? cmp : -cmp;
-	  });
-
-	const rows = logs.slice(offset, offset + limit);
-	return { total, totalNotFiltered, rows };
+	if (repeated.size > 1000) repeated.clear();
+	repeated.set(key, { at: now, more: 0 });
+	logger[level](last && last.more > 0 ? `${message} (${last.more} more since the last time)` : message);
 };
 
 /**
- * Errors and warnings logged since `since` (ms), from the in-memory history.
- * `complete` is false when the history no longer reaches back that far.
+ * Writes a measure to the log file only: whoever looks into a problem wants it, the dashboard doesn't.
+ * @param message - The message.
  */
-const countRecentLogs = (since: number): { errors: number; warnings: number; complete: boolean } => {
-	let errors = 0, warnings = 0;
-	for (let i = logHistory.length - 1; i >= 0; i--) {
-		const at = new Date(logHistory[i].date).getTime();
-		if (at < since) return { errors, warnings, complete: true };
-		const severity = String(logHistory[i].severity).toUpperCase();
-		if (severity == "ERROR" || severity == "FATAL") errors++;
-		else if (severity == "WARN") warnings++;
-	}
-	return { errors, warnings, complete: logHistory.length < 10000 };
+const logMeasure = (message: string): void => {
+	stream.write(`${JSON.stringify({ "0": message, _meta: { date: getNewDate(), logLevelName: "MEASURE" } })}\n`);
 };
 
-export { logger, getLogHistory, countRecentLogs };
+const getLogGroups = logGroups.list;
+
+const getLastDayLogs = (): { errors: number; errorTimes: number; warnings: number } => logGroups.lastDay(Date.now());
+
+export { logger, logRepeated, logMeasure, getLogGroups, getLastDayLogs };

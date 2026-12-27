@@ -77,7 +77,7 @@ const mirrorFile = async (url: string, maxBytes: number, signal?: AbortSignal): 
 		const host = current.hostname.replace(/^\[|\]$/g, "");
 		const literal = isIP(host);
 		if (literal != 0 && isPrivateAddress(host, literal)) {
-			logger.warn(`mirrorFile - Refused private target: ${current.href}`);
+			logger.debug(`mirrorFile - Refused private target: ${current.href}`);
 			return { status: "refused", message: REFUSED_MESSAGE, probe: true };
 		}
 
@@ -86,7 +86,7 @@ const mirrorFile = async (url: string, maxBytes: number, signal?: AbortSignal): 
 			response = await requestOnce(current, signal);
 		} catch (err: any) {
 			if (err?.code == REFUSED_TARGET) {
-				logger.warn(`mirrorFile - Refused private target: ${current.href}`);
+				logger.debug(`mirrorFile - Refused private target: ${current.href}`);
 				return { status: "refused", message: REFUSED_MESSAGE, probe: /^(.+\.)?localhost\.?$/i.test(host) };
 			}
 			logger.info(`mirrorFile - Unable to fetch ${current.href}: ${err?.message || err}`);

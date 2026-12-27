@@ -134,7 +134,8 @@ const attemptDelivery = async (row: {id: number, eventtype: string, tenant: stri
 			logger.error(`deliver - Cannot mark event ${row.id} as undeliverable: ${error}`);
 		}
 		backoffMap.delete(row.id);
-		logger.warn(`deliver - Event ${row.id} (${row.eventtype}) had to be notified and was not: no webhook url configured`);
+		if (!saidNoWebhook) logger.warn("deliver - No webhook set, bans and reports are not being notified. Set it in Settings, Notifications");
+		saidNoWebhook = true;
 		return false;
 	}
 
@@ -187,6 +188,8 @@ const attemptDelivery = async (row: {id: number, eventtype: string, tenant: stri
 
 	return false;
 }
+
+let saidNoWebhook = false;
 
 /**
  * Single entry point for delivery. The immediate attempt fired by

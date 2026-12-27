@@ -36,7 +36,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 			const reason = validEvent.message == "Event timestamp is not valid"
 				? `created_at ${authevent.created_at} is more than 60 s away from the server time ${Math.floor(Date.now() / 1000)}`
 				: validEvent.message;
-			logger.warn(`isNIP98Valid - Auth header event is not valid: ${reason}`, "|", getClientInfo(req).ip);
+			logger.debug(`isNIP98Valid - Auth header event is not valid: ${reason}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Auth header event is not valid: ${reason}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -48,7 +48,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 	try {
 		const eventKind: number = +authevent.kind;
 		if (eventKind == null || eventKind == undefined || eventKind != NIPKinds.NIP98) {
-			logger.warn(`isNIP98Valid - Auth header event kind is not 27235: ${eventKind}`, "|", getClientInfo(req).ip);
+			logger.debug(`isNIP98Valid - Auth header event kind is not 27235: ${eventKind}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: "Auth header event kind is not 27235", authkey: "", pubkey: "", kind: 0};
 		}
 
@@ -62,12 +62,12 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 		let created_at = authevent.created_at;
 		const now = Math.floor(Date.now() / 1000);
 		if (getConfig(null, ["environment"]) == "development") {
-			logger.warn(`isNIP98Valid - DEVMODE: Setting created_at to now`, "|", getClientInfo(req).ip); // If devmode is true, set created_at to now for testing purposes
+			logger.debug(`isNIP98Valid - DEVMODE: Setting created_at to now`, "|", getClientInfo(req).ip); // If devmode is true, set created_at to now for testing purposes
 			created_at = now - 30;
 		} 
 		const diff = now - created_at;
 		if (diff > 60) {
-			logger.warn(`isNIP98Valid - Auth header event created_at is not within a reasonable time window ${created_at}<>${now}`, "|", getClientInfo(req).ip);
+			logger.debug(`isNIP98Valid - Auth header event created_at is not within a reasonable time window ${created_at}<>${now}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Auth header event created_at is not within a reasonable time window ${created_at}<>${now}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -87,7 +87,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 		const serverHost = getHostInfo(req.hostname).hostname.toLowerCase().replace(/\/+$/, '');
 
 		if ((eventHost == null || eventHost == undefined || eventHost != serverHost) && getConfig(null, ["environment"]) != "development") {
-			logger.warn(`isNIP98Valid - Auth header event endpoint is not valid: ${eventHost} <> ${serverHost}`, "|", getClientInfo(req).ip);
+			logger.debug(`isNIP98Valid - Auth header event endpoint is not valid: ${eventHost} <> ${serverHost}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Auth header event endpoint is not valid: ${eventHost} <> ${serverHost}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -102,7 +102,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 	// Check if authorization event method tag is valid (Must be the same as the request method)
 	try {
 		if (eventMethod == null || eventMethod == undefined || eventMethod != req.method) {
-			logger.warn(`isNIP98Valid - Auth header event method is not valid: ${eventMethod} <> ${req.method}`, "|", getClientInfo(req).ip);
+			logger.debug(`isNIP98Valid - Auth header event method is not valid: ${eventMethod} <> ${req.method}`, "|", getClientInfo(req).ip);
 			return {status: "error", message: `Auth header event method is not valid: ${eventMethod} <> ${req.method}`, authkey: "", pubkey: "", kind: 0};
 		}
 	} catch (error) {
@@ -141,7 +141,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 					const claimed = eventPayload.trim();
 					const claimedLower = claimed.toLowerCase();
 					if (claimedLower != fileHashHex && claimed != fileHashB64 && claimed != fileHashB64Url) {
-						logger.warn(`isNIP98Valid - Auth header payload hash mismatch on upload: ${claimed} <> ${fileHashHex}`, "|", getClientInfo(req).ip);
+						logger.debug(`isNIP98Valid - Auth header payload hash mismatch on upload: ${claimed} <> ${fileHashHex}`, "|", getClientInfo(req).ip);
 						return {status: "error", message: "Auth header payload hash mismatch on upload", authkey: "", pubkey: "", kind: 0};
 					}
 				}
@@ -167,7 +167,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 
     // This is not from NIP98 spec, check local pubkey validation
 	if (await isPubkeyValid(authevent.pubkey, checkAdminPrivileges, checkRegistered, checkActive) == false) {
-		logger.warn(`isNIP98Valid - Auth header pubkey is not valid: ${authevent.pubkey}`, "|", getClientInfo(req).ip);
+		logger.debug(`isNIP98Valid - Auth header pubkey is not valid: ${authevent.pubkey}`, "|", getClientInfo(req).ip);
 		return {status: "error", message: "Auth header pubkey is not valid", authkey: "", pubkey: "", kind: 0};
 	}
 

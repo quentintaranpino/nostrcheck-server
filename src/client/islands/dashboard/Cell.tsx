@@ -16,7 +16,7 @@ type CellProps = {
 const BAN_TYPES: Record<string, string> = { mediafiles: 'Media file', registered: 'User', pubkeys: 'Pubkey', ips: 'IP address', events: 'Event' };
 const CATEGORY_TONE: Record<string, string> = { CSAM: 'danger', ILLEGAL: 'danger', VIOLENCE: 'warning' };
 const DELIVERY_TONE: Record<string, string> = { sent: 'ok', pending: 'warning', failed: 'danger' };
-const SEVERITY_TONE: Record<string, string> = { ERROR: 'danger', WARN: 'warning' };
+const SEVERITY_TONE: Record<string, string> = { FATAL: 'danger', ERROR: 'danger', WARN: 'warning' };
 
 const none = (title: string = ''): ComponentChildren => <span class="nc-dt-none" title={title}>—</span>;
 const tag = (word: string, tone: string = '', title: string = ''): ComponentChildren => <span class="nc-tag" data-tone={tone} title={title}>{word}</span>;
@@ -44,6 +44,8 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			const word = flagWord(raw);
 			return <span class="nc-dt-flag" data-on={word == 'yes' ? '' : undefined}>{word}</span>;
 		}
+		case 'count':
+			return <span class="nc-dt-num">{Number(raw || 0).toLocaleString('en')}</span>;
 		case 'sats':
 			return <span class="nc-dt-num">{Number(raw || 0).toLocaleString('en')} <span class="nc-dt-unit">sats</span></span>;
 		case 'bytes': {
