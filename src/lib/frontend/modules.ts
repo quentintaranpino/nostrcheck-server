@@ -13,7 +13,7 @@ const moduleWords: { [name: string]: [string, string] } = {
 	admin: ["Administration", "Dashboard and settings. Off, you lose both."],
 	frontend: ["Website", "Every page, this one included."],
 	payments: ["Payments", "Prices, invoices and balances."],
-	plugins: ["Plugins", "Extra checks on uploads and registrations."],
+	plugins: ["Plugins", "Your own checks on uploads, relay events and registrations."],
 	relay: ["Relay", "Your own Nostr relay."],
 	security: ["Security", "Bans, IP addresses and limits."],
 	logger: ["Logs", "The log of the server."],

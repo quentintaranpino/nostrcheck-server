@@ -74,7 +74,7 @@ const pathValue = (config: any, key: string): unknown => key.split(".").reduce((
 
 const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext, snippets: { [path: string]: string }): FieldView => {
 	const secret = setting.type == "password";
-	const global = pathValue(context.config, setting.key);
+	const global = pathValue(context.config, setting.key) ?? setting.fallback;
 	const stored = setting.global ? undefined : context.read(setting.key);
 	const value = shown(setting, stored === undefined ? global : stored);
 	const globalValue = shown(setting, global);
@@ -124,7 +124,7 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 		const field = fields.get(key);
 		if (!field) return "";
 		const value = field.global ? undefined : context.read(key);
-		return shown(field, value === undefined ? pathValue(context.config, key) : value);
+		return shown(field, value === undefined ? pathValue(context.config, key) ?? field.fallback : value);
 	};
 
 	const snippets = snippetValues(path => context.read(path) ?? pathValue(context.config, path));

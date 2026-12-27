@@ -1,0 +1,24 @@
+<%#
+	One plugin, under its settings: what it does and asks for, how it is doing
+	and a button to try it. The figures are filled in by behaviors/settings.ts.
+	Params: group.about - { name, usable, facts, notes } (lib/frontend/settings/plugins.ts)
+-%>
+<% const about = group.about; -%>
+<div class="nc-plugin" data-plugin="<%= about.name %>">
+	<ul class="nc-plugin-facts">
+		<% for (const fact of about.facts) { -%><li class="nc-tag"><%= fact %></li>
+		<% } -%>
+	</ul>
+	<% for (const note of about.notes) { -%>
+	<p class="nc-set-note" data-tone="<%= note.tone %>"><%= note.text %></p>
+	<% } -%>
+	<p class="nc-plugin-state" data-plugin-state role="status"></p>
+	<ul class="nc-set-waf" data-plugin-errors></ul>
+	<% if (about.usable) { -%>
+	<p class="nc-plugin-test">
+		<button type="button" class="nc-button nc-button-small" data-plugin-test aria-describedby="test-<%= about.name %>">Test</button>
+		<span class="nc-set-kept" id="test-<%= about.name %>">Runs it once with made-up data sent by you, with the settings as saved.</span>
+	</p>
+	<ul class="nc-set-waf" data-plugin-results aria-live="polite"></ul>
+	<% } -%>
+</div>

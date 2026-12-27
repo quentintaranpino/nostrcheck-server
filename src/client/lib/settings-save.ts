@@ -8,9 +8,6 @@ import type { Change } from './settings-values.js';
 
 const SETTINGS_URL = '/api/v2/admin/updatesettings';
 const FILES_URL = '/api/v2/admin/updatesettingsfile';
-const RECORDS_URL = '/api/v2/admin/updaterecord';
-
-const PLUGIN = /^plugins\.list\.([A-Za-z0-9_-]+)\.enabled$/;
 
 interface Saved { ok: boolean; message: string }
 
@@ -39,10 +36,6 @@ const sendFile = async (change: Change, domain: string | null): Promise<Saved> =
  */
 const sendChange = async (change: Change, domain: string | null): Promise<Saved> => {
 	if (change.action == 'file' || change.action == 'restore') return sendFile(change, domain);
-
-	// A plugin is loaded or unloaded as it is saved, and the endpoint of the tables does it.
-	const plugin = PLUGIN.exec(change.name);
-	if (plugin) return postJson(RECORDS_URL, { table: 'pluginsData', id: plugin[1], field: 'active', value: change.value ? 1 : 0, tenant: domain || '' }, settingsFetch);
 
 	return postJson(SETTINGS_URL, change.action == 'inherit'
 		? { name: change.name, domain, inherit: true }

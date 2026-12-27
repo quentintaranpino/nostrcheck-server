@@ -45,7 +45,7 @@ import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
 import { configStore, getConfig, getTenants, isModuleEnabled, removeTenantOverride, setConfig } from "../lib/config/core.js";
 import { acceptedSettigsFiles } from "../interfaces/appearance.js";
 import { removeSiteImage, saveSiteImage } from "../lib/frontend/site-images.js";
-import { initAllPlugins, listPlugins } from "../lib/plugins/core.js";
+import { listPlugins, refreshPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
 import { IpInfo } from "../interfaces/security.js";
@@ -363,7 +363,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
         // Special case for plugins
         const known = (await listPlugins(req.body.tenant)).some((p) => p.name === req.body.id);
         update = known && await setConfig(req.body.tenant, ["plugins", "list", req.body.id, "enabled"], [true, 1, "1", "true"].includes(req.body.value));
-        if (update) await initAllPlugins();
+        if (update) refreshPlugins();
     }else {
         // Update table with new value
         update = await dbUpdate(table, { [req.body.field]: req.body.value }, ["id"], [req.body.id]);
@@ -998,6 +998,7 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
             logger.error(`updateSettings - Failed to remove override, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
             return res.status(500).send({ status: "error", message: `Failed to remove the override of field: ${name}` });
         }
+        if (name.startsWith("plugins.") || name.startsWith("server.availableModules.plugins.")) refreshPlugins();
         logger.info(`updateSettings - Removed override, field:${name} domain:${targetDomain}`, "|", reqInfo.ip);
         return res.status(200).send({ status: "success", message: `Field: ${name} follows the global value` });
     }
@@ -1024,6 +1025,8 @@ const updateSettings = async (req: Request, res: Response): Promise<Response> =>
         logger.error(`updateSettings - Failed to update settings, field:${name} `, "|", reqInfo.ip);
         return res.status(500).send({ status: "error", message: `Failed to update field: ${name}` });
     }
+
+    if (name.startsWith("plugins.") || name.startsWith("server.availableModules.plugins.")) refreshPlugins();
 
     if (name === "redis.expireTime") {
         const flushResult = await redisCore.flushAll();

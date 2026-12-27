@@ -10,6 +10,7 @@
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
 - `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
+- Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
 ### Frontend
 
@@ -99,8 +100,15 @@
 
 ### Plugins, installer and Docker
 
-- Plugins show up in settings again and run on the cdn and relay domains. A plugin that fails refuses the request.
-- The ipCountry plugin can use IP2Location.io. Thanks to IP2Location for the contribution.
+- Plugins show up in settings again and run on the cdn and relay domains.
+- Plugins run apart from the server. One that hangs or crashes is stopped and started again, and no longer holds uploads or the relay.
+- A plugin says why it refuses, and the uploader or the relay client reads it.
+- Each plugin has its own settings per domain, a Test button, and shows its calls, average time, refusals and last errors.
+- You choose what happens when a plugin fails: refuse or let through. One that keeps failing is paused and tried again a minute later.
+- Plugins can also check registrations, and be told after an upload, a stored event, a registration or a report.
+- Six plugins come with the server: country filter, address in use, web of trust, note filter, upload rules and notify (webhook or ntfy). They replace ipCountry, activeNIP05 and the three pubkey ones.
+- Your own plugins go in `plugins/` and updates leave them alone, also with Docker. `plugins/README.md` says how to write one, with an example and types. Plugins of the old format still run.
+- The country filter can use IP2Location.io. Thanks to IP2Location for the contribution.
 - The installer removes the build tools when it finishes.
 
 ## 0.7.1

@@ -237,8 +237,6 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
         picturesVersion: siteImagesVersion(domain || ""),
         uploaded: key => hasUploadedImage(key, domain),
     });
-    const listed = getConfig(domain, ["plugins", "list"]) || {};
-    res.locals.pluginStates = Object.fromEntries(Object.keys(listed).map(name => [name, listed[name]?.enabled == true]));
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);

@@ -1,11 +1,15 @@
 <%#
-	The plugins of the folder. The browser asks for the list and makes a row for each
-	from the template (behaviors/settings.ts), so the changes bar follows them too.
-	Locals: pluginStates - { name: on } in the scope being edited
+	Reads the plugin files again (behaviors/settings.ts). The plugins themselves
+	are the groups that follow, each with its settings and the "plugin" partial.
+	Locals: domain - the domain being edited, or null
 -%>
-<div data-plugins data-states="<%= JSON.stringify(locals.pluginStates || {}) %>">
-	<template><%- include('../field', { field: { key: "", type: "checkbox", label: "", help: " ", helpId: "help-", value: "false", options: [] } }).trim() %></template>
-	<div data-plugins-rows></div>
-	<p class="nc-set-lede" data-plugins-msg role="status"></p>
-	<button type="button" class="nc-button nc-button-small" data-plugins-reload>Reload plugins</button>
+<div class="nc-set-row" data-plugins data-domain="<%= locals.domain || '' %>">
+	<div class="nc-set-what">
+		<span class="nc-set-label">Read the files again</span>
+		<p class="nc-set-desc">After adding a plugin or changing its file. The ones running start again.</p>
+	</div>
+	<div class="nc-set-control">
+		<button type="button" class="nc-button nc-button-small" data-plugins-reload>Reload plugins</button>
+		<p class="nc-set-kept" data-plugins-msg role="status"></p>
+	</div>
 </div>

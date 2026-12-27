@@ -254,6 +254,15 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 .nc-set-waf li { padding: var(--space-1) 0; overflow-wrap: anywhere; }
 .nc-set-waf li[data-state="bad"] { color: var(--danger); }
 
+/* A plugin, under its settings: what it does and asks for, how it is doing, trying it. */
+.nc-plugin { padding: var(--space-3) 0 var(--space-2); }
+.nc-plugin-facts { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 0; padding: 0; }
+.nc-plugin-facts .nc-tag { white-space: normal; }
+.nc-plugin-state { margin: var(--space-3) 0 0; max-width: 68ch; font-size: var(--text-sm); line-height: var(--leading-snug); color: var(--ink-muted); }
+.nc-plugin-state:empty { display: none; }
+.nc-plugin-state[data-state="bad"] { color: var(--danger); }
+.nc-plugin-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: var(--space-3) 0 0; }
+
 /* Switch: the native checkbox, drawn as a track and a knob. */
 .nc-set-switch { display: inline-flex; align-items: center; gap: var(--space-3); min-height: 40px; }
 .nc-switch {

@@ -1,186 +1,525 @@
-
-import * as fs from 'fs';
-import path from 'path';
-import { pathToFileURL } from 'url';
+// Plugins: the owner's own checks and reactions. Each file runs in a worker
+// thread of its own (worker.ts); here is which ones there are, which listen to
+// what in each domain, and what happens when one refuses, fails or hangs.
+import * as fs from "fs";
+import path from "path";
 
 import { logger } from "../logger.js";
-import { plugin, pluginContext, pluginData, pluginStore } from "../../interfaces/plugins.js";
-import * as NIP01 from "../nostr/NIP01.js";
-import * as NIP19 from "../nostr/NIP19.js";
-import * as registered from "../register.js";
+import { getConfig, getTenants, isModuleEnabled } from "../config/core.js";
 import { getLocalFolder } from "../storage/local.js";
-import { getConfig, getFullConfig, getTenants, isModuleEnabled } from '../config/core.js';
-import { initRedis } from '../redis/client.js';
+import { setPluginCards } from "../frontend/settings/plugins.js";
+import type { PluginCard } from "../frontend/settings/plugins.js";
+import { pluginHooks, pluginPermissions } from "../../interfaces/plugins.js";
+import type { PluginEnv, PluginError, PluginHook, PluginInfo, PluginManifest, PluginOnError, PluginTestResult, PluginVerdict } from "../../interfaces/plugins.js";
+import { NAME, cleanText, readAnswer, resolveSettings, validateManifest } from "./manifest.js";
+import { forgetLookups, pluginService } from "./services.js";
+import { PluginTimeout, PluginWorker } from "./worker.js";
 
-const redisPlugins = await initRedis (1, false);
+// The ones that come with the server. The folder of the config is the owner's:
+// Docker mounts it from the host, so nothing shipped there would ever update.
+const BUILTIN = path.resolve("./src/lib/plugins/builtin");
 
-// Config subtrees hidden from plugins. These carry credentials (session
-// signing secret, redis/database/storage/payments/lightning creds, the webhook
-// signing secret) or the server's nostr private key. Anything not listed here
-// is considered public-ish config that a plugin may legitimately read.
-const pluginConfigBlocklist: string[] = [
-	"session",
-	"redis",
-	"database",
-	"storage",
-	"lightning",
-	"payments",
-	"notifications",
-	"server.secretKey",
-	// Still listed after the remote inspector goes: the keys stay in local.json.
-	"media.mediainspector.remote",
-];
+// Failures in a row before a plugin is left alone for a while.
+const MAX_FAILURES = 5;
+const PAUSE_MS = 60 * 1000;
+// Calls of one plugin at the same time, how many more can wait their turn, and
+// what can wait to be told to it. Past that the call fails: the server's memory
+// is not a slow plugin's queue.
+const MAX_ACTIVE = 32;
+const MAX_WAITING = 1000;
+const MAX_QUEUE = 200;
+const TELL_AT_ONCE = 2;
+const AFTER_MS = 15000;
+const LOG_LINES = 30;
+const LOG_WINDOW_MS = 10000;
 
-/**
- * Returns a deep clone of the tenant config with the blocklisted paths
- * removed, so a plugin never sees live credentials or the server's nostr
- * secret key through its context.
- */
-const sanitizePluginConfig = (config: any): any => {
-	const cloned = JSON.parse(JSON.stringify(config || {}));
-	for (const p of pluginConfigBlocklist) {
-		const parts = p.split(".");
-		let obj: any = cloned;
-		for (let i = 0; i < parts.length - 1; i++) {
-			if (!obj || typeof obj !== "object") { obj = null; break; }
-			obj = obj[parts[i]];
-		}
-		if (obj && typeof obj === "object") {
-			delete obj[parts[parts.length - 1]];
-		}
-	}
-	return cloned;
+const FAILED_REASON = "this server can't check it right now, try again later";
+const NO_REASON = "not allowed by this server";
+
+interface Step {
+	plugin: Loaded;
+	env: PluginEnv;
+	onError: PluginOnError;
+	kinds: Set<number> | null;
+	order: number;
+	timeout: number;
+}
+
+interface Job { step: Step; hook: PluginHook; data: object }
+
+interface Loaded {
+	name: string;
+	source: "builtin" | "own";
+	worker: PluginWorker;
+	// Null while it can't be used: problems says why.
+	manifest: PluginManifest | null;
+	problems: string[];
+	// Switched on in the config, but its file is gone.
+	missing: boolean;
+	calls: number;
+	refused: number;
+	errors: number;
+	timeouts: number;
+	dropped: number;
+	totalMs: number;
+	lastErrors: PluginError[];
+	failures: number;
+	pausedUntil: number;
+	active: number;
+	waiting: (() => void)[];
+	queue: Job[];
+	telling: number;
+	logLines: number;
+	logSince: number;
+}
+
+let loaded = new Map<string, Loaded>();
+// The steps of a hook on a host, kept until the settings change: nothing is
+// read from the config while uploads and events go by.
+const plans = new Map<string, Step[]>();
+
+const PASS: PluginVerdict = Object.freeze({ allowed: true, reason: "", failed: false });
+const passing = Promise.resolve(PASS);
+const NO_ENV: PluginEnv = Object.freeze({ domain: "", host: "", server: { pubkey: "" }, settings: {} });
+
+const isBefore = (hook: PluginHook): boolean => pluginHooks[hook].before;
+
+// cdn. and relay. are their domain, as for the config.
+const domainOf = (host: string): string => {
+	const domains = new Set(getTenants().map(tenant => tenant.domain));
+	let name = (host || "").toLowerCase();
+	while (name.split(".").length > 2 && !domains.has(name)) name = name.split(".").slice(1).join(".");
+	return name;
 };
 
-// A plugin that asks other relays can take a while the first time; past this it counts as a no.
-const PLUGIN_TIMEOUT = 10000;
+const writeLog = (plugin: Loaded, level: string, text: string): void => {
+	const now = Date.now();
+	if (now - plugin.logSince > LOG_WINDOW_MS) { plugin.logSince = now; plugin.logLines = 0; }
+	if (++plugin.logLines > LOG_LINES) return;
+	const line = `plugin ${plugin.name} - ${cleanText(text, 500)}${plugin.logLines == LOG_LINES ? " (it writes too much, the rest of these seconds is left out)" : ""}`;
+	if (level == "error") logger.error(line);
+	else if (level == "warn") logger.warn(line);
+	else if (level == "debug") logger.debug(line);
+	else logger.info(line);
+};
+
+const newPlugin = (name: string, file: string, source: "builtin" | "own"): Loaded => {
+	const plugin: Loaded = {
+		name, source, manifest: null, problems: [], missing: false,
+		worker: null as unknown as PluginWorker,
+		calls: 0, refused: 0, errors: 0, timeouts: 0, dropped: 0, totalMs: 0, lastErrors: [],
+		failures: 0, pausedUntil: 0, active: 0, waiting: [], queue: [], telling: 0, logLines: 0, logSince: 0,
+	};
+	plugin.worker = new PluginWorker(file,
+		(method, args) => pluginService({ name, permissions: plugin.manifest?.permissions || [] }, method, args),
+		(level, text) => writeLog(plugin, level, text));
+	return plugin;
+};
+
+// Its code runs in the worker, also to say what it is: nothing of a plugin runs here.
+const inspect = async (plugin: Loaded): Promise<void> => {
+	try {
+		const checked = validateManifest(await plugin.worker.start(), plugin.name);
+		plugin.manifest = checked.manifest;
+		plugin.problems = checked.problems;
+	} catch (error) {
+		plugin.problems = [cleanText(error instanceof Error ? error.message : String(error), 300) || "It can't be loaded"];
+	}
+	if (!plugin.manifest) {
+		logger.warn(`initAllPlugins - Plugin ${plugin.name} can't be used: ${plugin.problems.join(". ")}`);
+		await plugin.worker.stop();
+	}
+};
+
+const scopes = (): string[] => ["", ...getTenants().map(tenant => tenant.domain)];
+
+const isUsed = (name: string): boolean => scopes().some(scope => getConfig(scope, ["plugins", "list", name, "enabled"]) === true);
+
+// A plugin nobody has switched on doesn't keep a thread.
+const settle = (): void => {
+	for (const plugin of loaded.values()) {
+		if (plugin.worker.running && plugin.active == 0 && plugin.telling == 0 && !isUsed(plugin.name)) plugin.worker.stop();
+	}
+};
+
+const HOOK_ORDER = Object.keys(pluginHooks) as PluginHook[];
+const inWords = (items: string[]): string => items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+
+const cardOf = (plugin: Loaded): PluginCard => {
+	const manifest = plugin.manifest;
+	const hooks = HOOK_ORDER.filter(hook => manifest?.hooks.includes(hook));
+	const checks = hooks.filter(isBefore).map(hook => pluginHooks[hook].what);
+	const told = hooks.filter(hook => !isBefore(hook)).map(hook => pluginHooks[hook].what);
+	const facts = [
+		[manifest?.version ? `Version ${manifest.version}` : "", manifest?.author ? `by ${manifest.author}` : ""].filter(Boolean).join(" "),
+		plugin.source == "builtin" ? "Comes with the server" : "Yours",
+		checks.length > 0 ? `Can refuse ${inWords(checks)}` : "",
+		told.length > 0 ? `Is told about ${inWords(told)}` : "",
+		manifest && manifest.permissions.length > 0 ? `Asks for ${inWords(manifest.permissions.map(permission => pluginPermissions[permission]))}` : "",
+	].filter(Boolean);
+
+	const notes: PluginCard["notes"] = [];
+	if (!manifest) notes.push({ tone: "danger", text: `It can't be used. ${plugin.problems.join(". ")}.` });
+	if (manifest?.legacy) notes.push({ tone: "warning", text: "It has the old plugin format. It still runs, without reasons or settings of its own. plugins/README.md says how to bring it up to date." });
+
+	return {
+		name: plugin.name,
+		title: manifest?.name || plugin.name,
+		description: manifest?.description || "",
+		facts, notes,
+		usable: manifest != null,
+		// One that can't be loaded stands in every check, so what it does there has to be choosable.
+		gates: manifest ? checks.length > 0 : !plugin.missing,
+		order: manifest?.order ?? 100,
+		onError: manifest?.onError || "refuse",
+		settings: manifest?.settings || [],
+	};
+};
+
+let loading: Promise<boolean> | null = null;
+
+const loadAll = async (): Promise<boolean> => {
+	const found = new Map<string, { file: string; source: "builtin" | "own" }>();
+	const scan = (folder: string, source: "builtin" | "own"): void => {
+		let files: string[] = [];
+		try { files = fs.readdirSync(folder); } catch { return; }
+		for (const file of files.sort()) {
+			if (!file.endsWith(".js")) continue;
+			const name = file.slice(0, -3);
+			if (!NAME.test(name)) { logger.warn(`initAllPlugins - Skipping plugin file with non-standard name: ${file}`); continue; }
+			// An own file with the name of one of the server's takes its place.
+			found.set(name, { file: path.resolve(folder, file), source });
+		}
+	};
+	scan(BUILTIN, "builtin");
+	const configPath = getConfig(null, ["plugins", "path"]);
+	const own = configPath ? getLocalFolder(configPath) : "";
+	if (own) scan(own, "own");
+	else logger.warn(`initAllPlugins - The folder for your own plugins is not there: ${configPath || "plugins.path is empty"}`);
+
+	const fresh = new Map<string, Loaded>();
+	const plugins = [...found].map(([name, at]) => newPlugin(name, at.file, at.source));
+	await Promise.all(plugins.map(inspect));
+
+	// Switched on and not there: it does nothing, and that is said where its owner looks.
+	const gone = new Set<string>();
+	for (const scope of scopes()) {
+		const list = getConfig(scope, ["plugins", "list"]) || {};
+		for (const name of Object.keys(list)) if (list[name]?.enabled === true && !found.has(name) && NAME.test(name)) gone.add(name);
+	}
+	for (const name of gone) {
+		const plugin = newPlugin(name, "", "own");
+		plugin.missing = true;
+		plugin.problems = ["It is switched on, but its file is not in the folder anymore, so it checks nothing. The plugins that came with the server before 0.8.0 have new names: turn the new one on, and this one off"];
+		plugins.push(plugin);
+		logger.error(`initAllPlugins - Plugin ${name} is switched on but its file is gone: it checks nothing`);
+	}
+	for (const plugin of plugins.sort((a, b) => a.name.localeCompare(b.name))) fresh.set(plugin.name, plugin);
+
+	// The new ones are in place before the old ones go: no moment without them.
+	const old = loaded;
+	loaded = fresh;
+	plans.clear();
+	forgetLookups();
+	setPluginCards([...loaded.values()].map(cardOf));
+	await Promise.all([...old.values()].map(plugin => plugin.worker.stop()));
+	settle();
+
+	const usable = plugins.filter(plugin => plugin.manifest).length;
+	logger.info(`initAllPlugins - ${usable} plugins ready${usable < plugins.length ? `, ${plugins.length - usable} can't be used` : ""}`);
+	return true;
+};
 
 /**
- * Loads the plugins of a tenant. Every file of the folder is listed, but only
- * the code of the ones an admin has switched on at some point is loaded: a .js
- * dropped in the folder does nothing by itself.
- * @param tenant - The domain, "" for the global ones.
+ * Reads the plugins of the server and of the owner's folder again, with fresh
+ * workers. Also what "Reload plugins" does: a changed file takes effect here.
  */
-const initPlugins = async (tenant: string): Promise<boolean> => {
-
-	const configPath = getConfig(null, ["plugins", "path"]);
-	const pluginsPath = configPath ? getLocalFolder(configPath) : "";
-	if (!pluginsPath) {
-		logger.error(`initPlugins - No plugins path defined in config`);
+const initAllPlugins = (): Promise<boolean> => {
+	loading ??= loadAll().catch((error) => {
+		logger.error(`initAllPlugins - Error loading the plugins: ${error}`);
 		return false;
-	}
+	}).finally(() => { loading = null; });
+	return loading;
+};
 
-	const pluginList = getConfig(tenant, ["plugins", "list"]) || {};
-	const loaded: plugin[] = [];
+/**
+ * The settings changed: who listens to what is worked out again on the next call.
+ */
+const refreshPlugins = (): void => {
+	plans.clear();
+	settle();
+};
 
-	for (const p of fs.readdirSync(pluginsPath)) {
-		if (!p.endsWith(".js")) continue;
+/** Stops every worker. For when the server stops. */
+const stopPlugins = async (): Promise<void> => {
+	await Promise.all([...loaded.values()].map(plugin => plugin.worker.stop()));
+};
 
-		const name = p.slice(0, -3);
-		if (!/^[A-Za-z0-9_-]+$/.test(name)) {
-			logger.warn(`initPlugins - Skipping plugin file with non-standard name: ${p}`);
-			continue;
-		}
+const entryOf = (host: string, name: string): { enabled?: unknown; order?: unknown; onError?: unknown; settings?: unknown } => {
+	const entry = getConfig(host, ["plugins", "list", name]);
+	return entry && typeof entry == "object" ? entry : {};
+};
 
-		// Not loaded, but there to be switched on.
-		const off: plugin = { name, module: "", order: 0, enabled: false, execute: () => true };
-		if (!Object.hasOwn(pluginList, name)) {
-			loaded.push(off);
-			continue;
-		}
+const orderOf = (entry: { order?: unknown }, manifest: PluginManifest | null): number => {
+	const own = entry.order === "" || entry.order == null ? NaN : Number(entry.order);
+	return Number.isFinite(own) ? own : manifest?.order ?? 100;
+};
 
-		try {
-			const pluginModule = await import(`${pathToFileURL(path.join(pluginsPath, p)).href}?${Date.now()}`);
-			const instance = typeof pluginModule.default == 'function' ? pluginModule.default() : null;
+const onErrorOf = (entry: { onError?: unknown }, manifest: PluginManifest | null): PluginOnError =>
+	entry.onError == "allow" ? "allow" : entry.onError == "refuse" ? "refuse" : manifest?.onError || "refuse";
 
-			if (typeof instance?.execute != 'function' || typeof instance.module != 'string') {
-				logger.warn(`initPlugins - Plugin ${p} does not provide a valid structure (missing 'execute' function or 'module' field)`);
-				loaded.push(off);
+const envOf = (host: string, manifest: PluginManifest, entry: { settings?: unknown }): PluginEnv => Object.freeze({
+	domain: domainOf(host),
+	host: (host || "").toLowerCase(),
+	server: Object.freeze({ pubkey: String(getConfig(host, ["server", "pubkey"]) || "") }),
+	settings: resolveSettings(manifest.settings, entry.settings),
+});
+
+const planFor = (host: string, hook: PluginHook): Step[] => {
+	const key = `${hook}|${host}`;
+	const known = plans.get(key);
+	if (known) return known;
+
+	const steps: Step[] = [];
+	if (isModuleEnabled("plugins", host)) {
+		for (const plugin of loaded.values()) {
+			const entry = entryOf(host, plugin.name);
+			if (entry.enabled !== true) continue;
+			const manifest = plugin.manifest;
+			const base = { plugin, onError: onErrorOf(entry, manifest), order: orderOf(entry, manifest) };
+			// Switched on and can't be loaded: what it would have checked is unknown, so
+			// it stands in every check and fails there. Content doesn't pass unnoticed.
+			if (!manifest) {
+				if (isBefore(hook) && !plugin.missing) steps.push({ ...base, env: NO_ENV, kinds: null, timeout: 0 });
 				continue;
 			}
-
-			// The file gives the name, it is what the config and the page know it by.
-			instance.name = name;
-			instance.order = Number(instance.order) || 0;
-			instance.enabled = pluginList[name]?.enabled === true;
-			loaded.push(instance);
-			logger.info(`initPlugins - Plugin ${p} loaded in module '${instance.module || "all"}' (${instance.enabled ? "enabled" : "disabled"}) ${tenant}`);
-		} catch (err) {
-			// Switched on and broken: it stays and answers no, content doesn't pass unchecked.
-			logger.error(`initPlugins - Error loading plugin ${p}: ${err}`);
-			loaded.push({ ...off, enabled: pluginList[name]?.enabled === true, execute: () => false });
+			if (!manifest.hooks.includes(hook)) continue;
+			steps.push({
+				...base,
+				env: envOf(host, manifest, entry),
+				kinds: manifest.kinds.length > 0 ? new Set(manifest.kinds) : null,
+				timeout: isBefore(hook) ? manifest.timeout : Math.max(manifest.timeout, AFTER_MS),
+			});
 		}
+		steps.sort((a, b) => a.order - b.order || a.plugin.name.localeCompare(b.plugin.name));
 	}
 
-	pluginStore[tenant] = loaded.sort((a, b) => a.order - b.order);
-	return true;
+	// The key carries the host as it came.
+	if (plans.size >= 2000) plans.clear();
+	plans.set(key, steps);
+	return steps;
+};
+
+const noteFailure = (plugin: Loaded, hook: PluginHook, error: unknown): void => {
+	const message = cleanText(error instanceof Error ? error.message : String(error), 300);
+	if (error instanceof PluginTimeout) plugin.timeouts++;
+	else plugin.errors++;
+	plugin.lastErrors.unshift({ at: Math.floor(Date.now() / 1000), hook, message });
+	plugin.lastErrors.length = Math.min(plugin.lastErrors.length, 5);
+	plugin.failures++;
+	if (plugin.failures >= MAX_FAILURES) {
+		// Once, when it happens: while paused nothing calls it.
+		if (plugin.pausedUntil == 0) logger.error(`runPlugin - Plugin ${plugin.name} failed ${plugin.failures} times in a row and is paused. Last: ${message}`);
+		plugin.pausedUntil = Date.now() + PAUSE_MS;
+	} else {
+		logger.warn(`runPlugin - Plugin ${plugin.name} failed on ${hook}: ${message}`);
+	}
+};
+
+// The turn goes to whoever waits for it, if somebody does.
+const release = (plugin: Loaded): void => {
+	const next = plugin.waiting.shift();
+	if (next) next();
+	else plugin.active--;
+};
+
+// One call of one plugin. Never throws: a failure is an answer too.
+const runPlugin = async (step: Step, hook: PluginHook, data: object): Promise<{ ok: boolean; value?: unknown }> => {
+	const plugin = step.plugin;
+	if (!plugin.manifest) return { ok: false };
+	if (plugin.pausedUntil > Date.now()) return { ok: false };
+	if (plugin.active >= MAX_ACTIVE) {
+		if (plugin.waiting.length >= MAX_WAITING) { plugin.dropped++; return { ok: false }; }
+		await new Promise<void>(resolve => plugin.waiting.push(resolve));
+		// Paused while this one waited its turn.
+		if (plugin.pausedUntil > Date.now()) { release(plugin); return { ok: false }; }
+	} else {
+		plugin.active++;
+	}
+	// The pause is over: this call tries, the ones beside it keep failing fast until it is known how it goes.
+	if (plugin.pausedUntil != 0) plugin.pausedUntil = Date.now() + PAUSE_MS;
+
+	const start = performance.now();
+	try {
+		const value = await plugin.worker.call(hook, data, step.env, false, step.timeout);
+		plugin.failures = 0;
+		plugin.pausedUntil = 0;
+		return { ok: true, value };
+	} catch (error) {
+		noteFailure(plugin, hook, error);
+		return { ok: false };
+	} finally {
+		plugin.calls++;
+		plugin.totalMs += performance.now() - start;
+		release(plugin);
+	}
+};
+
+const listens = (step: Step, data: object): boolean => {
+	if (!step.kinds) return true;
+	const kind = (data as { event?: { kind?: unknown } }).event?.kind;
+	return typeof kind != "number" || step.kinds.has(kind);
+};
+
+const askSteps = async (steps: Step[], hook: PluginHook, data: object): Promise<PluginVerdict> => {
+	for (const step of steps) {
+		if (!listens(step, data)) continue;
+		const result = await runPlugin(step, hook, data);
+		if (!result.ok) {
+			if (step.onError == "allow") continue;
+			return { allowed: false, reason: FAILED_REASON, failed: true };
+		}
+		const answer = readAnswer(result.value);
+		if (answer.allowed) continue;
+		step.plugin.refused++;
+		logger.debug(`askPlugins - Plugin ${step.plugin.name} refused on ${hook}: ${answer.reason}`);
+		return { allowed: false, reason: answer.reason || NO_REASON, failed: false };
+	}
+	return PASS;
 };
 
 /**
- * Loads the plugins of the global config and of every domain.
+ * Asks the plugins that check something whether it can go on, in their order.
+ * The first no is the answer. Costs nothing when no plugin listens.
+ * @param hook - "upload.before", "event.before" or "register.before".
+ * @param host - The host of the request: plugins and their settings are per domain.
+ * @param data - What is being checked. It is copied to each plugin.
+ * @returns Whether it can go on, and the reason for whoever sent it when it can't.
  */
-const initAllPlugins = async (): Promise<boolean> => {
-	const results: boolean[] = [];
-	for (const tenant of ["", ...getTenants().map((t) => t.domain)]) results.push(await initPlugins(tenant));
-	return results.every(Boolean);
+const askPlugins = (hook: PluginHook, host: string, data: object): Promise<PluginVerdict> => {
+	const steps = planFor(host, hook);
+	return steps.length == 0 ? passing : askSteps(steps, hook, data);
 };
 
-// cdn. and relay. follow their domain, as the config does. Any other host, the global ones.
-const pluginsOf = (tenant: string): plugin[] => {
-	let name = (tenant || "").toLowerCase();
-	while (name.split(".").length > 2 && !pluginStore[name]) name = name.split(".").slice(1).join(".");
-	return pluginStore[name] || pluginStore[""] || [];
-};
-
-const listPlugins = async (tenant: string): Promise<{ order: number; enabled: boolean; name: string; module: string; }[]> => {
-	if (!pluginStore[""]) await initAllPlugins();
-	return pluginsOf(tenant).map((p) => ({
-		order: p.order,
-		enabled: p.enabled,
-		name: p.name,
-		module: p.module
-	}));
+const pump = (plugin: Loaded): void => {
+	while (plugin.telling < TELL_AT_ONCE && plugin.queue.length > 0) {
+		const job = plugin.queue.shift() as Job;
+		plugin.telling++;
+		runPlugin(job.step, job.hook, job.data).finally(() => {
+			plugin.telling--;
+			pump(plugin);
+		});
+	}
 };
 
 /**
- * Asks the enabled plugins of a module, in order. All of them have to say yes:
- * a no, an error or no answer in time is a no.
+ * Tells the plugins something happened. It returns at once: they are told in the
+ * background, and what they do or fail to do never reaches the request.
+ * @param hook - "upload.after", "event.after", "register.after" or "report.after".
+ * @param host - The host of the request.
+ * @param data - What happened.
  */
-const executePlugins = async (input: pluginData, tenant: string): Promise<boolean> => {
+const tellPlugins = (hook: PluginHook, host: string, data: object): void => {
+	const steps = planFor(host, hook);
+	for (const step of steps) {
+		if (!listens(step, data)) continue;
+		const plugin = step.plugin;
+		// Too much waiting: the newest is left out, the server's memory is not the plugin's queue.
+		if (plugin.queue.length >= MAX_QUEUE) { plugin.dropped++; continue; }
+		plugin.queue.push({ step, hook, data });
+		pump(plugin);
+	}
+};
 
-	if (!isModuleEnabled("plugins", tenant)) return true;
+/**
+ * The plugins there are, with how each is doing.
+ * @param tenant - The domain whose switches and order are told. "" for the global ones.
+ */
+const listPlugins = async (tenant: string): Promise<PluginInfo[]> => {
+	if (loaded.size == 0) await initAllPlugins();
+	const now = Date.now();
+	return [...loaded.values()].map((plugin) => {
+		const manifest = plugin.manifest;
+		const entry = entryOf(tenant, plugin.name);
+		const enabled = entry.enabled === true;
+		const paused = plugin.pausedUntil > now;
+		return {
+			name: plugin.name,
+			title: manifest?.name || plugin.name,
+			description: manifest?.description || "",
+			version: manifest?.version || "",
+			author: manifest?.author || "",
+			source: plugin.source,
+			legacy: manifest?.legacy == true,
+			hooks: manifest?.hooks || [],
+			permissions: manifest?.permissions || [],
+			enabled,
+			order: orderOf(entry, manifest),
+			onError: onErrorOf(entry, manifest),
+			state: !manifest ? "broken" as const : paused ? "paused" as const : enabled ? "ready" as const : "off" as const,
+			problems: plugin.problems,
+			pausedFor: paused ? Math.ceil((plugin.pausedUntil - now) / 1000) : 0,
+			calls: plugin.calls,
+			refused: plugin.refused,
+			errors: plugin.errors,
+			timeouts: plugin.timeouts,
+			dropped: plugin.dropped,
+			restarts: plugin.worker.restarts,
+			averageMs: plugin.calls > 0 ? Math.round(plugin.totalMs / plugin.calls * 10) / 10 : 0,
+			lastErrors: plugin.lastErrors,
+			module: (manifest?.hooks || []).join(", "),
+		};
+	}).sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+};
 
-	// An empty module is a plugin for all of them.
-	const plugins = pluginsOf(tenant).filter((p) => p.enabled === true && (p.module === "" || p.module === input.module));
-	if (plugins.length === 0) return true;
+const ZEROS = "0".repeat(64);
 
-	const context: pluginContext = {
-		config: sanitizePluginConfig(getFullConfig(tenant)),
-		logger: logger,
-		redis: redisPlugins,
-		nostr: {
-			NIP01: NIP01,
-			NIP19: NIP19
-		},
-		registered: registered
-	};
+const sampleOf = (hook: PluginHook, manifest: PluginManifest, env: PluginEnv, who: { pubkey: string; ip: string }): object => {
+	const now = Math.floor(Date.now() / 1000);
+	const file = { pubkey: who.pubkey, ip: who.ip, filename: "test.png", mime: "image/png", size: 123456, hash: ZEROS };
+	if (hook == "upload.before") return file;
+	if (hook == "upload.after") return { ...file, url: `https://${env.domain || "example.com"}/${ZEROS}.png` };
+	if (hook == "event.before" || hook == "event.after") {
+		return { pubkey: who.pubkey, ip: who.ip, event: { id: ZEROS, pubkey: who.pubkey, created_at: now, kind: manifest.kinds[0] ?? 1, tags: [], content: "A test note from the settings of the server", sig: ZEROS + ZEROS } };
+	}
+	if (hook == "report.after") return { pubkey: who.pubkey, ip: who.ip, hashes: [ZEROS], type: "other", content: "A test report from the settings of the server" };
+	return { pubkey: who.pubkey, ip: who.ip, username: "test", domain: env.domain, active: true };
+};
 
-	for (const plugin of plugins) {
-		let timer: NodeJS.Timeout | undefined;
+/**
+ * Runs every hook of a plugin once with made-up data, with the settings it has
+ * in a domain. The plugin is told it is a test (ctx.dryRun), and nothing is counted.
+ * @param name - The plugin.
+ * @param host - The domain whose settings it runs with.
+ * @param who - The pubkey and the IP of whoever tests: what the plugin gets as the sender.
+ * @returns How each hook went, or null when there is no such plugin or it can't be loaded.
+ */
+const testPlugin = async (name: string, host: string, who: { pubkey: string; ip: string }): Promise<PluginTestResult[] | null> => {
+	const plugin = loaded.get(name);
+	const manifest = plugin?.manifest;
+	if (!plugin || !manifest) return null;
+
+	const env = envOf(host, manifest, entryOf(host, name));
+	const results: PluginTestResult[] = [];
+	for (const hook of HOOK_ORDER.filter(item => manifest.hooks.includes(item))) {
+		const start = performance.now();
+		let outcome: PluginTestResult["outcome"] = "done";
+		let reason = "";
 		try {
-			const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("no answer in time")), PLUGIN_TIMEOUT); });
-			const result = await Promise.race([plugin.execute(input, context), timeout]);
-			logger.debug(`executePlugins - Plugin ${plugin.name} returned ${result} | ${input.module} | ${tenant}`);
-			if (result !== true) return false;
-		} catch (err) {
-			logger.error(`executePlugins - Error executing plugin ${plugin.name}: ${err}`);
-			return false;
-		} finally {
-			clearTimeout(timer);
+			const value = await plugin.worker.call(hook, sampleOf(hook, manifest, env, who), env, true, isBefore(hook) ? manifest.timeout : Math.max(manifest.timeout, AFTER_MS));
+			if (isBefore(hook)) {
+				const answer = readAnswer(value);
+				outcome = answer.allowed ? "pass" : "refuse";
+				reason = answer.allowed ? "" : answer.reason || NO_REASON;
+			}
+		} catch (error) {
+			outcome = "error";
+			reason = cleanText(error instanceof Error ? error.message : String(error), 300);
 		}
+		results.push({ hook, outcome, reason, ms: Math.round((performance.now() - start) * 10) / 10 });
 	}
-
-	return true;
+	settle();
+	return results;
 };
 
-export { initPlugins, initAllPlugins, listPlugins, executePlugins };
+export { initAllPlugins, refreshPlugins, stopPlugins, listPlugins, askPlugins, tellPlugins, testPlugin };

@@ -13,6 +13,8 @@ import { Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
+import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
+import { asSentence } from "../lib/plugins/manifest.js";
 import { getDomains } from "../lib/domains.js";
 
 const registerUsername = async (req: Request, res: Response): Promise<Response> => {
@@ -141,6 +143,14 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		}
 	}
 
+	// Plugins: the owner's own checks, per domain of the address.
+	const verdict = await askPlugins("register.before", domain, {pubkey: hex, ip: reqInfo.ip, username, domain});
+	if (!verdict.allowed) {
+		const code = verdict.failed ? 503 : 403;
+		logger.info(`registerUsername - ${code} - Refused by a plugin: ${verdict.reason}`, "|", reqInfo.ip);
+		return res.status(code).send({status: "error", message: asSentence(verdict.reason)});
+	}
+
 	const comments = needOTC ? "Pending OTC verification" : !activateUser ? PENDING_PAYMENT : "";
 
 	const addUsername = unpaid ? unpaid.id : await addNewUsername(username, pubkey, password, domain, comments, activateUser, inviteCode);
@@ -220,6 +230,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	};
 
 	logger.info(`registerUsername - New user ${username} registered successfully - Active: ${activateUser} - Require payment : ${requirePayment}`, "|", reqInfo.ip);
+	tellPlugins("register.after", domain, {pubkey: hex, ip: reqInfo.ip, username, domain, active: activateUser});
 	return res.status(200).send(result);
 
 };

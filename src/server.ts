@@ -74,6 +74,8 @@ const startServer = async () => {
             await closeRelayStore();
             await flushDownloads();
             await flushVisits();
+            const { stopPlugins } = await import("./lib/plugins/core.js");
+            await stopPlugins();
         } catch (error) {
             console.error("stop - Error:", error);
         }

@@ -39,7 +39,8 @@ import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { logAuditEvent } from "../lib/audit/core.js";
 import { moderateFile } from "../lib/moderation/core.js";
-import { executePlugins } from "../lib/plugins/core.js";
+import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
+import { asSentence, headerText } from "../lib/plugins/manifest.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { addIpInfraction, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
@@ -618,11 +619,15 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	// Default return status
 	res.status(200);
 
-	// Plugins engine execution
-	if (await executePlugins({module: "media", pubkey: filedata.pubkey, filename: filedata.filename, ip: reqInfo.ip}, req.hostname ) == false) {
-		logger.info(`uploadMedia - 403 Forbidden - Refused by a plugin`, "|", reqInfo.ip);
-		res.setHeader("X-Reason", "Not authorized");
-		return res.status(403).send({"status": "error", "message": "Not authorized"});
+	// Plugins: the owner's own checks. The first that refuses says why.
+	const uploadFacts = {pubkey: filedata.pubkey, ip: reqInfo.ip, filename: filedata.filename, mime: filedata.originalmime, size: Number(filedata.filesize), hash: filedata.originalhash};
+	const verdict = await askPlugins("upload.before", req.hostname, uploadFacts);
+	if (!verdict.allowed) {
+		// A plugin that failed is the server's trouble, not the uploader's.
+		const code = verdict.failed ? 503 : 403;
+		logger.info(`uploadMedia - ${code} - Refused by a plugin: ${verdict.reason}`, "|", reqInfo.ip);
+		res.setHeader("X-Reason", headerText(asSentence(verdict.reason)));
+		return res.status(code).send({"status": "error", "message": asSentence(verdict.reason)});
 	}
 
 	if (isMediaQueueFull(filedata)) {
@@ -1074,6 +1079,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	}
 
 	logger.info(`uploadMedia - File uploaded successfully: ${filedata.filename}`, "|", reqInfo.ip);
+	tellPlugins("upload.after", req.hostname, {...uploadFacts, filename: filedata.filename, url: filedata.url});
 
 	//v0 and v1 compatibility
 	if (version != "v2"){
@@ -2815,6 +2821,8 @@ const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	logger.info(`reportBlob - Report stored successfully`, "|", reqInfo.ip);
+	const report = req.body as Event;
+	tellPlugins("report.after", req.hostname, {pubkey: report.pubkey, ip: reqInfo.ip, hashes: xHashes, type: String(report.tags.find(t => t[0] === "x")?.[2] || "other"), content: String(report.content || "")});
 	return res.status(200).send({status: "success", message: "Report accepted"});
 }
 

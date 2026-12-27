@@ -8,7 +8,6 @@ import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
 import { settingsFetch } from '../lib/settings-confirm.js';
 import { toast } from '../lib/toast.js';
-import { waiting } from '../lib/skeleton.js';
 import { initNavigation } from '../lib/settings-nav.js';
 import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
@@ -57,81 +56,124 @@ const initFileTags = (root: HTMLElement): void => {
 	}
 };
 
-interface Plugin { name?: string; module?: string; order?: number; enabled?: boolean }
+interface PluginFailure { at: number; hook: string; message: string }
+interface Plugin {
+	name: string; state: string; enabled: boolean; onError: string; pausedFor: number;
+	calls: number; refused: number; errors: number; timeouts: number; dropped: number; averageMs: number;
+	lastErrors: PluginFailure[];
+}
+interface PluginTest { hook: string; outcome: string; reason: string; ms: number }
 
-const MODULES: { [name: string]: string } = { media: 'uploads', relay: 'relay events' };
-
-// The module of a plugin is known once it has been enabled: its code isn't read before.
-const pluginHelp = (plugin: Plugin): string => {
-	if (plugin.module) return `Checks ${MODULES[plugin.module] || plugin.module}. Order: ${plugin.order ?? 0}.`;
-	return plugin.enabled ? `Checks all: uploads and relay events. Order: ${plugin.order ?? 0}.` : '';
+const HOOKS: { [hook: string]: string } = {
+	'upload.before': 'An upload', 'event.before': 'A relay event', 'register.before': 'A registration',
+	'upload.after': 'After an upload', 'event.after': 'After a relay event', 'register.after': 'After a registration', 'report.after': 'After a report',
 };
 
-// The plugins of the folder, one row each. The rows are like any other setting for the changes bar.
+const count = (n: number, one: string, many: string = `${one}s`): string => `${n.toLocaleString()} ${n == 1 ? one : many}`;
+
+// How a plugin is doing, in a sentence or two.
+const pluginState = (plugin: Plugin): string => {
+	const parts: string[] = [];
+	if (plugin.state == 'paused') {
+		parts.push(`Paused: it failed several times in a row. Meanwhile ${plugin.onError == 'allow' ? 'what it checks is let through' : 'what it checks is refused'}. It is tried again in ${count(plugin.pausedFor, 'second')}.`);
+	}
+	if (plugin.calls > 0) {
+		const failed = plugin.errors + plugin.timeouts;
+		parts.push(`${count(plugin.calls, 'call')} since it was loaded, ${plugin.averageMs} ms on average. ${plugin.refused.toLocaleString()} refused, ${failed.toLocaleString()} failed${plugin.timeouts > 0 ? ` (${plugin.timeouts.toLocaleString()} without an answer in time)` : ''}.`);
+		if (plugin.dropped > 0) parts.push(`${count(plugin.dropped, 'call')} left out for coming too many at once.`);
+	} else if (plugin.enabled && plugin.state == 'ready') {
+		parts.push('Nothing has reached it since it was loaded.');
+	}
+	return parts.join(' ');
+};
+
+const testLine = (result: PluginTest): HTMLElement => {
+	const what = HOOKS[result.hook] || result.hook;
+	const said = result.outcome == 'pass' ? 'would pass'
+		: result.outcome == 'refuse' ? `would be refused: ${result.reason}`
+		: result.outcome == 'done' ? 'ran without errors'
+		: `failed: ${result.reason}`;
+	const item = el('li', '', `${what}: ${said} (${result.ms} ms)`);
+	if (result.outcome == 'error') item.dataset.state = 'bad';
+	return item;
+};
+
+// The plugins come printed with their settings. Here: how each is doing, trying one, and reading the files again.
 const initPlugins = (root: HTMLElement): void => {
 	const box = root.querySelector<HTMLElement>('[data-plugins]');
-	const rows = box?.querySelector<HTMLElement>('[data-plugins-rows]');
 	const msg = box?.querySelector<HTMLElement>('[data-plugins-msg]');
 	const button = box?.querySelector<HTMLButtonElement>('[data-plugins-reload]');
-	const model = box?.querySelector<HTMLTemplateElement>('template')?.content.firstElementChild;
-	if (!box || !rows || !msg || !button || !model) return;
+	if (!box || !msg || !button) return;
 
-	const states: { [name: string]: boolean } = JSON.parse(box.dataset.states || '{}');
+	const domain = box.dataset.domain || '';
+	const cards = [...root.querySelectorAll<HTMLElement>('[data-plugin]')];
 	const say = (text: string): void => { msg.textContent = text; };
 
-	const newRow = (name: string): HTMLElement => {
-		const row = model.cloneNode(true) as HTMLElement;
-		const key = `plugins.list.${name}.enabled`;
-		const input = row.querySelector('input') as HTMLInputElement;
-		row.dataset.field = key;
-		row.dataset.initial = String(states[name] == true);
-		input.id = input.name = key;
-		input.checked = states[name] == true;
-		input.setAttribute('aria-describedby', `help-${key} problem-${key}`);
-		const label = row.querySelector('label') as HTMLLabelElement;
-		label.htmlFor = key;
-		label.textContent = name;
-		(row.querySelector('.nc-set-key') as HTMLElement).textContent = key;
-		(row.querySelector('.nc-set-desc') as HTMLElement).id = `help-${key}`;
-		(row.querySelector('[data-problem]') as HTMLElement).id = `problem-${key}`;
-		return row;
+	const load = async (): Promise<void> => {
+		let plugins: Plugin[];
+		try {
+			plugins = (await getJson<{ plugins?: Plugin[] }>(`/api/v2/plugins${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`)).plugins || [];
+		} catch (e) {
+			const why = e instanceof Error ? e.message : 'The plugins are not available';
+			say(why == 'Module is not enabled' ? 'Turn the module on to see how they are doing.' : why);
+			return;
+		}
+		say('');
+		for (const card of cards) {
+			const plugin = plugins.find(item => item.name == card.dataset.plugin);
+			const state = card.querySelector<HTMLElement>('[data-plugin-state]');
+			const errors = card.querySelector<HTMLElement>('[data-plugin-errors]');
+			if (!plugin || !state || !errors) continue;
+			state.textContent = pluginState(plugin);
+			state.dataset.state = plugin.state == 'paused' ? 'bad' : '';
+			errors.replaceChildren(...plugin.lastErrors.map((failure) => {
+				const item = el('li', '', `${new Date(failure.at * 1000).toLocaleString()}, ${(HOOKS[failure.hook] || failure.hook).toLowerCase()}: ${failure.message}`);
+				item.dataset.state = 'bad';
+				return item;
+			}));
+		}
+		// Files added or removed since the page was made.
+		const shown = cards.map(card => card.dataset.plugin);
+		if (plugins.length != shown.length || plugins.some(plugin => !shown.includes(plugin.name))) say('The plugins changed since this page was opened. Open it again to see them.');
 	};
 
-	const load = async (): Promise<boolean> => {
-		let plugins: Plugin[];
-		const arrived = waiting(rows, 'row', rows.children.length ? 0 : 3, { state: msg, text: 'Loading the plugins…' });
-		try {
-			plugins = (await getJson<{ plugins?: Plugin[] }>('/api/v2/plugins')).plugins || [];
-		} catch (e) {
-			arrived();
-			const why = e instanceof Error ? e.message : 'The list is not available';
-			say(why == 'Module is not enabled' ? 'Turn the module on to see them.' : why);
-			return false;
-		}
-		arrived();
-		for (const plugin of plugins.sort((a, b) => Number(a.order || 0) - Number(b.order || 0) || String(a.name).localeCompare(String(b.name)))) {
-			const name = String(plugin.name || '');
-			// A row that is there keeps what is being edited in it.
-			let row = rows.querySelector<HTMLElement>(`[data-field="${CSS.escape(`plugins.list.${name}.enabled`)}"]`);
-			if (!row) rows.append(row = newRow(name));
-			(row.querySelector('.nc-set-desc') as HTMLElement).textContent = pluginHelp({ ...plugin, enabled: row.dataset.initial == 'true' });
-		}
-		say(plugins.length == 0 ? 'The folder is empty. Put a plugin in it and reload.' : '');
-		return true;
-	};
+	for (const card of cards) {
+		const test = card.querySelector<HTMLButtonElement>('[data-plugin-test]');
+		const results = card.querySelector<HTMLElement>('[data-plugin-results]');
+		if (!test || !results) continue;
+		test.addEventListener('click', async () => {
+			test.disabled = true;
+			results.replaceChildren(el('li', '', 'Running…'));
+			const answer = await postJson('/api/v2/plugins/test', { name: card.dataset.plugin, domain }, settingsFetch);
+			const lines = Array.isArray(answer.data.results) ? answer.data.results as PluginTest[] : [];
+			if (answer.ok) results.replaceChildren(...lines.map(testLine));
+			else {
+				const item = el('li', '', answer.message);
+				item.dataset.state = 'bad';
+				results.replaceChildren(item);
+			}
+			test.disabled = false;
+			load();
+		});
+	}
 
 	button.addEventListener('click', async () => {
 		button.disabled = true;
 		const balloon = toast('Reloading the plugins…', { tone: 'busy' });
 		const answer = await postJson('/api/v2/plugins/reload', {}, settingsFetch);
-		if (!answer.ok) balloon.update(answer.message, 'bad');
-		else if (await load()) balloon.update('Plugins reloaded', 'ok');
-		else balloon.close();
 		button.disabled = false;
+		if (!answer.ok) return balloon.update(answer.message, 'bad');
+		// The page is printed from the plugins: with nothing half edited, it is made again.
+		if (root.querySelector('[data-edited]:not([hidden])')) {
+			balloon.update('Plugins reloaded. Save or discard your changes and open the page again to see them', 'ok');
+			load();
+		} else {
+			balloon.update('Plugins reloaded', 'ok');
+			location.reload();
+		}
 	});
 
-	// Enabled for the first time, a plugin says what it checks.
-	root.addEventListener('settings-saved', () => { if (rows.children.length > 0) load(); });
+	root.addEventListener('settings-saved', () => { load(); });
 	// Asked for when the section is opened, not in every visit to the settings.
 	const seen = new IntersectionObserver(items => {
 		if (!items.some(item => item.isIntersecting)) return;

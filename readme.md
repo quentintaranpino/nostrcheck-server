@@ -31,7 +31,7 @@ Nostrcheck server is open source software to run your own Nostr services, for yo
 - **Accounts.** Each user has their files, notes, relays, statistics, storage and balance, and can bring files and notes from other servers.
 - **Website.** Home, gallery, directory, public profiles, search, and tools for keys, events and relays. Themes, colors, fonts and logos are changed from the settings.
 - **Moderation.** Files are looked at by an AI model that can run on the same server. There is a review page, reports, bans and an audit log.
-- **Plugins.** Your own rules for uploads and relay events, for example by web of trust or by country.
+- **Plugins.** Your own rules for uploads, relay events and registrations: by country, web of trust, words or file types, or a notice on your phone when a file comes in. Writing one takes a file ([how](plugins/README.md)).
 
 ## Powered by
 

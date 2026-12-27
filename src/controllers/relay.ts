@@ -11,7 +11,7 @@ import { logger } from "../lib/logger.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { isEntityBanned } from "../lib/security/banned.js";
 import { isAddressable, isEphemeral, isReplaceable } from "../lib/nostr/NIP01.js";
-import { executePlugins } from "../lib/plugins/core.js";
+import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { checkPow } from "../lib/nostr/NIP13.js";
 import { hasCommentRootScope } from "../lib/nostr/NIP22.js";
 import { getDeletionTargets, getEventAddress } from "../lib/nostr/NIP09.js";
@@ -505,11 +505,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
       return;
   }
 
-  // Plugins engine execution
-  if (await executePlugins({module: "relay", pubkey: event.pubkey, ip: socket.reqInfo.ip, event: event}, socket.reqInfo.domain) == false) {
-    logger.debug(`handleEvent - Blocked event by plugins engine: ${event.id}`);
-    await socketSafeSend(socket, ["NOTICE", "blocked: can't accept event"]);
-    await socketSafeSend(socket, ["OK", event.id, false, "blocked: can't accept event"]);
+  // Plugins: the owner's own checks. The first that refuses says why.
+  const verdict = await askPlugins("event.before", socket.reqInfo.domain, {pubkey: event.pubkey, ip: socket.reqInfo.ip, event});
+  if (!verdict.allowed) {
+    logger.debug(`handleEvent - Blocked event by a plugin: ${event.id}, ${verdict.reason}`);
+    const reason = `${verdict.failed ? "error" : "blocked"}: ${verdict.reason}`;
+    await socketSafeSend(socket, ["NOTICE", reason]);
+    await socketSafeSend(socket, ["OK", event.id, false, reason]);
     return;
   }
 
@@ -912,10 +914,12 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
     eventStore.pendingArchive.set(event.id, event);
     broadcast();
     await socketSafeSend(socket, ["OK", event.id, true, returnMessage]);
+    tellPlugins("event.after", socket.reqInfo.domain, {pubkey: event.pubkey, ip: socket.reqInfo.ip, event});
     return;
   }
 
   // Save the event to memory
+  const received = event;
   event = await compressEvent(event);
   const expiration = expirationTag ? Number(expirationTag[1]) : undefined;
   eventStore.eventIndex.set(event.id, {
@@ -944,6 +948,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
 
   // Send confirmation to the client
   await socketSafeSend(socket, ["OK", event.id, true, returnMessage]);
+  tellPlugins("event.after", socket.reqInfo.domain, {pubkey: received.pubkey, ip: socket.reqInfo.ip, event: received});
 
   return;
   

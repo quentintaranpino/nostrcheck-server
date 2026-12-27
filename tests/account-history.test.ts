@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
 	me: "",
 	banned: new Set<string>(),
 	fail: false,
+	told: [] as string[],
 }));
 Object.assign(state.settings, {
 	"relay.memoryDays": 90, "relay.workers": 2, "relay.storage": "mysql", "relay.lmdb.path": dir, "relay.lmdb.minFreeMB": 0,
@@ -59,7 +60,10 @@ vi.mock("../src/lib/relay/workers.js", () => ({
 	enqueueRelayTask: async (task: { fn: (...args: unknown[]) => unknown, args: unknown[] }) => ({ enqueued: true, result: await task.fn(...task.args) }),
 	getEvents: vi.fn(), getPendingHeavyTasks: vi.fn(), getPendingLightTasks: vi.fn(), getRelayHeavyWorkerLength: vi.fn(), getRelayLightWorkerLength: vi.fn(), getRelayQueueLength: vi.fn(), relayWorkers: 2,
 }));
-vi.mock("../src/lib/plugins/core.js", () => ({ executePlugins: async (input: any) => input.event.content != "refused by a plugin" }));
+vi.mock("../src/lib/plugins/core.js", () => ({
+	askPlugins: async (_hook: string, _host: string, data: any) => data.event.content != "refused by a plugin" ? { allowed: true, reason: "", failed: false } : { allowed: false, reason: "this relay takes no notes about plugins", failed: false },
+	tellPlugins: (hook: string, _host: string, data: any) => { state.told.push(`${hook} ${data.event.id}`); },
+}));
 vi.mock("../src/lib/security/banned.js", () => ({ isEntityBanned: async (id: string) => state.banned.has(id) }));
 vi.mock("../src/lib/security/ips.js", () => ({ getClientInfo: () => ({ ip: "1.2.3.4", host: "x" }), isIpAllowed: vi.fn() }));
 vi.mock("../src/lib/authorization.js", () => ({ parseAuthHeader: vi.fn() }));
@@ -177,6 +181,15 @@ describe("POST /account/events", () => {
 		expect(answer).toMatchObject({ stored: 2, already: 0 });
 		expect(answer.refused.map((r: any) => r.reason).sort()).toEqual(["A newer version is already here", "You had deleted them"]);
 		expect([eventStore.pending.has(newer.id), eventStore.pending.has(older.id), eventStore.pending.has(gone.id)]).toEqual([true, false, false]);
+	});
+	it("tells the client why a plugin refused, and the plugins what was stored", async () => {
+		const { takeOwnEvent } = await import("../src/controllers/relay.js");
+		const reqInfo: any = { ip: "1.2.3.4", reqcount: 0, banned: false, domainId: 1, domain: "x.com", comments: "" };
+		const [refused, taken] = [event(now - 400, 1, [], "refused by a plugin"), event(now - 401)];
+		state.told = [];
+		expect(await takeOwnEvent(refused, reqInfo)).toEqual({ accepted: false, message: "blocked: this relay takes no notes about plugins" });
+		expect((await takeOwnEvent(taken, reqInfo)).accepted).toBe(true);
+		expect(state.told).toEqual([`event.after ${taken.id}`]);
 	});
 	it("doesn't flood who has the feed open", async () => {
 		const heard: string[] = [];

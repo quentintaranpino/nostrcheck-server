@@ -73,6 +73,8 @@ interface Setting {
 	when?: When;
 	// Slug of the section with the rest of its settings, linked from here.
 	page?: string;
+	// What it is while the config holds nothing for it: the default of a plugin's setting.
+	fallback?: unknown;
 }
 
 interface SettingGroup {
@@ -83,6 +85,8 @@ interface SettingGroup {
 	fields: Setting[];
 	// What a list of fields can't say: components/admin/settings/<partial>.ejs, after the fields.
 	partial?: string;
+	// A plugin: what the partial prints about it, besides its fields.
+	about?: { name: string; usable: boolean; facts: string[]; notes: SettingNote[] };
 }
 
 interface SettingSection {

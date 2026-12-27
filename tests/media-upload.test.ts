@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const h = vi.hoisted(() => ({
 	rows: [] as any[], nextId: 1, dir: "", banned: new Set<string>(), cache: new Map<string, string>(),
 	kind: 24242, pubkey: "", quota: false, used: 0,
+	verdict: { allowed: true, reason: "", failed: false }, told: [] as any[],
 }));
 
 const select = (table: string, where: string, values: any[], limit = "") => {
@@ -66,7 +67,7 @@ vi.mock("../src/lib/blossom/BUD13.js", () => ({ parseMirrorSources: vi.fn(), res
 vi.mock("../src/lib/audit/core.js", () => ({ logAuditEvent: vi.fn(async () => true) }));
 vi.mock("../src/lib/moderation/core.js", () => ({ moderateFile: vi.fn(async () => true) }));
 vi.mock("../src/lib/storage/remote.js", () => ({ saveRemoteFile: vi.fn(), getRemoteFile: vi.fn(), deleteRemoteFile: vi.fn() }));
-vi.mock("../src/lib/plugins/core.js", () => ({ executePlugins: async () => true }));
+vi.mock("../src/lib/plugins/core.js", () => ({ askPlugins: async () => h.verdict, tellPlugins: (...told: any[]) => { h.told.push(told); } }));
 vi.mock("../src/lib/frontend.js", () => ({ setAuthCookie: vi.fn() }));
 vi.mock("../src/lib/utils.js", async () => ({ ...(await vi.importActual<any>("../src/lib/utils.js")), getHostInfo: () => ({ url: "https://h", hostname: "h", fullHostname: "h" }) }));
 vi.mock("../src/lib/database/core.js", () => ({
@@ -129,6 +130,7 @@ const head = async (url: string) => { const a = answer(); await headMedia(reques
 beforeEach(() => {
 	h.dir = fs.mkdtempSync(path.join(os.tmpdir(), "nc-upload-"));
 	h.rows = []; h.banned.clear(); h.cache.clear(); h.quota = false; h.used = 0;
+	h.verdict = { allowed: true, reason: "", failed: false }; h.told = [];
 });
 
 describe("The untouched file and its converted version", () => {
@@ -238,5 +240,28 @@ describe("Quota", () => {
 		expect((await put(A, "/upload", bytes)).statusCode).toBe(200);
 		expect((await put(A, "/upload", await webp("blue"))).statusCode).toBe(413);
 		expect(h.rows.length).toBe(1);
+	});
+});
+
+describe("Plugins", () => {
+
+	test("the uploader reads why one refused, and they hear of what was stored", async () => {
+		const send = async (bytes: Buffer) => {
+			h.pubkey = A; h.kind = 24242;
+			const a = answer();
+			await uploadBlossom(request("PUT", "/upload", { files: [file(bytes)] }), a.res, "v2");
+			return [a.res.statusCode, a.headers["x-reason"], a.res.body?.message];
+		};
+		h.verdict = { allowed: false, reason: "only images up to 1 MB, se\u00f1or", failed: false };
+		expect(await send(await webp("red"))).toEqual([403, "Only images up to 1 MB, se?or", "Only images up to 1 MB, se\u00f1or"]);
+		// A plugin that failed is not the uploader's fault.
+		h.verdict = { allowed: false, reason: "this server can't check it right now, try again later", failed: true };
+		expect((await send(await webp("red")))[0]).toBe(503);
+		expect([h.rows.length, h.told.length]).toEqual([0, 0]);
+
+		h.verdict = { allowed: true, reason: "", failed: false };
+		const bytes = await webp("red");
+		expect((await send(bytes))[0]).toBe(201);
+		expect(h.told).toEqual([["upload.after", "h", expect.objectContaining({ pubkey: A, hash: sha(bytes), mime: "image/webp", size: bytes.length, url: expect.stringContaining(sha(bytes)) })]]);
 	});
 });
