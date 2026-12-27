@@ -14,7 +14,8 @@ const getNIP11file = (hostname: string): NIP11File => {
     contact: getConfig(hostname, ["relay", "contact"]),
     supported_nips: relay_supported_nips,
     software: "https://github.com/quentintaranpino/nostrcheck-server",
-    version: getConfig(null, ["version"]),
+    // Without the build number: relay directories list every change of it, once per domain.
+    version: String(getConfig(null, ["version"])).split(".").slice(0, 3).join("."),
     limitation: {
       max_message_length: Number(getConfig(hostname, ["relay", "limitation", "max_message_length"])),
       max_subscriptions: Number(getConfig(hostname, ["relay", "limitation", "max_subscriptions"])),
