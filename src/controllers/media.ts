@@ -23,7 +23,7 @@ import { dropFileTags } from "../lib/filetags.js";
 import { deleteStoredFile, getFilePath, getLocalFilePath, getUploadName } from "../lib/storage/core.js";
 import { acquireLock } from "../lib/storage/locks.js";
 import { isTorExit } from "../lib/security/tor.js";
-import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths } from "../lib/storage/local.js";
+import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths, thumbnailHeights } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { emptyTransaction, Transaction } from "../interfaces/payments.js";
 import { calculateSatoshi, checkTransaction, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
@@ -2204,15 +2204,17 @@ const getMediabyURL = async (req: Request, res: Response) => {
 		}
 
 		logger.debug(`getMediabyURL - Media file found successfully: ${req.url}`, "|", reqInfo.ip, "|", "cached:", cachedStatus ? true : false);
-		// Grid thumbnails (?w=400). Served after every check above, so a banned or
+		// Thumbnails, square (?w=400) or in the shape of the file (?h=320). Served after every check above, so a banned or
 		// unpaid file can't leak through its thumbnail.
 		// Not immutable: a ban can't purge the edge, so thumbnails expire in a day. When there
-		// is no thumbnail (busy, undecodable) the original goes out under the ?w= URL for a
+		// is no thumbnail (busy, undecodable) the original goes out under their URL for a
 		// few minutes only, so the edge asks again instead of keeping the original for a year.
 		const thumbWidth = Number(req.query.w);
+		const thumbHeight = Number(req.query.h);
+		const keepShape = !thumbnailWidths.includes(thumbWidth) && thumbnailHeights.includes(thumbHeight);
 		const isVideo = fileType.startsWith("video/");
-		if ((isVideo || fileType.startsWith("image/")) && thumbnailWidths.includes(thumbWidth)) {
-			const thumbPath = await getLocalThumbnail(fileName, thumbWidth, isVideo);
+		if ((isVideo || fileType.startsWith("image/")) && (keepShape || thumbnailWidths.includes(thumbWidth))) {
+			const thumbPath = await getLocalThumbnail(fileName, keepShape ? thumbHeight : thumbWidth, isVideo, keepShape);
 			if (thumbPath != "") {
 				try {
 					const thumbStat = await fs.promises.stat(thumbPath);

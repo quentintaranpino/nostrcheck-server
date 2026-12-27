@@ -52,7 +52,7 @@ vi.mock("../lib/config/core.js", () => ({
 }));
 vi.mock("../lib/database/core.js", () => ({ connect: vi.fn(), dbMultiSelect: (...args: any[]) => dbMultiSelect(...args) }));
 vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => fake.client) }));
-vi.mock("../lib/storage/local.js", () => ({ thumbnailWidths: [200, 400, 800] }));
+vi.mock("../lib/storage/local.js", () => ({ thumbnailWidths: [200, 400, 800], thumbnailHeights: [320, 640] }));
 vi.mock("../lib/diagnostics.js", () => ({ registerGauge: vi.fn() }));
 
 import { checkCloudflarePurge, isCloudflarePurgeReady, getPurgeDomains, purgeZoneUrls, queueCloudflarePurge, drainPurgeQueue, loadPurgeStates, leaseTick, setPurgeLeader } from "../lib/security/cfpurge.js";
@@ -143,8 +143,9 @@ describe("Blob URL variants", () => {
 		for (const url of [
 			`https://nostrcheck.me/media/${P}/${H}.webp`, `https://cdn.nostrcheck.me/${P}/${O}`, `https://nostrcheck.me/${P}/${H}.webp`,
 			`https://nostrcheck.me/${H}.webp?w=400`, `https://nostrcheck.me/media/${P}/${H}.webp?w=800`,
+			`https://nostrcheck.me/${H}.webp?h=320`, `https://nostrcheck.me/media/${P}/${H}.webp?h=640`,
 		]) expect(urls.rest).toContain(url);
-		expect(urls.rest.length).toBe(12);
+		expect(urls.rest.length).toBe(16);
 		// Every URL sent is one that can get the long cache.
 		for (const url of [...urls.hash, ...urls.rest].filter(u => !u.includes("?"))) {
 			const parsed = new URL(url);
@@ -160,7 +161,7 @@ describe("Blob URL variants", () => {
 		expect(cdn.rest).not.toContain(`https://nostrcheck.me/${H}.png?w=200`);
 		const video = blobUrlVariants({ filename: `${H}.mp4`, hash: H, original_hash: H, pubkey: P, mimetype: "video/mp4" }, "npubhaus.com");
 		expect(video.rest).toContain(`https://npubhaus.com/media/${P}/${H}.mp4?w=400`);
-		expect(video.hash.length + video.rest.length).toBe(16);
+		expect(video.hash.length + video.rest.length).toBe(20);
 		const legacy = blobUrlVariants({ filename: "old_upload.png", pubkey: null }, "nostrcheck.me");
 		expect(legacy.hash).toEqual(["https://cdn.nostrcheck.me/old_upload.png"]);
 	});
@@ -331,7 +332,7 @@ describe("Stopped files leave the serve cache and the CDN", () => {
 		const rest = [...queued(1).keys()].filter(member => member.startsWith("n "));
 		expect(first.length).toBe(16);
 		expect(first).toContain(`n https://cdn.npubhaus.com/${H}.webp`);
-		expect(rest.length).toBe(24);
+		expect(rest.length).toBe(32);
 		expect(rest).toContain(`n https://nostrcheck.me/media/${P}/${H}.webp`);
 	});
 

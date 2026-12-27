@@ -106,7 +106,7 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	const draw = (fast: boolean): void => {
 		if (!low) return;
 		const list = items();
-		const { rows, boxes, height: all } = arrange();
+		const { rows, height: all } = arrange();
 		const top = wrapper.getBoundingClientRect().top;
 		const view = rowsToDraw({ rows, top, screen: window.innerHeight, height: all });
 
@@ -151,7 +151,7 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 
 		if (!fast) {
 			for (const [index, cell] of drawn) {
-				loadTile(cell, list[index], boxes[index].w, index >= view.seenFrom && index < view.seenTo);
+				loadTile(cell, list[index], rows[rowOf(index)].h, index >= view.seenFrom && index < view.seenTo);
 			}
 		}
 		if (view.nearEnd) hungry();

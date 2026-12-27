@@ -5,7 +5,7 @@ import { logger } from "./logger.js";
 import { getConfig } from "./config/core.js";
 import { initRedis } from "./redis/client.js";
 import { getPurgeDomains, queueCloudflarePurge, PurgePriority } from "./security/cfpurge.js";
-import { thumbnailWidths } from "./storage/local.js";
+import { thumbnailWidths, thumbnailHeights } from "./storage/local.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -139,6 +139,7 @@ const blobUrlVariants = (file: ServedFile, domain: string, useCdnPrefix: boolean
 		if (HEX64.test(owner)) bases.push(useCdnPrefix ? `https://cdn.${domain}/${owner}/${filename}` : `https://${domain}/media/${owner}/${filename}`);
 		for (const base of bases) {
 			for (const width of thumbnailWidths) rest.push(`${base}?w=${width}`);
+			for (const height of thumbnailHeights) rest.push(`${base}?h=${height}`);
 		}
 	}
 

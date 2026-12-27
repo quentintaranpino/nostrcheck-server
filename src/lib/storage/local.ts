@@ -118,6 +118,11 @@ const saveTmpFile = async (filename : string, buffer: Express.Multer.File["buffe
 // Thumbnail widths a client may ask for. A closed list, so nobody can fill
 // the disk asking for every width between 1 and 4000.
 const thumbnailWidths = [200, 400, 800];
+// The ones that keep the shape of the file are asked for by height, for the rows of the gallery.
+const thumbnailHeights = [320, 640];
+// Strips and columns are cropped to this, as the gallery does (client/lib/gallery/rows.ts).
+const THUMBNAIL_MAX_RATIO = 2;
+const thumbnailPaths = (filePath: string): string[] => [...thumbnailWidths.map(width => `${filePath}.t${width}.webp`), ...thumbnailHeights.map(height => `${filePath}.h${height}.webp`)];
 const thumbnailJobs = new Map<string, Promise<string>>();
 // Every job decodes the whole original: two at a time, a short wait, and the caller
 // serves the original when the queue is full.
@@ -152,18 +157,19 @@ const fileExists = async (filePath: string): Promise<boolean> =>
 
 /**
  * Get the path of a webp thumbnail for an image or a video, generating it next to the
- * original the first time. Square and centred, the same crop the grid tiles
- * show with object-fit: cover. Animated files keep only their first frame.
+ * original the first time. Square and centred by width, or in the shape of the file
+ * by height. Animated files keep only their first frame.
  * @param filePath The path of the original file
- * @param width The thumbnail width, one of thumbnailWidths
+ * @param size One of thumbnailWidths, or of thumbnailHeights with keepShape
  * @param isVideo A video: the thumbnail is one of its frames
+ * @param keepShape As wide as the file is for that height, instead of square
  * @returns The thumbnail path, or "" if there is none (undecodable, too big or busy)
  */
-const getLocalThumbnail = async (filePath: string, width: number, isVideo: boolean = false) : Promise<string> => {
+const getLocalThumbnail = async (filePath: string, size: number, isVideo: boolean = false, keepShape: boolean = false) : Promise<string> => {
 
     const slots = isVideo ? posterSlots : thumbnailSlots;
 
-    const thumbPath = `${filePath}.t${width}.webp`;
+    const thumbPath = `${filePath}.${keepShape ? "h" : "t"}${size}.webp`;
     if (await fileExists(thumbPath)) return thumbPath;
 
     const failedAt = thumbnailFailures.get(filePath);
@@ -186,12 +192,15 @@ const getLocalThumbnail = async (filePath: string, width: number, isVideo: boole
             if (isVideo) await saveVideoFrame(filePath, framePath);
             const maxPixels = Math.min(Number(getConfig(null, ["media", "maxInputPixels"])) || THUMBNAIL_MAX_PIXELS, THUMBNAIL_MAX_PIXELS);
             const image = sharp(isVideo ? framePath : filePath, { pages: 1, limitInputPixels: maxPixels });
-            const { width: w = width, height: h = width } = await image.metadata();
+            const { width = size, height = size, orientation = 1 } = await image.metadata();
+            // From 5 on the picture is lying down, and rotate() stands it up.
+            const [w, h] = orientation >= 5 ? [height, width] : [width, height];
             // Never upscale: a 100px image or a 4000x300 panorama crops at its short side
-            const side = Math.min(width, w, h);
+            const side = Math.min(size, keepShape ? h : Math.min(w, h));
+            const across = keepShape ? Math.max(1, Math.round(side * Math.min(THUMBNAIL_MAX_RATIO, Math.max(1 / THUMBNAIL_MAX_RATIO, w / h)))) : side;
             await image
                 .rotate()
-                .resize({ width: side, height: side, fit: "cover" })
+                .resize({ width: across, height: side, fit: "cover" })
                 .webp({ quality: 75 })
                 .toFile(tmpPath);
             await fs.promises.rename(tmpPath, thumbPath);
@@ -223,13 +232,14 @@ const getLocalThumbnail = async (filePath: string, width: number, isVideo: boole
  * @param filePath The path of the original file
  */
 const deleteLocalThumbnails = async (filePath: string) : Promise<void> => {
-    await Promise.all(thumbnailWidths.map(width => thumbnailJobs.get(`${filePath}.t${width}.webp`)?.catch(() => "")));
+    const thumbs = thumbnailPaths(filePath);
+    await Promise.all(thumbs.map(thumb => thumbnailJobs.get(thumb)?.catch(() => "")));
     thumbnailFailures.delete(filePath);
-    for (const width of thumbnailWidths) {
+    for (const thumb of thumbs) {
         try {
-            await fs.promises.unlink(`${filePath}.t${width}.webp`);
+            await fs.promises.unlink(thumb);
         } catch (err: any) {
-            if (err.code != "ENOENT") logger.error(`deleteLocalThumbnails - Error deleting thumbnail: ${filePath}.t${width}.webp with error: ${err}`);
+            if (err.code != "ENOENT") logger.error(`deleteLocalThumbnails - Error deleting thumbnail: ${thumb} with error: ${err}`);
         }
     }
 }
@@ -251,6 +261,7 @@ export {
     saveTmpFile,
     cleanTmpFolder,
     thumbnailWidths,
+    thumbnailHeights,
     getLocalThumbnail,
     deleteLocalThumbnails
 };

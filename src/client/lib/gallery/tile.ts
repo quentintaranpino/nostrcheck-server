@@ -3,7 +3,7 @@
  * it isn't a picture, what it is. components/gallery.ejs draws the same markup.
  */
 import { el } from '../dom.js';
-import { thumbUrl } from '../thumb.js';
+import { shapeUrl } from '../thumb.js';
 import { IMAGE_EXT, VIDEO_EXT, formatSize } from '../viewer.js';
 import type { GalleryItem } from './source.js';
 
@@ -40,15 +40,15 @@ const createTile = (item: GalleryItem): HTMLLIElement => {
 
 /**
  * Asks for the picture of a tile, once.
- * @param width - Of the tile, in CSS pixels.
+ * @param height - Of the tile, in CSS pixels.
  * @param urgent - It is on screen, not next to it.
  */
-const loadTile = (cell: HTMLElement, item: GalleryItem, width: number, urgent: boolean): void => {
+const loadTile = (cell: HTMLElement, item: GalleryItem, height: number, urgent: boolean): void => {
 	const img = cell.querySelector('img');
 	if (!img || img.dataset.asked !== undefined) return;
 	img.dataset.asked = '';
 	// Drawn by the server, it has its source already; it may have failed before this ran.
-	const src = img.getAttribute('src') || thumbUrl(item.url, width);
+	const src = img.getAttribute('src') || shapeUrl(item.url, height);
 	let tries = 0;
 	const failed = (): void => {
 		if (!img.getAttribute('src')) return;
