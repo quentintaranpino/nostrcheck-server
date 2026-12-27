@@ -11,7 +11,7 @@ import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
 import { withoutBanned } from "./media.js";
 import { DRAWING_POLICY } from "../lib/frontend/csp.js";
-import { siteImagesVersion, siteLook } from "../lib/frontend/look.js";
+import { hasUploadedImage, siteImagesVersion, siteLook } from "../lib/frontend/look.js";
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { settingsView } from "../lib/frontend/settings/view.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
@@ -207,6 +207,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
         // Tells a field with its own value from one that only happens to differ, or to match.
         own: key => domain != null && hasTenantOverride(domain, key.split(".")),
         picturesVersion: siteImagesVersion(domain || ""),
+        uploaded: key => hasUploadedImage(key, domain),
     });
     const listed = getConfig(domain, ["plugins", "list"]) || {};
     res.locals.pluginStates = Object.fromEntries(Object.keys(listed).map(name => [name, listed[name]?.enabled == true]));

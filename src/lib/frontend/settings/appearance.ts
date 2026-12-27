@@ -19,6 +19,7 @@ const toSetting = (field: AppearanceField): Setting => {
 		cards: DRAWN.includes(field.key),
 		accept: field.accept,
 		when: field.when,
+		nothing: field.nothing,
 		...(field.preview ? { preview: { src: field.preview, width, height, dark: field.previewDark } } : {}),
 	};
 };

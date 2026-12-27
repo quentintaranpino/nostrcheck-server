@@ -25,6 +25,8 @@ interface AppearanceField {
 	// Files: what the picker accepts and where the current one is served.
 	accept?: string;
 	preview?: string;
+	// Files: what it says while nothing is uploaded.
+	nothing?: string;
 	// Show the sample on a dark ground.
 	previewDark?: boolean;
 }
@@ -107,7 +109,7 @@ const appearanceFields: AppearanceField[] = [
 		key: "appearance.homeCover", type: "choice", group: "Home cover", label: "What it shows", help: "Next to the title of the home page.",
 		options: [{ value: "network", label: "Network drawing" }, { value: "image", label: "Your image" }, { value: "none", label: "Nothing" }], default: DEFAULT_LOOK.homeCover,
 	},
-	{ key: "appearance.home.cover", type: "file", group: "Home cover", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", when: { key: "appearance.homeCover", is: "image" } },
+	{ key: "appearance.home.cover", type: "file", group: "Home cover", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", nothing: "Nothing uploaded. The home page shows the network drawing until you choose a file.", when: { key: "appearance.homeCover", is: "image" } },
 ];
 
 /** The look a preset gives. */

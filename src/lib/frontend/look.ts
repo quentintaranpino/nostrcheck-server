@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { getConfig } from "../config/core.js";
 import { lookCss, lookGrounds, readLook, type Look } from "./theme.js";
+import { hasSiteImage } from "./site-images.js";
 
 const TENANTS_BASE = path.resolve("./src/pages/static/resources/tenants");
 
@@ -48,4 +49,12 @@ const siteImagesVersion = (hostname: string): string => {
 	return newest == 0 ? "" : `?v=${Math.floor(newest).toString(36)}`;
 };
 
-export { siteImagesVersion, siteLook };
+/**
+ * Whether the image of a setting was uploaded, and isn't the one the server comes with.
+ * @param key - Setting the image belongs to.
+ * @param domain - The domain, null for the global settings.
+ * @returns True when there is one in its folder.
+ */
+const hasUploadedImage = (key: string, domain: string | null): boolean => hasSiteImage(key, path.join(TENANTS_BASE, domain || "global"));
+
+export { hasUploadedImage, siteImagesVersion, siteLook };

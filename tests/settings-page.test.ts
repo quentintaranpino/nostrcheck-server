@@ -141,10 +141,10 @@ describe('when', () => {
 });
 
 const PAGES_DIR = path.resolve('src/pages');
-const html = async (over: any = {}, domain: string | null = null, own: any = {}): Promise<string> => {
+const html = async (over: any = {}, domain: string | null = null, own: any = {}, uploaded: string[] = []): Promise<string> => {
 	const merged = clone(config);
 	for (const key of Object.keys(over)) put(merged, key, over[key]);
-	const sections = settingsView({ domain, config: merged, read: key => own[key] ?? at(merged, key), own: key => key in own });
+	const sections = settingsView({ domain, config: merged, read: key => own[key] ?? at(merged, key), own: key => key in own, uploaded: key => uploaded.includes(key) });
 	const parts = await Promise.all(sections.map(section => ejs.renderFile(path.join(PAGES_DIR, 'components/admin/section.ejs'), { section, current: 'server', domain, multiTenancy: domain != null, asset: (name: string) => `/static/${name}` })));
 	return parts.join('\n');
 };
@@ -163,6 +163,15 @@ describe('the page', () => {
 	it('escapes what the config holds', async () => {
 		expect(await html()).toContain('data-initial="Global &lt;site&gt; &amp; &#34;name&#34;"');
 	});
+	it('a picture says whether it was uploaded, and goes back only when it was', async () => {
+		const page = async (uploaded: string[]): Promise<string> => (await html({}, null, {}, uploaded)).split('data-field="appearance.server.logo.dark"')[1].split('data-field=')[0];
+		expect(await page([])).toMatch(/data-file-restore[^>]* hidden/);
+		expect(await page([])).toContain('Nothing uploaded, this is the default</span>');
+		const own = await page(['appearance.server.logo.dark']);
+		expect(own).toContain('Your image</span>');
+		expect(own).not.toMatch(/data-file-restore[^>]* hidden/);
+	});
+
 	it('marks what is the same for every domain, and what the domain holds', async () => {
 		const page = await html({}, 'tenant.example', { 'register.minUsernameLength': 2 });
 		const row = (key: string): string => new RegExp(`<div class="nc-set-row" data-field="${key}"[^>]*>`).exec(page)?.[0] || '';

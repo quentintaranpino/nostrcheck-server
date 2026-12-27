@@ -14,6 +14,8 @@ interface SettingsContext {
 	own: (key: string) => boolean;
 	// Goes in the address of the pictures: they are cached for hours under a fixed name.
 	picturesVersion?: string;
+	// Whether the scope being edited uploaded its own picture for a key.
+	uploaded?: (key: string) => boolean;
 }
 
 interface FieldView extends Setting {
@@ -30,6 +32,8 @@ interface FieldView extends Setting {
 	// A secret: whether there is one stored, here and in the global settings.
 	stored: boolean;
 	globalStored: boolean;
+	// A picture: whether the one in use was uploaded here.
+	uploaded: boolean;
 	hidden: boolean;
 	conditions: string;
 	needed: boolean;
@@ -90,6 +94,7 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		overridden: own || (inheritable && value != globalValue),
 		stored: secret && value != "",
 		globalStored: secret && globalValue != "",
+		uploaded: setting.type == "file" && context.uploaded?.(setting.key) == true,
 		hidden,
 		conditions,
 		needed: setting.type == "number" ? setting.required !== false : setting.required == true,

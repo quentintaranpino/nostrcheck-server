@@ -32,6 +32,14 @@ const toIco = (images: { size: number, png: Buffer }[]): Buffer => {
 };
 
 /**
+ * Whether a site uploaded its own image for a setting.
+ * @param key - Setting the image belongs to.
+ * @param folder - Folder of the site inside resources/tenants.
+ * @returns True when there is one.
+ */
+const hasSiteImage = (key: string, folder: string): boolean => fileNames(key).some(name => fs.existsSync(path.join(folder, name)));
+
+/**
  * Takes away the image a site uploaded for a setting: it goes back to the one before.
  * @param key - Setting the image belongs to.
  * @param folder - Folder of the site inside resources/tenants.
@@ -115,4 +123,4 @@ const saveSiteImage = async (key: string, folder: string, file: Buffer, maxPixel
 	return "";
 };
 
-export { removeSiteImage, saveSiteImage };
+export { hasSiteImage, removeSiteImage, saveSiteImage };

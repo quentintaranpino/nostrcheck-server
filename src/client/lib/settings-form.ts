@@ -117,7 +117,7 @@ const hiddenBy = (row: HTMLElement): string => failing(conditionsOf(row), valueO
 
 const isSecret = (field: Field): boolean => field.kind == 'password';
 const isStored = (field: Field): boolean => field.row.dataset.stored != undefined;
-const setFlag = (field: Field, flag: 'own' | 'stored', on: boolean): void => {
+const setFlag = (field: Field, flag: 'own' | 'stored' | 'uploaded', on: boolean): void => {
 	if (on) field.row.dataset[flag] = ''; else delete field.row.dataset[flag];
 };
 
@@ -269,8 +269,13 @@ const commit = (change: Change): void => {
 		if (preview) {
 			const url = new URL(preview.src, location.href);
 			url.searchParams.set('t', String(Date.now()));
+			// The same picture is in the header too.
+			for (const image of document.querySelectorAll<HTMLImageElement>('img')) {
+				if (image != preview && new URL(image.src, location.href).pathname == url.pathname) image.src = `${url.pathname}?t=${Date.now()}`;
+			}
 			preview.src = url.toString();
 		}
+		setFlag(field, 'uploaded', change.action == 'file');
 		write(field, '');
 		return;
 	}
@@ -305,7 +310,12 @@ const paintRow = (field: Field, change: Change | undefined, failed: boolean): vo
 
 	if (field.kind == 'file') {
 		const to = read(field);
-		setText(row.querySelector<HTMLElement>('[data-file-name]'), to == '' ? '' : to == 'the default' ? 'The default, once applied' : to);
+		const uploaded = row.dataset.uploaded != undefined;
+		const back = row.dataset.inheritable != undefined ? 'The global one, once applied' : 'The default, once applied';
+		const said = row.querySelector<HTMLElement>('[data-file-name]');
+		setText(said, to == '' ? (uploaded ? 'Your image' : said?.dataset.nothing || '') : restores.has(field.name) ? back : to);
+		const restore = row.querySelector<HTMLElement>('[data-file-restore]');
+		if (restore) restore.hidden = !uploaded || restores.has(field.name);
 	}
 	if (isSecret(field)) {
 		const clear = row.querySelector<HTMLElement>('[data-clear]');
