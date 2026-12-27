@@ -104,7 +104,9 @@ const saveSiteImage = async (key: string, folder: string, file: Buffer, maxPixel
 	} else if (svg) {
 		written.push({ name: `${baseName}.svg`, body: file });
 	} else {
-		const resized = picture().resize(options.width, options.height, options.pad ? { fit: "contain", background: clear } : { fit: "inside", withoutEnlargement: true });
+		// A transparency nobody uses would hide that the logo has a background.
+		const solid = (await sharp(file, { limitInputPixels: maxPixels }).stats()).isOpaque && !options.pad;
+		const resized = (solid ? picture().removeAlpha() : picture()).resize(options.width, options.height, options.pad ? { fit: "contain", background: clear } : { fit: "inside", withoutEnlargement: true });
 		written.push({
 			name: `${baseName}.${options.format}`,
 			body: await (options.format == "webp" ? resized.webp({ quality: options.quality }) : resized.png()).toBuffer(),

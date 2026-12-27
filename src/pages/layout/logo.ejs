@@ -1,4 +1,4 @@
 <%# The logo of the bar, one per theme and both loaded with the page: the first change of theme can't wait for the other. -%>
-<% for (const ground of ["light", "dark"]) { const width = siteLogoWidth(request.hostname, ground, 40); -%>
-			<img class="nc-nav-logo nc-nav-logo-<%= ground %>" src="/static/resources/appearance-server-logo-<%= ground %>.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>"<% if (width) { %> width="<%= width %>"<% } %> height="40" decoding="sync">
+<% for (const ground of ["light", "dark"]) { const { width, seeThrough } = siteLogo(request.hostname, ground, 40); -%>
+			<img class="nc-nav-logo nc-nav-logo-<%= ground %>" src="/static/resources/appearance-server-logo-<%= ground %>.png<%= siteImagesVersion(request.hostname) %>" alt="<%= locals.siteName || locals.serverHost %>"<% if (width) { %> width="<%= width %>"<% } %><% if (!seeThrough) { %> data-solid<% } %> height="40" decoding="sync">
 <% } -%>

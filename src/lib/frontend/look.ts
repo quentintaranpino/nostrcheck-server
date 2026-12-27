@@ -58,36 +58,41 @@ const pictureSize = (bytes: Buffer): { width: number, height: number } | null =>
 	return width > 0 && height > 0 ? { width, height } : null;
 };
 
-const logoWidths = new Map<string, number>();
+// A PNG or a drawing with no background of its own.
+const isSeeThrough = (bytes: Buffer): boolean =>
+	bytes.length < 26 || bytes.readUInt32BE(0) != 0x89504e47 || bytes[25] >= 4 || bytes.includes("tRNS");
+
+interface SiteLogo { width: number, seeThrough: boolean }
+const logos = new Map<string, SiteLogo>();
 
 /**
- * Width of the logo of the site when it is as high as the bar wants it. The
- * page keeps the place for it, so the menu doesn't move when it arrives.
+ * The logo of the site as the bar shows it.
  * @param hostname - Host of the request.
  * @param ground - The theme it is for.
  * @param height - How high it is shown.
- * @returns The width, 0 when the file doesn't say its size.
+ * @returns Its width, so the menu doesn't move when it arrives (0 when the file doesn't say its size), and
+ * whether it has no background, so it can be shown in one colour over another.
  */
-const siteLogoWidth = (hostname: string, ground: "light" | "dark", height: number): number => {
+const siteLogo = (hostname: string, ground: "light" | "dark", height: number): SiteLogo => {
 	const tenant = getConfig("", ["multiTenancy"]) && /^[a-z0-9.-]+$/i.test(hostname) && !hostname.includes("..") ? hostname.toLowerCase() : "";
 	const key = `${tenant} ${ground} ${height} ${siteImagesVersion(hostname)}`;
-	const known = logoWidths.get(key);
-	if (known != undefined) return known;
+	const known = logos.get(key);
+	if (known) return known;
 
 	// Same order as getResource (lib/frontend.ts).
 	const name = `appearance-server-logo-${ground}`;
 	const files = [...(tenant ? [tenant] : []), "global"].flatMap(folder => ["svg", "png"].map(extension => path.join(TENANTS_BASE, folder, `${name}.${extension}`)));
-	let width = 0;
+	let logo: SiteLogo = { width: 0, seeThrough: false };
 	for (const file of [...files, path.join(TENANTS_BASE, "..", `${name}.default.png`)]) {
 		let bytes: Buffer;
 		try { bytes = fs.readFileSync(file); } catch { continue; }
 		const size = pictureSize(bytes);
-		width = size ? Math.round(size.width * height / size.height) : 0;
+		logo = { width: size ? Math.round(size.width * height / size.height) : 0, seeThrough: isSeeThrough(bytes) };
 		break;
 	}
-	if (logoWidths.size > 200) logoWidths.clear();
-	logoWidths.set(key, width);
-	return width;
+	if (logos.size > 200) logos.clear();
+	logos.set(key, logo);
+	return logo;
 };
 
 /**
@@ -98,4 +103,4 @@ const siteLogoWidth = (hostname: string, ground: "light" | "dark", height: numbe
  */
 const hasUploadedImage = (key: string, domain: string | null): boolean => hasSiteImage(key, path.join(TENANTS_BASE, domain || "global"));
 
-export { hasUploadedImage, siteImagesVersion, siteLogoWidth, siteLook };
+export { hasUploadedImage, siteImagesVersion, siteLogo, siteLook };
