@@ -206,6 +206,9 @@
 .nc-docs-spec-desc { font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-snug); }
 
 /* ── Self-host ─────────────────────────────────────────────── */
+.nc-docs-software { display: block; width: auto; height: 32px; max-width: 100%; object-fit: contain; object-position: left; margin-block: var(--space-4); }
+html[data-theme="light"] .nc-docs-software[data-ground="dark"],
+html:not([data-theme="light"]) .nc-docs-software[data-ground="light"] { display: none; }
 .nc-docs-selfhost > p { max-width: 62ch; line-height: var(--leading-normal); }
 .nc-docs-step { margin: var(--space-4) 0 var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); }
 .nc-docs-selfhost .nc-button { margin-top: var(--space-2); }
