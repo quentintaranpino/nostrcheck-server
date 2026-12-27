@@ -165,11 +165,7 @@
 					<% } -%>
 
 					<section id="selfhost" class="nc-docs-section nc-docs-selfhost" aria-labelledby="selfhost-title">
-						<h2 id="selfhost-title">Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>
-						<%# The logo of the software, whatever logo the site has. -%>
-						<% for (const ground of ["light", "dark"]) { -%>
-						<img class="nc-docs-software" data-ground="<%= ground %>" src="/static/resources/appearance-server-logo-<%= ground %>.default.png" alt="nostrcheck server" height="32" loading="lazy">
-						<% } -%>
+						<h2 id="selfhost-title"><svg class="nc-docs-software" viewBox="0 14 64 46" aria-hidden="true"><path d="M1.5 24H11.5L22.5 35 11.5 46H1.5L12.5 35Z"/><path transform="rotate(-45)" d="M-22.63 45.96h48.8v15.56h-48.8Z"/></svg>Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>
 						<p>This server runs <strong>nostrcheck-server</strong>, an open-source project (MIT). You can run your own instance — same software, your rules.</p>
 						<p class="nc-docs-step">On Debian 12/13 or Ubuntu 22.04/24.04, as root or with sudo (<a href="<%= REPO %>/blob/main/scripts/install.sh" target="_blank" rel="noopener">read the script</a>):</p>
 						<div class="nc-docs-code">
