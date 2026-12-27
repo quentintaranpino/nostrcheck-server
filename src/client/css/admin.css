@@ -6,7 +6,33 @@
 /* ── Shell ─────────────────────────────────────────────────── */
 .nc-adm-bar { border-bottom-color: var(--border-subtle); }
 .nc-adm-bar .nc-nav-inner { padding-inline: var(--space-5); }
+.nc-adm-bar .nc-nav-actions { margin-left: auto; }
 .nc-adm-bar .nc-nav-brand { min-width: calc(15rem - var(--space-5)); }
+/* Settings are a mode: the bar is of another colour and only leads back. */
+.nc-adm-bar[data-mode="settings"] { background: var(--accent); border-bottom-color: transparent; color: var(--bg); }
+.nc-adm-mode { display: flex; align-items: center; gap: var(--space-3); min-width: 0; margin: 0 auto 0 0; font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-xl); font-weight: 650; letter-spacing: var(--tracking-snug); }
+.nc-adm-mode-scope { min-width: 0; font-family: var(--font-ui); font-stretch: normal; font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
+[data-mode="settings"] :is(.nc-nav-icon, .nc-nav-icon:hover) { color: var(--bg); }
+.nc-adm-leave, .nc-adm-leave:hover { background: var(--bg); border-color: var(--bg); color: var(--ink); }
+.nc-adm-bar[data-mode="settings"] :is(a, button):focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
+.nc-adm[data-mode="settings"] .nc-adm-side { background: color-mix(in oklch, var(--accent) 7%, var(--bg)); }
+.nc-adm[data-mode="settings"] .nc-adm-nav li a:is(:hover, [aria-current="page"]) { background: color-mix(in oklch, var(--accent) 16%, var(--bg)); }
+/* Where you are, over the sections. */
+.nc-adm-area { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-4); padding: 0 var(--space-3) var(--space-3); border-bottom: 1px solid var(--border-subtle); font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-lg); font-weight: 650; letter-spacing: var(--tracking-snug); }
+.nc-adm-open { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+/* Confirm it's you: the page before the settings, and the same in a dialog. */
+.nc-cfm { width: 100%; max-width: 30rem; margin: 0 auto; padding: var(--space-8) var(--space-4); }
+.nc-cfm h1 { margin: 0 0 var(--space-3); font-size: var(--text-2xl); }
+.nc-cfm-help { color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-cfm-go { width: 100%; min-height: 46px; margin-top: var(--space-2); }
+.nc-cfm-other { margin-top: var(--space-5); }
+.nc-cfm-other summary { width: fit-content; padding-block: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); cursor: pointer; }
+.nc-cfm-other form { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-4); }
+.nc-cfm-other label { font-size: var(--text-sm); font-weight: 600; }
+.nc-cfm-row { display: flex; gap: var(--space-2); width: 100%; }
+.nc-cfm-row .nc-input { flex: 1; min-width: 0; }
+
 .nc-adm-site { color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; padding: var(--space-2); border-radius: var(--radius-sm); }
 .nc-adm-site:hover { color: var(--ink); }
 .nc-adm-site:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -76,6 +102,13 @@
 	.nc-adm-bar .nc-nav-acct { display: block; }
 	.nc-adm-bar .nc-nav-acct summary { min-width: 44px; min-height: 44px; }
 	.nc-adm-site { display: none; }
+	/* The button that unfolds the sections says it already. */
+	.nc-adm-area { display: none; }
+	.nc-adm-mode { font-size: var(--text-lg); }
+	.nc-adm-mode-scope { font-size: var(--text-xs); }
+	.nc-adm-leave { min-height: 44px; }
+	/* No tab bar here: nothing to leave room for. */
+	body:has([data-mode="settings"]) { --tabbar-h: 0px; }
 	.nc-adm-menu-area { display: flex !important; }
 	div.nc-adm-menu-area { display: block !important; }
 

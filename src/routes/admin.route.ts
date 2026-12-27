@@ -4,6 +4,7 @@ import cors from "cors";
 
 import { limiter } from "../lib/security/core.js";
 import { getHostInfo } from "../lib/utils.js";
+import { needSettingsOpen, needSettingsOpenForPlugins } from "../lib/settings-lock.js";
 import { getModuleInfo } from "../lib/config/core.js";
 import { ipGateMiddleware, multipartUploadMiddleware } from "../lib/middleware/upload.js";
 
@@ -59,7 +60,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/resetpassword`, limiter(), cors(adminCORS), express.json(), resetUserPassword);
 
     // Update/insert/delete/moderate DB records
-    app.post(`${base}/updaterecord`, limiter(), cors(adminCORS), express.json(), updateDBRecord);
+    app.post(`${base}/updaterecord`, limiter(), cors(adminCORS), express.json(), needSettingsOpenForPlugins, updateDBRecord);
     app.post(`${base}/insertrecord`, limiter(), cors(adminCORS), express.json(), insertDBRecord);
     app.post(`${base}/deleterecord`, limiter(), cors(adminCORS), express.json(), deleteDBRecord);
     app.post(`${base}/moderaterecord`, limiter(), cors(adminCORS), express.json(), moderateDBRecord);
@@ -68,13 +69,13 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/deleteobject`, limiter(), cors(adminCORS), express.json(), deleteBannedObject);
     app.post(`${base}/deleteobjects`, limiter(), cors(adminCORS), express.json(), deleteBannedObjectsBulk);
     app.post(`${base}/recategorizeban`, limiter(), cors(adminCORS), express.json(), recategorizeBans);
-    app.post(`${base}/cloudflarewaf`, limiter(), cors(adminCORS), applyCloudflareRules);
+    app.post(`${base}/cloudflarewaf`, limiter(), cors(adminCORS), needSettingsOpen, applyCloudflareRules);
 
     // Update settings
-    app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), updateSettings);
+    app.post(`${base}/updatesettings`, limiter(), cors(adminCORS), express.json(), needSettingsOpen, updateSettings);
 
     // Upload frontend settings file (handles files)
-    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), ipGateMiddleware(), multipartUploadMiddleware(), updateSettingsFile);
+    app.post(`${base}/updatesettingsfile`, limiter(), cors(adminCORS), ipGateMiddleware(), needSettingsOpen, multipartUploadMiddleware(), updateSettingsFile);
 
     // Module data endpoints
     app.get(`${base}/moduledata`, limiter(), cors(adminCORS), getModuleData);

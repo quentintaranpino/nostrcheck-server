@@ -6,6 +6,7 @@
  */
 import { el } from '../lib/dom.js';
 import { getJson, postJson, refusal } from '../lib/dash-api.js';
+import { settingsFetch } from '../lib/settings-confirm.js';
 import { toast } from '../lib/toast.js';
 import { waiting } from '../lib/skeleton.js';
 import { initNavigation } from '../lib/settings-nav.js';
@@ -122,7 +123,7 @@ const initPlugins = (root: HTMLElement): void => {
 	button.addEventListener('click', async () => {
 		button.disabled = true;
 		const balloon = toast('Reloading the plugins…', { tone: 'busy' });
-		const answer = await postJson('/api/v2/plugins/reload', {});
+		const answer = await postJson('/api/v2/plugins/reload', {}, settingsFetch);
 		if (!answer.ok) balloon.update(answer.message, 'bad');
 		else if (await load()) balloon.update('Plugins reloaded', 'ok');
 		else balloon.close();
@@ -161,7 +162,7 @@ const initWaf = (root: HTMLElement): void => {
 		rows.replaceChildren();
 		const balloon = toast('Talking to Cloudflare…', { tone: 'busy' });
 		try {
-			const response = await fetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
+			const response = await settingsFetch('/api/v2/admin/cloudflarewaf', { method: 'POST' });
 			const data: { status?: string; message?: string; results?: WafRow[] } = await response.json().catch(() => ({}));
 			rows.replaceChildren(...(data.results || []).map(line));
 			const ok = data.status == 'success';

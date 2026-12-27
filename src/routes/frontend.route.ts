@@ -2,6 +2,7 @@ import { Application, RequestHandler } from "express";
 import express from "express";
 
 import { 	loadDashboardPage,
+			confirmSettings,
 			loadSettingsPage,
 			loadMdPage,
 			loadDocsPage,
@@ -165,6 +166,8 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 			loadDashboardPage(req,res,version,req.params.section || "");
 		}
 	});
+
+	app.post("/settings/confirm", limiter(6), parseBody(express.json({ limit: "10kb" })), confirmSettings);
 
 	// Settings: one section per URL. A wrong or missing section goes to the first one.
 	app.get([`/api/${version}/settings`, `/settings`, `/settings/:section`], limiter(), async (req, res) => {

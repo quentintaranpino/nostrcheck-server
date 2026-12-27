@@ -229,6 +229,21 @@ const getPasswordUser = async (username: string, password: string, checkAdminPri
 
 
 /**
+ * The passwords of a key: it has one per address, any of them will do.
+ */
+const getPasswordHashes = async (pubkey: string): Promise<string[]> => {
+	if (!pubkey) return [];
+	const rows = await dbMultiSelect(["password"], "registered", "hex = ? AND active = 1 AND pendingotc = 0", [pubkey], false);
+	return rows.map(row => String(row.password || "")).filter(hash => hash != "");
+};
+
+const isPasswordOf = async (pubkey: string, password: unknown): Promise<boolean> => {
+	if (typeof password != "string" || password == "") return false;
+	for (const hash of await getPasswordHashes(pubkey)) if (await validateHash(password, hash)) return true;
+	return false;
+};
+
+/**
  * Verifies the authorization of a request by checking the provided authorization key.
  * @param {string} authString - The authorization key to verify.
  * @param {boolean} [checkAdminPrivileges=true] - A boolean indicating whether to check if the authorization key has admin privileges. Optional, default is true.
@@ -422,7 +437,9 @@ const generateAuthToken = (identifier: string, allowed: boolean): string => {
     );
 };
 
-export { 	isPubkeyValid, 
+export { 	getPasswordHashes,
+			isPasswordOf,
+			isPubkeyValid, 
 			isPubkeyRegistered, 
 			isPubkeyAllowed,
 			isPubkeyBanned,

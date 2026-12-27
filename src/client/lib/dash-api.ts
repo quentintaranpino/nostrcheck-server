@@ -45,11 +45,12 @@ const getJson = async <T>(url: string): Promise<T> => {
  * POST of a JSON body to a write endpoint.
  * @param url - Path of the endpoint.
  * @param body - What it receives.
+ * @param send - fetch, or one that does something else first (lib/settings-confirm.ts).
  * @returns Whether it was done and what the server said. Never throws.
  */
-const postJson = async (url: string, body: Record<string, unknown>): Promise<Answer> => {
+const postJson = async (url: string, body: Record<string, unknown>, send: typeof fetch = fetch): Promise<Answer> => {
 	try {
-		const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+		const response = await send(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
 		const data = await response.json().catch(() => ({}));
 		const ok = response.ok && data.status == 'success';
 		return { ok, message: ok ? String(data.message ?? '') : refusal(response.status, data.message ? String(data.message) : ''), data };

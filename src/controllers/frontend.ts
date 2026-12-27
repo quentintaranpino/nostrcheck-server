@@ -3,7 +3,7 @@ import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { connect, dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
-import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordUser, verifyOTC } from "../lib/authorization.js";
+import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, isPasswordOf, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { hasAccount, PENDING_ROW } from "../lib/accounts.js";
@@ -25,6 +25,7 @@ import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
+import { isSettingsOpen, openSettings } from "../lib/settings-lock.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -215,6 +216,13 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.socialImage = getConfig(req.hostname, ["appearance", "pages", page, "socialImage"]) || getConfig(req.hostname, ["appearance", "socialImage"]);
 
+    res.locals.noindex = true;
+    res.locals.hasPassword = (await getPasswordHashes(req.session.identifier)).length > 0;
+    if (!isSettingsOpen(req)) {
+        setAuthCookie(res, req.cookies.authkey);
+        return res.render("settings-confirm.ejs", { request: req });
+    }
+
     // Every section goes in the page: the side bar switches between them without losing what is being edited.
     res.locals.selectedDomain = domain;
     res.locals.domainsList = domains;
@@ -237,9 +245,56 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
     await noteAllowed(req);
   
     res.locals.adminNav = settingsNav(section, availableModules, domain);
-    res.locals.noindex = true;
     res.render("settings.ejs", { request: req });
 
+};
+
+/**
+ * POST /settings/confirm: the key signed in says it is there, and the settings
+ * open for a while. With a signed event (NIP-98 for this address), the one-time
+ * code sent to it ({ send: true }, then { otc }), or its password.
+ */
+const confirmSettings = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.warn(`confirmSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({ status: "error", message: reqInfo.comments });
+    }
+
+    const who = req.session.identifier;
+    if (!who || !await isPubkeyValid(who, true)) return res.status(401).send({ status: "error", message: "Unauthorized" });
+
+    const body = req.body || {};
+    if (body.send === true) {
+        const sent = await generateOTC(req.hostname, who, reqInfo.ip);
+        return sent ? res.status(200).send({ status: "success", message: "One-time code sent" })
+            : res.status(403).send({ status: "error", message: "The code could not be sent. Try again in a while" });
+    }
+
+    let problem = "";
+    if (body.otc !== undefined) {
+        if (await verifyOTC(body.otc, who, reqInfo.ip) != who) problem = "That code is not right, or it is an old one";
+    } else if (body.password !== undefined) {
+        if (!await isPasswordOf(who, body.password)) problem = "That is not your password";
+    } else if (body.pubkey !== undefined && body.pubkey != who) {
+        problem = "That is another key. Sign with the one you are signed in with";
+    } else {
+        const signed = await isNIP98Valid(body, req, true, true, true);
+        const url = signed.status == "success" ? body.tags.find((tag: string[]) => tag[0] == "u")?.[1] : "";
+        if (signed.status != "success") problem = signed.message;
+        // A signature made to sign in, or for anything else, doesn't open the settings.
+        else if (new URL(url).pathname != "/settings/confirm") problem = "That signature is for something else";
+    }
+
+    if (problem != "") {
+        logger.warn(`confirmSettings - Not confirmed for ${who}: ${problem}`, "|", reqInfo.ip);
+        return res.status(403).send({ status: "error", message: problem });
+    }
+
+    openSettings(req);
+    logger.info(`confirmSettings - Settings open for ${who}`, "|", reqInfo.ip);
+    return res.status(200).send({ status: "success", message: "Confirmed" });
 };
 
 const loadProfilePage = async (req: Request, res: Response, version:string): Promise<Response | void> => {
@@ -1591,7 +1646,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
 registerGauge("home.inflight", () => homeFeedInflight.size);
 
 export {loadDashboardPage, 
-        loadSettingsPage, 
+        confirmSettings, loadSettingsPage, 
         loadMdPage,
         loadNotFoundPage,
         loadGalleryPage,

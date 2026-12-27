@@ -198,6 +198,7 @@ html[data-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transfor
 	transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
 .nc-nav-menu a:hover, .nc-nav-menu a[aria-current="page"] { color: var(--ink); background: var(--bg); }
+.nc-nav-menu a .nc-icon { flex: none; width: 18px; height: 18px; }
 .nc-nav-menu-sep { height: 1px; background: var(--border-subtle); margin: var(--space-2) 0; }
 
 .nc-nav-burger { display: none; }

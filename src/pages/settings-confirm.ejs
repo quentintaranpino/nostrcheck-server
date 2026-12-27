@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<%# What /settings shows until the key confirms it is there (lib/settings-lock.ts). The address stays, so it opens on the section asked for. -%>
+<%- include('./layout/head', { styles: ['admin.css'] }) %>
+<body>
+	<%- include('./layout/settings-bar') %>
+	<main id="main" class="nc-cfm" data-settings-gate>
+		<h1>Confirm it's you</h1>
+		<%- include('./components/admin/confirm', { id: 'page' }) %>
+		<noscript><p class="nc-set-note" data-tone="warning">The settings need JavaScript.</p></noscript>
+	</main>
+</body>
+</html>

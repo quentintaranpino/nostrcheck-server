@@ -1,0 +1,27 @@
+<%#
+	"Confirm it's you" (client/lib/settings-confirm.ts), against POST /settings/confirm.
+	Params: id - tells apart the fields of the page and the ones of the dialog
+-%>
+<p class="nc-form-msg" data-confirm-msg role="alert"></p>
+<p class="nc-cfm-help">Settings change how the whole server works, so your key signs that it's you. Nothing is published. We ask again after 30 minutes without changes.</p>
+<button type="button" class="nc-button nc-button-primary nc-cfm-go" data-confirm-sign autofocus>Confirm with your extension</button>
+<details class="nc-cfm-other" data-confirm-other>
+	<summary>Other ways</summary>
+	<form data-confirm-code novalidate>
+		<label for="cfm-code-<%= id %>">One-time code, sent to your Nostr inbox</label>
+		<div class="nc-cfm-row">
+			<input id="cfm-code-<%= id %>" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false">
+			<button type="submit" class="nc-button">Confirm</button>
+		</div>
+		<button type="button" class="nc-linkbutton" data-confirm-send>Send me a code</button>
+	</form>
+	<% if (locals.hasPassword) { -%>
+	<form data-confirm-pass novalidate>
+		<label for="cfm-pass-<%= id %>">Your password</label>
+		<div class="nc-cfm-row">
+			<input id="cfm-pass-<%= id %>" class="nc-input" type="password" autocomplete="current-password">
+			<button type="submit" class="nc-button">Confirm</button>
+		</div>
+	</form>
+	<% } -%>
+</details>

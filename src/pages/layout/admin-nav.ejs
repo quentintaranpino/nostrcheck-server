@@ -12,12 +12,12 @@
 	const area = locals.area || "";
 	const groups = locals.groups || [];
 	const scope = locals.scope || null;
-	const areas = [
-		{ label: "Dashboard", href: "/dashboard", key: "dashboard" },
-		{ label: "Settings", href: "/settings", key: "settings" },
-	];
+	const isSettings = area == "settings";
 	const currentItem = groups.flatMap(group => group.items).find(item => item.current);
 -%>
+<% if (isSettings) { -%>
+<%- include("./settings-bar", { scopeLabel: scope ? (scope.selected ? "Editing " + scope.selected : "Editing all domains") : "" }) -%>
+<% } else { -%>
 <a href="#main" class="nc-skip">Skip to content</a>
 <header class="nc-nav nc-adm-bar" data-nav>
 	<div class="nc-nav-inner">
@@ -25,14 +25,9 @@
 <%- include('./logo') -%>
 		</a>
 
-		<nav class="nc-nav-links" aria-label="Admin">
-			<% for (const item of areas) { -%>
-			<a href="<%= item.href %>" class="nc-nav-link"<% if (area == item.key) { %> aria-current="page"<% } %>><%= item.label %></a>
-			<% } -%>
-		</nav>
-
 		<div class="nc-nav-actions">
 			<a href="/" class="nc-adm-site">View site</a>
+			<a href="/settings" class="nc-adm-site nc-adm-open"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg>Settings</a>
 			<button type="button" class="nc-nav-icon" data-theme-toggle aria-pressed="false" aria-label="Switch theme">
 				<svg class="nc-icon nc-icon-sun" aria-hidden="true"><use href="<%= icons %>#sun"/></svg>
 				<svg class="nc-icon nc-icon-moon" aria-hidden="true"><use href="<%= icons %>#moon"/></svg>
@@ -42,12 +37,10 @@
 					<%- include('./avatar', { size: 'nav' }); %>
 				</summary>
 				<div class="nc-nav-menu">
-					<% for (const item of areas) { -%>
-					<a href="<%= item.href %>" class="nc-adm-menu-area"<% if (area == item.key) { %> aria-current="page"<% } %>><%= item.label %></a>
-					<% } -%>
 					<a href="/" class="nc-adm-menu-area">View site</a>
-					<div class="nc-nav-menu-sep nc-adm-menu-area"></div>
 					<a href="/account">Account</a>
+					<div class="nc-nav-menu-sep"></div>
+					<a href="/settings"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg>Settings</a>
 					<div class="nc-nav-menu-sep"></div>
 					<a href="/api/v2/logout" data-logout>Log out</a>
 				</div>
@@ -56,14 +49,18 @@
 	</div>
 </header>
 <%- include("./tabbar", { set: "admin", active: currentItem && /moderation/.test(String(currentItem.href)) ? "moderation" : area }); %>
+<% } -%>
 
-<div class="nc-adm">
+<div class="nc-adm"<% if (isSettings) { %> data-mode="settings"<% } %>>
 	<aside class="nc-adm-side" data-adm-side>
 		<%# Phone: the side bar folds under this button, which names where you are. -%>
 		<button type="button" class="nc-adm-toggle" data-adm-toggle aria-expanded="false" aria-controls="adm-nav">
 			<span><%= locals.areaLabel || "" %><% if (currentItem) { %> <span class="nc-adm-toggle-sep" aria-hidden="true">/</span> <strong><%= currentItem.label %></strong><% } %></span>
 			<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-right"/></svg>
 		</button>
+		<% if (!isSettings) { -%>
+		<p class="nc-adm-area"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#gauge"/></svg><%= locals.areaLabel || "" %></p>
+		<% } -%>
 		<div class="nc-adm-nav" id="adm-nav">
 			<% if (scope) { -%>
 			<form class="nc-adm-scope" method="GET" action="<%= scope.action %>" data-adm-scope>

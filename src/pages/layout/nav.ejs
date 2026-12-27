@@ -56,7 +56,8 @@
 					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>
 					<% if (isAdmin) { -%>
 					<a href="/dashboard">Dashboard</a>
-					<a href="/settings">Settings</a>
+					<div class="nc-nav-menu-sep"></div>
+					<a href="/settings"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg>Settings</a>
 					<% } -%>
 					<div class="nc-nav-menu-sep"></div>
 					<a href="/api/v2/logout" data-logout>Log out</a>
@@ -80,7 +81,9 @@
 					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>
 					<% if (isAdmin) { -%>
 					<a href="/dashboard">Dashboard</a>
-					<a href="/settings">Settings</a>
+					<div class="nc-nav-menu-sep"></div>
+					<a href="/settings"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#sliders"/></svg>Settings</a>
+					<div class="nc-nav-menu-sep"></div>
 					<% } -%>
 					<a href="/api/v2/logout" data-logout>Log out</a>
 					<% } -%>

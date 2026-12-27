@@ -2,6 +2,7 @@
  * Sends one change of the settings to the server.
  */
 import { postJson, refusal } from './dash-api.js';
+import { settingsFetch } from './settings-confirm.js';
 import { pickedFile } from './settings-form.js';
 import type { Change } from './settings-values.js';
 
@@ -21,7 +22,7 @@ const sendFile = async (change: Change, domain: string | null): Promise<Saved> =
 	if (change.action == 'restore') body.append(`${change.name}.default`, 'true');
 	else if (file) body.append(change.name, file);
 	try {
-		const response = await fetch(FILES_URL, { method: 'POST', body });
+		const response = await settingsFetch(FILES_URL, { method: 'POST', body });
 		const data = await response.json().catch(() => ({}));
 		const ok = response.ok && data.status == 'success';
 		return { ok, message: ok ? '' : refusal(response.status, data.message ? String(data.message) : '') };
@@ -41,11 +42,11 @@ const sendChange = async (change: Change, domain: string | null): Promise<Saved>
 
 	// A plugin is loaded or unloaded as it is saved, and the endpoint of the tables does it.
 	const plugin = PLUGIN.exec(change.name);
-	if (plugin) return postJson(RECORDS_URL, { table: 'pluginsData', id: plugin[1], field: 'active', value: change.value ? 1 : 0, tenant: domain || '' });
+	if (plugin) return postJson(RECORDS_URL, { table: 'pluginsData', id: plugin[1], field: 'active', value: change.value ? 1 : 0, tenant: domain || '' }, settingsFetch);
 
 	return postJson(SETTINGS_URL, change.action == 'inherit'
 		? { name: change.name, domain, inherit: true }
-		: { name: change.name, value: change.value, domain });
+		: { name: change.name, value: change.value, domain }, settingsFetch);
 };
 
 export { sendChange };
