@@ -57,7 +57,7 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Dashboard overview with events, uploads, visitors and new users by day, week, month or year. The chart of each section is now over its table.
-- World map of the relay connections by country, in the overview and in Connections. It needs Cloudflare in front, and only counts are shown.
+- World map of the relay connections by country. Press one to see its connections. It needs Cloudflare in front.
 - Logs: repeated messages in one row with how many times, and only what an admin can do something about is a warning or an error.
 - Errors can be sent by DM, the same one once an hour at most. Warnings are not sent anymore.
 - The local classifier no longer stops in the middle of a file, and a video it could not look at waits for review instead of being marked unsafe.

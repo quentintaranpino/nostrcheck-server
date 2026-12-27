@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IncomingMessage } from "http";
+import { pickConnections } from "../src/lib/relay/connections.js";
 import { LAND } from "../src/client/lib/world.js";
 
 // Unit test: no Redis or database needed.
@@ -27,6 +28,24 @@ describe("country of a connection", () => {
 	});
 	it("is not believed from somebody who reaches the server directly", () => {
 		expect(from("8.8.8.8", "ES")).toBe("");
+	});
+});
+
+describe("connections an admin asks for", () => {
+	const row = (ip: string, country: string, reqcount: number, domain: string = "a.test") => ({ ip, country, reqcount, domain, banned: false, domainId: 1, comments: "" });
+	const rows = [row("10.0.0.9", "ES", 9), row("10.0.0.10", "DE", 100), row("10.0.0.2", "", 20, "b.test")];
+	const ips = (query: object) => pickConnections(rows, query).map(item => item.ip);
+
+	it("by country, the unknown ones too", () => {
+		expect(ips({ country: "DE" })).toEqual(["10.0.0.10"]);
+		expect(ips({ country: "XX" })).toEqual(["10.0.0.2"]);
+		expect(ips({ country: "FR" })).toEqual([]);
+	});
+	it("by words, and in order without touching the list", () => {
+		expect(ips({ search: "B.TEST" })).toEqual(["10.0.0.2"]);
+		expect(ips({ sort: "reqcount", order: "DESC" })).toEqual(["10.0.0.10", "10.0.0.2", "10.0.0.9"]);
+		expect(ips({ sort: "ip", order: "asc" })).toEqual(["10.0.0.2", "10.0.0.9", "10.0.0.10"]);
+		expect(ips({ sort: "constructor" })).toEqual(["10.0.0.9", "10.0.0.10", "10.0.0.2"]);
 	});
 });
 

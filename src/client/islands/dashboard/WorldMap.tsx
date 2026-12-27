@@ -1,19 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../lib/dash-api.js';
+import { countryName } from '../../lib/country.js';
 import { pollVisible } from '../../lib/poll.js';
 
 type World = typeof import('../../lib/world.js');
 type Place = { code: string; name: string; count: number };
 
 const BEAT = 15000;
-// Longer lists end in "and 12 more".
+// The rest are behind "12 more".
 const LISTED = 8;
-
-const regions = new Intl.DisplayNames(['en'], { type: 'region' });
-const nameOf = (code: string): string => {
-	if (code == 'T1') return 'Tor';
-	try { return regions.of(code) || code; } catch { return code; }
-};
 
 const people = (count: number): string => `${count.toLocaleString('en')} ${count == 1 ? 'connection' : 'connections'}`;
 
@@ -21,19 +16,21 @@ const people = (count: number): string => `${count.toLocaleString('en')} ${count
  * Where the relay's connections come from: the countries, darker the more there
  * are, and the first ones by name. The country is what Cloudflare says of each
  * connection; without it there is nothing to draw and the block is not there.
- * @param title - Shown over it, with a link to the connections. Without one it goes on top of their table.
+ * @param country - The code of the one whose connections are in the table, "" for all.
+ * @param onPick - Called with the code of the one pressed, or "" when it was already chosen.
  */
-const WorldMap = ({ title }: { title?: string }) => {
+const WorldMap = ({ country, onPick }: { country: string; onPick: (code: string) => void }) => {
 	const root = useRef<HTMLElement>(null);
 	const [world, setWorld] = useState<World | null>(null);
 	const [places, setPlaces] = useState<Place[]>([]);
 	const [unknown, setUnknown] = useState(0);
 	const [over, setOver] = useState('');
+	const [all, setAll] = useState(false);
 
 	useEffect(() => {
 		const read = async (): Promise<void> => {
 			const { countries = {}, websocketConnections = 0 } = await getJson<{ countries?: Record<string, number>; websocketConnections?: number }>('/api/v2/relay/status');
-			const found = Object.entries(countries).map(([code, count]) => ({ code, name: nameOf(code), count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+			const found = Object.entries(countries).map(([code, count]) => ({ code, name: countryName(code), count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 			if (found.length > 0) setWorld(await import('../../lib/world.js'));
 			setPlaces(found);
 			setUnknown(Math.max(0, websocketConnections - found.reduce((sum, place) => sum + place.count, 0)));
@@ -52,13 +49,27 @@ const WorldMap = ({ title }: { title?: string }) => {
 		const place = counts.get(code);
 		return place && Math.max(1, Math.ceil(Math.sqrt(place.count / most) * 5));
 	};
-	const shown = counts.get(over);
-	const rest = places.slice(LISTED);
-	const mark = (code: string) => ({ 'data-step': step(code), 'data-over': over == code ? '' : undefined, onMouseEnter: () => setOver(code), onMouseLeave: () => setOver('') });
+	const shown = counts.get(over) || counts.get(country);
+	const rest = all ? [] : places.slice(LISTED);
+	const hover = (code: string) => ({ 'data-over': over == code || country == code ? '' : undefined, onMouseEnter: () => setOver(code), onMouseLeave: () => setOver('') });
+	const pick = (code: string): void => {
+		onPick(code == country ? '' : code);
+		// On a phone the table is further down.
+		const table = root.current?.parentElement?.querySelector('.nc-dt-tools');
+		if (table && table.getBoundingClientRect().top > window.innerHeight - 80) table.scrollIntoView({ block: 'center' });
+	};
+	const mark = (code: string) => ({ 'data-step': step(code), ...hover(code), onClick: () => pick(code) });
+	const line = (code: string, name: string, count: number) => (
+		<li key={code} {...hover(code)}>
+			<button type="button" aria-pressed={country == code} onClick={() => pick(code)}>
+				<span>{name}</span><strong>{count.toLocaleString('en')}</strong>
+				<i aria-hidden="true" style={{ width: `${Math.min(1, count / most) * 100}%` }} />
+			</button>
+		</li>
+	);
 
 	return (
 		<section ref={root} class="nc-map" aria-label="Connections by country">
-			{title && <h2><a href="/dashboard/connections">{title}</a></h2>}
 			<div class="nc-map-body">
 				<figure>
 					<svg viewBox={`0 0 ${world.WORLD_SIZE.join(' ')}`} aria-hidden="true">
@@ -68,14 +79,9 @@ const WorldMap = ({ title }: { title?: string }) => {
 					<figcaption>{shown ? <><strong>{shown.name}</strong> {people(shown.count)}</> : `${places.filter(place => place.code != 'T1').length} countries right now`}</figcaption>
 				</figure>
 				<ol>
-					{places.slice(0, LISTED).map(({ code, name, count }) => (
-						<li key={code} data-over={over == code ? '' : undefined} onMouseEnter={() => setOver(code)} onMouseLeave={() => setOver('')}>
-							<span>{name}</span><strong>{count.toLocaleString('en')}</strong>
-							<i aria-hidden="true" style={{ width: `${count / most * 100}%` }} />
-						</li>
-					))}
-					{rest.length > 0 && <li class="nc-map-rest"><span>{rest.length} more</span><strong>{rest.reduce((sum, place) => sum + place.count, 0).toLocaleString('en')}</strong></li>}
-					{unknown > 0 && <li class="nc-map-rest"><span>Unknown</span><strong>{unknown.toLocaleString('en')}</strong></li>}
+					{places.slice(0, all ? undefined : LISTED).map(({ code, name, count }) => line(code, name, count))}
+					{unknown > 0 && line('XX', 'Unknown', unknown)}
+					{rest.length > 0 && <li><button type="button" onClick={() => setAll(true)}><span>{rest.length} more</span><strong>{rest.reduce((sum, place) => sum + place.count, 0).toLocaleString('en')}</strong></button></li>}
 				</ol>
 			</div>
 		</section>

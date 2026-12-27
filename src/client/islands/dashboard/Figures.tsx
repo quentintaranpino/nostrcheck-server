@@ -26,6 +26,11 @@ const uptime = (value: unknown): string => {
 	return hours >= 48 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : `${hours} h ${minutes} min`;
 };
 
+const fromCountries = (value: unknown): string => {
+	const count = Object.keys(value || {}).filter(code => code != 'T1').length;
+	return count == 0 ? '' : `${count} ${count == 1 ? 'country' : 'countries'}`;
+};
+
 /**
  * Reads a set of figures and keeps them fresh: one poller for all of them,
  * stopped while the element is off screen or the page hidden.
@@ -61,7 +66,7 @@ const useFigures = (metrics: DashMetric[], root: RefObject<HTMLElement | null>):
 								: { main: number(insight.value), sub: typeof insight.sub == 'string' ? insight.sub : '', approximate: false, failed: false, bad: insight.state == 'bad', href: typeof insight.href == 'string' && insight.href.startsWith('/') ? insight.href : undefined };
 							continue;
 						}
-						next[metric.key] = { main: metric.key == 'uptime' ? uptime(value) : number(value), sub: '', approximate: false, failed: false };
+						next[metric.key] = { main: metric.key == 'uptime' ? uptime(value) : number(value), sub: metric.key == 'connections' ? fromCountries(data.countries) : '', approximate: false, failed: false };
 					}
 				} catch {
 					failed = true;

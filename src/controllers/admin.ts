@@ -48,7 +48,7 @@ import { removeSiteImage, saveSiteImage } from "../lib/frontend/site-images.js";
 import { listPlugins, refreshPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
-import { IpInfo } from "../interfaces/security.js";
+import { pickConnections, ConnectionRow } from "../lib/relay/connections.js";
 import { getLatestRelease, compareVersions } from "../lib/updater.js";
 import { AuditEvent } from "../interfaces/audit.js";
 
@@ -1116,18 +1116,19 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
 
     } else if (module == "relay.connections") {
 
-        const reqInfos: IpInfo[] = [];
+        const connections: ConnectionRow[] = [];
         wss?.clients.forEach((client) => {
             const ws = client as ExtendedWebSocket;
-            if (ws.reqInfo) {
-                reqInfos.push(ws.reqInfo);
-            }
+            if (ws.reqInfo) connections.push({ ...ws.reqInfo, country: ws.country || "" });
         });
 
+        const country = Array.isArray(filterObject) ? filterObject.find(item => item.field == "country")?.value : "";
+        const rows = pickConnections(connections, { search, country, sort, order });
+
         data = {
-            total: reqInfos.length,
-            totalNotFiltered: reqInfos.length,
-            rows: reqInfos.slice(offset, offset + limit)
+            total: rows.length,
+            totalNotFiltered: connections.length,
+            rows: rows.slice(offset, offset + limit)
         };
     } else if (module == "reports") {
 

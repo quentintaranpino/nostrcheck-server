@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { countryName } from '../../lib/country.js';
 import { AUDIT_INCIDENTS, auditWord, bytes, clip, flagWord, shorten, text, toUtc, unixToLocal } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
 import type { DashColumn } from '../../../lib/frontend/dashboard.js';
@@ -52,6 +53,8 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			const size = row.filebytes ?? raw;
 			return text(size) == '' ? null : <span class="nc-dt-num" title={`${Number(size).toLocaleString('en')} bytes`}>{bytes(Number(size))}</span>;
 		}
+		case 'country':
+			return <>{text(value) == '' ? '—' : countryName(text(value))}</>;
 		case 'pubkey':
 			if (value == '') return null;
 			return <a class="nc-dt-key" href={`https://njump.me/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;

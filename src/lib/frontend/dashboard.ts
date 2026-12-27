@@ -7,7 +7,7 @@ import type { AdminNavItem } from "./admin.js";
 
 // How a cell reads. Anything that is a state says it in a word.
 type DashCellKind =
-	"text" | "long" | "mono" | "flag" | "count" | "sats" | "bytes" | "pubkey" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
+	"text" | "long" | "mono" | "flag" | "count" | "sats" | "bytes" | "pubkey" | "country" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
 	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
 	"reportstate" | "auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
 
@@ -34,6 +34,8 @@ interface DashFilter {
 	value?: string;
 	on?: boolean;
 	options?: [string, string][];
+	// Chosen somewhere else on the page, like the map: the table only shows it, to take it away.
+	outside?: boolean;
 }
 
 interface DashChart {
@@ -340,8 +342,9 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 		return {
 			...base, id: "relayWSConnectionsData", module: "relay.connections", title: "Connections", object: "connection", empty: "Nobody is connected right now.",
 			description: "Clients connected to the relay right now.",
-			columns: [col("ip", "mono"), col("reqcount", "text", "", "requests"), col("banned", "flag", "h"), col("domainId", "text", "h"), col("domain"), col("pubkey", "pubkey"), col("comments", "long", "n")],
+			columns: [col("ip", "mono"), col("country", "country"), col("reqcount", "text", "", "requests"), col("banned", "flag", "h"), col("domainId", "text", "h"), col("domain"), col("pubkey", "pubkey"), col("comments", "long", "n")],
 			actions: ["banip"],
+			filters: [{ field: "country", label: "country", outside: true }],
 			poll: 15000,
 		};
 	}
@@ -513,7 +516,7 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
-	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context), map: context.modules.includes("relay") };
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
 	if (slug == "visits") return { visits: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };

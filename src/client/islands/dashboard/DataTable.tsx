@@ -20,7 +20,8 @@ import { EditDialog } from './EditDialog.js';
 import { createPicking } from '../../lib/pick.js';
 import { FileViewer } from './FileViewer.js';
 
-type DataTableProps = { table: DashTable; categories: Category[] };
+// outside: the value of a filter that is chosen somewhere else on the page.
+type DataTableProps = { table: DashTable; categories: Category[]; outside?: { field: string; value: string; name: string; clear: () => void } };
 // waiting: how many reported files are still to handle, with the reports.
 type Page = { rows: Row[]; total: number; totalNotFiltered: number; waiting?: number };
 type Notice = { ok: boolean; message: string };
@@ -102,7 +103,7 @@ const readColumns = (table: DashTable): string[] => {
  * orders, searches and filters; this draws the page it gets, keeps the
  * selection and runs the actions on it.
  */
-const DataTable = ({ table, categories }: DataTableProps) => {
+const DataTable = ({ table, categories, outside }: DataTableProps) => {
 	const [query, setQuery] = useState<TableQuery>(() => readQuery(table));
 	const [page, setPage] = useState<Page | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -213,7 +214,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 		setQuery(current => ({ ...current, offset: 0, filters: { ...current.filters, [field]: value } }));
 	};
 
+	useEffect(() => {
+		if (outside && (query.filters[outside.field] || '') != outside.value) setFilter(outside.field, outside.value);
+	}, [outside?.value]);
+
 	const clear = (): void => {
+		outside?.clear();
 		setSearch('');
 		setQuery(current => ({ ...current, offset: 0, search: '', filters: {} }));
 	};
@@ -473,7 +479,9 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 			<div class="nc-dt-tools">
 				<label class="nc-sr" for="dt-search">Search {title}</label>
 				<input class="nc-input nc-dt-search" id="dt-search" type="search" placeholder={`Search ${title}`} value={search} spellcheck={false} onInput={e => setSearch(e.currentTarget.value)} />
-				{table.filters.map(filter => filter.options
+				{table.filters.map(filter => filter.outside
+					? outside && outside.value != '' && <button key={filter.field} type="button" class="nc-button nc-button-small nc-dt-outside" aria-label={`${outside.name}: show every ${filter.label}`} onClick={outside.clear}>{outside.name}<span aria-hidden="true">×</span></button>
+					: filter.options
 					? (
 						<select key={filter.field} class="nc-input nc-select nc-dt-filter" aria-label={`Filter by ${filter.label}`} value={query.filters[filter.field] || ''} onChange={e => setFilter(filter.field, e.currentTarget.value)}>
 							<option value="">All {filter.label}</option>

@@ -4,9 +4,8 @@ import type { DashMetricGroup, DashTrend } from '../../../lib/frontend/dashboard
 import { FigureRows, useFigures } from './Figures.js';
 import type { Figure } from './Figures.js';
 import { Activity } from './Activity.js';
-import { WorldMap } from './WorldMap.js';
 
-type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[]; map: boolean };
+type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
 type Todo = { key: string; what: string; detail: string; href: string; warning: boolean };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
@@ -40,7 +39,7 @@ type Update = { latest: string; url: string };
  * how it has grown, and where to go for each thing. One poller reads every
  * figure, and stops while the page is hidden or scrolled away.
  */
-const Overview = ({ groups, trends, map }: OverviewProps) => {
+const Overview = ({ groups, trends }: OverviewProps) => {
 	const root = useRef<HTMLDivElement>(null);
 	const metrics = groups.flatMap(group => group.metrics).filter(metric => metric.on != undefined || ASKS.some(ask => ask.key == metric.key));
 	const { figures, reading } = useFigures(metrics, root);
@@ -94,8 +93,6 @@ const Overview = ({ groups, trends, map }: OverviewProps) => {
 			</section>
 
 			{trends.length > 0 && <Activity trends={trends} />}
-
-			{map && <WorldMap title="Relay connections" />}
 
 			<div class="nc-ov-cols">
 				{COLUMNS.map(name => {
