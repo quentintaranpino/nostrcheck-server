@@ -1,6 +1,7 @@
 /* Sign-in and register (login.ejs, register.ejs): why on the left, the form
    on the right. The form panel carries the accent of the page: the
    identity colour on register, the one of the site on sign in. */
+@import "./components/nostr-add.css";
 .nc-auth {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
@@ -71,6 +72,9 @@
 .nc-auth-foot { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-auth-terms { margin: 0; font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-auth-terms:empty { display: none; }
+.nc-reg-relay { margin-bottom: var(--space-4); }
+.nc-reg-relay .nc-check { min-height: 32px; font-size: inherit; font-weight: 600; }
+.nc-reg-relay .nc-field-hint { margin: 0; }
 .nc-auth-fromext { cursor: pointer; color: var(--ink); }
 .nc-auth-fromext:hover { color: var(--accent); }
 .nc-auth-actions { display: flex; gap: var(--space-2); }

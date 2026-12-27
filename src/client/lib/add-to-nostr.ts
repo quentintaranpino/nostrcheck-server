@@ -32,12 +32,16 @@ interface AddOptions {
 	readRelays: () => string[];
 	// Look at once whether the server is already there. Otherwise nobody's relays are read until a click.
 	lookFirst?: boolean;
+	// With lookFirst: this is on none of the lists we read, and we read enough of them to say so.
+	onMissing?: (what: What) => void;
+	onAdded?: (what: What) => void;
 }
 
-const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
+/** Wires the buttons inside `root`. Returns how to open the dialog of one of them without a click. */
+const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) => void) => {
 	const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-nostr-add]')];
 	const dialog = root.querySelector<HTMLDialogElement>('[data-na-dialog]');
-	if (!buttons.length || !dialog) return;
+	if (!buttons.length || !dialog) return () => undefined;
 	const $ = <T extends HTMLElement = HTMLElement>(name: string): T => dialog.querySelector(`[data-na-${name}]`) as T;
 	const [title, intro, list, order, state, go] = [$('title'), $('intro'), $('list'), $('order'), $('state'), $<HTMLButtonElement>('go')];
 	const say = (text: string, link = '', linkText = 'Open that page'): void => {
@@ -46,11 +50,17 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 	};
 	let pubkey = options.pubkey;
 	const read = (kinds: number[]): Promise<Current> => readLatest(pubkey, kinds, options.readRelays());
-	const markDone = (button: HTMLButtonElement): void => { button.textContent = 'Added'; button.disabled = true; };
 	const whatOf = (button: HTMLButtonElement): What => button.dataset.nostrAdd as What;
+	const markDone = (what: What): void => {
+		for (const button of buttons) if (whatOf(button) == what) { button.textContent = 'Added'; button.disabled = true; }
+		options.onAdded?.(what);
+	};
 
-	if (options.lookFirst && pubkey) read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events }) => {
-		for (const button of buttons) if (has(whatOf(button), events.get(KINDS[whatOf(button)]), button.dataset.value || '')) markDone(button);
+	if (options.lookFirst && pubkey) read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events, sure }) => {
+		for (const what of new Set(buttons.map(whatOf))) {
+			const value = buttons.find(button => whatOf(button) == what)?.dataset.value || '';
+			if (has(what, events.get(KINDS[what]), value)) markDone(what); else if (sure) options.onMissing?.(what);
+		}
 	});
 
 	let from: HTMLButtonElement | null = null;
@@ -71,6 +81,8 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 			return li;
 		}));
 		if (what == 'address' && readAddress(event)) { const old = el('li', '', readAddress(event)); old.dataset.old = ''; list.prepend(old); }
+		// A long list scrolls: what is being added has to be on screen.
+		list.querySelector('[data-mine]')?.scrollIntoView({ block: 'nearest' });
 	};
 	order.addEventListener('change', preview);
 
@@ -100,7 +112,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 		if (from != button || !dialog.open) return;
 		const event = found.events.get(KINDS[what]);
 		if (!found.sure) { intro.textContent = ''; say(NOT_SURE); return; }
-		if (has(what, event, value)) { markDone(button); intro.textContent = 'It is already there. Nothing to do.'; go.hidden = true; return; }
+		if (has(what, event, value)) { markDone(what); intro.textContent = 'It is already there. Nothing to do.'; go.hidden = true; return; }
 		current = found;
 		// A backup unless they say otherwise: where someone's apps upload is theirs to change.
 		const last = order.querySelector<HTMLInputElement>('[value="last"]');
@@ -122,7 +134,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 		say('Signing…');
 		try {
 			if (!await publishNext(pubkey, { kind: KINDS[whatOf(button)], ...next }, current, '')) throw new Error('No relay accepted it. Nothing changed.');
-			markDone(button);
+			markDone(whatOf(button));
 			dialog.close();
 		} catch (error) {
 			say(error instanceof Error ? error.message : 'It could not be published.');
@@ -131,6 +143,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): void => {
 	});
 	$('cancel').addEventListener('click', () => dialog.close());
 	dialog.addEventListener('close', () => { from = null; });
+	return what => { const button = buttons.find(b => whatOf(b) == what && !b.disabled); if (button) open(button); };
 };
 
 export { mountAddToNostr };

@@ -202,10 +202,14 @@ const initRegister = (root: HTMLElement): void => {
 	};
 
 	// With the key of whoever registers, the robot and the npub are theirs.
-	const showKey = (): void => {
+	const hexKey = (): string => {
 		let hex = clean(keyInput?.value || '');
 		try { if (hex.startsWith('npub1')) hex = String(decode(hex).data); } catch { /* still being typed */ }
-		if (!/^[a-f0-9]{64}$/.test(hex)) return;
+		return /^[a-f0-9]{64}$/.test(hex) ? hex : '';
+	};
+	const showKey = (): void => {
+		const hex = hexKey();
+		if (!hex) return;
 		if (sampleKey) sampleKey.textContent = npubEncode(hex);
 		sampleRobot?.replaceChildren(robotNode(hex));
 	};
@@ -280,7 +284,19 @@ const initRegister = (root: HTMLElement): void => {
 			const kicker = next?.querySelector<HTMLElement>('.nc-auth-kicker');
 			if (kicker) kicker.textContent = 'Registered';
 			next?.querySelector<HTMLElement>('[data-reg-address]')?.focus({ preventScroll: true });
+			offerRelay();
 		}
+	};
+
+	// They left the box ticked: the list they would sign, on screen. Without an extension the button stays for later.
+	const relayStep = root.querySelector<HTMLElement>('[data-reg-relay-step]');
+	const offerRelay = async (): Promise<void> => {
+		if (!relayStep?.hidden || !root.querySelector<HTMLInputElement>('[data-reg-relay]')?.checked) return;
+		relayStep.hidden = false;
+		const [{ mountAddToNostr }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/add-to-nostr.js'), import('../lib/nostr.js')]);
+		const ours = root.dataset.relay || '';
+		const open = mountAddToNostr(root, { pubkey: hexKey(), readRelays: () => [...new Set([...(ours ? [ours] : []), ...DEFAULT_RELAYS])] });
+		if (signer()) open('relay');
 	};
 
 	const showPayment = async (invoice: string, sats: number): Promise<void> => {

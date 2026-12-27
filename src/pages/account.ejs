@@ -198,6 +198,18 @@
 			</section>
 			<% } -%>
 
+			<% if (connect.relay && (own || storage.files)) { -%>
+			<%# Shown by behaviors/account.ts when their list doesn't have this relay, until they add it or say no. %>
+			<section class="nc-acct-offer" aria-labelledby="acct-offer" data-relay-offer hidden>
+				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#relay"/></svg>
+				<div><h2 id="acct-offer">Add our relay to your list</h2><p>Your notes can be searched there, and private messages are only handed to the people in them. Your other relays stay as they are.</p></div>
+				<div class="nc-acct-actions">
+					<button type="button" class="nc-button nc-button-small nc-button-primary" data-nostr-add="relay" data-value="<%= connect.relay %>">Add relay</button>
+					<button type="button" class="nc-button nc-button-small" data-relay-offer-no>No, thanks</button>
+				</div>
+			</section>
+			<% } -%>
+
 			<div class="nc-acct-intro">
 			<% if (locals.month) { -%>
 			<section class="nc-acct-month" aria-labelledby="acct-month">

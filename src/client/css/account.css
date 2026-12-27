@@ -285,6 +285,18 @@
 	.nc-acct-notice .nc-acct-actions { grid-column: 3; margin-top: 0; justify-content: flex-end; }
 }
 
+/* This server's relay, offered once. */
+.nc-acct-offer { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); padding: var(--space-4) var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--accent-soft, var(--surface)); }
+.nc-acct-offer[hidden] { display: none; }
+.nc-acct-offer > .nc-icon { align-self: start; margin-top: 3px; font-size: 1.25rem; color: var(--accent); }
+.nc-acct-offer h2 { margin: 0; font-size: var(--text-md, 1rem); }
+.nc-acct-offer p { margin: var(--space-1) 0 0; max-width: 68ch; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-acct-offer .nc-acct-actions { grid-column: 2; }
+@media (min-width: 760px) {
+	.nc-acct-offer { grid-template-columns: auto minmax(0, 1fr) auto; }
+	.nc-acct-offer .nc-acct-actions { grid-column: 3; justify-content: flex-end; }
+}
+
 /* ── Storage ───────────────────────────────────────────────── */
 .nc-acct-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-4); }
 .nc-acct-usage-num { font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-2xl); font-weight: 650; letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; line-height: 1; }

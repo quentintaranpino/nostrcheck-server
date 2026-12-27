@@ -450,7 +450,17 @@ const initAccount = (): void => {
 		if (files) (await import('../lib/bring-files.js')).mountBringFiles(files, { pubkey, ours: files.dataset.ours || '', readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
-	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, { pubkey, readRelays, lookFirst: true }));
+	// Asked once: after a yes or a no it doesn't come back in this browser.
+	const offer = $('[data-relay-offer]');
+	const offered = `relayOffer:${pubkey}`;
+	const endOffer = (): void => { if (offer) offer.hidden = true; try { localStorage.setItem(offered, '1'); } catch { /* blocked */ } };
+	const askedBefore = (): boolean => { try { return !!localStorage.getItem(offered); } catch { return false; } };
+	$('[data-relay-offer-no]')?.addEventListener('click', endOffer);
+	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, {
+		pubkey, readRelays, lookFirst: true,
+		onMissing: what => { if (what == 'relay' && offer && !askedBefore()) offer.hidden = false; },
+		onAdded: what => { if (what == 'relay') endOffer(); },
+	}));
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };
