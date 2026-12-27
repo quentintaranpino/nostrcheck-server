@@ -13,7 +13,15 @@ When you use **SERVERHOST**, we may collect the following types of data:
 * **Content Data**: Any text, images, or other files you upload or share in our server or relay.
 * **Log Data**: Connection logs, access times, and interactions with our servers for security and compliance purposes.
 
-## 3. How We Use Your Information
+## 3. Cookies and Tracking
+
+Reading **SERVERHOST** takes no cookies. There are no analytics services, no ads and no trackers, ours or anyone else's. Where you go is your business.
+
+If you sign in, two cookies keep your session open. Only this server reads them, and signing out removes them. Choices like the light or dark theme are kept in your browser and are not sent to us.
+
+Some pages show pictures and notes that live on other Nostr servers. Your browser asks those servers for them, as any Nostr app does.
+
+## 4. How We Use Your Information
 
 We use the collected information to:
 
@@ -21,14 +29,14 @@ We use the collected information to:
 * Enforce our Terms of Service and detect/prevent fraudulent activities.
 * Comply with legal obligations, including cooperation with law enforcement when required.
 
-## 4. Data Sharing and Disclosure
+## 5. Data Sharing and Disclosure
 
 **SERVERHOST** does not sell or trade your personal data. However, we may share information under the following circumstances:
 
 * **Legal Compliance**: If required by law or in response to valid legal requests.
 * **Security Measures**: If necessary to prevent abuse, fraud, or threats to the security of the platform.
 
-## 5. Data Retention
+## 6. Data Retention
 
 We retain collected data for as long as necessary to provide our services and fulfill legal obligations. Specific retention periods include:
 
@@ -36,7 +44,7 @@ We retain collected data for as long as necessary to provide our services and fu
 * Uploaded content: Retained until removed by the user or found in violation of our Terms of Service.
 * Account data: Retained while the account remains active.
 
-## 6. User Rights and Choices
+## 7. User Rights and Choices
 
 Depending on applicable laws, you may have rights regarding your data, including:
 
@@ -46,15 +54,15 @@ Depending on applicable laws, you may have rights regarding your data, including
 
 For any privacy-related inquiries, contact us using nostr **[here](https://primal.net/p/SERVERCONTACT)** or via **SERVEREMAIL**.
 
-## 7. Security Measures
+## 8. Security Measures
 
 We take reasonable security measures to protect your data, including encryption, access controls, and secure server infrastructure. However, no system is entirely secure, and we cannot guarantee absolute security.
 
-## 8. Changes to this Privacy Policy
+## 9. Changes to this Privacy Policy
 
 **SERVERHOST** reserves the right to update this Privacy Policy at any time. Continued use of our services after modifications constitutes acceptance of the new policy.
 
-## 9. Contact Information
+## 10. Contact Information
 
 For any questions about this Privacy Policy, please contact us using nostr [here](https://primal.net/p/SERVERCONTACT) or via **SERVEREMAIL**.
 

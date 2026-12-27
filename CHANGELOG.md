@@ -26,6 +26,7 @@
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - Pages only run the server's own scripts.
+- Visitors get no cookies. Only signing in sets them.
 
 ### Your account
 

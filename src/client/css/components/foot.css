@@ -31,6 +31,7 @@
 	/* The links on one line, the version under them. */
 	.nc-foot-inner { padding-inline: var(--space-4); gap: 0 var(--space-3); }
 	.nc-foot-inner a:first-of-type { margin-left: calc(-1 * var(--space-1)); }
+	.nc-foot-free { margin-left: calc(-1 * var(--space-1)); }
 	.nc-foot-sep { display: none; }
 	.nc-foot-ver { order: 1; flex-basis: 100%; }
 }

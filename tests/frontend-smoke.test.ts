@@ -119,3 +119,10 @@ it('the bar keeps the place of its logos and loads both with the page', async ()
 		expect(logo).not.toContain('lazy');
 	}
 });
+
+it('a visitor gets no cookies', async () => {
+	for (const path of ['/', '/gallery', '/directory', '/relay', '/register', '/login', '/tools', '/documentation', '/privacy', '/theme.css']) {
+		const reply = await fetch(new URL(path, BASE), { redirect: 'manual' });
+		expect(reply.headers.getSetCookie(), path).toEqual([]);
+	}
+});

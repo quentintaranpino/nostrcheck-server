@@ -7,7 +7,7 @@
 	// behaviors/profile.ts fills the rest from Nostr relays: kind 0 (name,
 	// picture, banner, about, links), kind 3 (following), kind 10002/10050
 	// (relays) and kind 1 (notes). The owner manages all of it on /account.
-	const meta = request.session.metadata || {};
+	const meta = locals.profileMeta || {};
 	const owner = !!locals.isOwner;
 	const usernames = Array.isArray(meta.usernames) ? meta.usernames : [];
 	const first = usernames[0] || { username: '', domain: '' };

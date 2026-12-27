@@ -87,6 +87,12 @@ const getActiveEventsTotal = (): Promise<number> =>
 		return Number(total);
 	});
 
+// Whether who is signed in is an admin, for the pages. Nothing is written for a visitor:
+// a session with something in it is a cookie, and visitors get none.
+const noteAllowed = async (req: Request): Promise<void> => {
+    if (req.session.identifier) req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+};
+
 /**
  * Public relay WebSocket URL for a host: relay.url from the config (per tenant), or the
  * relay.<host> subdomain when it isn't set (#58).
@@ -137,7 +143,7 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     // The v8 admin shell: the overview, or one table per URL. A table whose
     // module is off doesn't exist on this host.
@@ -214,7 +220,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
 
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
   
     res.locals.adminNav = settingsNav(section, availableModules, domain);
     res.locals.noindex = true;
@@ -288,7 +294,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     }
 
     // User metadata
-    req.session.metadata = {
+    const metadata = {
         pubkey: identifier,
         npub: await hextoNpub(identifier),
         hostedFiles: await countPubkeyFiles(identifier),
@@ -297,7 +303,9 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     }
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    res.locals.profileMeta = metadata;
+
+    await noteAllowed(req);
 
     // Public identifier (for vanity URL)
     res.locals.publicIdentifier = identifier;
@@ -307,7 +315,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
 
     // A key without an address here has a profile too: the notes, the viewer and the search link to it.
     const banned = await isPubkeyBanned(identifier);
-    const registered = req.session.metadata.usernames.length > 0;
+    const registered = metadata.usernames.length > 0;
     if (!registered && !req.params.param1) return loadRegisterPage(req,res,version);
     // Whoever moderates has to see who it is; for the rest there is nobody here.
     if (!registered && banned && req.session.allowed != true) return loadNotFoundPage(req, res);
@@ -317,16 +325,16 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     // What search engines and link previews get: the person's own name, bio and
     // picture from the newest kind 0 this relay holds, and /u/<name> as the address.
     const card = (await profilesFor([identifier])).get(identifier) || { name: "", about: "", picture: "" };
-    const names = req.session.metadata.usernames as any[];
+    const names = metadata.usernames as any[];
     const main = names.find(u => u.domain == req.hostname) || names[0];
-    const npub = String(req.session.metadata.npub || "");
+    const npub = String(metadata.npub || "");
     const address = registered ? `${main.username}@${main.domain}` : `${npub.slice(0, 14)}…${npub.slice(-6)}`;
     const shown = card.name || (registered ? main.username : address);
     // A banned key keeps its page reachable for appeals, but out of search results. Neither do they list keys from elsewhere.
     if (banned || !registered) res.locals.noindex = true;
     res.locals.title = `${shown}${shown != address ? ` (${address})` : ""} — ${res.locals.siteName}`;
     res.locals.description = card.about
-        || `${shown} on ${res.locals.siteName}: ${registered ? `Nostr address ${address}, ` : ""}${req.session.metadata.hostedFiles} hosted files.`;
+        || `${shown} on ${res.locals.siteName}: ${registered ? `Nostr address ${address}, ` : ""}${metadata.hostedFiles} hosted files.`;
     if (card.picture) { res.locals.socialImage = card.picture; res.locals.socialCard = "summary"; }
     res.locals.ogType = "profile";
     // In development the browser reaches the server as it typed it (localhost:3000), not as server.host.
@@ -408,7 +416,7 @@ const loadMdPage = async (req: Request, res: Response, mdFileName : string, vers
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
     
     res.render(mdFileName.split("FilePath")[0], {request: req, md: mdFile });
 };
@@ -448,7 +456,7 @@ const loadLoginPage = async (req: Request, res: Response, version:string): Promi
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.render("login.ejs", {request: req});
 };
@@ -565,7 +573,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.render(page +".ejs", {request: req});
 };
@@ -675,7 +683,7 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     // Pass the data to the template using res.locals
     res.render("documentation.ejs", { request: req });
@@ -716,7 +724,7 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.locals.gallery = isModuleEnabled("media", req.hostname) ? await firstPublicFiles(req) : { files: [], next: null };
 
@@ -882,7 +890,7 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.locals.directory = await getDirectoryPage(req);
 
@@ -924,7 +932,7 @@ const loadToolsPage = async (req: Request, res: Response, version:string): Promi
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) ? getRelayUrl(req.hostname) : "";
     res.render("tools.ejs", {request: req});
@@ -965,7 +973,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     // What an address gives here, and how many have one.
     const quota = quotaSettings();
@@ -1068,7 +1076,7 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     // What the page says about the service, and a strip of what people upload.
     res.locals.upload = {
@@ -1260,7 +1268,7 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
     setAuthCookie(res, req.cookies.authkey);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     res.render("relay.ejs", {request: req});
 };
@@ -1357,7 +1365,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     setAuthCookie(res, authToken);
 
     // Check admin privileges. Only for information, never used for authorization
-    req.session.allowed = await isPubkeyAllowed(req.session.identifier);
+    await noteAllowed(req);
 
     logger.info(`frontendLogin - logged in as ${req.session.identifier} successfully`, "|", getClientInfo(req).ip);
     return res.status(200).send({"status": "success", "message": "Logged in successfully"});
