@@ -216,6 +216,17 @@ const getClientInfo = (req: Request | IncomingMessage | string ): { ip: string; 
   };
   
 /**
+ * The country a request comes from, as Cloudflare says it.
+ * @param req - The request.
+ * @returns Its two-letter code, "T1" for Tor, or "" when it isn't known: no Cloudflare in front, or a header anyone could have written.
+ */
+const getCountry = (req: IncomingMessage): string => {
+    if (!isTrustedProxy(req.socket?.remoteAddress)) return "";
+    const code = firstForwarded(req.headers["cf-ipcountry"]) || "";
+    return /^([A-Z]{2}|T1)$/.test(code) && code != "XX" ? code : "";
+};
+
+/**
  * Checks if an IP address is allowed to access the server. 
  * 
  * If the IP is not in the database, it will be added. If the IP is in the database, the request count will be incremented.
@@ -554,4 +565,4 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("ips.batch", () => ipUpdateBatch.size);
 
-export { getClientInfo, isIpAllowed, addIpInfraction, getIpRowId };
+export { getClientInfo, getCountry, isIpAllowed, addIpInfraction, getIpRowId };

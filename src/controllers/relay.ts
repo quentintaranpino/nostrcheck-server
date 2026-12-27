@@ -1664,10 +1664,17 @@ const getRelayStatus = async (req: Request, res: Response, wss: WebSocketServer)
 	const eventHeader = await parseAuthHeader(req,"getRelayQueue", true, true, true);
 	if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
 
+  const countries: Record<string, number> = {};
+  wss?.clients.forEach(client => {
+    const { country } = client as ExtendedWebSocket;
+    if (country) countries[country] = (countries[country] || 0) + 1;
+  });
+
   const result : RelayStatusMessage = {
     status: "success",
     message: "Relay status retrieved successfully",
     websocketConnections: wss?.clients.size || 0,
+    countries,
     usedMemory: eventStore.sharedDBChunks.reduce((sum, chunk) => sum + getChunkSize(chunk).totalMB, 0),
     queueLength: getRelayQueueLength() || 0,
     workerCount: relayWorkers,

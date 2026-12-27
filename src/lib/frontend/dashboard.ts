@@ -513,10 +513,10 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
-	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context), map: context.modules.includes("relay") };
 	if (slug == "visits") return { visits: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
-	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
+	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };
 };
 
 /**

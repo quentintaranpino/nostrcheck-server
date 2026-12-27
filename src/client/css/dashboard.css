@@ -53,6 +53,33 @@
 .nc-ov-series button[aria-pressed="true"] strong { color: var(--accent); }
 .nc-ov-series-sub { grid-row: 2; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 
+/* Where the relay's connections come from: one colour, deeper the more there are. */
+.nc-map { margin: 0 0 var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
+.nc-map[data-empty] { height: 1px; margin: 0; padding: 0; border: 0; }
+.nc-strip + .nc-map { padding-top: 0; border-top: 0; }
+.nc-map h2 { margin: 0 0 var(--space-3); font-family: var(--font-ui); font-stretch: normal; letter-spacing: 0; font-size: var(--text-base); font-weight: 600; }
+.nc-map h2 a { color: inherit; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.nc-map h2 a:hover { text-decoration-color: var(--ink); }
+.nc-map-body { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: var(--space-4) var(--space-6); align-items: center; max-width: 72rem; }
+.nc-map figure { margin: 0; }
+.nc-map svg { display: block; width: 100%; height: auto; }
+.nc-map path { fill: color-mix(in oklch, var(--ink) 13%, var(--bg)); stroke: var(--bg); stroke-width: 0.8; }
+.nc-map circle { stroke: var(--bg); stroke-width: 2; }
+.nc-map [data-step="1"] { fill: color-mix(in oklab, var(--accent-relay) 32%, var(--bg)); }
+.nc-map [data-step="2"] { fill: color-mix(in oklab, var(--accent-relay) 48%, var(--bg)); }
+.nc-map [data-step="3"] { fill: color-mix(in oklab, var(--accent-relay) 64%, var(--bg)); }
+.nc-map [data-step="4"] { fill: color-mix(in oklab, var(--accent-relay) 82%, var(--bg)); }
+.nc-map [data-step="5"] { fill: var(--accent-relay); }
+.nc-map svg [data-over] { stroke: var(--ink); stroke-width: 1.5; }
+.nc-map figcaption { min-height: 1.5em; font-size: var(--text-sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.nc-map figcaption strong { color: var(--ink); font-weight: 600; }
+.nc-map ol { display: grid; gap: var(--space-2); list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
+.nc-map li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--space-3); color: var(--ink-muted); }
+.nc-map li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-map li strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.nc-map li i { grid-column: 1 / -1; height: 3px; min-width: 2px; background: var(--accent-relay); }
+.nc-map li[data-over] span { color: var(--ink); }
+
 /* How everything is: read only when looked for, so it stays small. */
 .nc-ov-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--space-5) var(--space-6); align-items: start; padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
 .nc-ov-cols h2 { margin: 0 0 var(--space-2); font-family: var(--font-ui); font-stretch: normal; letter-spacing: 0; font-size: var(--text-base); font-weight: 600; }
@@ -306,6 +333,7 @@
 }
 
 @media (max-width: 920px) {
+	.nc-map-body { grid-template-columns: minmax(0, 1fr); }
 	.nc-ov-act-body { grid-template-columns: minmax(0, 1fr); }
 	.nc-ov-act .nc-trend { --plot: 160px; }
 	.nc-ov-series button { min-height: 48px; }

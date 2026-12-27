@@ -6,6 +6,7 @@ import { IpInfo } from "./security";
 interface ExtendedWebSocket extends WebSocket {
   challenge?: string;
   isAlive?: boolean;
+  country?: string;
   reqInfo: IpInfo;
 }
 
@@ -133,6 +134,8 @@ interface RelayJob {
 
 interface RelayStatusMessage extends ResultMessagev2 {
   websocketConnections: number;
+  // How many come from each country, by its two-letter code (T1 is Tor). Empty without Cloudflare.
+  countries: Record<string, number>;
   usedMemory: number;
   queueLength: number;
   workerCount: number;

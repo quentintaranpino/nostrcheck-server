@@ -17,7 +17,7 @@
 - New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
-- Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
+- Gallery rebuilt: the first files come from the server, files keep their shape, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
@@ -57,6 +57,7 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Dashboard overview with events, uploads, visitors and new users by day, week, month or year. The chart of each section is now over its table.
+- World map of the relay connections by country, in the overview and in Connections. It needs Cloudflare in front, and only counts are shown.
 - Logs: repeated messages in one row with how many times, and only what an admin can do something about is a warning or an error.
 - Errors can be sent by DM, the same one once an hour at most. Warnings are not sent anymore.
 - The local classifier no longer stops in the middle of a file, and a video it could not look at waits for review instead of being marked unsafe.
