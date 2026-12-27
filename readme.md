@@ -26,10 +26,10 @@ Nostrcheck server is open source software to run your own Nostr services, for yo
 
 - **Nostr addresses (NIP-05).** `name@yourdomain` for your users, with open, paid or invitation-only registration, and Lightning redirects so the address receives zaps too.
 - **File hosting.** Blossom and NIP-96, on the server's disk or on S3. It converts images and videos, makes thumbnails and removes GPS data from what it converts.
-- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them.
+- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them. Events are kept in MariaDB or, still experimental, in LMDB.
 - **Payments.** Lightning through Nostr Wallet Connect or LNbits, for addresses, files and extra storage.
 - **Accounts.** Each user has their files, notes, relays, statistics, storage and balance, and can bring files and notes from other servers.
-- **Website.** Home, gallery, directory, public profiles, search, and tools for keys, events and relays.
+- **Website.** Home, gallery, directory, public profiles, search, and tools for keys, events and relays. Themes, colors, fonts and logos are changed from the settings.
 - **Moderation.** Files are looked at by an AI model that can run on the same server. There is a review page, reports, bans and an audit log.
 - **Plugins.** Your own rules for uploads and relay events, for example by web of trust or by country.
 
@@ -49,18 +49,7 @@ Nostrcheck server is open source software to run your own Nostr services, for yo
 ![S3](https://img.shields.io/badge/S3-C46A00?style=for-the-badge)
 ![Nostr Wallet Connect](https://img.shields.io/badge/Nostr%20Wallet%20Connect-7C3AED?style=for-the-badge)
 
-## What's new in 0.8.0
-
-- Every page is new, with one layout for all. It works on a phone and with the keyboard.
-- Themes, colors, fonts, logos and cover can be changed from the settings, with a preview in light and dark.
-- New account pages, with private tags, search, statistics and imports from other servers.
-- Storage limit per account, with extra space paid by the month. Off by default.
-- New dashboard, moderation page and settings.
-- Invites that each user can make and share.
-- Relay events are no longer lost in a restart, and there is a new storage engine for them, LMDB. It is experimental and off by default.
-- Blossom can answer a media upload at once and convert the file later.
-
-The full list, and what to do before you upgrade, is in the [changelog](CHANGELOG.md).
+What changes in each version, and what to do before you upgrade, is in the [changelog](CHANGELOG.md).
 
 ## Table of Contents
 
