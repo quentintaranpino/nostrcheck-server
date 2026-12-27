@@ -1,26 +1,47 @@
 <%#
-	Reads the plugin files again (behaviors/settings.ts). The plugins themselves
-	are the groups that follow, each with its settings and the "plugin" partial.
+	Over the tiles: the search, how many there are and the way to add one. The
+	browser side is behaviors/settings-plugins.ts; what adding does is in
+	lib/plugins/files.ts.
 	Locals: domain - the domain being edited, or null
 -%>
-<%# The guide of this version: each one has a branch with its number. %>
-<% const release = String(locals.version || '').split('.').slice(0, 3).join('.') || 'main'; %>
-<div class="nc-set-row">
-	<div class="nc-set-what">
-		<span class="nc-set-label">Write your own</span>
-		<p class="nc-set-desc">A plugin is one JavaScript file. The guide has a first one to copy, what each can do and how to give it settings.</p>
-	</div>
-	<div class="nc-set-control">
-		<a class="nc-button nc-button-small" href="https://github.com/quentintaranpino/nostrcheck-server/blob/<%= release %>/plugins/README.md" target="_blank" rel="noopener">How to write a plugin</a>
-	</div>
+<%
+	// The guide of this version: each one has a branch with its number.
+	const release = String(locals.version || '').split('.').slice(0, 3).join('.') || 'main';
+	const guide = `https://github.com/quentintaranpino/nostrcheck-server/blob/${release}/plugins/README.md`;
+-%>
+<div class="nc-plg-bar" data-plugins data-domain="<%= locals.domain || '' %>">
+	<label class="nc-plg-search">
+		<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#search"/></svg>
+		<span class="nc-sr">Find a plugin</span>
+		<input type="search" placeholder="Find a plugin" autocomplete="off" spellcheck="false" data-plugins-find aria-describedby="plugins-count">
+		<span class="nc-plg-count" id="plugins-count" role="status" data-plugins-count></span>
+	</label>
+	<button type="button" class="nc-button nc-button-primary" data-plugins-add>Add a plugin</button>
 </div>
-<div class="nc-set-row" data-plugins data-domain="<%= locals.domain || '' %>">
-	<div class="nc-set-what">
-		<span class="nc-set-label">Read the files again</span>
-		<p class="nc-set-desc">After adding a plugin or changing its file. The ones running start again.</p>
+<p class="nc-plg-links">
+	<a href="<%= guide %>" target="_blank" rel="noopener">How to write a plugin</a>
+	<button type="button" class="nc-linkbutton" data-plugins-reload title="After changing a file in the folder by hand. The ones running start again.">Reload plugins</button>
+	<span class="nc-set-kept" data-plugins-msg role="status"></span>
+</p>
+<p class="nc-plg-none" data-plugins-none hidden>No plugin with those words.</p>
+
+<dialog class="nc-dialog nc-plg-dialog" aria-labelledby="plugin-add-title" data-plugin-add>
+	<div class="nc-dialog-head">
+		<h2 id="plugin-add-title">Add a plugin</h2>
+		<button type="button" class="nc-btn" data-dialog-close>Close</button>
 	</div>
-	<div class="nc-set-control">
-		<button type="button" class="nc-button nc-button-small" data-plugins-reload>Reload plugins</button>
-		<p class="nc-set-kept" data-plugins-msg role="status"></p>
+	<div class="nc-dialog-body">
+		<p class="nc-set-note" data-tone="danger">A plugin is code that runs on this server and can reach whatever the server can. Read it first, and only add one from somebody you trust.</p>
+		<label class="nc-plg-drop" data-add-drop>
+			<input type="file" class="nc-sr" accept=".js,text/javascript" data-add-file>
+			<strong data-add-name>Choose a .js file, or drop it here</strong>
+			<span data-add-size>One JavaScript file, up to 256 KB. <a href="<%= guide %>" target="_blank" rel="noopener">How to write one</a></span>
+		</label>
+		<div data-add-code-box hidden>
+			<h3 id="plugin-add-code">What is in it</h3>
+			<pre class="nc-plg-code" tabindex="0" role="region" aria-labelledby="plugin-add-code" data-add-code></pre>
+		</div>
+		<p class="nc-set-problem" role="status" data-add-msg></p>
+		<p class="nc-plg-actions"><span class="nc-set-kept">It is added switched off.</span><button type="button" class="nc-button nc-button-primary" data-add-go disabled>Add it</button></p>
 	</div>
-</div>
+</dialog>

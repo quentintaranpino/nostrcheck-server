@@ -34,12 +34,20 @@ const countryOf = async (ip, ctx) => {
 };
 
 const check = (setting) => async (data, ctx) => {
-	if (!ctx.settings[setting]) return true;
+	const pass = (note) => ({ allow: true, note });
+	if (!ctx.settings[setting]) return pass("It doesn't apply here, so nothing is checked");
 	const countries = ctx.settings.countries.map(code => code.toUpperCase());
-	if (countries.length == 0 || !data.ip || LOCAL.test(data.ip)) return true;
+	if (countries.length == 0) return pass("The list of countries is empty, so nobody is refused");
 
-	const listed = countries.includes(await countryOf(data.ip, ctx));
-	return listed == (ctx.settings.mode == "allow") ? true : "not available from your country";
+	// Chosen by who tests it in the settings.
+	const chosen = ctx.dryRun ? String(data.country || "").toUpperCase() : "";
+	if (!chosen && (!data.ip || LOCAL.test(data.ip))) return pass("An address of your own network has no country, so it always passes");
+
+	const country = chosen || await countryOf(data.ip, ctx);
+	const listed = countries.includes(country);
+	const only = ctx.settings.mode == "allow";
+	const note = `${country} is ${listed ? "" : "not "}on the list. The countries on it ${only ? "are the only ones accepted" : "are refused"}`;
+	return listed == only ? pass(note) : { allow: false, reason: "not available from your country", note };
 };
 
 export default {
@@ -49,13 +57,14 @@ export default {
 	author: "nostrcheck",
 	permissions: ["network", "storage"],
 	order: 10,
+	testWith: ["country"],
 	settings: [
 		{ key: "mode", type: "choice", label: "Countries in the list", default: "block", options: [{ value: "block", label: "Are refused" }, { value: "allow", label: "Are the only ones accepted" }] },
 		{ key: "countries", type: "list", label: "Countries", placeholder: "US, DE, ES", help: "Two-letter codes, separated by commas. Empty: nobody is refused." },
 		{ key: "provider", type: "choice", label: "Asks", default: "ipapi.co", options: Object.keys(PROVIDERS), help: "The service that knows the country of an address. It sees the addresses of your visitors." },
-		{ key: "uploads", type: "switch", label: "On uploads", default: true },
-		{ key: "relay", type: "switch", label: "On relay events", default: false },
-		{ key: "registrations", type: "switch", label: "On registrations", default: false },
+		{ key: "uploads", type: "switch", label: "Uploads", default: true },
+		{ key: "relay", type: "switch", label: "Relay events", default: false },
+		{ key: "registrations", type: "switch", label: "Registrations", default: false },
 	],
 	hooks: {
 		"upload.before": check("uploads"),

@@ -16,6 +16,7 @@ export default {
 	author: "nostrcheck",
 	permissions: ["users"],
 	order: 40,
+	testWith: ["who", "file"],
 	settings: [
 		{ key: "guestTypes", type: "list", label: "Without an address: file types", placeholder: "image, audio, video/mp4", help: "What they can upload. A family (image) or an exact type (video/mp4). Empty: any." },
 		{ key: "guestMaxMB", type: "number", label: "Without an address: largest file (MB)", default: 0, help: "0: the server's limit." },

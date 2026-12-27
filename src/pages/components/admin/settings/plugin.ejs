@@ -1,24 +1,75 @@
 <%#
-	One plugin, under its settings: what it does and asks for, how it is doing
-	and a button to try it. The figures are filled in by behaviors/settings.ts.
-	Params: group.about - { name, usable, facts, notes } (lib/frontend/settings/plugins.ts)
+	One plugin: a tile with its switch, and its settings in a dialog. They are
+	fields of the page's form like any other, also inside of the dialog. How it is
+	doing is filled in by behaviors/settings-plugins.ts.
+	Params: group - its first field is the switch
+	        group.about - { name, title, usable, own, facts, notes, tries, find } (lib/frontend/settings/plugins.ts)
 -%>
-<% const about = group.about; -%>
-<div class="nc-plugin" data-plugin="<%= about.name %>">
-	<ul class="nc-plugin-facts">
-		<% for (const fact of about.facts) { -%><li class="nc-tag"><%= fact %></li>
-		<% } -%>
-	</ul>
-	<% for (const note of about.notes) { -%>
-	<p class="nc-set-note" data-tone="<%= note.tone %>"><%= note.text %></p>
-	<% } -%>
-	<p class="nc-plugin-state" data-plugin-state role="status"></p>
-	<ul class="nc-set-waf" data-plugin-errors></ul>
-	<% if (about.usable) { -%>
-	<p class="nc-plugin-test">
-		<button type="button" class="nc-button nc-button-small" data-plugin-test aria-describedby="test-<%= about.name %>">Test</button>
-		<span class="nc-set-kept" id="test-<%= about.name %>">Runs it once with made-up data sent by you, with the settings as saved.</span>
-	</p>
-	<ul class="nc-set-waf" data-plugin-results aria-live="polite"></ul>
-	<% } -%>
-</div>
+<%
+	const { name, title, usable, own, facts, notes, tries, find } = group.about;
+	const [toggle, ...rest] = group.fields;
+	const last = key => key.split('.').pop();
+	const later = rest.filter(field => ['onError', 'order'].includes(last(field.key)) && !field.key.includes('.settings.'));
+	const applies = rest.filter(field => field.type == 'checkbox' && ['uploads', 'relay', 'registrations', 'reports'].includes(last(field.key)));
+	const main = rest.filter(field => !later.includes(field) && !applies.includes(field));
+	const id = `plugin-${name}`;
+-%>
+<article class="nc-plg" id="<%= id %>" data-plugin="<%= name %>" data-find="<%= find %>">
+	<%- include('../field', { field: toggle }) -%>
+	<div class="nc-plg-foot">
+		<span class="nc-plg-brief" data-plugin-brief><%= usable ? '' : "Can't be used" %></span>
+		<button type="button" class="nc-linkbutton nc-plg-open" data-plugin-open aria-haspopup="dialog" aria-label="Settings of <%= title %>">Settings</button>
+	</div>
+	<dialog class="nc-dialog nc-plg-dialog" aria-labelledby="<%= id %>-title" data-plugin-dialog>
+		<div class="nc-dialog-head">
+			<h2 id="<%= id %>-title"><%= title %></h2>
+			<button type="button" class="nc-btn" data-dialog-close>Done</button>
+		</div>
+		<div class="nc-dialog-body">
+			<% for (const note of notes) { -%>
+			<p class="nc-set-note" data-tone="<%= note.tone %>"><%= note.text %></p>
+			<% } -%>
+			<p class="nc-plugin-state" data-plugin-state role="status"></p>
+			<ul class="nc-set-waf" data-plugin-errors></ul>
+			<% if (applies.length > 0) { -%>
+			<fieldset class="nc-plg-applies">
+				<legend>Applies to</legend>
+				<% for (const field of applies) { -%><%- include('../field', { field }) -%><% } -%>
+			</fieldset>
+			<% } -%>
+			<% for (const field of main) { -%><%- include('../field', { field }) -%><% } -%>
+			<% if (usable) { -%>
+			<div class="nc-plg-try" data-plugin-try>
+				<h3>Try it</h3>
+				<p>With what is on this page, saved or not. Nothing is refused for real.</p>
+				<div class="nc-plg-try-row">
+					<% if (tries.includes('who')) { -%>
+					<label>Sent by<select class="nc-input nc-select" data-try="who"><option value="">You</option><option value="stranger">Somebody new here</option></select></label>
+					<% } if (tries.includes('country')) { -%>
+					<label>From the country<input type="text" class="nc-input" maxlength="2" placeholder="ES. Empty, yours" autocomplete="off" spellcheck="false" data-try="country"></label>
+					<% } if (tries.includes('note')) { -%>
+					<label class="nc-plg-wide">The note<input type="text" class="nc-input" value="A test note" autocomplete="off" data-try="note"></label>
+					<% } if (tries.includes('file')) { -%>
+					<label>The file<select class="nc-input nc-select" data-try="mime"><% for (const [mime, label] of [['image/png', 'Image (PNG)'], ['video/mp4', 'Video (MP4)'], ['audio/mpeg', 'Audio (MP3)'], ['application/pdf', 'PDF'], ['application/zip', 'ZIP']]) { %><option value="<%= mime %>"><%= label %></option><% } %></select></label>
+					<label>Size (MB)<input type="number" class="nc-input" min="0" step="any" value="1" data-try="size"></label>
+					<% } -%>
+					<button type="button" class="nc-button" data-plugin-test>Try it</button>
+				</div>
+				<ul class="nc-plg-results" data-plugin-results aria-live="polite"></ul>
+			</div>
+			<% } -%>
+			<details class="nc-plg-more">
+				<summary>Advanced</summary>
+				<% for (const field of later) { -%><%- include('../field', { field }) -%><% } -%>
+				<ul class="nc-plugin-facts">
+					<% for (const fact of facts) { -%><li class="nc-tag"><%= fact %></li>
+					<% } -%>
+				</ul>
+				<% if (own) { -%>
+				<p class="nc-plg-actions"><span class="nc-set-kept" data-plugin-remove-msg role="status">Its file is kept in the folder as <%= name %>.js.old.</span><button type="button" class="nc-button nc-button-small" data-plugin-remove>Remove this plugin</button></p>
+				<% } -%>
+			</details>
+			<p class="nc-plg-pending">Not saved yet. Press Done, then apply the changes at the bottom of the page.</p>
+		</div>
+	</dialog>
+</article>

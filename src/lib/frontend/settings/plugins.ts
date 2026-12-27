@@ -27,6 +27,10 @@ interface PluginCard {
 	usable: boolean;
 	// It has a check that can refuse.
 	gates: boolean;
+	// A file of the owner, that can be taken away.
+	own: boolean;
+	// What it can be tried with.
+	tries: string[];
 	order: number;
 	onError: string;
 	settings: PluginCardSetting[];
@@ -41,13 +45,12 @@ const setPluginCards = (list: PluginCard[]): void => { cards = list; };
 
 const groupOf = (card: PluginCard): SettingGroup => {
 	const base = `plugins.list.${card.name}`;
-	const on = { key: `${base}.enabled`, is: true };
 	// Named after the plugin: the changes bar lists the switches of several by their label.
-	const fields: Setting[] = [{ key: `${base}.enabled`, type: "checkbox", label: card.title }];
+	const fields: Setting[] = [{ key: `${base}.enabled`, type: "checkbox", label: card.title, ...(card.description ? { help: card.description } : {}) }];
 
 	for (const setting of card.settings) {
 		fields.push({
-			key: `${base}.settings.${setting.key}`, type: TYPES[setting.type], label: setting.label, when: on, fallback: setting.default,
+			key: `${base}.settings.${setting.key}`, type: TYPES[setting.type], label: setting.label, fallback: setting.default,
 			...(setting.help ? { help: setting.help } : {}),
 			...(setting.placeholder ? { placeholder: setting.placeholder } : {}),
 			...(setting.type == "choice" ? { options: setting.options } : {}),
@@ -56,32 +59,32 @@ const groupOf = (card: PluginCard): SettingGroup => {
 	}
 	if (card.gates) {
 		fields.push({
-			key: `${base}.onError`, type: "select", label: "If it fails", when: on, fallback: card.onError,
+			key: `${base}.onError`, type: "select", label: "If it fails", fallback: card.onError,
 			help: "When it gives an error or doesn't answer in time.",
 			options: [{ value: "refuse", label: "Refuse" }, { value: "allow", label: "Let through" }],
 		});
 	}
-	fields.push({ key: `${base}.order`, type: "number", label: "Order", help: "The lowest runs first.", when: on, fallback: card.order });
+	fields.push({ key: `${base}.order`, type: "number", label: "Order", help: "The lowest runs first.", fallback: card.order });
 
 	return {
-		label: card.title, id: `plugin-${card.name}`, fields, partial: "plugin",
-		...(card.description ? { help: card.description } : {}),
-		about: { name: card.name, usable: card.usable, facts: card.facts, notes: card.notes },
+		label: card.title, id: `plugin-${card.name}`, fields,
+		about: {
+			name: card.name, title: card.title, usable: card.usable, own: card.own, facts: card.facts, notes: card.notes, tries: card.tries,
+			find: [card.title, card.name, card.description, ...card.facts].join(" ").toLowerCase(),
+		},
 	};
 };
 
 const plugins: SectionDefinition = () => ({
 	help: "Checks and reactions of your own on uploads, relay events and registrations.",
 	note: { tone: "warning", text: "A plugin is code running on this server. It runs apart, so it can't hang the server, but it can reach whatever the server can. Only install plugins you trust." },
-	jump: cards.length > 3,
-	groups: [{
+	groups: [{ fields: [], partial: "plugins" }, ...cards.map(groupOf), {
 		label: "Your own",
 		id: "plugins-own",
 		fields: [
-			{ key: "plugins.path", type: "fixed", label: "Folder", global: true, help: "Put your plugins here. Updates leave them alone. Set in config/local.json." },
+			{ key: "plugins.path", type: "fixed", label: "Folder", global: true, help: "Where the ones you add are. Updates leave them alone. Set in config/local.json." },
 		],
-		partial: "plugins",
-	}, ...cards.map(groupOf)],
+	}],
 });
 
 export { plugins, setPluginCards };

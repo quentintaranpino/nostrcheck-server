@@ -122,13 +122,14 @@ export default {
 	permissions: ["nostr", "storage"],
 	order: 30,
 	timeout: 10000,
+	testWith: ["who"],
 	settings: [
 		{ key: "reference", type: "text", label: "Trust from", placeholder: "npub1...", help: "The key whose circle counts. Empty: the server's own key." },
 		{ key: "who", type: "choice", label: "Who passes", default: "followed", options: [{ value: "followed", label: "Who it follows" }, { value: "followers", label: "Who follows it" }, { value: "either", label: "Both" }] },
 		{ key: "depth", type: "choice", label: "How far", default: "1", options: [{ value: "1", label: "Only them" }, { value: "2", label: "Also who they follow" }], help: "The second takes some minutes to be complete the first time." },
 		{ key: "hours", type: "number", label: "Make the list again every (hours)", default: 6, min: 1, max: 720 },
-		{ key: "uploads", type: "switch", label: "On uploads", default: true },
-		{ key: "relay", type: "switch", label: "On relay events", default: false },
+		{ key: "uploads", type: "switch", label: "Uploads", default: true },
+		{ key: "relay", type: "switch", label: "Relay events", default: false },
 	],
 	hooks: {
 		"upload.before": check("uploads"),

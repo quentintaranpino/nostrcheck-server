@@ -25,6 +25,7 @@ export default {
 	version: "1.0.0",
 	author: "nostrcheck",
 	order: 5,
+	testWith: ["note"],
 	settings: [
 		{ key: "kindsMode", type: "choice", label: "Kinds", default: "any", options: [{ value: "any", label: "Any" }, { value: "only", label: "Only the ones in the list" }, { value: "except", label: "All but the ones in the list" }] },
 		{ key: "kinds", type: "list", label: "List of kinds", placeholder: "0, 1, 3, 7", help: "Numbers, separated by commas." },

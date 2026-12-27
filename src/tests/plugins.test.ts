@@ -57,6 +57,7 @@ vi.mock("../lib/security/urls.js", () => ({ isPublicUrl: async (url: string) => 
 
 import { logger } from "../lib/logger.js";
 import { askPlugins, initAllPlugins, listPlugins, refreshPlugins, stopPlugins, tellPlugins, testPlugin } from "../lib/plugins/core.js";
+import { addPlugin, removePlugin } from "../lib/plugins/files.js";
 import { asSentence, headerText, readAnswer, resolveSettings, validateManifest } from "../lib/plugins/manifest.js";
 import { definitions, findSetting, sectionOf } from "../lib/frontend/settings/index.js";
 
@@ -448,6 +449,27 @@ describe("plugins", () => {
 	});
 
 	describe("trying one from the settings", () => {
+		it("runs with what is on the page over what is stored, and with what it is given", async () => {
+			enable("echo", { settings: { a: "stored", b: "stored" } });
+			write("echo", `export default { testWith: ["file"], settings: [{ key: "a", type: "text" }, { key: "b", type: "text" }], hooks: { "upload.before": (file, ctx) => ({ allow: true, note: [ctx.settings.a, ctx.settings.b, file.mime, file.size, file.pubkey == "${PUBKEY}"].join(" ") }) } };`);
+			await initAllPlugins();
+			const who = { pubkey: PUBKEY, ip: "8.8.8.8" };
+			expect((await testPlugin("echo", "example.com", who))![0].note).toBe("stored stored image/png 123456 true");
+			expect((await testPlugin("echo", "example.com", who, { settings: { a: "typed" }, mime: "video/mp4", size: 5, stranger: true }))![0].note).toBe("typed stored video/mp4 5 false");
+		});
+		it("says why the country filter answers what it answers", async () => {
+			await initAllPlugins();
+			const ask = async (country: string, settings: object) => (await testPlugin("country-filter", "example.com", { pubkey: PUBKEY, ip: "127.0.0.1" }, { country, settings: { ...settings } }))![0];
+			expect(await ask("ES", { mode: "allow", countries: "PT" })).toMatchObject({ outcome: "refuse", reason: "not available from your country", note: "ES is not on the list. The countries on it are the only ones accepted" });
+			expect(await ask("PT", { mode: "allow", countries: "PT" })).toMatchObject({ outcome: "pass", note: "PT is on the list. The countries on it are the only ones accepted" });
+			expect(await ask("PT", { mode: "block", countries: "pt" })).toMatchObject({ outcome: "refuse" });
+			expect((await ask("PT", { countries: "" })).note).toContain("list of countries is empty");
+			expect((await ask("", { countries: "PT" })).note).toContain("no country");
+			// Only in a test: nobody chooses their country in a real upload.
+			enable("country-filter", { settings: { mode: "allow", countries: ["PT"] } });
+			refreshPlugins();
+			expect((await askPlugins("upload.before", "example.com", { ...upload, ip: "127.0.0.1", country: "ES" })).allowed).toBe(true);
+		});
 		it("can go on for several at once, though none is switched on", async () => {
 			check("quick", "return true;");
 			check("calm", "return new Promise(done => setTimeout(() => done(true), 150));");
@@ -501,4 +523,49 @@ describe("plugins", () => {
 		}
 		console.log(`\n${lines.join("\n")}\n`);
 	}, 120000);
+
+	describe("adding and removing files", () => {
+		const GOOD = `export default { hooks: { "upload.before": () => true } };`;
+		const files = (): string[] => fs.readdirSync(folder).sort();
+		it("adds one that loads, switched off", async () => {
+			expect(await addPlugin("mine", GOOD, false, PUBKEY)).toMatchObject({ status: 200, name: "mine" });
+			expect(files()).toEqual(["mine.js"]);
+			expect(await info("mine")).toMatchObject({ source: "own", enabled: false, state: "off" });
+		});
+		it("leaves nothing behind when it isn't a plugin", async () => {
+			for (const code of ["export default 5;", "this is not javascript", `export default { hooks: { "nope": () => true } };`]) {
+				const answer = await addPlugin("bad", code, false, PUBKEY);
+				expect(answer.status).toBe(400);
+				expect(answer.message).toContain("can't be used");
+			}
+			expect(files()).toEqual([]);
+		});
+		it("only writes in the folder, with the name of a plugin that isn't the server's", async () => {
+			for (const name of ["../out", "a/b", "a\\b", "..", ".hidden", "", "x.y", "plugin", "country-filter", "a".repeat(61)]) {
+				expect((await addPlugin(name, GOOD, true, PUBKEY)).status, name).toBe(400);
+				expect((await removePlugin(name, PUBKEY)).status, name).toBe(404);
+			}
+			expect((await addPlugin("big", GOOD + " ".repeat(300 * 1024), false, PUBKEY)).status).toBe(413);
+			expect((await addPlugin("zip", "PK\u0000", false, PUBKEY)).status).toBe(400);
+			expect(files()).toEqual([]);
+		});
+		it("asks before taking the place of another, and keeps it", async () => {
+			await addPlugin("mine", GOOD, false, PUBKEY);
+			expect(await addPlugin("mine", `${GOOD} // two`, false, PUBKEY)).toMatchObject({ status: 409, exists: true });
+			expect((await addPlugin("mine", "broken(", true, PUBKEY)).status).toBe(400);
+			expect(fs.readFileSync(path.join(folder, "mine.js"), "utf8")).toBe(GOOD);
+			expect((await addPlugin("mine", `${GOOD} // two`, true, PUBKEY)).status).toBe(200);
+			expect(fs.readFileSync(path.join(folder, "mine.js"), "utf8")).toContain("two");
+			expect(fs.readFileSync(path.join(folder, "mine.js.old"), "utf8")).toBe(GOOD);
+		});
+		it("removes one that is off, and keeps its file", async () => {
+			await addPlugin("mine", GOOD, false, PUBKEY);
+			enable("mine", {}, "other.org");
+			expect((await removePlugin("mine", PUBKEY)).status).toBe(409);
+			state.tenants["other.org"] = {};
+			expect((await removePlugin("mine", PUBKEY)).status).toBe(200);
+			expect(files()).toEqual(["mine.js.old"]);
+			expect(await info("mine")).toBeUndefined();
+		});
+	});
 });

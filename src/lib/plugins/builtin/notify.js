@@ -46,6 +46,7 @@ export default {
 	version: "1.0.0",
 	author: "nostrcheck",
 	permissions: ["network"],
+	testWith: [],
 	settings: [
 		{ key: "url", type: "text", label: "Address", placeholder: "https://ntfy.sh/my-topic" },
 		{ key: "format", type: "choice", label: "Sent as", default: "json", options: [{ value: "json", label: "JSON (webhook)" }, { value: "ntfy", label: "ntfy" }] },

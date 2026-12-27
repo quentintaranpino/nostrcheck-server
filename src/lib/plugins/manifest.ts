@@ -1,7 +1,7 @@
 // What a plugin says about itself, checked before anything of it is used or shown.
 // It arrives from the worker as plain data and nothing in it is trusted.
-import { pluginHooks, pluginPermissions } from "../../interfaces/plugins.js";
-import type { PluginHook, PluginManifest, PluginPermission, PluginSetting, PluginSettingType } from "../../interfaces/plugins.js";
+import { pluginHooks, pluginPermissions, pluginTries } from "../../interfaces/plugins.js";
+import type { PluginHook, PluginManifest, PluginPermission, PluginSetting, PluginSettingType, PluginTry } from "../../interfaces/plugins.js";
 
 const NAME = /^[A-Za-z0-9_-]{1,60}$/;
 const SETTING_KEY = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
@@ -127,6 +127,11 @@ const validateManifest = (raw: unknown, file: string): { manifest: PluginManifes
 
 	if (problems.length > 0) return { manifest: null, problems: problems.slice(0, 8) };
 
+	// Not said: who sends it, and what its checks look at.
+	const tries: PluginTry[] = Array.isArray(from.testWith)
+		? pluginTries.filter(item => from.testWith.includes(item))
+		: pluginTries.filter(item => item == "who" || (item == "note" && hooks.includes("event.before")) || (item == "file" && hooks.includes("upload.before")));
+
 	const timeout = Number(from.timeout);
 	return {
 		problems: [],
@@ -143,6 +148,7 @@ const validateManifest = (raw: unknown, file: string): { manifest: PluginManifes
 			onError: from.onError == "allow" ? "allow" : "refuse",
 			timeout: Number.isFinite(timeout) && timeout > 0 ? Math.min(Math.max(Math.round(timeout), 100), 30000) : DEFAULT_TIMEOUT,
 			legacy: from.legacy === true,
+			tries,
 		},
 	};
 };
@@ -152,13 +158,13 @@ const validateManifest = (raw: unknown, file: string): { manifest: PluginManifes
  * Nothing and true pass. False refuses, and so does a sentence, which is the reason.
  * @param value - What the plugin returned.
  */
-const readAnswer = (value: unknown): { allowed: boolean; reason: string } => {
+const readAnswer = (value: unknown): { allowed: boolean; reason: string; note?: string } => {
 	if (value === undefined || value === null || value === true) return { allowed: true, reason: "" };
 	if (typeof value == "string") return { allowed: false, reason: cleanText(value, MAX_REASON) };
 	if (typeof value == "object") {
-		const answer = value as { allow?: unknown; reason?: unknown };
-		if (answer.allow === true) return { allowed: true, reason: "" };
-		return { allowed: false, reason: cleanText(answer.reason, MAX_REASON) };
+		const answer = value as { allow?: unknown; reason?: unknown; note?: unknown };
+		const note = cleanText(answer.note, MAX_REASON);
+		return { allowed: answer.allow === true, reason: answer.allow === true ? "" : cleanText(answer.reason, MAX_REASON), ...(note ? { note } : {}) };
 	}
 	return { allowed: false, reason: "" };
 };

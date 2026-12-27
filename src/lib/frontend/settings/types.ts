@@ -85,8 +85,8 @@ interface SettingGroup {
 	fields: Setting[];
 	// What a list of fields can't say: components/admin/settings/<partial>.ejs, after the fields.
 	partial?: string;
-	// A plugin: what the partial prints about it, besides its fields.
-	about?: { name: string; usable: boolean; facts: string[]; notes: SettingNote[] };
+	// A plugin: printed as a tile with a dialog (components/admin/settings/plugin.ejs) instead of as a list.
+	about?: { name: string; title: string; usable: boolean; own: boolean; facts: string[]; notes: SettingNote[]; tries: string[]; find: string };
 }
 
 interface SettingSection {

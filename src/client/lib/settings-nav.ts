@@ -78,6 +78,11 @@ const openSetting = (name: string): void => {
 	const controller = hiddenBy(field.row);
 	if (controller != '') return openSetting(controller);
 	openSection(field.row.closest<HTMLElement>('[data-section]')?.dataset.section || '', false);
+	// The settings of a plugin are in a dialog of its own, some of them folded.
+	const dialog = field.row.closest('dialog');
+	if (dialog && !dialog.open) dialog.showModal();
+	const folded = field.row.closest('details');
+	if (folded) folded.open = true;
 	field.row.scrollIntoView({ block: 'center' });
 	const control = field.controls.find(item => item instanceof HTMLInputElement && item.checked && item.type == 'radio') || field.controls[0];
 	control?.focus({ preventScroll: true });

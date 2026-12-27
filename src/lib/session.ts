@@ -13,7 +13,7 @@ declare module 'express-session' {
         metadata: localUserMetadata;
         allowed: boolean;
         // Until when the settings are open, and for which key (lib/settings-lock.ts).
-        settingsOpen?: { key: string; until: number };
+        settingsOpen?: { key: string; until: number; at?: number };
     }
 }
 

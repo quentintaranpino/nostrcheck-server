@@ -8,6 +8,8 @@ import { moduleDataKeys } from "../interfaces/admin.js";
  */
 
 const OPEN_MS = 30 * 60 * 1000;
+// For what is worth more than a setting: confirmed this moment, not some time today.
+const JUST_MS = 5 * 60 * 1000;
 
 /** Whether this session confirmed it lately, and by the key that is signed in now. */
 const isSettingsOpen = (req: Request, now: number = Date.now()): boolean => {
@@ -21,7 +23,7 @@ const isSettingsOpen = (req: Request, now: number = Date.now()): boolean => {
 };
 
 const openSettings = (req: Request, now: number = Date.now()): void => {
-	req.session.settingsOpen = { key: req.session.identifier, until: now + OPEN_MS };
+	req.session.settingsOpen = { key: req.session.identifier, until: now + OPEN_MS, at: now };
 };
 
 /** What the settings page writes needs them open. A request signed by itself (NIP-98) proves the key already. */
@@ -31,6 +33,21 @@ const needSettingsOpen = (req: Request, res: Response, next: NextFunction): void
 	res.status(403).send({ status: "error", message: "Confirm it's you to change the settings", confirm: true });
 };
 
+/**
+ * What puts code in the server needs the key there and then. With auto-login
+ * anybody who reaches the page is an admin, so there it is not possible.
+ */
+const needJustConfirmed = (req: Request, res: Response, next: NextFunction): void => {
+	if (getConfig(null, ["autoLogin"]) == true) {
+		res.status(403).send({ status: "error", message: "Not with auto-login on, anybody could do it. Turn it off, or put the file in the plugins folder yourself" });
+		return;
+	}
+	const signed = !req.cookies?.authkey && req.headers.authorization !== undefined;
+	const now = Date.now();
+	if (signed || (isSettingsOpen(req, now) && now - (req.session.settingsOpen?.at || 0) < JUST_MS)) return next();
+	res.status(403).send({ status: "error", message: "Confirm it's you to add code to the server", confirm: true });
+};
+
 /** The tables of the dashboard and the switch of a plugin share an endpoint: only the second is a setting. */
 const needSettingsOpenForPlugins = (req: Request, res: Response, next: NextFunction): void => {
 	const table = typeof req.body?.table == "string" ? req.body.table : "";
@@ -38,4 +55,4 @@ const needSettingsOpenForPlugins = (req: Request, res: Response, next: NextFunct
 	next();
 };
 
-export { isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, openSettings };
+export { isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, needJustConfirmed, openSettings };

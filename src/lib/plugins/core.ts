@@ -1,6 +1,7 @@
 // Plugins: the owner's own checks and reactions. Each file runs in a worker
 // thread of its own (worker.ts); here is which ones there are, which listen to
 // what in each domain, and what happens when one refuses, fails or hangs.
+import crypto from "crypto";
 import * as fs from "fs";
 import path from "path";
 
@@ -10,7 +11,7 @@ import { getLocalFolder } from "../storage/local.js";
 import { setPluginCards } from "../frontend/settings/plugins.js";
 import type { PluginCard } from "../frontend/settings/plugins.js";
 import { pluginHooks, pluginPermissions } from "../../interfaces/plugins.js";
-import type { PluginEnv, PluginError, PluginHook, PluginInfo, PluginManifest, PluginOnError, PluginTestResult, PluginVerdict } from "../../interfaces/plugins.js";
+import type { PluginEnv, PluginError, PluginHook, PluginInfo, PluginManifest, PluginOnError, PluginTestResult, PluginTestWith, PluginVerdict } from "../../interfaces/plugins.js";
 import { NAME, cleanText, readAnswer, resolveSettings, validateManifest } from "./manifest.js";
 import { forgetLookups, pluginService } from "./services.js";
 import { PluginTimeout, PluginWorker } from "./worker.js";
@@ -133,6 +134,22 @@ const inspect = async (plugin: Loaded): Promise<void> => {
 	}
 };
 
+/** Whether a name is one of the server's own plugins. */
+const isBuiltin = (name: string): boolean => fs.existsSync(path.join(BUILTIN, `${name}.js`));
+
+/**
+ * Loads a file to see whether it is a plugin, without keeping it.
+ * @param name - The name it would have.
+ * @param file - Where it is.
+ * @returns What is wrong with it, nothing when it can be used.
+ */
+const tryFile = async (name: string, file: string): Promise<string[]> => {
+	const plugin = newPlugin(name, file, "own");
+	await inspect(plugin);
+	await plugin.worker.stop();
+	return plugin.problems;
+};
+
 const scopes = (): string[] => ["", ...getTenants().map(tenant => tenant.domain)];
 
 const isUsed = (name: string): boolean => scopes().some(scope => getConfig(scope, ["plugins", "list", name, "enabled"]) === true);
@@ -170,6 +187,8 @@ const cardOf = (plugin: Loaded): PluginCard => {
 		description: manifest?.description || "",
 		facts, notes,
 		usable: manifest != null,
+		own: plugin.source == "own" && !plugin.missing,
+		tries: manifest?.tries || [],
 		// One that can't be loaded stands in every check, so what it does there has to be choosable.
 		gates: manifest ? checks.length > 0 : !plugin.missing,
 		order: manifest?.order ?? 100,
@@ -476,16 +495,17 @@ const listPlugins = async (tenant: string): Promise<PluginInfo[]> => {
 
 const ZEROS = "0".repeat(64);
 
-const sampleOf = (hook: PluginHook, manifest: PluginManifest, env: PluginEnv, who: { pubkey: string; ip: string }): object => {
+const sampleOf = (hook: PluginHook, manifest: PluginManifest, env: PluginEnv, who: { pubkey: string; ip: string }, given: PluginTestWith): object => {
+	const country = given.country ? { country: given.country } : {};
 	const now = Math.floor(Date.now() / 1000);
-	const file = { pubkey: who.pubkey, ip: who.ip, filename: "test.png", mime: "image/png", size: 123456, hash: ZEROS };
+	const file = { pubkey: who.pubkey, ip: who.ip, filename: `test.${(given.mime || "image/png").split("/")[1]}`, mime: given.mime || "image/png", size: given.size ?? 123456, hash: ZEROS, ...country };
 	if (hook == "upload.before") return file;
 	if (hook == "upload.after") return { ...file, url: `https://${env.domain || "example.com"}/${ZEROS}.png` };
 	if (hook == "event.before" || hook == "event.after") {
-		return { pubkey: who.pubkey, ip: who.ip, event: { id: ZEROS, pubkey: who.pubkey, created_at: now, kind: manifest.kinds[0] ?? 1, tags: [], content: "A test note from the settings of the server", sig: ZEROS + ZEROS } };
+		return { pubkey: who.pubkey, ip: who.ip, event: { id: ZEROS, pubkey: who.pubkey, created_at: now, kind: manifest.kinds[0] ?? 1, tags: [], content: given.note ?? "A test note from the settings of the server", sig: ZEROS + ZEROS }, ...country };
 	}
 	if (hook == "report.after") return { pubkey: who.pubkey, ip: who.ip, hashes: [ZEROS], type: "other", content: "A test report from the settings of the server" };
-	return { pubkey: who.pubkey, ip: who.ip, username: "test", domain: env.domain, active: true };
+	return { pubkey: who.pubkey, ip: who.ip, username: "test", domain: env.domain, active: true, ...country };
 };
 
 /**
@@ -494,36 +514,41 @@ const sampleOf = (hook: PluginHook, manifest: PluginManifest, env: PluginEnv, wh
  * @param name - The plugin.
  * @param host - The domain whose settings it runs with.
  * @param who - The pubkey and the IP of whoever tests: what the plugin gets as the sender.
+ * @param given - What to try it with instead of the usual, and settings not saved yet over the stored ones.
  * @returns How each hook went, or null when there is no such plugin or it can't be loaded.
  */
-const testPlugin = async (name: string, host: string, who: { pubkey: string; ip: string }): Promise<PluginTestResult[] | null> => {
+const testPlugin = async (name: string, host: string, who: { pubkey: string; ip: string }, given: PluginTestWith & { settings?: { [key: string]: unknown } } = {}): Promise<PluginTestResult[] | null> => {
 	const plugin = loaded.get(name);
 	const manifest = plugin?.manifest;
 	if (!plugin || !manifest) return null;
 
-	const env = envOf(host, manifest, entryOf(host, name));
+	const stored = entryOf(host, name).settings;
+	const env = envOf(host, manifest, { settings: { ...(stored && typeof stored == "object" ? stored : {}), ...given.settings } });
+	const sender = given.stranger ? { ...who, pubkey: crypto.randomBytes(32).toString("hex") } : who;
 	const results: PluginTestResult[] = [];
 	plugin.testing++;
 	for (const hook of HOOK_ORDER.filter(item => manifest.hooks.includes(item))) {
 		const start = performance.now();
 		let outcome: PluginTestResult["outcome"] = "done";
 		let reason = "";
+		let note = "";
 		try {
-			const value = await plugin.worker.call(hook, sampleOf(hook, manifest, env, who), env, true, isBefore(hook) ? manifest.timeout : Math.max(manifest.timeout, AFTER_MS));
+			const value = await plugin.worker.call(hook, sampleOf(hook, manifest, env, sender, given), env, true, isBefore(hook) ? manifest.timeout : Math.max(manifest.timeout, AFTER_MS));
 			if (isBefore(hook)) {
 				const answer = readAnswer(value);
 				outcome = answer.allowed ? "pass" : "refuse";
 				reason = answer.allowed ? "" : answer.reason || NO_REASON;
+				note = answer.note || "";
 			}
 		} catch (error) {
 			outcome = "error";
 			reason = cleanText(error instanceof Error ? error.message : String(error), 300);
 		}
-		results.push({ hook, outcome, reason, ms: Math.round((performance.now() - start) * 10) / 10 });
+		results.push({ hook, outcome, reason, note, ms: Math.round((performance.now() - start) * 10) / 10 });
 	}
 	plugin.testing--;
 	settle();
 	return results;
 };
 
-export { initAllPlugins, refreshPlugins, stopPlugins, listPlugins, askPlugins, tellPlugins, testPlugin };
+export { initAllPlugins, refreshPlugins, stopPlugins, listPlugins, askPlugins, tellPlugins, testPlugin, tryFile, isBuiltin, isUsed };

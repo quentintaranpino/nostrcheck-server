@@ -114,14 +114,14 @@ const load = async () => {
 		if (typeof handler != "function") throw new Error(`Its hook ${hook} is not a function`);
 		handlers[hook] = handler;
 	}
-	const { name, description, version, author, permissions, settings, kinds, order, onError, timeout } = plugin;
-	return { name, description, version, author, permissions, settings, kinds, order, onError, timeout, hooks: Object.keys(handlers) };
+	const { name, description, version, author, permissions, settings, kinds, order, onError, timeout, testWith } = plugin;
+	return { name, description, version, author, permissions, settings, kinds, order, onError, timeout, testWith, hooks: Object.keys(handlers) };
 };
 
 // What a hook returned, as something a message can carry.
 const plain = (value) => {
 	if (value === undefined || value === null || typeof value == "boolean" || typeof value == "string") return value;
-	if (typeof value == "object") return { allow: value.allow === true, reason: typeof value.reason == "string" ? value.reason : "" };
+	if (typeof value == "object") return { allow: value.allow === true, reason: typeof value.reason == "string" ? value.reason : "", note: typeof value.note == "string" ? value.note : "" };
 	return false;
 };
 

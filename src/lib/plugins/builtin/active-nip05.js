@@ -31,9 +31,10 @@ export default {
 	permissions: ["users", "nostr", "storage"],
 	order: 20,
 	timeout: 8000,
+	testWith: ["who"],
 	settings: [
-		{ key: "uploads", type: "switch", label: "On uploads", default: true },
-		{ key: "relay", type: "switch", label: "On relay events", default: false },
+		{ key: "uploads", type: "switch", label: "Uploads", default: true },
+		{ key: "relay", type: "switch", label: "Relay events", default: false },
 	],
 	hooks: {
 		"upload.before": check("uploads"),

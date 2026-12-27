@@ -23,13 +23,18 @@ touched by an update, with git, the updater or Docker (the folder is a volume).
    };
    ```
 
-3. In Settings > Plugins press **Reload plugins**. Yours shows up with what it
-   says about itself. If the file has a mistake, the page says which.
-4. Press **Test**: it runs once with made-up data sent by you and shows what it
-   answers and how long it took. Nothing is refused or stored for real.
+3. In Settings > Plugins press **Add a plugin** and choose the file. It asks you
+   to confirm who you are, loads it to see that it works and puts it in this
+   folder, switched off. If it has a mistake, it says which and adds nothing. You
+   can also copy the file here yourself and press **Reload plugins**. With
+   auto-login on, that is the only way.
+4. Open its settings and press **Try it**: it runs once with made-up data and the
+   settings on the page, and shows what it answers and how long it took. Nothing
+   is refused or stored for real.
 5. Turn it on and save. It works from that moment, no restart.
 
-After changing the file, press **Reload plugins** again.
+To put a new version, add it again with the same name: the one before is kept as
+`.js.old`, and so is one you remove.
 
 ## Hooks
 
@@ -95,6 +100,18 @@ an array) and `secret` (never shown again once saved). They appear under the
 plugin in Settings, can have a different value in each domain, and arrive in
 `ctx.settings` with the defaults filled in.
 
+## Trying it
+
+**Try it** lets the owner choose who sends the note or the file, and what it is.
+`testWith` says which of them make sense for yours: `"who"`, `"note"`, `"file"` and
+`"country"` (it comes in `data.country`, only in a test). An answer can carry a
+`note` saying why, only for who tries it:
+
+```js
+testWith: ["file"],
+hooks: { "upload.before": (file) => ({ allow: file.size < 1e6, reason: "up to 1 MB", note: `It has ${file.size} bytes` }) },
+```
+
 ## What it can ask the server for
 
 Everything goes through `ctx`. A plugin gets no part of the server's config: only
@@ -102,7 +119,7 @@ the domain, the server's public key and its own settings.
 
 | | Needs | |
 | --- | --- | --- |
-| `ctx.settings`, `ctx.domain`, `ctx.host`, `ctx.server.pubkey`, `ctx.hook`, `ctx.dryRun` | | `dryRun` is true when it is the Test button |
+| `ctx.settings`, `ctx.domain`, `ctx.host`, `ctx.server.pubkey`, `ctx.hook`, `ctx.dryRun` | | `dryRun` is true when it is **Try it** |
 | `ctx.log.info(...)`, `.warn`, `.error`, `.debug` | | Lines in the server's log, under the plugin's name |
 | `await ctx.storage.get(key)`, `.set(key, value, seconds)`, `.delete(key)` | `storage` | Its own small store. Everything expires: a day if you don't say, 30 days at most. 256 KB a value |
 | `await ctx.users.get(pubkey)` | `users` | `{ registered, addresses: [{ name, domain, since }], since }` |

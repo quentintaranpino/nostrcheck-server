@@ -21,6 +21,8 @@ export interface Plugin {
 	onError?: "refuse" | "allow";
 	/** Milliseconds a call can take, 100 to 30000. 5000 if left out. */
 	timeout?: number;
+	/** What the owner can choose to try it with in Settings. Who sends it, and a note or a file if it checks them, if left out. "country" comes in data.country, only in a test. */
+	testWith?: ("who" | "note" | "file" | "country")[];
 	hooks: {
 		"upload.before"?: Check<Upload>;
 		"event.before"?: Check<RelayEvent>;
@@ -54,7 +56,7 @@ export interface Setting {
  * Lets it pass with true or nothing. Refuses with a sentence, which whoever sent
  * it gets to read (one line, 200 characters), or with false for no reason.
  */
-export type Answer = boolean | string | void | { allow: boolean; reason?: string };
+export type Answer = boolean | string | void | { allow: boolean; reason?: string; /** Why, only for who tries it in Settings. */ note?: string };
 export type Check<Data> = (data: Data, ctx: Context) => Answer | Promise<Answer>;
 export type Told<Data> = (data: Data, ctx: Context) => void | Promise<void>;
 
@@ -104,7 +106,7 @@ export interface Context {
 	server: { pubkey: string };
 	/** The plugin's own settings in this domain, defaults filled in. */
 	settings: { [key: string]: any };
-	/** True when it is the Test button of Settings, with made-up data. */
+	/** True when it is "Try it" in Settings, with made-up data. */
 	dryRun: boolean;
 	/** Lines in the server's log, under the plugin's name. */
 	log: { debug: Log; info: Log; warn: Log; error: Log };

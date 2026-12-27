@@ -38,6 +38,20 @@ interface PluginSetting {
 	max?: number;
 }
 
+// What can be chosen to try it with from the settings page.
+const pluginTries = ["who", "note", "file", "country"] as const;
+type PluginTry = typeof pluginTries[number];
+
+// Who sends it and what, in a test. What isn't there is made up.
+interface PluginTestWith {
+	// Somebody the server has never seen, instead of whoever tests.
+	stranger?: boolean;
+	note?: string;
+	mime?: string;
+	size?: number;
+	country?: string;
+}
+
 type PluginOnError = "refuse" | "allow";
 
 interface PluginManifest {
@@ -57,6 +71,7 @@ interface PluginManifest {
 	timeout: number;
 	// Written for the first plugin format, run through the adapter.
 	legacy: boolean;
+	tries: PluginTry[];
 }
 
 // What a plugin gets besides the data of the hook. Nothing of the config but this.
@@ -118,8 +133,10 @@ interface PluginTestResult {
 	hook: PluginHook;
 	outcome: "pass" | "refuse" | "done" | "error";
 	reason: string;
+	// What the plugin says about its answer, only for who tests.
+	note: string;
 	ms: number;
 }
 
-export { pluginHooks, pluginPermissions };
-export type { PluginHook, PluginPermission, PluginSettingType, PluginSetting, PluginOnError, PluginManifest, PluginEnv, PluginVerdict, PluginError, PluginState, PluginInfo, PluginTestResult };
+export { pluginHooks, pluginPermissions, pluginTries };
+export type { PluginHook, PluginPermission, PluginSettingType, PluginSetting, PluginOnError, PluginManifest, PluginEnv, PluginVerdict, PluginError, PluginState, PluginTry, PluginTestWith, PluginInfo, PluginTestResult };
