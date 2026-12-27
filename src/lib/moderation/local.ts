@@ -11,6 +11,12 @@ import { getConfig } from '../config/core.js';
 
 let localModel: PythonShell | null = null;
 
+// Stopping: a file still in the queue started a new one after everything had been told to
+// stop, and the restart waited a minute and a half for it.
+let closing = false;
+for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, () => { closing = true; });
+process.once("exit", () => { try { localModel?.childProcess?.kill("SIGKILL"); } catch { /* already gone */ } });
+
 const START_TIMEOUT = 30000;
 const KILL_GRACE = 5000;
 const IDLE_STOP = 30000;
@@ -59,6 +65,7 @@ const localEngineStart = async (): Promise<boolean> => {
             reject(false);
             return;
         }
+        if (closing) { reject(false); return; }
         if (!fs.existsSync(venvPythonPath)) {
             logger.error(`localEngineStart - Python virtual environment not found: ${venvPythonPath}`);
             reject(false);
