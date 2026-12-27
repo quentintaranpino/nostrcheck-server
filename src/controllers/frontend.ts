@@ -1046,6 +1046,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     const quota = quotaSettings();
     res.locals.quotaGb = quota.enabled ? quota.registeredGB : 0;
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) ? getRelayUrl(req.hostname) : "";
+    res.locals.blossomUrl = isModuleEnabled("media", req.hostname) ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "";
     res.locals.registeredCount = await homeFeedCache("register:count", 600, async () => Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0));
 
     res.render("register.ejs", {request: req});

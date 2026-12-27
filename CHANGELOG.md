@@ -19,7 +19,7 @@
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
 - The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance).
-- Adding this server's relay to your list when you register, or once from the account. You see the whole list and sign it.
+- Adding this server's relay and file hosting to your Nostr lists when you register, or once from the account. You see each list and sign it.
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).

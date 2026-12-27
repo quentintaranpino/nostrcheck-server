@@ -450,16 +450,21 @@ const initAccount = (): void => {
 		if (files) (await import('../lib/bring-files.js')).mountBringFiles(files, { pubkey, ours: files.dataset.ours || '', readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
-	// Asked once: after a yes or a no it doesn't come back in this browser.
-	const offer = $('[data-relay-offer]');
-	const offered = `relayOffer:${pubkey}`;
-	const endOffer = (): void => { if (offer) offer.hidden = true; try { localStorage.setItem(offered, '1'); } catch { /* blocked */ } };
-	const askedBefore = (): boolean => { try { return !!localStorage.getItem(offered); } catch { return false; } };
-	$('[data-relay-offer-no]')?.addEventListener('click', endOffer);
+	// Asked once: after a no it doesn't come back in this browser, and what they add leaves it.
+	const offer = $('[data-offer]');
+	const refused = `offerNo:${pubkey}`;
+	const showOffer = (what: string, show: boolean): void => {
+		const item = offer?.querySelector<HTMLElement>(`[data-offer-item="${what}"]`);
+		if (!offer || !item) return;
+		item.hidden = !show;
+		offer.hidden = !offer.querySelector('[data-offer-item]:not([hidden])');
+	};
+	const saidNo = (): boolean => { try { return !!localStorage.getItem(refused); } catch { return false; } };
+	$('[data-offer-no]')?.addEventListener('click', () => { if (offer) offer.hidden = true; try { localStorage.setItem(refused, '1'); } catch { /* blocked */ } });
 	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, {
 		pubkey, readRelays, lookFirst: true,
-		onMissing: what => { if (what == 'relay' && offer && !askedBefore()) offer.hidden = false; },
-		onAdded: what => { if (what == 'relay') endOffer(); },
+		onMissing: what => { if (!saidNo()) showOffer(what, true); },
+		onAdded: what => showOffer(what, false),
 	}));
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');

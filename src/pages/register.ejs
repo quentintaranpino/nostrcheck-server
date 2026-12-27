@@ -74,11 +74,13 @@
 					<p class="nc-field-hint">Lets you sign in without an extension. You can skip it.</p>
 				</div>
 
-				<% if (locals.relayUrl) { -%>
-				<div class="nc-reg-relay">
-					<label class="nc-check"><input type="checkbox" checked data-reg-relay aria-describedby="reg-relay-hint"> Add our relay to my list</label>
-					<p class="nc-field-hint" id="reg-relay-hint">Your notes can be searched there, and private messages are only handed to the people in them. We show you the list at the end and nothing changes until you sign it.</p>
-				</div>
+				<% if (locals.relayUrl || locals.blossomUrl) { -%>
+				<fieldset class="nc-reg-lists">
+					<legend>Add to my Nostr lists</legend>
+					<% if (locals.relayUrl) { %><label class="nc-check"><input type="checkbox" checked data-reg-list="relay" aria-describedby="reg-lists-hint"><span>Our relay<small>Your notes can be searched there, and private messages are only handed to the people in them.</small></span></label><% } %>
+					<% if (locals.blossomUrl) { %><label class="nc-check"><input type="checkbox" checked data-reg-list="blossom" aria-describedby="reg-lists-hint"><span>Our file hosting<small>A place for your pictures and videos, as the main one or as a backup.</small></span></label><% } %>
+					<p class="nc-field-hint" id="reg-lists-hint">We show you each list at the end. Nothing changes until you sign it.</p>
+				</fieldset>
 				<% } -%>
 
 				<div class="nc-auth-actions">
@@ -120,11 +122,14 @@
 						<%- include('./components/copy', { value: '', label: 'Copy your address', size: 'large', attrs: 'data-reg-copy-address' }) %>
 					</div>
 				</div>
-				<% if (locals.relayUrl) { -%>
-				<div class="nc-auth-step" data-reg-relay-step hidden>
-					<h3>Add our relay to your list</h3>
-					<p>Your notes can be searched there, and private messages are only handed to the people in them. Your other relays stay as they are.</p>
-					<button type="button" class="nc-button" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add relay</button>
+				<% if (locals.relayUrl || locals.blossomUrl) { -%>
+				<div class="nc-auth-step" data-reg-lists hidden>
+					<h3>Add to your Nostr lists</h3>
+					<p>What you already have on them stays.</p>
+					<ul class="nc-reg-adds">
+						<% if (locals.relayUrl) { %><li data-reg-add="relay"><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button></li><% } %>
+						<% if (locals.blossomUrl) { %><li data-reg-add="blossom"><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>">Add to Nostr</button></li><% } %>
+					</ul>
 				</div>
 				<%- include('./components/account-add') %>
 				<% } -%>

@@ -37,11 +37,11 @@ interface AddOptions {
 	onAdded?: (what: What) => void;
 }
 
-/** Wires the buttons inside `root`. Returns how to open the dialog of one of them without a click. */
-const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) => void) => {
+/** Wires the buttons inside `root`. Returns how to open the dialog of one of them without a click, done when it closes. */
+const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) => Promise<void>) => {
 	const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-nostr-add]')];
 	const dialog = root.querySelector<HTMLDialogElement>('[data-na-dialog]');
-	if (!buttons.length || !dialog) return () => undefined;
+	if (!buttons.length || !dialog) return async () => undefined;
 	const $ = <T extends HTMLElement = HTMLElement>(name: string): T => dialog.querySelector(`[data-na-${name}]`) as T;
 	const [title, intro, list, order, state, go] = [$('title'), $('intro'), $('list'), $('order'), $('state'), $<HTMLButtonElement>('go')];
 	const say = (text: string, link = '', linkText = 'Open that page'): void => {
@@ -143,7 +143,12 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 	});
 	$('cancel').addEventListener('click', () => dialog.close());
 	dialog.addEventListener('close', () => { from = null; });
-	return what => { const button = buttons.find(b => whatOf(b) == what && !b.disabled); if (button) open(button); };
+	return what => new Promise(resolve => {
+		const button = buttons.find(b => whatOf(b) == what && !b.disabled);
+		if (!button) { resolve(); return; }
+		dialog.addEventListener('close', () => resolve(), { once: true });
+		open(button);
+	});
 };
 
 export { mountAddToNostr };

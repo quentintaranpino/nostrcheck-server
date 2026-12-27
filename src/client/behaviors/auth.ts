@@ -284,19 +284,22 @@ const initRegister = (root: HTMLElement): void => {
 			const kicker = next?.querySelector<HTMLElement>('.nc-auth-kicker');
 			if (kicker) kicker.textContent = 'Registered';
 			next?.querySelector<HTMLElement>('[data-reg-address]')?.focus({ preventScroll: true });
-			offerRelay();
+			offerLists();
 		}
 	};
 
-	// They left the box ticked: the list they would sign, on screen. Without an extension the button stays for later.
-	const relayStep = root.querySelector<HTMLElement>('[data-reg-relay-step]');
-	const offerRelay = async (): Promise<void> => {
-		if (!relayStep?.hidden || !root.querySelector<HTMLInputElement>('[data-reg-relay]')?.checked) return;
-		relayStep.hidden = false;
+	// What they left ticked: each list they would sign, on screen, one after the other.
+	// Without an extension the buttons stay for later.
+	const lists = root.querySelector<HTMLElement>('[data-reg-lists]');
+	const offerLists = async (): Promise<void> => {
+		const wanted = (['relay', 'blossom'] as const).filter(what => root.querySelector<HTMLInputElement>(`[data-reg-list="${what}"]`)?.checked);
+		if (!lists?.hidden || !wanted.length) return;
+		for (const row of lists.querySelectorAll<HTMLElement>('[data-reg-add]')) row.hidden = !wanted.some(what => what == row.dataset.regAdd);
+		lists.hidden = false;
 		const [{ mountAddToNostr }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/add-to-nostr.js'), import('../lib/nostr.js')]);
 		const ours = root.dataset.relay || '';
 		const open = mountAddToNostr(root, { pubkey: hexKey(), readRelays: () => [...new Set([...(ours ? [ours] : []), ...DEFAULT_RELAYS])] });
-		if (signer()) open('relay');
+		if (signer()) for (const what of wanted) await open(what);
 	};
 
 	const showPayment = async (invoice: string, sats: number): Promise<void> => {
