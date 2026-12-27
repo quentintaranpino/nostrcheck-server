@@ -34,6 +34,7 @@ import { getIsolatedTenants, initRelayStore, isInRelayStore, recoverFromStore, s
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isOwnHost, isModuleEnabled, toConfigList } from "../lib/config/core.js";
+import { parseSearch, searchScore } from "../lib/relay/search.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
 import crypto from "crypto";
@@ -370,6 +371,17 @@ const isAuthForRelay = (relayUrl: unknown, domain: string): boolean => {
   return host !== "" && getRelayServiceUrls(domain).some(url => url !== "" && hostOf(url) === host);
 };
 
+// Whether the event a repost carries is a protected one.
+const hasProtectedEvent = (content: string): boolean => {
+  if (!content.includes('"-"')) return false;
+  try {
+    const tags = JSON.parse(content)?.tags;
+    return Array.isArray(tags) && tags.some(tag => Array.isArray(tag) && tag[0] === "-");
+  } catch {
+    return false;
+  }
+};
+
 // Handle EVENT. `announce` false: open subscriptions are not told about it.
 const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, announce: boolean = true) => {
 
@@ -505,6 +517,13 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
       return;
   }
 
+  // NIP-70: a repost would take it out of the relays its author chose.
+  if ((event.kind === 6 || event.kind === 16) && hasProtectedEvent(event.content)) {
+    logger.debug(`handleEvent - Blocked repost of a protected event: ${event.id}`);
+    await socketSafeSend(socket, ["OK", event.id, false, "blocked: it carries a protected event of someone else"]);
+    return;
+  }
+
   // Plugins: the owner's own checks. The first that refuses says why.
   const verdict = await askPlugins("event.before", socket.reqInfo.domain, {pubkey: event.pubkey, ip: socket.reqInfo.ip, event});
   if (!verdict.allowed) {
@@ -562,7 +581,8 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
 
   // Ephemeral events
   if (isEphemeral(event.kind)) {
-    subscriptions.forEach((clientSubscriptions) => {
+    subscriptions.forEach((clientSubscriptions, ws) => {
+      if (isIsolated && ws.reqInfo.domainId !== event.tenantid) return;
       clientSubscriptions.forEach((listener) => listener(event));
     });
     await socketSafeSend(socket, ["OK", event.id, true, "ephemeral: accepted but not stored"]);
@@ -822,7 +842,8 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   if (event.kind === 39701) {
     const d = event.tags.find(t => t[0] === "d")?.[1] ?? "";
     const hasD = typeof d === "string" && d.trim().length > 0;
-    const hasScheme = /^https?:\/\//i.test(d);
+    // Only https:// is left out: an http address keeps its scheme.
+    const hasScheme = /^https:\/\//i.test(d);
     if (!hasD || hasScheme) {
       logger.debug(`Rejected kind:39701 ${event.id} (missing d or d has scheme)`);
       await socketSafeSend(socket, ["NOTICE", "invalid: d tag required without scheme"]);
@@ -1301,8 +1322,8 @@ const LIVE_BUFFER_MAX = 8 * 1024 * 1024;
 const HELD_MAX = 1000;
 // NIP-50 on live events: matchFilter knows nothing about searches.
 const matchesLiveSearch = (filter: Filter, event: MetadataEvent): boolean => {
-  const search = typeof filter.search === "string" ? filter.search.trim().toLowerCase() : "";
-  return search === "" || event.content.toLowerCase().includes(search);
+  const search = parseSearch(filter.search);
+  return search === null || searchScore(search, event.content, event.metadata) >= 0;
 };
 // Time a REQ may spend in the LMDB store.
 const STORE_REQ_BUDGET_MS = 4000;

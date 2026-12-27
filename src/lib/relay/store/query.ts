@@ -12,6 +12,7 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 
 import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
+import { Search, parseSearch, searchScore } from "../search.js";
 import { getStoreScopes } from "./env.js";
 import { decodeIv, decodeRecord, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
 
@@ -478,28 +479,20 @@ const compareRows = (a: { event: Event }, b: { event: Event }): number =>
 /**
  * The search of a filter as it is matched: lower case, null when there is none.
  */
-const getSearch = (filter: Filter): string | null => {
-	const search = typeof filter.search == "string" ? filter.search.trim().toLowerCase() : "";
-	return search != "" ? search : null;
-};
+const getSearch = (filter: Filter): Search | null => parseSearch(filter.search);
 
 /**
  * Runs a NIP-50 filter. Same walk as any filter (with the text kinds when it names none),
- * keeping the events whose content holds the search, or whose metadata `key` is `value` for a
- * `key:value` search. Stops at the time budget or after SEARCH_MAX_SCANNED events, and then
+ * keeping the events whose content holds the search, in the language asked for. Stops at the time budget or after SEARCH_MAX_SCANNED events, and then
  * the answer is not complete. Best matches first: the earlier the search appears, the better.
  */
-const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: string): FilterRun => {
+const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Search): FilterRun => {
 
 	const since = Number.isInteger(filter.since) ? Math.max(0, filter.since as number) : 0;
 	const until = Number.isInteger(filter.until) ? Math.min(filter.until as number, U32_MAX) : U32_MAX;
 	if (limit <= 0 || since > until) return { rows: [], more: false, complete: true, timedOut: false, bytes: 0, plan: "none", scanned: 0 };
 
 	const walked: Filter = Array.isArray(filter.kinds) ? filter : { ...filter, kinds: SEARCH_DEFAULT_KINDS };
-	// "language:en" asks for a metadata value; anything else with a colon (a URL) is text.
-	const parts = search.split(":");
-	const metaKey = parts.length == 2 && /^\w+$/.test(parts[0]) && parts[1].trim() != "" && !parts[1].startsWith("//") ? parts[0] : null;
-	const metaValue = metaKey != null ? parts[1].trim() : "";
 	const maxScanned = ctx.options.searchMaxScanned ?? SEARCH_MAX_SCANNED;
 	// Some room over the limit, so the best matches are picked among more than the newest.
 	const wanted = Math.ceil(limit * 1.5);
@@ -552,18 +545,9 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: str
 			if (isOtherTenant(ctx, record.tenantid)) continue;
 			if (record.expiration != 0 && record.expiration < now) continue;
 
-			let score = 0;
-			if (metaKey != null) {
-				const value = record.metadata[metaKey];
-				const matches = Array.isArray(value) ? value.some(item => item.toLowerCase() == metaValue) : typeof value == "string" && value.toLowerCase() == metaValue;
-				if (!matches) continue;
-			}
-
 			const event = JSON.parse(record.json) as Event;
-			if (metaKey == null) {
-				score = event.content.toLowerCase().indexOf(search);
-				if (score < 0) continue;
-			}
+			const score = searchScore(search, event.content, record.metadata);
+			if (score < 0) continue;
 			if (!matchFilter(walked, event)) continue;
 			if (!isVisible(ctx, event)) continue;
 

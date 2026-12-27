@@ -2,6 +2,7 @@ import { Filter, matchFilter, Event } from "nostr-tools";
 import workerpool from "workerpool";
 
 import { createFilterHash, decodeEvent } from "../utils.js";
+import { Search, parseSearch, searchScore } from "../search.js";
 import { MetadataEvent, SharedChunk, StoredEventsResult } from "../../../interfaces/relay.js";
 import { RedisService } from "../../redis/core.js";
 import { initGlobalConfig } from "../../config/core.js";
@@ -229,7 +230,7 @@ const scanRecentChunks = async (
  * @param chunks - Array of SharedChunk objects.
  * @param segmentSince - Start time of the segment.
  * @param segmentUntil - End time of the segment.
- * @param searchQuery - Search query string.
+ * @param searchQuery - What the search asks for.
  * @param candidatesOf - Header matches of a chunk for this filter, scanned once per call.
  * 
  * @returns A promise that resolves to an array of events.
@@ -239,7 +240,7 @@ const processSegment = async (
   chunks: SharedChunk[], 
   segmentSince: number, 
   segmentUntil: number,
-  searchQuery: string | null,
+  searchQuery: Search | null,
   candidatesOf: (chunk: SharedChunk) => HeaderMatches,
   tenantid?: number
 ): Promise<{ event: MetadataEvent; score: number }[]> => {
@@ -267,28 +268,8 @@ const processSegment = async (
 
       let score = 0;
       if (searchQuery) {
-        const parts = searchQuery.split(':');
-        if (parts.length === 2) {
-          const key = parts[0].trim();
-          const value = parts[1].trim();
-          if (event.metadata && event.metadata[key]) {
-            const metaValue = event.metadata[key];
-            if (Array.isArray(metaValue)) {
-              if (!metaValue.some(val => val.toLowerCase() === value)) continue;
-            } else if (typeof metaValue === 'string') {
-              if (metaValue.toLowerCase() !== value) continue;
-            } else {
-              continue;
-            }
-          } else {
-            continue;
-          }
-        } else {
-          const contentLower = event.content.toLowerCase();
-          const idx = contentLower.indexOf(searchQuery);
-          if (idx === -1) continue;
-          score = idx; // Lower index is better
-        }
+        score = searchScore(searchQuery, event.content, event.metadata);
+        if (score < 0) continue;
       }
       segmentResults.push({ event, score });
     }
@@ -341,8 +322,8 @@ const _getEvents = async (
       break;
     }
 
-    const rawSearch = filter.search ? filter.search.trim() : "";
-    const searchQuery = rawSearch.length >= 3 ? rawSearch.toLowerCase() : null;
+    const search = parseSearch(filter.search);
+    const searchQuery = search && (search.text.length >= 3 || search.language != "") ? search : null;
     // Too short to search on: it used to answer as if the filter had no search at all.
     if (filter.search !== undefined && !searchQuery) continue;
     const until = filter.until !== undefined ? filter.until : now;
