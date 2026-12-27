@@ -1,6 +1,8 @@
 /* The gallery, on its page and in the files of a profile (components/gallery.ejs,
    islands/gallery): rows of files in their own shape, only the ones on screen. */
-.nc-main.nc-gal { padding: 0 var(--space-5) var(--space-8); }
+/* The files take the whole width; the heading stays in the column of every page. */
+.nc-main.nc-gal { max-width: none; padding: 0 var(--space-3) var(--space-8); }
+.nc-gal > .nc-gal-head { width: min(100% - 2 * (var(--space-5) - var(--space-3)), var(--page) - 2 * var(--space-5)); margin-inline: auto; }
 .nc-gal-head {
 	padding: var(--space-6) 0 var(--space-5);
 	border-bottom: 3px solid var(--line-media);
@@ -16,6 +18,9 @@
 /* How low a row can be is decided here; the script reads it. */
 .nc-gallery { --row: 190px; --gap: 4px; }
 .nc-gallery[data-size="small"] { --row: 140px; }
+/* More room, larger files rather than more of them. */
+@media (min-width: 1600px) { .nc-gallery[data-size="full"] { --row: 230px; } }
+@media (min-width: 2200px) { .nc-gallery[data-size="full"] { --row: 270px; } }
 @media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --row: 112px; --gap: 3px; } }
 .nc-gal-wrapper { position: relative; overflow-anchor: none; }
 .nc-gal-grid { display: flex; flex-wrap: wrap; gap: var(--gap); list-style: none; margin: 0; padding: 0; outline: none; }
@@ -82,5 +87,5 @@
 
 @media (max-width: 480px) {
 	.nc-main.nc-gal { padding-inline: var(--space-2); }
-	.nc-gal-head { margin-inline: var(--space-2); }
+	.nc-gal > .nc-gal-head { width: calc(100% - 2 * var(--space-2)); }
 }
