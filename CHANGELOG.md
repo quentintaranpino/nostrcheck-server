@@ -62,7 +62,7 @@
 - Settings: the modules as tiles, all in sight.
 - Choose how many columns the moderation gallery has. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain.
-- Rows are edited in their place, and files open in the viewer.
+- Rows are edited in a popup, and files open in the viewer.
 - Settings rebuilt: a search box, one place to save changes, and wrong values are caught before saving.
 - Appearance: themes, accent color, background, fonts, corners, logos and cover, with a preview in light and dark.
 - Secrets are never shown again: an empty field keeps the saved one.

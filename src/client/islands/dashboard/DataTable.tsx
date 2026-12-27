@@ -418,13 +418,12 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 
 	const edit = (row: Row | null): void => { setNotice(null); setDialogError(''); setOpen({ kind: 'edit', row }); };
 	const editing = open?.kind == 'edit' && open.row ? text(open.row.id) : '';
-	// Closes the form and leaves the focus on the button that opened it.
+	// Closes the form and leaves the focus on the button of its row.
 	const closeEdit = (): void => {
 		setOpen(null);
 		setDialogError('');
-		requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(editing)}"]`)?.focus({ preventScroll: true }));
+		if (editing != '') requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(editing)}"]`)?.focus({ preventScroll: true }));
 	};
-	const form = (row: Row | null, inline: boolean) => <EditDialog key={text(row?.id)} table={table} row={row} inline={inline} busy={busy} error={dialogError} onSave={changes => save(row, changes)} onCancel={inline ? closeEdit : () => { setOpen(null); setDialogError(''); }} />;
 	const barActions: BarAction[] = [
 		...(canEdit ? [{ key: 'edit', label: 'Edit', main: true, why: picked.length == 1 ? '' : 'Works on one row at a time', run: () => edit(picked[0]) }] : []),
 		...actions.map(action => ({ key: action.key, label: action.label, danger: action.danger, main: action.main, why: usable(action), run: () => start(action, picked) })),
@@ -541,9 +540,8 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 							const isPicked = selected.includes(key);
 							const isOpen = details.includes(key);
 							const banned = Number(row.banned) == 1;
-							const isEdited = canEdit && editing != '' && text(row.id) == editing;
 							return [
-								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} data-editing={isEdited ? '' : undefined} onClick={e => pickRow(e, key)} onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }} onContextMenu={e => openMenu(e, row)}>
+								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} onClick={e => pickRow(e, key)} onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }} onContextMenu={e => openMenu(e, row)}>
 									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onClick={e => { shift.current = e.shiftKey; }} onChange={() => { toggle(key, shift.current); shift.current = false; }} /></td>}
 									<td class="nc-dt-id">
 										{text(row.id)}
@@ -556,12 +554,11 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 										</td>
 									))}
 									<td class="nc-dt-more">
-										{canEdit && <button type="button" class="nc-linkbutton nc-dt-editing" data-edit={text(row.id)} aria-expanded={isEdited} aria-label={`Edit ${table.object} ${text(row.id)}`} disabled={busy} onClick={() => isEdited ? closeEdit() : edit(row)}>Edit</button>}
+										{canEdit && <button type="button" class="nc-linkbutton" data-edit={text(row.id)} aria-haspopup="dialog" aria-label={`Edit ${table.object} ${text(row.id)}`} disabled={busy} onClick={() => edit(row)}>Edit</button>}
 										<button type="button" class="nc-linkbutton" aria-expanded={isOpen} aria-label={`Details of ${table.object} ${text(row.id ?? row.ip ?? index + 1)}`} onClick={() => setDetails(now => isOpen ? now.filter(item => item != key) : [...now, key])}>{isOpen ? 'Less' : 'More'}</button>
 									</td>
 								</tr>,
-								isEdited && <tr key={`${key}-edit`} class="nc-dt-detail"><td colSpan={columns.length + 3}>{form(row, true)}</td></tr>,
-								isOpen && !isEdited && (
+								isOpen && (
 									<tr key={`${row.id == null ? index : key}-detail`} class="nc-dt-detail">
 										<td colSpan={columns.length + 3}>
 											<dl>
@@ -616,7 +613,7 @@ const DataTable = ({ table, categories }: DataTableProps) => {
 					extra={table.id == 'reportsData' ? actions.filter(action => ['acceptnsfw', 'dismiss'].includes(action.key) || (action.key == 'accept' && !isNudityReport(peek.row))).map(action => ({ key: action.key, label: action.label, danger: action.danger, run: () => start(action.key == 'dismiss' ? dismissFile : action, [peek.row]) })) : []} />
 			)}
 			{open?.kind == 'ask' && <AskDialog ask={open.ask} categories={categories} busy={busy} error={dialogError} onConfirm={given => run(open.action, open.rows, given)} onCancel={() => { setOpen(null); setDialogError(''); }} />}
-			{open?.kind == 'edit' && open.row == null && form(null, false)}
+			{open?.kind == 'edit' && <EditDialog key={editing} table={table} row={open.row} busy={busy} error={dialogError} onSave={changes => save(open.row, changes)} onCancel={closeEdit} />}
 		</div>
 	);
 };
