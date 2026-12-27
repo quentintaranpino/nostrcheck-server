@@ -3,6 +3,17 @@
 	are the groups that follow, each with its settings and the "plugin" partial.
 	Locals: domain - the domain being edited, or null
 -%>
+<%# The guide of this version: each one has a branch with its number. %>
+<% const release = String(locals.version || '').split('.').slice(0, 3).join('.') || 'main'; %>
+<div class="nc-set-row">
+	<div class="nc-set-what">
+		<span class="nc-set-label">Write your own</span>
+		<p class="nc-set-desc">A plugin is one JavaScript file. The guide has a first one to copy, what each can do and how to give it settings.</p>
+	</div>
+	<div class="nc-set-control">
+		<a class="nc-button nc-button-small" href="https://github.com/quentintaranpino/nostrcheck-server/blob/<%= release %>/plugins/README.md" target="_blank" rel="noopener">How to write a plugin</a>
+	</div>
+</div>
 <div class="nc-set-row" data-plugins data-domain="<%= locals.domain || '' %>">
 	<div class="nc-set-what">
 		<span class="nc-set-label">Read the files again</span>
