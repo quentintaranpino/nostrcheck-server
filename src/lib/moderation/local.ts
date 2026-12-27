@@ -7,13 +7,17 @@ import path from 'path';
 import { logger } from '../logger.js';
 import { emptyModerationCategory, moderationCategories, ModerationCategory } from '../../interfaces/moderation.js';
 import { extractVideoFrames } from '../media.js';
-import { getModerationQueueLength } from './core.js';
 import { getConfig } from '../config/core.js';
 
 let localModel: PythonShell | null = null;
 
 const START_TIMEOUT = 30000;
 const KILL_GRACE = 5000;
+const IDLE_STOP = 30000;
+
+// Files being classified, and the timer that stops the server when there are none.
+let working = 0;
+let idleTimer: NodeJS.Timeout | null = null;
 
 // Outcome of every classify request in the last 24 h, for the dashboard overview.
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -181,7 +185,7 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
         if (!localModel) {
             const initLocalModel = await localEngineStart();
             if (!initLocalModel) {
-                logger.error(`sendRequest - Local AI moderation server is not running.`);
+                logger.error(`sendRequest - The AI moderation server did not start, files stay pending for review`);
                 if (endpoint === "classify") noteClassify(false);
                 return "99:Unknown";
             }
@@ -217,11 +221,10 @@ const sendRequest = async (modelName: string, endpoint: string,  filePath: strin
 		return "99:Unknown";
 
     } catch (error) {
-        if (error instanceof AggregateError) {
-            error.errors.forEach(err => logger.error(`sendRequest - Error: ${err}`));
-        } else {
-            logger.error(`sendRequest - There was an error running the model script: ${error}`);
-        }
+        const reason = error instanceof AggregateError ? error.errors.join(", ")
+            : axios.isAxiosError(error) && error.response ? `${error.response.status} ${error.response.data?.error || ""}`.trim()
+            : String(error);
+        logger.warn(`sendRequest - AI moderation failed on ${path.basename(filePath) || endpoint}: ${reason}`);
 
         // Only stop the model when the server itself is unreachable. A 4xx/5xx on one
         // file used to kill it for every file behind it, and the next one paid a cold
@@ -250,11 +253,36 @@ const parseResult = (result: string): ModerationCategory => {
 }
 
 /**
+ * The verdict of a video from the ones of its frames. A frame that could not be
+ * looked at says nothing about the video, but without it nobody can say it is safe.
+ * @param codes - Category code of each frame.
+ */
+const videoVerdict = (codes: string[]): ModerationCategory => {
+    if (codes.some(code => code != '0' && code != emptyModerationCategory.code)) return { code: '2', description: 'UNSAFE' };
+    if (codes.length == 0 || codes.includes(emptyModerationCategory.code)) return emptyModerationCategory;
+    return { code: '0', description: 'SAFE' };
+};
+
+/**
  * Classify a file using the local AI moderation server
  * @param {string} filePath - The path to the file to be moderated
  * @returns {Promise<moderationCategory>} The category of the file
  */
 const localEngineClassify = async (filePath: string, tenant: string): Promise<ModerationCategory> => {
+    working++;
+    if (idleTimer) clearTimeout(idleTimer);
+    try {
+        return await classifyFile(filePath, tenant);
+    } finally {
+        working--;
+        if (working == 0) {
+            if (idleTimer) clearTimeout(idleTimer);
+            idleTimer = setTimeout(() => { if (working == 0) localEngineStop(); }, IDLE_STOP);
+        }
+    }
+};
+
+const classifyFile = async (filePath: string, tenant: string): Promise<ModerationCategory> => {
 
 	if (!filePath || filePath === "") {
 		logger.error(`localEngineClassify - File path is empty`);
@@ -272,20 +300,14 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
     if (fileExtension == 'mp4' || fileExtension == 'webm' || fileExtension == 'mov') {
         const framesPath = path.join(getConfig(tenant, ["storage", "local", "tempPath"]), `frames-${crypto.randomUUID()}`);
         const frames = await extractVideoFrames(filePath, framesPath);
-        let unsafeFrames = 0;
+        const codes: string[] = [];
         for (const f of frames) {
-            const reqResult = await sendRequest(modelName, "classify", f, strictness);
-            const frameResult = parseResult(reqResult);
-            if (frameResult.code != '0') unsafeFrames++;
+            codes.push(parseResult(await sendRequest(modelName, "classify", f, strictness)).code);
+            // Not one frame after another against a server that is down.
+            if (codes.slice(-3).filter(code => code == emptyModerationCategory.code).length == 3) break;
         }
         await fs.promises.rm(framesPath, { recursive: true, force: true }).catch(error => logger.error(`localEngineClassify - Failed to delete video frames: ${framesPath} ${error}`));
-        if (frames.length == 0) return emptyModerationCategory;
-
-        if (unsafeFrames > 0) {
-            return { code: '2', description: 'UNSAFE' };
-        } else {
-            return { code: '0', description: 'SAFE' };
-        }
+        return videoVerdict(codes);
     }
     
     // Image files can be moderated directly
@@ -293,19 +315,10 @@ const localEngineClassify = async (filePath: string, tenant: string): Promise<Mo
 
     logger.info(`localEngineClassify - File moderation result: ${moderationResult}`);
 
-    // Stop the local model after 30 seconds of inactivity
-    if (getModerationQueueLength() == 0) {
-        setTimeout(async () => {
-            if (getModerationQueueLength() === 0) {
-                await localEngineStop();
-            }
-        }, 30000);
-    }
-
     return parseResult(moderationResult);
 }
 
 
 
 
-export { localEngineClassify, getLocalEngineHealth }
+export { localEngineClassify, getLocalEngineHealth, videoVerdict }

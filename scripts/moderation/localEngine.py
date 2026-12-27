@@ -52,7 +52,10 @@ def load_model(model_name):
     return loaded_models[model_name]
 
 def classify_image(model, feature_extractor, image_bytes, strictness=0.0):
-    image = Image.open(io.BytesIO(image_bytes))
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    # In a picture of a few pixels the colours can't be told from the size.
+    if min(image.size) < 8:
+        image = image.resize((max(8, image.width), max(8, image.height)))
 
     inputs = feature_extractor(images=image, return_tensors="pt")
 
