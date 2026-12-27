@@ -381,7 +381,7 @@ describe("Declared-NIP coverage (Tier 2)", () => {
     expect(doc.supported_nips).toContain(65);
     expect(doc).toHaveProperty("name");
     expect(doc).toHaveProperty("software");
-    expect(doc.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(doc.version).toMatch(/^\d+\.\d+\.\d+(\.\d{4})?$/);
   });
 
   test("NIP-40: an already-expired event is rejected", async () => {

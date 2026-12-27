@@ -344,6 +344,8 @@ const defaultConfig = {
 		"workers": 2,
 		"isolated": false,
 		"memoryDays": 90,
+		// The version other relays and directories are told. Empty: this one, build included.
+		"announcedVersion": "",
 		// NIP-04 DMs accepted per author and day (0 = no limit).
 		"dmMaxPerDay": 1000,
 		// Where relay events live: "mysql" (memory chunks + MySQL), "shadow" (the same, with
@@ -387,6 +389,10 @@ const defaultConfig = {
 		"colorMode": "system",
 		// network, image, none
 		"homeCover": "network",
+		// rows, grid, columns
+		"galleryLayout": "rows",
+		// A line above the files of each hour
+		"galleryHours": true,
 		"pages": {
 			"home":     { 	"title": "{server.host} — Nostr server",
 							"description": "",

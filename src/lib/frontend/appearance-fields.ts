@@ -15,7 +15,7 @@ interface AppearanceField {
 	type: "switch" | "color" | "choice" | "text" | "file";
 	label: string;
 	help: string;
-	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover";
+	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Gallery";
 	options?: AppearanceOption[];
 	default: string | boolean;
 	// The color in use while the field is empty.
@@ -31,12 +31,16 @@ interface AppearanceField {
 	previewDark?: boolean;
 }
 
+// What a theme leaves alone.
+const OWN_CHOICES = ["homeCover", "galleryLayout", "galleryHours"] as const;
+type OwnChoice = typeof OWN_CHOICES[number];
+
 interface AppearancePreset {
 	name: string;
 	label: string;
 	help: string;
-	// What it fills, by config key without "appearance.". The home cover stays as it is.
-	fills: Omit<Look, "homeCover"> & { theme: string };
+	// What it fills, by config key without "appearance.". The home cover and the gallery stay as they are.
+	fills: Omit<Look, OwnChoice> & { theme: string };
 }
 
 const SECTIONS_ON = { key: "appearance.sectionColors", is: true };
@@ -45,8 +49,8 @@ const SECTIONS_ON = { key: "appearance.sectionColors", is: true };
 const ownSections = { mediaColor: sectionHex("media"), relayColor: sectionHex("relay"), identityColor: sectionHex("identity"), paymentsColor: sectionHex("pay") };
 const preset = (name: string, label: string, help: string, changes: Partial<AppearancePreset["fills"]>): AppearancePreset => {
 	const look: Partial<Look> = { ...DEFAULT_LOOK };
-	delete look.homeCover;
-	return { name, label, help, fills: { ...(look as Omit<Look, "homeCover">), accentColor: DEFAULT_ACCENT_HEX, ...ownSections, ...changes, theme: name } };
+	for (const key of OWN_CHOICES) delete look[key];
+	return { name, label, help, fills: { ...(look as Omit<Look, OwnChoice>), accentColor: DEFAULT_ACCENT_HEX, ...ownSections, ...changes, theme: name } };
 };
 
 const appearancePresets: AppearancePreset[] = [
@@ -110,6 +114,11 @@ const appearanceFields: AppearanceField[] = [
 		options: [{ value: "network", label: "Network drawing" }, { value: "image", label: "Your image" }, { value: "none", label: "Nothing" }], default: DEFAULT_LOOK.homeCover,
 	},
 	{ key: "appearance.home.cover", type: "file", group: "Home cover", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", nothing: "Nothing uploaded. The home page shows the network drawing until you choose a file.", when: { key: "appearance.homeCover", is: "image" } },
+	{
+		key: "appearance.galleryLayout", type: "choice", group: "Gallery", label: "Files", help: "In the gallery and in profiles.",
+		options: [{ value: "rows", label: "Rows", help: "Each file in its shape" }, { value: "grid", label: "Grid", help: "All square" }, { value: "columns", label: "Columns", help: "Same width, their own height" }], default: DEFAULT_LOOK.galleryLayout,
+	},
+	{ key: "appearance.galleryHours", type: "switch", group: "Gallery", label: "Show the time", help: "A line above the files of each hour. Not in profiles.", default: true },
 ];
 
 /** The look a preset gives. */
@@ -121,7 +130,7 @@ const presetLook = (preset: AppearancePreset): Look => readLook(preset.fills as 
  */
 const presetOf = (values: { [key: string]: unknown }): string => {
 	const own = { accentColor: DEFAULT_ACCENT_HEX, ...ownSections };
-	const flat = (look: Look): string => JSON.stringify(Object.entries(look).filter(([key]) => key != "homeCover").map(([key, value]) => {
+	const flat = (look: Look): string => JSON.stringify(Object.entries(look).filter(([key]) => !(OWN_CHOICES as readonly string[]).includes(key)).map(([key, value]) => {
 		// Without section colors, which ones are set changes nothing.
 		if (!look.sectionColors && key in ownSections) return [key, ""];
 		return [key, value || own[key as keyof typeof own] || value];

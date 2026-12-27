@@ -61,7 +61,7 @@ const BEFORE = [
 const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.description', 'appearance.pages.dashboard.noindex', 'appearance.pages.settings.noindex'];
 const ADDED = [
 	'register.invitesPerUser', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
-	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover site.icon home.cover'),
+	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours site.icon home.cover'),
 ];
 
 describe('the definition of the settings', () => {

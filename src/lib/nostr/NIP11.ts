@@ -4,6 +4,16 @@ import { NIP11File, relay_supported_nips } from "../../interfaces/nostr.js";
 import { getConfig, toConfigList } from "../config/core.js";
 import { getHostInfo } from "../utils.js";
 
+/**
+ * The version other relays and directories see: this one, or relay.announcedVersion when it is set.
+ * Directories list every change once per domain, too much for a server that updates every day.
+ */
+const announcedVersion = (): string => {
+  const own = String(getConfig(null, ["version"]));
+  const set = String(getConfig(null, ["relay", "announcedVersion"]) ?? "");
+  return /^\d+(\.\d+){1,3}$/.test(set) ? set : own;
+};
+
 const getNIP11file = (hostname: string): NIP11File => {
   const nip11file: NIP11File = {
     name: `${getConfig(hostname, ["server", "host"])}`,
@@ -14,8 +24,7 @@ const getNIP11file = (hostname: string): NIP11File => {
     contact: getConfig(hostname, ["relay", "contact"]),
     supported_nips: relay_supported_nips,
     software: "https://github.com/quentintaranpino/nostrcheck-server",
-    // Without the build number: relay directories list every change of it, once per domain.
-    version: String(getConfig(null, ["version"])).split(".").slice(0, 3).join("."),
+    version: announcedVersion(),
     limitation: {
       max_message_length: Number(getConfig(hostname, ["relay", "limitation", "max_message_length"])),
       max_subscriptions: Number(getConfig(hostname, ["relay", "limitation", "max_subscriptions"])),

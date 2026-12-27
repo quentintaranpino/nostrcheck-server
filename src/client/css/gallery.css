@@ -1,5 +1,5 @@
 /* The gallery, on its page and in the files of a profile (components/gallery.ejs,
-   islands/gallery): rows of files in their own shape, only the ones on screen. */
+   islands/gallery): in rows, squares or columns, only the ones on screen. */
 /* The files take the whole width; the heading stays in the column of every page. */
 .nc-main.nc-gal { max-width: none; padding: 0 var(--space-3) var(--space-8); }
 .nc-gal > .nc-gal-head { width: min(100% - 2 * (var(--space-5) - var(--space-3)), var(--page) - 2 * var(--space-5)); margin-inline: auto; }
@@ -15,20 +15,42 @@
 .nc-gal-noscript { margin: 0; color: var(--ink-muted); }
 
 /* ── Grid ──────────────────────────────────────────────────── */
-/* How low a row can be is decided here; the script reads it. */
-.nc-gallery { --row: 190px; --gap: 4px; }
-.nc-gallery[data-size="small"] { --row: 140px; }
+/* How low a row can be, and how narrow a square or a column, is decided here; the script reads it. */
+.nc-gallery { --row: 190px; --col: 230px; --size: var(--row); --gap: 4px; --head: 48px; }
+.nc-gallery[data-layout="columns"] { --size: var(--col); }
+.nc-gallery[data-size="small"] { --row: 140px; --col: 170px; }
 /* More room, larger files rather than more of them. */
-@media (min-width: 1600px) { .nc-gallery[data-size="full"] { --row: 230px; } }
-@media (min-width: 2200px) { .nc-gallery[data-size="full"] { --row: 270px; } }
-@media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --row: 112px; --gap: 3px; } }
+@media (min-width: 1600px) { .nc-gallery[data-size="full"] { --row: 230px; --col: 270px; } }
+@media (min-width: 2200px) { .nc-gallery[data-size="full"] { --row: 270px; --col: 320px; } }
+@media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --row: 112px; --col: 150px; --gap: 3px; --head: 44px; } }
 .nc-gal-wrapper { position: relative; overflow-anchor: none; }
 .nc-gal-grid { display: flex; flex-wrap: wrap; gap: var(--gap); list-style: none; margin: 0; padding: 0; outline: none; }
-/* Before the script: as many as fit at the lowest, then up to the edge (layRows does the same). */
+/* Before the script: as many as fit at the lowest, then up to the edge (layFiles does the same). */
 .nc-gal-cell { flex: var(--r, 1) 1 calc(var(--r, 1) * var(--row)); min-width: 0; aspect-ratio: var(--r, 1); }
-/* Once the script runs: only the rows on screen, each file in its place. */
-.nc-gal-wrapper[data-live] .nc-gal-grid { display: block; }
+.nc-gallery:is([data-layout="grid"], [data-layout="columns"]) .nc-gal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size), 1fr)); align-items: start; }
+.nc-gallery[data-hours] .nc-gal-wrapper:not([data-live]) { padding-top: var(--head); }
+/* Once the script runs: only the files on screen, each one in its place. */
+.nc-gallery .nc-gal-wrapper[data-live] .nc-gal-grid { display: block; }
 .nc-gal-wrapper[data-live] .nc-gal-cell { position: absolute; inset: 0 auto auto 0; aspect-ratio: auto; }
+/* When the files under it are from. */
+.nc-gal-hours {
+	position: absolute;
+	inset: 0 0 auto;
+	display: flex;
+	align-items: end;
+	height: var(--head);
+	margin: 0;
+	padding-bottom: var(--space-2);
+	color: var(--ink);
+	font-family: var(--font-ui);
+	font-size: var(--text-base);
+	font-stretch: normal;
+	font-weight: 600;
+	letter-spacing: 0;
+	line-height: 1.2;
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
 .nc-gal-tile {
 	position: relative;
 	display: grid;

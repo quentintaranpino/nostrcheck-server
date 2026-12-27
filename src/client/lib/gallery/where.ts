@@ -18,11 +18,22 @@ const dayOf = (seconds: number, now: Date = new Date()): string => {
 	return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(date.getFullYear() == now.getFullYear() ? {} : { year: 'numeric' }) });
 };
 
+const clock = (seconds: number): string => `${String(new Date(seconds * 1000).getHours()).padStart(2, '0')}:00`;
+
+/** "Today, 16:00", "Today, 12:00 to 16:00" when it takes several hours, "6 December to Today" when several days. */
+const hoursLabel = (newest: number, oldest: number, now: Date = new Date()): string => {
+	const [from, to] = [Math.min(newest, oldest), Math.max(newest, oldest)];
+	const [first, last] = [dayOf(from, now), dayOf(to, now)];
+	if (first != last) return `${first} to ${last}`;
+	return `${last}, ${clock(from) == clock(to) ? '' : `${clock(from)} to `}${clock(to)}`;
+};
+
 /**
  * @param root - The gallery: the bar stays inside it.
  * @param list - Takes the focus on the way up.
+ * @param hours - Says the hour too.
  */
-const createWhere = (root: HTMLElement, list: HTMLElement): (seconds: number, screens: number) => void => {
+const createWhere = (root: HTMLElement, list: HTMLElement, hours = false): (seconds: number, screens: number) => void => {
 	const bar = el('div', 'nc-gal-where');
 	const day = el('span', 'nc-gal-day');
 	const up = el('button', 'nc-gal-up', 'Back to top');
@@ -38,11 +49,11 @@ const createWhere = (root: HTMLElement, list: HTMLElement): (seconds: number, sc
 	});
 	return (seconds, screens) => {
 		far = screens;
-		const label = dayOf(seconds);
+		const label = hours && seconds ? hoursLabel(seconds, seconds) : dayOf(seconds);
 		if (day.textContent != label) day.textContent = label;
 		const show = screens > 0.75;
 		if (show == bar.inert) { bar.inert = !show; bar.classList.toggle('is-on', show); }
 	};
 };
 
-export { createWhere, dayOf };
+export { createWhere, dayOf, hoursLabel };

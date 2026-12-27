@@ -24,7 +24,7 @@ describe("look", () => {
 
 	test("nothing written by hand reaches the css", () => {
 		const evil = "red; } body { display: none";
-		const look = readLook({ accentColor: evil, mediaColor: evil, background: evil, fonts: "constructor", corners: "__proto__", colorMode: evil, homeCover: 3 });
+		const look = readLook({ accentColor: evil, mediaColor: evil, background: evil, fonts: "constructor", corners: "__proto__", colorMode: evil, homeCover: 3, galleryLayout: evil, galleryHours: evil });
 		expect(look).toEqual(readLook({}));
 	});
 
@@ -72,7 +72,7 @@ describe("fields", () => {
 		for (const preset of appearancePresets) {
 			for (const [key, value] of Object.entries(preset.fills)) expect(problem(`appearance.${key}`, value), `${preset.name} ${key}`).toBe("");
 			expect(presetOf(preset.fills)).toBe(preset.name);
-			expect(presetOf({ ...preset.fills, homeCover: "none" })).toBe(preset.name);
+			expect(presetOf({ ...preset.fills, homeCover: "none", galleryLayout: "grid", galleryHours: false })).toBe(preset.name);
 			expect(presetOf({ ...preset.fills, corners: preset.fills.corners == "soft" ? "round" : "soft" })).toBe("");
 		}
 		expect(presetOf(defaultConfig.appearance)).toBe("nostrcheck");

@@ -17,7 +17,8 @@
 - New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
-- Gallery rebuilt: the first files come from the server, files keep their shape, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
+- Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
+- The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance).
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).

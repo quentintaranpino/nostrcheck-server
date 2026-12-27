@@ -1,19 +1,21 @@
 /**
  * The gallery, on its own page or inside another (the files of a profile):
  *   lib/gallery/source.ts - the files, page by page;
- *   lib/gallery/grid.ts   - the rows on screen;
+ *   lib/gallery/grid.ts   - the ones on screen, where lib/gallery/layout.ts puts them;
  *   lib/gallery/tile.ts   - one file;
  *   lib/gallery/where.ts  - the day on screen and the way back up.
  * This puts them together with the viewer and the line under the grid.
  *
  * Drawn by components/gallery.ejs, with the first files in it or empty.
- * Props: { path: the listing, next: where the page after those starts }
+ * Props: { path: the listing, next: where the page after those starts,
+ *          layout: rows, grid or columns, hours: a line above the files of each one }
  */
 import type { Mount } from '../index.js';
 import { el } from '../../lib/dom.js';
 import { createGrid } from '../../lib/gallery/grid.js';
 import { createSource, kept } from '../../lib/gallery/source.js';
 import { createWhere } from '../../lib/gallery/where.js';
+import type { Kind } from '../../lib/gallery/layout.js';
 import type { GalleryItem } from '../../lib/gallery/source.js';
 import { playOnHover } from '../../lib/hover-video.js';
 import { extOf, openViewer } from '../../lib/viewer.js';
@@ -39,6 +41,7 @@ const mount: Mount = (root, props) => {
 	const path = String(props.path || '');
 	if (!wrapper || !list || !status || !path) return;
 
+	const hours = props.hours == true;
 	const back = kept(path);
 	const first = drawnItems(list);
 	// Coming back: the files that were there, not only the first ones.
@@ -64,8 +67,8 @@ const mount: Mount = (root, props) => {
 	};
 
 	const source = createSource(path, back || (first.length ? { items: first, next: Number(props.next) || null } : null), () => { say(); grid.refresh(); });
-	const where = createWhere(root, list);
-	const grid = createGrid(wrapper, list, { items: () => source.items, hungry: () => source.more(), seen: (index, screens) => where(source.items[index]?.created || 0, screens) });
+	const where = createWhere(root, list, hours);
+	const grid = createGrid(wrapper, list, { kind: props.layout as Kind, hours, items: () => source.items, hungry: () => source.more(), seen: (index, screens) => where(source.items[index]?.created || 0, screens) });
 	grid.refresh();
 	if (back) window.scrollTo({ top: back.y, behavior: 'instant' });
 

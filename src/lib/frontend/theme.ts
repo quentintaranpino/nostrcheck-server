@@ -23,6 +23,9 @@ type Look = {
 	corners: "square" | "soft" | "round";
 	colorMode: "system" | "light" | "dark";
 	homeCover: "network" | "image" | "none";
+	galleryLayout: "rows" | "grid" | "columns";
+	// A line above the files of each hour.
+	galleryHours: boolean;
 };
 
 const DEFAULT_HUE = 300;
@@ -64,6 +67,8 @@ const DEFAULT_LOOK: Look = {
 	corners: "square",
 	colorMode: "system",
 	homeCover: "network",
+	galleryLayout: "rows",
+	galleryHours: true,
 };
 
 const LOOK_OPTIONS = {
@@ -72,6 +77,7 @@ const LOOK_OPTIONS = {
 	corners: ["square", "soft", "round"],
 	colorMode: ["system", "light", "dark"],
 	homeCover: ["network", "image", "none"],
+	galleryLayout: ["rows", "grid", "columns"],
 } as const;
 
 // The sections as tokens.css has them: the stroke, and the same colour as an
@@ -307,6 +313,7 @@ const readLook = (raw: { [key: string]: unknown } | null | undefined): Look => {
 		if ((options as readonly unknown[]).includes(from[key])) look[key] = from[key];
 	}
 	if (from.sectionColors === false) look.sectionColors = false;
+	if (from.galleryHours === false) look.galleryHours = false;
 	return look as Look;
 };
 

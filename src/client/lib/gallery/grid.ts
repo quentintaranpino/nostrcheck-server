@@ -1,18 +1,23 @@
 /**
- * The rows of a gallery for any number of files. Only the ones around the screen
- * are in the page, whatever the length: the wrapper has the height of all of them
- * and every tile is put in its place inside it. How low a row can be is the CSS's
+ * The files of a gallery, any number of them. Only the ones around the screen are
+ * in the page, whatever the length: the wrapper has the height of all of them and
+ * every tile is put in its place inside it (layout.ts). How big they are is the CSS's
  * to decide (css/gallery.css), so the same grid fits a whole page or a small panel.
  *
  * Scrolling fast it only draws colours; the pictures are asked for when it slows
  * down, and the ones left behind are cancelled.
  */
 import { createTile, dropTile, loadTile } from './tile.js';
-import { layRows, ratioOf, rowAt, rowsToDraw } from './rows.js';
-import type { Layout } from './rows.js';
+import { el } from '../dom.js';
+import { beside, firstAt, hourOf, layFiles, ratioOf, viewOf } from './layout.js';
+import { hoursLabel } from './where.js';
+import type { Kind, Layout } from './layout.js';
 import type { GalleryItem } from './source.js';
 
 interface GridOptions {
+	kind: Kind;
+	// A line above the files of each hour.
+	hours: boolean;
 	items: () => GalleryItem[];
 	// The end is near: more files are needed.
 	hungry: () => void;
@@ -31,13 +36,16 @@ interface Grid {
 const FAST = 4;
 const SETTLE = 120;
 
-const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, seen }: GridOptions): Grid => {
+const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { kind, hours, items, hungry, seen }: GridOptions): Grid => {
 	const drawn = new Map<number, HTMLElement>();
 	let layout: Layout | null = null;
 	const ratios: number[] = [];
+	const times: number[] = [];
+	const lines = new Map<number, HTMLElement>();
 	let laid = -1;
-	let low = 0;
+	let size = 0;
 	let gap = 0;
+	let head = 0;
 	// The file that takes the Tab key; the arrows walk the rest.
 	let active = 0;
 	let first = -1;
@@ -53,44 +61,54 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	const measure = (): boolean => {
 		const style = getComputedStyle(grid);
 		if (wrapper.clientWidth <= 0) return false;
-		low = parseFloat(style.getPropertyValue('--row')) || 180;
+		size = parseFloat(style.getPropertyValue('--size')) || 180;
+		head = parseFloat(style.getPropertyValue('--head')) || 40;
 		gap = parseFloat(style.columnGap) || 0;
 		laid = -1;
 		return true;
 	};
 
-	const rowOf = (index: number): number => {
-		const rows = layout?.rows || [];
-		let from = 0;
-		let to = rows.length - 1;
-		while (from < to) {
-			const middle = Math.ceil((from + to) / 2);
-			if (rows[middle].from <= index) from = middle;
-			else to = middle - 1;
-		}
-		return from;
-	};
-
 	const place = (cell: HTMLElement, index: number): void => {
-		if (!layout?.boxes[index]) return;
-		const { x, w } = layout.boxes[index];
-		const { y, h } = layout.rows[rowOf(index)];
-		cell.style.width = `${w}px`;
-		cell.style.height = `${h}px`;
-		cell.style.transform = `translate(${x}px, ${y}px)`;
+		const box = layout?.boxes[index];
+		if (!box) return;
+		cell.style.width = `${box.w}px`;
+		cell.style.height = `${box.h}px`;
+		cell.style.transform = `translate(${box.x}px, ${box.y}px)`;
 	};
 
-	// The rows of the files there are, again only when they or the width change.
+	// Where the files there are go, again only when they or the width change.
 	const arrange = (): Layout => {
 		const list = items();
 		if (!layout || laid != list.length) {
-			for (let index = ratios.length; index < list.length; index++) ratios.push(ratioOf(list[index].dim));
-			ratios.length = list.length;
-			layout = layRows(ratios, wrapper.getBoundingClientRect().width, low, gap);
+			for (let index = ratios.length; index < list.length; index++) {
+				ratios.push(ratioOf(list[index].dim));
+				times.push(hourOf(list[index].created));
+			}
+			ratios.length = times.length = list.length;
+			layout = layFiles(ratios, hours ? times : null, { kind, width: wrapper.getBoundingClientRect().width, size, gap, head });
 			laid = list.length;
 			for (const [index, cell] of drawn) place(cell, index);
 		}
 		return layout;
+	};
+
+	// The lines around the screen: each one says when its files are from.
+	const drawLines = (from: number, to: number): void => {
+		const list = items();
+		const { heads } = arrange();
+		const first = firstAt(heads, from);
+		const last = firstAt(heads, to);
+		for (const [index, line] of lines) if (index < first || index >= last) { line.remove(); lines.delete(index); }
+		for (let index = first; index < last; index++) {
+			let line = lines.get(index);
+			if (!line) {
+				lines.set(index, line = el('h2', 'nc-gal-hours'));
+				wrapper.append(line);
+			}
+			const text = hoursLabel(list[heads[index].from].created, list[heads[index].to - 1].created);
+			if (line.textContent != text) line.textContent = text;
+			line.style.transform = `translateY(${heads[index].y}px)`;
+		}
 	};
 
 	const linkAt = (index: number): HTMLAnchorElement | null => drawn.get(index)?.querySelector('a') || null;
@@ -104,14 +122,17 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	};
 
 	const draw = (fast: boolean): void => {
-		if (!low) return;
+		if (!size) return;
 		const list = items();
-		const { rows, height: all } = arrange();
+		const laidOut = arrange();
+		const { boxes, height: all } = laidOut;
 		const top = wrapper.getBoundingClientRect().top;
-		const view = rowsToDraw({ rows, top, screen: window.innerHeight, height: all });
+		const view = viewOf(laidOut, top, window.innerHeight);
 
 		const height = `${all}px`;
 		if (wrapper.style.height != height) wrapper.style.height = height;
+
+		if (hours) drawLines(-top - window.innerHeight, -top + window.innerHeight * 2);
 
 		if (view.from != first || view.to != last) {
 			let refocus = false;
@@ -151,7 +172,9 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 
 		if (!fast) {
 			for (const [index, cell] of drawn) {
-				loadTile(cell, list[index], rows[rowOf(index)].h, index >= view.seenFrom && index < view.seenTo);
+				// Cropped, its picture is higher than the tile.
+				const { w, h } = boxes[index];
+				loadTile(cell, list[index], Math.max(h, w / ratios[index]), index >= view.seenFrom && index < view.seenTo);
 			}
 		}
 		if (view.nearEnd) hungry();
@@ -175,33 +198,22 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	};
 
 	const refresh = (): void => {
-		if (!low && !measure()) return;
+		if (!size && !measure()) return;
 		wrapper.dataset.live = '';
 		draw(false);
 	};
 
 	const reveal = (index: number): void => {
-		if (!low || index < 0 || index >= items().length) return;
-		const row = arrange().rows[rowOf(index)];
-		const y = wrapper.getBoundingClientRect().top + row.y;
+		if (!size || index < 0 || index >= items().length) return;
+		const box = arrange().boxes[index];
+		const y = wrapper.getBoundingClientRect().top + box.y;
 		// Under the top bar, or below the screen.
 		const bar = document.querySelector('.nc-nav')?.getBoundingClientRect().bottom || 0;
 		if (y < bar) window.scrollBy({ top: y - bar - gap, behavior: 'instant' });
-		else if (y + row.h > window.innerHeight) window.scrollBy({ top: y + row.h - window.innerHeight + gap, behavior: 'instant' });
+		else if (y + box.h > window.innerHeight) window.scrollBy({ top: y + box.h - window.innerHeight + gap, behavior: 'instant' });
 		draw(false);
 		setActive(index);
 		linkAt(index)?.focus({ preventScroll: true });
-	};
-
-	// The file of the row above or below that is under this one.
-	const beside = (index: number, way: 1 | -1): number => {
-		const { rows, boxes } = arrange();
-		const row = rows[rowOf(index) + way];
-		if (!row) return index;
-		const middle = boxes[index].x + boxes[index].w / 2;
-		let to = row.from;
-		while (to < row.to - 1 && boxes[to].x + boxes[to].w < middle) to++;
-		return to;
 	};
 
 	grid.tabIndex = -1;
@@ -212,8 +224,8 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	grid.addEventListener('keydown', event => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
 		const end = items().length - 1;
-		if (end < 0 || !low) return;
-		const moves: { [key: string]: () => number } = { ArrowLeft: () => active - 1, ArrowRight: () => active + 1, ArrowUp: () => beside(active, -1), ArrowDown: () => beside(active, 1), Home: () => 0, End: () => end };
+		if (end < 0 || !size) return;
+		const moves: { [key: string]: () => number } = { ArrowLeft: () => active - 1, ArrowRight: () => active + 1, ArrowUp: () => beside(arrange().boxes, active, -1), ArrowDown: () => beside(arrange().boxes, active, 1), Home: () => 0, End: () => end };
 		const to = moves[event.key]?.();
 		if (to === undefined) return;
 		event.preventDefault();
@@ -227,14 +239,14 @@ const createGrid = (wrapper: HTMLElement, grid: HTMLElement, { items, hungry, se
 	new ResizeObserver(() => {
 		if (wrapper.clientWidth <= 0 || wrapper.clientWidth == width) return;
 		const scrolled = -wrapper.getBoundingClientRect().top;
-		const above = layout && scrolled > 0 && layout.rows.length ? layout.rows[rowAt(layout.rows, scrolled)].from : 0;
+		const above = layout && scrolled > 0 && layout.boxes.length ? viewOf(layout, -scrolled, window.innerHeight).seenFrom : 0;
 		width = wrapper.clientWidth;
 		if (!measure()) return;
 		if (above > 0) {
-			// The files at the top stay at the top when the rows change.
-			const { rows, height } = arrange();
+			// The files at the top stay at the top when their places change.
+			const { boxes, height } = arrange();
 			wrapper.style.height = `${height}px`;
-			window.scrollBy({ top: wrapper.getBoundingClientRect().top + rows[rowOf(above)].y, behavior: 'instant' });
+			window.scrollBy({ top: wrapper.getBoundingClientRect().top + boxes[above].y, behavior: 'instant' });
 		}
 		first = -1;
 		refresh();

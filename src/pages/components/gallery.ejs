@@ -1,5 +1,6 @@
 <%#
-	The gallery (islands/gallery): rows of files that go on as it is scrolled.
+	The gallery (islands/gallery): files that go on as it is scrolled, placed as
+	the site says in Settings > Appearance.
 	Locals: path  - the public listing it reads
 	        first - { files, next }: the first files, to show them before any script
 	                runs, and where the next page starts. Optional.
@@ -8,16 +9,23 @@
 -%>
 <%
 	const files = (locals.first && locals.first.files) || [];
-	const props = JSON.stringify({ path, next: locals.first ? locals.first.next : null }).replace(/</g, '\\u003c');
+	const small = locals.size == 'small';
+	const { galleryLayout: layout, galleryHours } = siteLook(request.hostname).look;
+	// A profile has too few files for that.
+	const hours = galleryHours && !small;
+	const props = JSON.stringify({ path, next: locals.first ? locals.first.next : null, layout, hours }).replace(/</g, '\\u003c');
 	const extension = (url) => (String(url).split('?')[0].split('.').pop() || '').toLowerCase();
-	// Width over height, as ratioOf in lib/gallery/rows.ts.
+	// Width over height, as ratioOf and shownRatio in lib/gallery/layout.ts.
 	const ratio = (dim) => {
 		const [w, h] = String(dim || '').split('x').map(Number);
 		return w > 0 && h > 0 ? Math.round(Math.min(2, Math.max(0.5, w / h)) * 1000) / 1000 : 1;
 	};
+	const shown = (r) => layout == 'grid' ? 1 : layout == 'rows' ? Math.max(0.75, r) : r;
+	// Width its picture needs in a row this high, or in a column this wide.
+	const wide = (r, high, column) => Math.round(layout == 'columns' ? column : Math.max(r, shown(r)) * high);
 	const weight = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b ? Math.max(1, Math.round(b / 1024)) + ' KB' : '';
 -%>
-<div class="nc-gallery" data-island="gallery" data-keep data-size="<%= locals.size || 'full' %>" data-props='<%- props %>'>
+<div class="nc-gallery" data-island="gallery" data-keep data-size="<%= small ? 'small' : 'full' %>" data-layout="<%= layout %>"<% if (hours) { %> data-hours<% } %> data-props='<%- props %>'>
 	<div class="nc-gal-wrapper">
 		<ul class="nc-gal-grid" aria-label="Files">
 			<% for (const [i, f] of files.entries()) {
@@ -27,7 +35,7 @@
 				const shape = ratio(f.dim);
 				const label = [video ? 'Video' : picture ? 'Picture' : ext.toUpperCase() + ' file', weight(f.size)].filter(Boolean).join(', ');
 			-%>
-			<li class="nc-gal-cell" style="--r: <%= shape %>"><a class="nc-gal-tile" href="<%= f.url %>" aria-label="<%= label %>"<% if (video) { %> data-video<% } %> data-id="<%= f.id %>" data-mime="<%= f.mime %>" data-hash="<%= f.hash %>" data-dim="<%= f.dim %>" data-size="<%= f.size %>" data-created="<%= f.created %>" data-pubkey="<%= f.pubkey %>" data-color="<%= f.color %>"<% if (f.color) { %> style="background-color: <%= f.color %>"<% } %>><% if (picture) { %><img alt="" decoding="async" draggable="false"<%- i < 8 ? ' fetchpriority="high"' : i < 24 ? '' : ' loading="lazy"' %> sizes="(max-width: 600px) <%= Math.round(shape * 140) %>px, (min-width: 1600px) <%= Math.round(shape * 290) %>px, <%= Math.round(shape * 230) %>px" srcset="<%= f.url %>?h=320 <%= Math.round(shape * 320) %>w, <%= f.url %>?h=640 <%= Math.round(shape * 640) %>w" src="<%= f.url %>?h=320"><% } else { %><span class="nc-gal-ext"><%= ext.toUpperCase() || 'FILE' %></span><% } %><% if (video) { %><span class="nc-gal-kind">Video</span><% } %></a></li>
+			<li class="nc-gal-cell" style="--r: <%= shown(shape) %>"><a class="nc-gal-tile" href="<%= f.url %>" aria-label="<%= label %>"<% if (video) { %> data-video<% } %> data-id="<%= f.id %>" data-mime="<%= f.mime %>" data-hash="<%= f.hash %>" data-dim="<%= f.dim %>" data-size="<%= f.size %>" data-created="<%= f.created %>" data-pubkey="<%= f.pubkey %>" data-color="<%= f.color %>"<% if (f.color) { %> style="background-color: <%= f.color %>"<% } %>><% if (picture) { %><img alt="" decoding="async" draggable="false"<%- i < 8 ? ' fetchpriority="high"' : i < 24 ? '' : ' loading="lazy"' %> sizes="(max-width: 600px) <%= wide(shape, 140, 190) %>px, (min-width: 1600px) <%= wide(shape, 290, 330) %>px, <%= wide(shape, 230, 290) %>px" srcset="<%= f.url %>?h=320 <%= Math.round(shape * 320) %>w, <%= f.url %>?h=640 <%= Math.round(shape * 640) %>w" src="<%= f.url %>?h=320"><% } else { %><span class="nc-gal-ext"><%= ext.toUpperCase() || 'FILE' %></span><% } %><% if (video) { %><span class="nc-gal-kind">Video</span><% } %></a></li>
 			<% } -%>
 		</ul>
 	</div>
