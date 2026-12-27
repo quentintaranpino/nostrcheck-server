@@ -6,7 +6,7 @@
 /* ── Shell ─────────────────────────────────────────────────── */
 .nc-adm-bar { border-bottom-color: var(--border-subtle); }
 .nc-adm-bar .nc-nav-inner { padding-inline: var(--space-5); }
-.nc-adm-bar .nc-nav-brand { width: calc(15rem - var(--space-5)); }
+.nc-adm-bar .nc-nav-brand { min-width: calc(15rem - var(--space-5)); }
 .nc-adm-site { color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; padding: var(--space-2); border-radius: var(--radius-sm); }
 .nc-adm-site:hover { color: var(--ink); }
 .nc-adm-site:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -72,7 +72,7 @@
 .nc-adm-foot a:hover { color: var(--ink); }
 
 @media (max-width: 920px) {
-	.nc-adm-bar .nc-nav-brand { width: auto; }
+	.nc-adm-bar .nc-nav-brand { min-width: 0; }
 	.nc-adm-bar .nc-nav-acct { display: block; }
 	.nc-adm-bar .nc-nav-acct summary { min-width: 44px; min-height: 44px; }
 	.nc-adm-site { display: none; }
