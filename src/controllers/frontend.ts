@@ -6,7 +6,7 @@ import { connect, dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, isPasswordOf, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
-import { hasAccount, PENDING_ROW } from "../lib/accounts.js";
+import { hasAccount, LISTED_ROW, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
 import { withoutBanned } from "./media.js";
@@ -601,7 +601,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
             const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
                 "registered",
-                "active = '1' ORDER BY id DESC LIMIT 12",
+                `${LISTED_ROW} ORDER BY id DESC LIMIT 12`,
                 [], false);
             const profiles = relayEnabled ? await profilesFor(rows.map((r: any) => String(r.hex || ""))) : new Map();
             return rows.map((r: any) => {
@@ -863,14 +863,14 @@ const getActivity = async (): Promise<DirectoryActivity | null> => {
 
 const getDirectoryPage = async (req: Request) => {
 
-	const domains = (await dbMultiSelect(["DISTINCT domain"], "registered", "active = '1' ORDER BY domain", [], false))
+	const domains = (await dbMultiSelect(["DISTINCT domain"], "registered", `${LISTED_ROW} ORDER BY domain`, [], false))
 		.map((row: any) => String(row.domain || "")).filter(Boolean);
 
 	const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 64) : "";
 	const domain = typeof req.query.domain === "string" && domains.includes(req.query.domain) ? req.query.domain : "";
 	const page = Math.max(1, Math.min(10000, Math.floor(Number(req.query.page)) || 1));
 
-	const where: string[] = ["active = '1'"];
+	const where: string[] = [LISTED_ROW];
 	const params: string[] = [];
 	if (domain) { where.push("domain = ?"); params.push(domain); }
 	if (q) {
@@ -1625,7 +1625,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
         const [users, media, events] = await Promise.all([
             registerEnabled
                 ? dbMultiSelect(["username", "domain", "hex"], "registered",
-                    "active = 1 AND username LIKE ? ORDER BY id DESC LIMIT 8",
+                    `${LISTED_ROW} AND username LIKE ? ORDER BY id DESC LIMIT 8`,
                     [like], false)
                 : Promise.resolve([]),
             mediaEnabled

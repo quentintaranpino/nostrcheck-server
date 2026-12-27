@@ -53,6 +53,7 @@
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Dashboard overview with events, uploads, visitors and new users by day, week, month or year. The chart of each section is now over its table.
+- Banned people are no longer listed in the directory, the home page and the search.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
 - Settings: the modules as tiles, all in sight.
