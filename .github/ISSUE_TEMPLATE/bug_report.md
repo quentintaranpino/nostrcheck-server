@@ -1,38 +1,32 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something doesn't work as it should
 title: ''
 labels: ''
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happens**
+What you see, and what you expected to see.
 
-**To Reproduce**
-Steps to reproduce the behavior:
+**How to make it happen**
 1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+2. Press '...'
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+**Your server**
+ - Version (bottom of the dashboard, or `package.json`):
+ - Installed with: [install script, Docker, by hand]
+ - Behind: [nginx, Cloudflare, Traefik, Caddy, nothing]
+ - System: [e.g. Debian 13]
+
+**Log**
+The lines around the error. `sudo journalctl -u nostrcheck -n 100`, or `sudo docker compose logs --tail 100 app`. Take out keys, passwords and addresses you don't want to be public.
+
+**Browser or Nostr app, if it is about one**
+Name and version.
 
 **Screenshots**
-If applicable, add screenshots to help explain your problem.
+If they help.
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Browser [e.g. chrome, safari]
- - Version [e.g. 22]
-
-**Smartphone (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - Version [e.g. 22]
-
-**Additional context**
-Add any other context about the problem here.
+If it is a security problem, don't write it here: tell the maintainer in private first.

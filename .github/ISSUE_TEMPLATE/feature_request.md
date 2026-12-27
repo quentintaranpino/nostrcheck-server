@@ -7,14 +7,11 @@ assignees: ''
 
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+**What you want to do**
+What you are trying to do with your server and can't, or is harder than it should be.
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**How it could work**
+If you have an idea. If there is a NIP or a BUD for it, link it.
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
-
-**Additional context**
-Add any other context or screenshots about the feature request here.
+**How you do it now**
+If there is another way, or a server that already does it.

@@ -741,7 +741,7 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     };
     res.locals.docsNips = supported_nips.map(n => ({ num: n, label: String(n).padStart(2, "0"), desc: nipDescriptions[n] || "" }));
     res.locals.docsBuds = ["01", "02", "04", "05", "06", "07", "08", "09", "11", "12", "13"].map(b => ({ num: b, desc: budDescriptions[b] || "" }));
-    res.locals.docsLightning = isModuleEnabled("payments", req.hostname);
+    res.locals.docsLightning = isModuleEnabled("payments", req.hostname) || isModuleEnabled("lightning", req.hostname);
     res.locals.docsMediaEnabled = docsMediaEnabled;
     res.locals.docsRelayEnabled = docsRelayEnabled;
     res.locals.docsRegisterEnabled = docsRegisterEnabled;

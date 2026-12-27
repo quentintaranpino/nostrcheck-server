@@ -10,6 +10,7 @@
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
 - `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
+- The relay reads its events from LMDB. After the update run `node scripts/relay-lmdb-import.mjs` once from the server folder, to bring in the ones you have. Until it ends the relay answers from the database, as before.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
 ### Frontend
@@ -52,7 +53,8 @@
 - Storage limit per account (`media.quota`), off by default, with a different size for accounts with and without an address.
 - Extra storage per month, paid from the balance or with an invoice.
 - A lowest price for registering, so that long usernames aren't almost free (`payments.satoshi.registerMinSatoshi`).
-- Balance over Lightning, off by default (`payments.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
+- Balance over Lightning, off by default (`payments.satoshi.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
+- Registering with a one-time code asks for the payment after the code, not before.
 - Many files can be paid with one invoice. An invoice is credited once, and a file is never charged twice.
 - Unpaid files stay locked until they are paid.
 
@@ -79,7 +81,10 @@
 ### Relay
 
 - Events are no longer lost when the server restarts.
-- New storage engine for events, LMDB. Experimental and off by default (`relay.storage`): `shadow` follows and compares it with the database, `lmdb` answers from it. It needs an import first, `node scripts/relay-lmdb-import.mjs`.
+- New storage engine for events, LMDB (`relay.storage`). The database keeps a copy, and answers when LMDB can't.
+- Import what the relay already had with `node scripts/relay-lmdb-import.mjs`. It can be stopped and run again.
+- `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
+- `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
 - Bans apply at once and reach the web feed and the search.
 - A refused event no longer removes the version it was going to replace.
 - Expired events are left out of the counts, and deleted ones are not served while the relay loads.

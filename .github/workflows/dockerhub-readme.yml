@@ -29,7 +29,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: nostrcheckme/nostrcheck-server
-          short-description: "Self-hosted Nostr server: NIP-05 addresses, Blossom and NIP-96 media, relay, Lightning."
+          short-description: "Your own Nostr server: addresses, file hosting (Blossom), a relay and Lightning payments."
           readme-filepath: ./readme.md
           # Relative links and images in the readme point at GitHub instead of
           # breaking on Docker Hub.

@@ -25,8 +25,8 @@ Your own Nostr server: addresses, file hosting, a relay and Lightning payments, 
 Nostrcheck server is open source software to run your own Nostr services, for you, your community or anyone. One install can serve several domains, each with its own look and settings, and every part can be turned on or off. [nostrcheck.me](https://nostrcheck.me) runs on it.
 
 - **Nostr addresses (NIP-05).** `name@yourdomain` for your users, with open, paid or invitation-only registration, and Lightning redirects so the address receives zaps too.
-- **File hosting.** Blossom and NIP-96, on the server's disk or on S3. It converts images and videos, makes thumbnails and removes GPS data from what it converts.
-- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them. Events are kept in MariaDB or, still experimental, in LMDB.
+- **File hosting.** Blossom, on the server's disk or on S3. It converts images and videos, makes thumbnails and removes GPS data from what it converts.
+- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them. Events are kept in LMDB, with a copy in MariaDB.
 - **Payments.** Lightning through Nostr Wallet Connect or LNbits, for addresses, files and extra storage.
 - **Accounts.** Each user has their files, notes, relays, statistics, storage and balance, and can bring files and notes from other servers.
 - **Website.** Home, gallery, directory, public profiles, search, and tools for keys, events and relays. Themes, colors, fonts and logos are changed from the settings.
@@ -56,6 +56,7 @@ What changes in each version, and what to do before you upgrade, is in the [chan
 - [Installation](#installation)
   - [Standalone](#installation-standalone)
   - [Docker](#installation-docker)
+- [First steps](#first-steps)
 - [Documentation](#documentation)
 - [Screenshots](#screenshots)
 - [Supported Nostr NIPs](#supported-nostr-nips)
@@ -101,7 +102,7 @@ sudo chown -R nostrcheck: /opt/nostrcheck-server
 sudo /opt/nostrcheck-server/scripts/install.sh --rewrite-unit
 ```
 
-Media kept outside the install directory has to be given to `nostrcheck` too. In an older `config/local.json`, set `server.listenHost` to `"127.0.0.1"` and restart, unless something other than the local nginx talks to port 3000.
+Files kept outside the install directory have to be given to `nostrcheck` too. In an older `config/local.json`, set `server.listenHost` to `"127.0.0.1"` and restart, unless something other than the local nginx talks to port 3000.
 
 The install log is `/var/log/nostrcheck-install.log`.
 
@@ -111,7 +112,7 @@ To update a standalone install:
 sudo /opt/nostrcheck-server/scripts/update.sh    # or ./scripts/update.sh in your own checkout
 ```
 
-It pulls the latest code, rebuilds and restarts the service. Configuration, database and media are not touched, and nothing is stopped until it knows the update can be applied. The previous commit is kept as `refs/nostrcheck/pre-update-<date>` and the command to go back to it is printed if anything fails. `--backup-db` dumps the database to `backups/` first. The log is `/var/log/nostrcheck-update.log`.
+It pulls the latest code, rebuilds and restarts the service. Configuration, database and files are not touched, and nothing is stopped until it knows the update can be applied. The previous commit is kept as `refs/nostrcheck/pre-update-<date>` and the command to go back to it is printed if anything fails. `--backup-db` dumps the database to `backups/` first. The log is `/var/log/nostrcheck-update.log`.
 
 > Installs from before 0.7.1 have an updater that no longer works. Bring the new one in by hand once, as the owner of the checkout:
 >
@@ -125,7 +126,7 @@ It pulls the latest code, rebuilds and restarts the service. Configuration, data
 git clone https://github.com/quentintaranpino/nostrcheck-server.git && cd nostrcheck-server && sudo docker compose up -d
 ```
 
-The app is published on `127.0.0.1:3000` only: put a reverse proxy with TLS in front of it (`compose.yml` says how to open the port instead). The container runs as the unprivileged user `node` (uid 1000); `compose.yml` hands `files/`, `config/` and `logs/` over to it on start, also when they were created by an older, root-running image. With plain `docker run`, do that yourself: `sudo chown -R 1000:1000 files config logs`.
+The app is published on `127.0.0.1:3000` only: put a reverse proxy with TLS in front of it ([how](https://github.com/quentintaranpino/nostrcheck-server/wiki/Reverse-proxy)); `compose.yml` says how to open the port instead. The container runs as the unprivileged user `node` (uid 1000); `compose.yml` hands `files/`, `config/`, `logs/` and `data/relay-lmdb/` over to it on start, also when they were created by an older, root-running image. With plain `docker run`, do that yourself: `sudo chown -R 1000:1000 files config logs data/relay-lmdb`.
 
 To update a docker install:
 
@@ -135,14 +136,33 @@ git pull && sudo docker compose pull && sudo docker compose up -d
 
 [Video demonstration](https://github.com/quentintaranpino/nostrcheck-server/assets/125748180/dff0933a-0325-4c0b-bad5-5e2702337ea0)
 
+## First steps
+
+A new server starts open, so that you can set it up: **Auto-login** is on and everyone who opens the site is an administrator. Do this before you tell anyone the address.
+
+1. Set up HTTPS, if the installer didn't do it.
+2. Open the site and go to Settings > Server. The server made its own Nostr key pair on the first start: keep a copy of `config/local.json`, where both keys are.
+3. In Dashboard > Users add yourself, with your public key and the name you want, and turn **Admin** on for that row. Leave the user called `public` alone: it is the server's own.
+4. In Settings > Server turn off **Auto-login**, and sign in with your key.
+5. In the same page change **Environment** to Production and restart the server. Production needs HTTPS: without it nobody can sign in.
+6. The relay, payments and plugins start turned off. Turn on what you want in Settings > Modules.
+
+The same with more detail, and what to do if you lock yourself out, is in [Getting started](https://github.com/quentintaranpino/nostrcheck-server/wiki/Getting-started).
+
 ## Documentation
 
 Your server has its own API docs at `/documentation`. The rest is in the [wiki](https://github.com/quentintaranpino/nostrcheck-server/wiki):
 
-- [API](https://github.com/quentintaranpino/nostrcheck-server/wiki/API-Documentation)
+- [Getting started](https://github.com/quentintaranpino/nostrcheck-server/wiki/Getting-started)
+- [Updating](https://github.com/quentintaranpino/nostrcheck-server/wiki/Updating) and [backups](https://github.com/quentintaranpino/nostrcheck-server/wiki/Backups)
+- [Reverse proxy, HTTPS and Cloudflare](https://github.com/quentintaranpino/nostrcheck-server/wiki/Reverse-proxy)
+
 - [Configuration](https://github.com/quentintaranpino/nostrcheck-server/wiki/Configuration)
+- [Registration and invites](https://github.com/quentintaranpino/nostrcheck-server/wiki/Registration), [file hosting](https://github.com/quentintaranpino/nostrcheck-server/wiki/File-hosting), [relay](https://github.com/quentintaranpino/nostrcheck-server/wiki/Relay) and [payments](https://github.com/quentintaranpino/nostrcheck-server/wiki/Payments)
+- [Moderation](https://github.com/quentintaranpino/nostrcheck-server/wiki/Moderation) and [notifications](https://github.com/quentintaranpino/nostrcheck-server/wiki/Notifications)
+- [Several domains](https://github.com/quentintaranpino/nostrcheck-server/wiki/Multi-tenancy)
 - [Plugins](https://github.com/quentintaranpino/nostrcheck-server/wiki/Plugins)
-- [Multi-tenancy](https://github.com/quentintaranpino/nostrcheck-server/wiki/Multi-tenancy)
+- [API](https://github.com/quentintaranpino/nostrcheck-server/wiki/API-Documentation)
 
 ## Screenshots
 
@@ -228,15 +248,15 @@ with an `X-Reason` header, as BUD07 requires. One payment unlocks the file for e
 ## Supported Lightning LUDs
 
 - [x] LUD06 - payRequest base spec
+- [x] LUD16 - Paying to static internet identifiers (redirected to the user's wallet)
 
 ## Roadmap
 
-- [ ] LMDB as the storage of the relay by default
 - [ ] Redis optional
 - [ ] SQLite for small servers
 - [ ] Umbrel app store
 - [ ] Start9 app store
-- [ ] Import and export of all the data
+- [ ] Import and export of a whole server
 
 ## License
 

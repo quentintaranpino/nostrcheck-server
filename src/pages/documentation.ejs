@@ -15,8 +15,6 @@
 	const luds = locals.docsLightning ? [
 		{ id: 'LUD-06', url: 'https://github.com/lnurl/luds/blob/luds/06.md', desc: 'payRequest base' },
 		{ id: 'LUD-16', url: 'https://github.com/lnurl/luds/blob/luds/16.md', desc: 'Lightning addresses (name@server)' },
-		{ id: 'LUD-21', url: 'https://github.com/lnurl/luds/blob/luds/21.md', desc: 'verify (proof of payment)' },
-		{ id: 'NIP-57', url: 'https://github.com/nostr-protocol/nips/blob/master/57.md', desc: 'Zaps (Lightning payments on Nostr)' },
 	] : [];
 	const WIKI = 'https://github.com/quentintaranpino/nostrcheck-server/wiki';
 	const REPO = 'https://github.com/quentintaranpino/nostrcheck-server';
@@ -25,17 +23,17 @@
 	// is, and one request to try it with.
 	const endpoints = [
 		ep.relay && { id: 'relay', name: 'Relay', line: 'relay', proto: 'WSS', url: ep.relay,
-			desc: 'Nostr relay (NIP-01). NIP-11 info available via HTTPS with <code>Accept: application/nostr+json</code>.',
+			desc: 'Nostr relay (NIP-01). Its limits and what it supports (NIP-11) come over HTTPS with <code>Accept: application/nostr+json</code>.',
 			example: `curl -H 'Accept: application/nostr+json' ${String(ep.relay).replace(/^ws(s?):\/\//, 'http$1://')}` },
-		ep.nip96 && { id: 'nip96', name: 'NIP-96', line: 'media', proto: 'GET', url: ep.nip96,
-			desc: 'Service info JSON: <code>api_url</code>, <code>download_url</code>, supported MIMEs, plans, content type policy.',
-			example: `curl ${ep.nip96}` },
 		ep.blossom && { id: 'blossom', name: 'Blossom', line: 'media', proto: 'HTTPS', url: ep.blossom,
-			desc: 'Blob root. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Auth via BUD-11 (Nostr-signed event header).',
+			desc: 'File hosting. <code>GET /&lt;sha256&gt;</code>, <code>HEAD /&lt;sha256&gt;</code>, <code>PUT /&lt;sha256&gt;</code>, <code>POST /&lt;sha256&gt;</code> (mirror), <code>DELETE /&lt;sha256&gt;</code>, <code>PUT /upload</code>, <code>HEAD /upload</code>, <code>PUT /media</code>, <code>HEAD /media</code>, <code>GET /list/&lt;pubkey&gt;</code>, <code>PUT /report</code>, <code>PUT /mirror</code> (legacy). Requests are signed as BUD-11 says, with an event in the <code>Authorization</code> header.',
 			example: `curl -I ${ep.blossom}/<sha256>` },
 		ep.nip05 && { id: 'nip05', name: 'NIP-05', line: 'identity', proto: 'GET', url: ep.nip05,
-			desc: '<code>?name=&lt;local-part&gt;</code> → JSON with <code>names</code> map and optional <code>relays</code>, <code>nip96</code> fields.',
+			desc: '<code>?name=&lt;local-part&gt;</code> answers JSON with the public key of that name, in <code>names</code>.',
 			example: `curl '${ep.nip05}?name=yourname'` },
+		ep.nip96 && { id: 'nip96', name: 'NIP-96', line: 'media', proto: 'GET', url: ep.nip96,
+			desc: 'File hosting for older apps. New ones should use Blossom.',
+			example: `curl ${ep.nip96}` },
 	].filter(Boolean);
 
 	const toc = [
@@ -55,7 +53,7 @@
 
 			<header class="nc-docs-head">
 				<h1>Documentation</h1>
-				<p class="nc-docs-lede">Everything you need to use, integrate or self-host this Nostr server.</p>
+				<p class="nc-docs-lede">How to connect to this server from your app, and how to run one of your own.</p>
 				<p class="nc-docs-facts">
 					<span class="nc-mono"><%= host %></span>
 					<span aria-hidden="true">·</span><span><%= modules.length %> active <%= modules.length == 1 ? 'module' : 'modules' %></span>
@@ -81,7 +79,7 @@
 					<% if (endpoints.length) { -%>
 					<section id="connect" class="nc-docs-section" aria-labelledby="connect-title">
 						<h2 id="connect-title">Endpoints<a class="nc-docs-anchor" href="#connect" aria-label="Link to Endpoints">#</a></h2>
-						<p class="nc-docs-intro">Wire protocols exposed by this server. Copy a URL into your client, or try it with the request under it.</p>
+						<p class="nc-docs-intro">Copy an address into your Nostr app, or try it with the request under it.</p>
 						<div class="nc-docs-eps">
 							<% for (const e of endpoints) { -%>
 							<article class="nc-docs-ep" id="ep-<%= e.id %>" style="--line: var(--line-<%= e.line %>)">
@@ -106,7 +104,7 @@
 
 					<section id="api" class="nc-docs-section" aria-labelledby="api-title">
 						<h2 id="api-title">Active modules<a class="nc-docs-anchor" href="#api" aria-label="Link to Active modules">#</a></h2>
-						<p class="nc-docs-intro">REST API surface. Each module links to its wiki chapter.</p>
+						<p class="nc-docs-intro">What is turned on here. Each name opens its chapter of the API in the wiki.</p>
 						<table class="nc-docs-modules">
 							<thead><tr><th scope="col">Module</th><th scope="col">Path</th><th scope="col">Methods</th><th scope="col">Description</th></tr></thead>
 							<tbody>
@@ -124,7 +122,7 @@
 							More on the <a href="<%= WIKI %>" target="_blank" rel="noopener">wiki</a>:
 							<a href="<%= WIKI %>/Configuration" target="_blank" rel="noopener">Configuration</a> ·
 							<a href="<%= WIKI %>/Multi-tenancy" target="_blank" rel="noopener">Multi-tenancy</a> ·
-							<a href="<%= REPO %>/blob/<%= String(locals.version || '').split('.').slice(0, 3).join('.') || 'main' %>/plugins/README.md" target="_blank" rel="noopener">Plugins</a>
+							<a href="<%= WIKI %>/Plugins" target="_blank" rel="noopener">Plugins</a>
 						</p>
 					</section>
 
@@ -143,7 +141,7 @@
 					<% if (buds.length) { -%>
 					<section id="buds" class="nc-docs-section" style="--line: var(--line-media)" aria-labelledby="buds-title">
 						<h2 id="buds-title">Supported BUDs <span class="nc-docs-h-note">Blossom</span><a class="nc-docs-anchor" href="#buds" aria-label="Link to Supported BUDs">#</a></h2>
-						<p class="nc-docs-intro">Blossom Upgrade Documents implemented by this server.</p>
+						<p class="nc-docs-intro">The parts of Blossom this server speaks.</p>
 						<ul class="nc-docs-specs">
 							<% for (const b of buds) { -%>
 							<li><a href="https://github.com/hzrd149/blossom/blob/master/buds/<%= b.num %>.md" target="_blank" rel="noopener"><span class="nc-docs-spec-id">BUD-<%= b.num %></span><span class="nc-docs-spec-desc"><%= b.desc %></span></a></li>
@@ -155,7 +153,7 @@
 					<% if (luds.length) { -%>
 					<section id="lightning" class="nc-docs-section" style="--line: var(--line-pay)" aria-labelledby="lightning-title">
 						<h2 id="lightning-title">Lightning<a class="nc-docs-anchor" href="#lightning" aria-label="Link to Lightning">#</a></h2>
-						<p class="nc-docs-intro">Payments and zaps via Lightning Network. Specs supported:</p>
+						<p class="nc-docs-intro">For paying here, and for redirecting an address to the wallet of its owner.</p>
 						<ul class="nc-docs-specs">
 							<% for (const l of luds) { -%>
 							<li><a href="<%= l.url %>" target="_blank" rel="noopener"><span class="nc-docs-spec-id"><%= l.id %></span><span class="nc-docs-spec-desc"><%= l.desc %></span></a></li>
@@ -166,7 +164,7 @@
 
 					<section id="selfhost" class="nc-docs-section nc-docs-selfhost" aria-labelledby="selfhost-title">
 						<h2 id="selfhost-title"><svg class="nc-docs-software" viewBox="0 14 64 46" aria-hidden="true"><path d="M1.5 24H11.5L22.5 35 11.5 46H1.5L12.5 35Z"/><path transform="rotate(-45)" d="M-22.63 45.96h48.8v15.56h-48.8Z"/></svg>Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>
-						<p>This server runs <strong>nostrcheck-server</strong>, an open-source project (MIT). You can run your own instance — same software, your rules.</p>
+						<p>This server runs <strong>nostrcheck-server</strong>, open source under the MIT license. You can run your own.</p>
 						<p class="nc-docs-step">On Debian 12/13 or Ubuntu 22.04/24.04, as root or with sudo (<a href="<%= REPO %>/blob/main/scripts/install.sh" target="_blank" rel="noopener">read the script</a>):</p>
 						<div class="nc-docs-code">
 							<pre><code>curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh &amp;&amp; bash install.sh</code></pre>

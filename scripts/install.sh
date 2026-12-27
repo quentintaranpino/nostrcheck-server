@@ -67,7 +67,7 @@ Options:
   --branch <name>        Branch to clone (default: main).
   --db <name>            Database name (default: nostrcheck).
   --user <name>          Database user (default: nostrcheck).
-  --media-path <path>    Media storage path (default: files/).
+  --media-path <path>    Folder for the uploaded files (default: files/).
   --pubkey <hex>         Server public key. Generated on first start if omitted.
   --secret <hex>         Server secret key. Required with --pubkey.
   -v, --verbose          Show command output instead of only logging it.
@@ -677,7 +677,7 @@ SQL
             '{
                 server:   { host: $host, port: 3000, listenHost: "127.0.0.1", pubkey: $pubkey, secretKey: $secretkey, tosFilePath: "resources/tos.md" },
                 database: { host: "127.0.0.1", database: $db, user: $dbuser, password: $dbpass },
-                media:    { mediaPath: $media },
+                storage:  { local: { mediaPath: $media } },
                 session:  { secret: $secret }
             }' | as_user tee config/local.json >/dev/null
         info "config/local.json written (readable by ${RUN_USER} only)"
@@ -986,7 +986,7 @@ EOF
     [ "${scheme}" = "https" ] && ws="wss"
     printf '\n%s%snostrcheck-server %s installed%s in %dm%02ds\n\n' "${BOLD}" "${GREEN}" "${version}" "${RESET}" $((elapsed / 60)) $((elapsed % 60))
     printf '  Web         %s://%s\n' "${scheme}" "${host}"
-    printf '  Media       %s://cdn.%s\n' "${scheme}" "${host}"
+    printf '  Files       %s://cdn.%s\n' "${scheme}" "${host}"
     printf '  Relay       %s://relay.%s  (also %s://%s/relay)\n' "${ws}" "${host}" "${ws}" "${host}"
     printf '  Local       http://127.0.0.1:%s\n\n' "${port}"
     printf '  Directory   %s\n' "${dir}"
@@ -1000,10 +1000,13 @@ EOF
     printf '  Update      %s%s/scripts/update.sh\n' "$([ "$(id -un)" = "${RUN_USER}" ] || echo "sudo ")" "${dir}"
     printf '  Install log %s\n\n' "${LOG_FILE}"
     if [ "${reuse_config}" != "yes" ]; then
-        printf '  First login: the server sends the admin password as a Nostr DM to its own\n'
-        printf '  pubkey (server.pubkey in the config). Log in once before closing this session.\n'
-        printf '  It starts in development mode: switch the environment to production in\n'
-        printf '  Settings once it is reachable over HTTPS.\n\n'
+        printf '  First steps: until you turn off Auto-login everyone who opens the site is an\n'
+        printf '  administrator. Do this now:\n'
+        printf '    1. Open the site. In Dashboard > Users add yourself, with your public key.\n'
+        printf '    2. Turn Admin on for that row. Leave the user "public" alone.\n'
+        printf '    3. Settings > Server: turn off Auto-login. Once it is reachable over HTTPS,\n'
+        printf '       change Environment to Production and restart.\n'
+        printf '  Keep a copy of the config: the keys of the server are in it.\n\n'
     fi
     if [ "${#WARNINGS[@]}" -gt 0 ]; then
         printf '  %sWarnings%s\n' "${YELLOW}" "${RESET}"
