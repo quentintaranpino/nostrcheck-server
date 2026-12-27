@@ -448,6 +448,14 @@ describe("plugins", () => {
 	});
 
 	describe("trying one from the settings", () => {
+		it("can go on for several at once, though none is switched on", async () => {
+			check("quick", "return true;");
+			check("calm", "return new Promise(done => setTimeout(() => done(true), 150));");
+			await initAllPlugins();
+			const tests = await Promise.all(["quick", "calm"].map(name => testPlugin(name, "example.com", { pubkey: PUBKEY, ip: "8.8.8.8" })));
+			expect(tests.map(results => results?.[0].outcome)).toEqual(["pass", "pass"]);
+		});
+
 		it("runs every hook once with made-up data and tells the plugin it is a test", async () => {
 			write("both", "export default { permissions: ['storage'], settings: [{ key: 'word', type: 'text', default: 'x' }], hooks: { 'upload.before': (data, ctx) => ctx.dryRun ? `test by ${data.pubkey.slice(0, 4)} from ${data.ip} with ${ctx.settings.word}` : true, 'register.after': async (data, ctx) => { await ctx.storage.set('told', data.username); }, 'event.before': () => { throw new Error('broken hook'); } } };");
 			await initAllPlugins();

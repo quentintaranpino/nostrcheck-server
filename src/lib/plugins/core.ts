@@ -69,6 +69,8 @@ interface Loaded {
 	waiting: (() => void)[];
 	queue: Job[];
 	telling: number;
+	// Tests from the settings page going on.
+	testing: number;
 	logLines: number;
 	logSince: number;
 }
@@ -108,7 +110,7 @@ const newPlugin = (name: string, file: string, source: "builtin" | "own"): Loade
 		name, source, manifest: null, problems: [], missing: false,
 		worker: null as unknown as PluginWorker,
 		calls: 0, refused: 0, errors: 0, timeouts: 0, dropped: 0, totalMs: 0, lastErrors: [],
-		failures: 0, pausedUntil: 0, active: 0, waiting: [], queue: [], telling: 0, logLines: 0, logSince: 0,
+		failures: 0, pausedUntil: 0, active: 0, waiting: [], queue: [], telling: 0, testing: 0, logLines: 0, logSince: 0,
 	};
 	plugin.worker = new PluginWorker(file,
 		(method, args) => pluginService({ name, permissions: plugin.manifest?.permissions || [] }, method, args),
@@ -138,7 +140,7 @@ const isUsed = (name: string): boolean => scopes().some(scope => getConfig(scope
 // A plugin nobody has switched on doesn't keep a thread.
 const settle = (): void => {
 	for (const plugin of loaded.values()) {
-		if (plugin.worker.running && plugin.active == 0 && plugin.telling == 0 && !isUsed(plugin.name)) plugin.worker.stop();
+		if (plugin.worker.running && plugin.active == 0 && plugin.telling == 0 && plugin.testing == 0 && !isUsed(plugin.name)) plugin.worker.stop();
 	}
 };
 
@@ -501,6 +503,7 @@ const testPlugin = async (name: string, host: string, who: { pubkey: string; ip:
 
 	const env = envOf(host, manifest, entryOf(host, name));
 	const results: PluginTestResult[] = [];
+	plugin.testing++;
 	for (const hook of HOOK_ORDER.filter(item => manifest.hooks.includes(item))) {
 		const start = performance.now();
 		let outcome: PluginTestResult["outcome"] = "done";
@@ -518,6 +521,7 @@ const testPlugin = async (name: string, host: string, who: { pubkey: string; ip:
 		}
 		results.push({ hook, outcome, reason, ms: Math.round((performance.now() - start) * 10) / 10 });
 	}
+	plugin.testing--;
 	settle();
 	return results;
 };
