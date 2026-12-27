@@ -21,7 +21,12 @@ const count = (event, name) => event.tags.filter(tag => tag[0] == name).length;
 
 export default {
 	name: "Note filter",
-	description: "Chooses what the relay takes: only some kinds of events, no notes with words of a list, no notes that mention or tag too much.",
+	description: "Chooses which notes the relay takes, by kind, words, mentions or hashtags.",
+	about: [
+		"Every event that reaches the relay goes through these rules before it is stored. Whoever sent one that is refused reads why in their app.",
+		"Words are looked for whole, so refusing one doesn't refuse longer words that contain it. They are only looked for in what people read, such as notes and profiles, never in encrypted messages.",
+		"It doesn't touch what is already stored.",
+	],
 	version: "1.0.0",
 	author: "nostrcheck",
 	order: 5,

@@ -185,6 +185,7 @@ const cardOf = (plugin: Loaded): PluginCard => {
 		name: plugin.name,
 		title: manifest?.name || plugin.name,
 		description: manifest?.description || "",
+		about: manifest?.about || [],
 		facts, notes,
 		usable: manifest != null,
 		own: plugin.source == "own" && !plugin.missing,

@@ -116,7 +116,12 @@ const check = (setting) => async (data, ctx) => {
 
 export default {
 	name: "Web of trust",
-	description: "Only for the people a key follows, or who follow it, and if you want also the people those follow. The list is made from other relays and kept for some hours.",
+	description: "Only for the people a key follows or who follow it, and if you want, their circle too.",
+	about: [
+		"It starts from a key, yours or the one you choose, and lets through the people it follows, the ones who follow it or both. With the second circle, also the people those follow.",
+		"It keeps out most spam without looking at anything of what is sent. It also keeps out anybody new that nobody in your circle follows yet.",
+		"The list is made from other relays and made again every few hours. The second circle takes some minutes the first time, and until it is ready only the first one passes.",
+	],
 	version: "2.0.0",
 	author: "nostrcheck",
 	permissions: ["nostr", "storage"],

@@ -3,10 +3,10 @@
 	fields of the page's form like any other, also inside of the dialog. How it is
 	doing is filled in by behaviors/settings-plugins.ts.
 	Params: group - its first field is the switch
-	        group.about - { name, title, usable, own, facts, notes, tries, find } (lib/frontend/settings/plugins.ts)
+	        group.about - { name, title, text, usable, own, facts, notes, tries, find } (lib/frontend/settings/plugins.ts)
 -%>
 <%
-	const { name, title, usable, own, facts, notes, tries, find } = group.about;
+	const { name, title, text, usable, own, facts, notes, tries, find } = group.about;
 	const [toggle, ...rest] = group.fields;
 	const last = key => key.split('.').pop();
 	const later = rest.filter(field => ['onError', 'order'].includes(last(field.key)) && !field.key.includes('.settings.'));
@@ -26,6 +26,12 @@
 			<button type="button" class="nc-btn" data-dialog-close>Done</button>
 		</div>
 		<div class="nc-dialog-body">
+			<% if (text.length > 0) { -%>
+			<div class="nc-plg-about">
+				<% for (const part of text) { -%><p><%= part %></p>
+				<% } -%>
+			</div>
+			<% } -%>
 			<% for (const note of notes) { -%>
 			<p class="nc-set-note" data-tone="<%= note.tone %>"><%= note.text %></p>
 			<% } -%>

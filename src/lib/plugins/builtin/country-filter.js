@@ -52,7 +52,12 @@ const check = (setting) => async (data, ctx) => {
 
 export default {
 	name: "Country filter",
-	description: "Refuses people by the country they connect from, or accepts only some countries. The country comes from an outside service, asked once a day per address.",
+	description: "Refuses people by their country, or only accepts some.",
+	about: [
+		"It looks at the address each person connects from, finds out its country and compares it with your list. You choose whether the countries on the list are refused or are the only ones accepted.",
+		"The country comes from an outside service, which gets to see the addresses of your visitors. It is asked once a day for each address. Those services limit how many they answer, so on a busy server some checks can fail. What happens then is under Advanced.",
+		"Somebody with a VPN shows the country of the VPN.",
+	],
 	version: "2.0.0",
 	author: "nostrcheck",
 	permissions: ["network", "storage"],

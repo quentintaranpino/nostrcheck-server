@@ -22,6 +22,12 @@ const cleanText = (value: unknown, max: number): string => {
 	return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 };
 
+// A text in paragraphs: as a list, or with an empty line between them.
+const toParagraphs = (value: unknown): string[] => {
+	const parts = Array.isArray(value) ? value : typeof value == "string" ? value.split(/\n\s*\n/) : [];
+	return parts.slice(0, 8).map(part => cleanText(part, 600)).filter(part => part != "");
+};
+
 const toList = (value: unknown): string[] => {
 	const items = Array.isArray(value) ? value : typeof value == "string" ? value.split(",") : [];
 	return items.map(item => cleanText(item, 200)).filter(item => item != "");
@@ -138,6 +144,7 @@ const validateManifest = (raw: unknown, file: string): { manifest: PluginManifes
 		manifest: {
 			name: cleanText(from.name, 40) || file,
 			description: cleanText(from.description, 300),
+			about: toParagraphs(from.about),
 			version: cleanText(from.version, 20),
 			author: cleanText(from.author, 60),
 			hooks: [...new Set(hooks)],

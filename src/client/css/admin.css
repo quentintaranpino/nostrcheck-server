@@ -286,6 +286,10 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 /* A click anywhere on the tile opens its settings; the switch is over it. */
 .nc-plg-open::before { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 
+/* A description that is too long for a tile is whole in its dialog. */
+.nc-plg > .nc-set-row .nc-set-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.nc-plg-about { max-width: 68ch; margin-bottom: var(--space-4); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-subtle); font-size: var(--text-base); text-wrap: pretty; }
+
 .nc-plg-dialog h3 { margin: 0 0 var(--space-1); font-family: var(--font-ui); font-stretch: normal; font-size: var(--text-base); font-weight: 600; }
 .nc-plg-dialog .nc-set-row { grid-template-columns: minmax(0, 1fr) minmax(0, 16rem); }
 .nc-plg-dialog .nc-set-row:first-of-type { border-top: 0; }

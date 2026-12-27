@@ -104,6 +104,7 @@
 - Plugins run apart from the server. One that hangs or crashes is stopped and started again, and no longer holds uploads or the relay.
 - A plugin says why it refuses, and the uploader or the relay client reads it.
 - Each plugin has its own settings per domain and shows its calls, average time, refusals and last errors.
+- Each plugin explains what it does when you open it. Yours can too, with `about`.
 - Try a plugin with the settings on the page before saving them: who sends it, the note, the file or the country. It says why it would pass or not.
 - Plugins are added from the dashboard. It asks to confirm who you are, checks the file and adds it switched off.
 - You choose what happens when a plugin fails: refuse or let through. One that keeps failing is paused and tried again a minute later.

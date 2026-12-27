@@ -6,7 +6,10 @@
 export interface Plugin {
 	/** As shown in Settings. The file name if left out. */
 	name?: string;
+	/** A line for its tile in Settings, up to 300 characters. */
 	description?: string;
+	/** The long explanation, seen when it is opened. Plain text: a list of paragraphs, or one text with an empty line between them. */
+	about?: string | string[];
 	version?: string;
 	author?: string;
 	/** What it asks the server for. A call to something not listed here fails. */

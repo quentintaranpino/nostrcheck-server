@@ -57,7 +57,10 @@ type PluginOnError = "refuse" | "allow";
 interface PluginManifest {
 	// As shown. The file name is what the config knows it by.
 	name: string;
+	// Short, for its tile.
 	description: string;
+	// Long, for when it is opened: a paragraph each.
+	about: string[];
 	version: string;
 	author: string;
 	hooks: PluginHook[];

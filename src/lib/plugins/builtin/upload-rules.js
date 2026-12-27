@@ -11,7 +11,12 @@ const typeListed = (mime, types) => types.some(type => {
 
 export default {
 	name: "Upload rules",
-	description: "Different rules for uploads by people without an address on this server: which file types, how big. And a wait for new addresses before they can upload.",
+	description: "File types and sizes for people without an address here, and a wait for new ones.",
+	about: [
+		"People with an address on this server keep uploading as always. For the rest you choose which types of file they can send and how big.",
+		"New addresses can also be made to wait some days before their first upload, which puts off whoever registers only to fill your disk.",
+		"The limits of the server in Files are always there. These rules can only be stricter.",
+	],
 	version: "1.0.0",
 	author: "nostrcheck",
 	permissions: ["users"],

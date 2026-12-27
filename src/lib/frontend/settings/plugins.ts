@@ -20,6 +20,8 @@ interface PluginCard {
 	name: string;
 	title: string;
 	description: string;
+	// The long explanation, a paragraph each. Empty: the description says it all.
+	about: string[];
 	// What it does and asks for, a short phrase each.
 	facts: string[];
 	notes: SettingNote[];
@@ -69,8 +71,8 @@ const groupOf = (card: PluginCard): SettingGroup => {
 	return {
 		label: card.title, id: `plugin-${card.name}`, fields,
 		about: {
-			name: card.name, title: card.title, usable: card.usable, own: card.own, facts: card.facts, notes: card.notes, tries: card.tries,
-			find: [card.title, card.name, card.description, ...card.facts].join(" ").toLowerCase(),
+			name: card.name, title: card.title, text: card.about.length > 0 ? card.about : [card.description].filter(Boolean), usable: card.usable, own: card.own, facts: card.facts, notes: card.notes, tries: card.tries,
+			find: [card.title, card.name, card.description, ...card.about, ...card.facts].join(" ").toLowerCase(),
 		},
 	};
 };

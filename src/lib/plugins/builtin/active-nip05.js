@@ -25,7 +25,12 @@ const check = (setting) => async (data, ctx) => {
 
 export default {
 	name: "Address in use",
-	description: "Only for people whose Nostr profile shows the address they have on this server. A way to ask for something back: your domain in every profile.",
+	description: "Only for people who show their address of this server in their Nostr profile.",
+	about: [
+		"Who uploads a file or writes to the relay needs an address on this server, and that address set as the NIP-05 of their Nostr profile. Whoever doesn't have it set is told which one to put.",
+		"It is a way to ask for something back: your domain is seen in every profile that uses your server.",
+		"The profile is asked to other relays and remembered for a while. Somebody who has just changed it can have to wait, up to an hour.",
+	],
 	version: "2.0.0",
 	author: "nostrcheck",
 	permissions: ["users", "nostr", "storage"],

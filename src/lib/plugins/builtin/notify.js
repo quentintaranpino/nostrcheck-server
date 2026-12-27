@@ -42,7 +42,12 @@ const send = async (data, ctx) => {
 
 export default {
 	name: "Notify",
-	description: "Tells an address of yours when a file is uploaded, somebody registers or a file is reported. As JSON to a webhook, or to an ntfy topic that rings your phone.",
+	description: "Tells your phone or a webhook about uploads, new users and reports.",
+	about: [
+		"For your phone, install the ntfy app, make up a topic with a name hard to guess, and put its address here, such as https://ntfy.sh/that-name. Choose ntfy in Sent as.",
+		"For a program of yours, put the address of a webhook. It gets a JSON for each thing that happens. With a secret, every message is signed so you know it comes from this server.",
+		"It is told afterwards, so nobody waits for it and nothing is refused if it fails.",
+	],
 	version: "1.0.0",
 	author: "nostrcheck",
 	permissions: ["network"],

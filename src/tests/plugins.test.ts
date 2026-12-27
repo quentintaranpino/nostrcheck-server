@@ -119,6 +119,12 @@ describe("plugins", () => {
 			expect(manifest!.timeout).toBe(30000);
 			expect(manifest!.settings[0].default).toBe("");
 		});
+		it("explains itself in paragraphs, and one written before that still loads", () => {
+			const about = (value: unknown): string[] => validateManifest({ hooks: ["upload.before"], about: value }, "x").manifest!.about;
+			expect(about(undefined)).toEqual([]);
+			expect(about("One.\nStill one.\n\nTwo.")).toEqual(["One. Still one.", "Two."]);
+			expect(about(["One.", "", 5, { a: 1 }, "x".repeat(900)]).map(part => part.length)).toEqual([4, 1, 600]);
+		});
 		it("gives the settings in their type, whatever the config holds", () => {
 			const { manifest } = validateManifest({ hooks: ["upload.before"], settings: [{ key: "n", type: "number", default: 3 }, { key: "on", type: "switch" }, { key: "l", type: "list" }, { key: "c", type: "choice", options: ["a", "b"] }] }, "x");
 			expect(resolveSettings(manifest!.settings, { n: "7", on: "true", l: "es, de", c: "zz", other: 1 })).toEqual({ n: 7, on: true, l: ["es", "de"], c: "a" });

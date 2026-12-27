@@ -69,7 +69,8 @@ never reaches the plugin and costs nothing.
 ```js
 export default {
     name: "My rule",              // shown in Settings; the file name if left out
-    description: "One sentence.",
+    description: "One sentence.", // on its tile
+    about: ["What it does.", "What to know before using it."], // when it is opened
     version: "1.0.0",
     author: "me",
     permissions: ["network"],     // see below
@@ -81,6 +82,9 @@ export default {
     hooks: { /* ... */ },
 };
 ```
+
+All of it is optional except `hooks`. Without `about`, opening it shows the
+description. Both are plain text.
 
 The owner of the server can change `order` and `onError` in Settings.
 

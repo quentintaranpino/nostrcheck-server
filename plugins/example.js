@@ -1,5 +1,5 @@
 // An example to start from. Copy it under another name (a file with a name of
-// your own is never touched by an update), change it, and press "Reload plugins"
+// your own is never touched by an update), change it, and add it
 // in Settings > Plugins. It does nothing until you enable it there.
 //
 // This one refuses uploads at night, and writes a line in the log for every
@@ -10,6 +10,11 @@ export default {
 	// What Settings shows.
 	name: "Example: closed at night",
 	description: "Refuses uploads between two hours of the day, and logs every file that is stored.",
+	// Seen when it is opened: what it does, for whoever has to decide whether to use it.
+	about: [
+		"Uploads are refused between the two hours you choose, by the clock of the server. People with an address here can be left out of it.",
+		"It is here as an example to write your own. Copy it under another name before you change it.",
+	],
 	version: "1.0.0",
 	author: "you",
 
