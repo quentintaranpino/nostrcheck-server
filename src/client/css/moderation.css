@@ -47,13 +47,13 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 /* On top of the file, whatever it shows: light text on its own dark ground. */
 .nc-mod-check { position: absolute; top: var(--space-2); left: var(--space-2); width: 20px; height: 20px; margin: 0; cursor: pointer; }
 .nc-mod-marks { position: absolute; top: var(--space-2); right: var(--space-2); left: 2.25rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; margin: 0; pointer-events: none; }
-.nc-mod-marks span { padding: 1px 6px; border-left: 3px solid oklch(1 0 0 / 0.5); border-radius: 2px; background: oklch(0.16 0 0 / 0.82); color: oklch(0.97 0 0); font-size: 0.6875rem; line-height: 1.5; pointer-events: auto; }
+.nc-mod-marks span { padding: 1px 6px; border-left: 3px solid oklch(1 0 0 / 0.5); border-radius: var(--radius-sm); background: oklch(0.16 0 0 / 0.82); color: oklch(0.97 0 0); font-size: 0.6875rem; line-height: 1.5; pointer-events: auto; }
 .nc-mod-marks span[data-tone="danger"] { border-left-color: oklch(0.7 0.19 25); }
 .nc-mod-marks span[data-tone="warning"] { border-left-color: oklch(0.82 0.15 80); }
 .nc-mod-marks span[data-tone="ok"] { border-left-color: oklch(0.78 0.16 150); }
 
 .nc-mod-acts { position: absolute; right: 0; bottom: 0; left: 0; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; background: oklch(0.16 0 0 / 0.82); }
-.nc-mod-acts button { flex: 1 1 auto; min-height: 28px; padding: 2px 6px; border: 1px solid oklch(1 0 0 / 0.28); border-radius: 2px; background: transparent; color: oklch(0.97 0 0); font: inherit; font-size: 0.6875rem; font-weight: 500; cursor: pointer; }
+.nc-mod-acts button { flex: 1 1 auto; min-height: 28px; padding: 2px 6px; border: 1px solid oklch(1 0 0 / 0.28); border-radius: var(--radius-sm); background: transparent; color: oklch(0.97 0 0); font: inherit; font-size: 0.6875rem; font-weight: 500; cursor: pointer; }
 /* On a small tile the buttons would cover the file: only Open, and the selection has the rest. */
 @container (max-width: 210px) {
 	.nc-mod-acts { left: auto; background: none; }
@@ -99,7 +99,7 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 /* Each one is a box to tick: what is on says it with the tick, not only with colour. */
 .nc-mod-switches .nc-button[aria-pressed] { justify-content: flex-start; font-weight: 500; }
 .nc-mod-switches .nc-button[aria-pressed] kbd { margin-left: auto; }
-.nc-mod-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--ink-muted); border-radius: 3px; }
+.nc-mod-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid var(--ink-muted); border-radius: var(--radius-sm); }
 [aria-pressed="true"] > .nc-mod-box { border-color: var(--accent); background: var(--accent); }
 [aria-pressed="true"] > .nc-mod-box::after { content: ""; width: 9px; height: 5px; margin-top: -3px; border: solid var(--bg); border-width: 0 0 2px 2px; rotate: -45deg; }
 .nc-mod-says { margin: 0; font-weight: 600; }
@@ -108,7 +108,7 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 .nc-mod-reported :is(p, blockquote) { margin: 0; }
 .nc-mod-reported blockquote { white-space: pre-wrap; }
 .nc-mod-reported span { display: inline-block; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-mod-viewer kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; font-size: 0.6875rem; opacity: 0.7; }
+.nc-mod-viewer kbd { padding: 0 5px; border: 1px solid currentColor; border-radius: var(--radius-sm); font-size: 0.6875rem; opacity: 0.7; }
 .nc-mod-viewer .nc-button[data-tone="danger"]:not(:disabled) { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 60%, transparent); }
 .nc-mod-comments { display: grid; justify-items: start; gap: var(--space-1); }
 .nc-mod-comments label { font-size: var(--text-sm); color: var(--ink-muted); }

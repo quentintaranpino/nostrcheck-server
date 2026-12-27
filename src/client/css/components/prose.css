@@ -42,7 +42,7 @@
 	text-decoration: underline;
 	text-decoration-thickness: 1px;
 	text-underline-offset: 2px;
-	border-radius: 2px;
+	border-radius: var(--radius-sm);
 }
 .nc-prose a:hover { text-decoration-thickness: 2px; }
 .nc-prose a:focus-visible {

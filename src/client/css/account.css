@@ -138,7 +138,7 @@
 .nc-acs-table a { color: var(--ink); text-decoration-color: var(--border); text-underline-offset: 4px; }
 .nc-acs-table a:hover { text-decoration-color: var(--ink); }
 .nc-acs-table .nc-acs-share { width: 42%; padding-left: var(--space-5); }
-.nc-acs-meter { display: inline-block; width: calc(100% - 3.5rem); height: 8px; border-radius: 2px; background: color-mix(in oklch, var(--ink) 10%, transparent); overflow: hidden; }
+.nc-acs-meter { display: inline-block; width: calc(100% - 3.5rem); height: 8px; border-radius: var(--radius-sm); background: color-mix(in oklch, var(--ink) 10%, transparent); overflow: hidden; }
 .nc-acs-meter i { display: block; height: 100%; background: var(--accent); }
 .nc-acs-pct { display: inline-block; width: 3.5rem; color: var(--ink-muted); }
 
@@ -292,9 +292,9 @@
 .nc-acct-usage-of { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 /* The quota meter: the free tier, the paid extra and any excess as three
    segments, with a tick where the free tier ends. Only drawn with a quota. */
-.nc-acct-meter { position: relative; display: flex; height: 10px; border-radius: 2px; background: color-mix(in oklch, var(--ink) 12%, transparent); }
+.nc-acct-meter { position: relative; display: flex; height: 10px; border-radius: var(--radius-sm); background: color-mix(in oklch, var(--ink) 12%, transparent); }
 .nc-acct-meter span { display: block; height: 100%; transition: inline-size var(--dur-base) var(--ease-out); }
-.nc-acct-meter-base { background: var(--accent); border-radius: 2px 0 0 2px; }
+.nc-acct-meter-base { background: var(--accent); border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .nc-acct-meter-extra { background: color-mix(in oklch, var(--accent) 55%, var(--bg)); }
 .nc-acct-meter-over { background: var(--danger); }
 .nc-acct-meter[data-tone="near"] .nc-acct-meter-base { background: var(--warning); }

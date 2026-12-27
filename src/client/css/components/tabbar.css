@@ -52,7 +52,7 @@
 	.nc-tab[data-primary] { color: var(--ink); }
 	.nc-tab[data-primary][aria-current="page"] { color: var(--accent); }
 
-	.nc-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 8px; }
+	.nc-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: var(--radius-md); }
 
 	/* Nothing ends up under the bar. */
 	body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
