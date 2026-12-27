@@ -9,6 +9,7 @@
 When you use **SERVERHOST**, we may collect the following types of data:
 
 * **Account Information**: Public nostr key and username.
+* **Payment Data**: If you pay for something, the Lightning invoice, its amount and its date.
 * **Usage Data**: IP addresses and timestamps related to your interactions with our service.
 * **Content Data**: Any text, images, or other files you upload or share in our server or relay.
 * **Log Data**: Connection logs, access times, and interactions with our servers for security and compliance purposes.
@@ -42,7 +43,8 @@ We use the collected information to:
 
 We retain collected data for as long as necessary to provide our services and fulfill legal obligations. Specific retention periods include:
 
-* Log data and IP addresses: Retained for security and moderation purposes.
+* Log data and IP addresses: Kept for security and moderation, and only for as long as they are needed for that. The address of a banned visitor is kept while the ban lasts.
+* Payments: The amount, the date, the invoice and the public key it was for are kept as a record of the payment.
 * Uploaded content: Retained until removed by the user or found in violation of our Terms of Service.
 * Account data: Retained while the account remains active.
 
@@ -68,4 +70,4 @@ We take reasonable security measures to protect your data, including encryption,
 
 For any questions about this Privacy Policy, please contact us using nostr [here](https://primal.net/p/SERVERCONTACT) or via **SERVEREMAIL**.
 
-**Last updated:** 02242025
+**Last updated:** 27 December 2026

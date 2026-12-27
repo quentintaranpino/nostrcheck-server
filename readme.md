@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-Your own Nostr server: addresses, file hosting, a relay and Lightning payments, in one place.
+Your own Nostr server with addresses, file hosting, a relay and Lightning payments.
 </p>
 
 <p align="center">

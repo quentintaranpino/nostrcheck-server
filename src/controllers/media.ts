@@ -11,7 +11,7 @@ import { logger } from "../lib/logger.js";
 import { noteRefusal } from "../lib/refusals.js";
 import { getNostrToken, parseAuthHeader } from "../lib//authorization.js";
 import { hasAccount } from "../lib/accounts.js";
-import { getUploadType, getFileMimeType, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
+import { getUploadType, getFileMimeType, plainMime, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
@@ -2662,7 +2662,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// Check if the MIME type is allowed
-	if(!(await getAllowedMimeTypes()).includes(type)){
+	if(!(await getAllowedMimeTypes()).includes(plainMime(type))){
 		res.setHeader("X-Reason", "Filetype not allowed");
 		return res.status(415).send();
 	}

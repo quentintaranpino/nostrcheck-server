@@ -51,7 +51,7 @@ interface Item {
 
 const MIME: Record<string, string> = {
 	jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', svg: 'image/svg+xml',
-	mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac',
+	mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', weba: 'audio/webm', flac: 'audio/flac',
 	pdf: 'application/pdf', stl: 'model/stl', glb: 'model/gltf-binary', gltf: 'model/gltf+json', zip: 'application/zip', txt: 'text/plain', md: 'text/markdown', json: 'application/json',
 };
 

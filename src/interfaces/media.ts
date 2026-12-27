@@ -41,6 +41,10 @@ const fileTypes: MediaTypeInfo[] = [
     { originalMime: "audio/mpg", extension: "mp3", convertedMime: "audio/mpeg" , convertedExtension: "mp3" },
     { originalMime: "audio/mpeg3", extension: "mp3", convertedMime: "audio/mpeg", convertedExtension: "mp3" },
     { originalMime: "audio/mp3", extension: "mp3", convertedMime: "audio/mpeg" , convertedExtension: "mp3" },
+    // Voice notes (NIP-A0). Audio in webm is .weba, .webm is the video.
+    { originalMime: "audio/mp4", extension: "m4a", convertedMime: "audio/mp4", convertedExtension: "m4a" },
+    { originalMime: "audio/ogg", extension: "ogg", convertedMime: "audio/ogg", convertedExtension: "ogg" },
+    { originalMime: "audio/webm", extension: "weba", convertedMime: "audio/webm", convertedExtension: "weba" },
 
     // Only media is accepted by default. svg, html, js, css, fonts, pdf, xml/yaml, json,
     // plain text and stl are deliberately absent: they turn a media server into hosting for

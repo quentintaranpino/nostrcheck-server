@@ -10,7 +10,7 @@ LEGALINFO
 
 * The service is a decentralized and community-driven platform designed to facilitate communication and data sharing.
 * The service **is provided as is** and is subject to the **[Privacy Policy](/privacy)** and **[Terms of Service](/tos)**.
-* The service may receive voluntary donations for maintenance and development.
+* Some parts of the service may be paid, see the **[Terms of Service](/tos)**. The service may also receive voluntary donations for maintenance and development.
 * The service does not endorse any user-generated content and operates under the principle of minimal intervention except for cases that violate legal obligations.
 
 ## 3. Liability Disclaimer
@@ -34,8 +34,8 @@ LEGALINFO
 ### Data Retention
 
 * User data is retained only for as long as necessary for security and compliance purposes.
-* IP logs are stored indefinitely for security and compliance purposes.
-* The service collects minimal user data necessary for service functionality, including public Nostr keys, username, encripted password, and metadata.
+* IP addresses are kept for security and compliance, and only for as long as they are needed for that. The address of a banned visitor is kept while the ban lasts.
+* The service collects minimal user data necessary for service functionality, including public Nostr keys, username, encrypted password, and metadata.
 * The platform may log IP addresses and access timestamps for security and compliance.
 
 ### Data Transfers
@@ -48,7 +48,7 @@ LEGALINFO
 
 ## 5. Content Moderation
 
-* The service implements proactive measures to prevent the hosting of illegal content, including **AI ilegal content scanning**.
+* The service implements proactive measures to prevent the hosting of illegal content, including **AI illegal content scanning**.
 * The moderation team reserves the right to remove content that violates legal standards or the platform’s policies.
 * Users may report violations through Nostr **[here](https://primal.net/p/SERVERCONTACT)** or via **SERVEREMAIL**.
 
@@ -63,4 +63,4 @@ LEGALINFO
 * The service reserves the right to update this Legal Notice at any time.
 * Continued use of the service after modifications constitutes acceptance of the new terms.
 
-**Last updated:** 02242025
+**Last updated:** 27 December 2026

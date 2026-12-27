@@ -7,6 +7,7 @@
 - Make a copy of the database and of `config/local.json`.
 - There are new dependencies: after a `git pull` run `npm install` and `npm run build`. The updater and Docker do it for you.
 - The first start adds new settings and tables, and may restart the server once by itself.
+- The terms, privacy and legal texts have changed, with a section about payments. Read them, they are yours.
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
 - `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
@@ -173,6 +174,7 @@
 - A blob that already exists is not stored twice and still lands in the uploader's list. Guests can delete what they uploaded.
 - Mirroring validates every source, caps the download size and checks each redirect against private addresses. A domain that leads to a home network is refused, no longer banned.
 - Range requests for every file type, and STL uploads work again.
+- Voice notes: audio in m4a, ogg and webm is accepted. Servers already running get the three types on the next start, if they accept mp3.
 - Uploads whose bytes aren't the image, video or audio they claim are rejected.
 - Converted videos keep their aspect ratio, and failed processing reaches the client as a 422.
 - A rejected Lightning preimage answers 400, and a valid one now unlocks paid files on GET (BUD-07).

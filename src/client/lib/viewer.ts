@@ -59,7 +59,7 @@ interface ViewerSession {
 
 const IMAGE_EXT = ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'];
 const VIDEO_EXT = ['mp4', 'mov', 'webm'];
-const AUDIO_EXT = ['mp3', 'wav', 'ogg', 'm4a', 'flac'];
+const AUDIO_EXT = ['mp3', 'wav', 'ogg', 'm4a', 'weba', 'flac'];
 
 const extOf = (url: string): string => (url.split('?')[0].split('#')[0].split('.').pop() || '').toLowerCase();
 

@@ -711,6 +711,22 @@ const backfillNsfwFlag = async (): Promise<boolean> => {
 	}
 }
 
+/**
+ * Voice notes (m4a, ogg, webm) came after the first servers: they are added where mp3 is
+ * accepted. A type switched off in the dashboard stays off.
+ */
+const addVoiceTypes = async (): Promise<void> => {
+	const { dbMultiSelect, dbBulkInsert } = await import("./core.js");
+	const { fileTypes } = await import("../../interfaces/media.js");
+	const rows = await dbMultiSelect(["original_mime", "active"], "filetypes", "original_mime LIKE 'audio/%'", [], false);
+	if (!rows.some(row => row.original_mime == "audio/mpeg" && Number(row.active) == 1)) return;
+	const missing = fileTypes.filter(type => ["audio/mp4", "audio/ogg", "audio/webm"].includes(type.originalMime) && !rows.some(row => row.original_mime == type.originalMime));
+	if (missing.length == 0) return;
+	const added = await dbBulkInsert("filetypes", ["active", "original_mime", "original_extension", "converted_mime", "converted_extension", "comments"],
+		missing.map(type => [1, type.originalMime, type.extension, type.convertedMime, type.convertedExtension || "", ""]));
+	logger.info(`addVoiceTypes - Added ${added} audio types`);
+};
+
 const initDatabase = async (): Promise<void> => {
 
 	//Check database integrity
@@ -818,6 +834,8 @@ const initDatabase = async (): Promise<void> => {
 		}
 	
 		logger.info(`initDatabase - Inserted ${inserted} default filetypes`);
+	} else {
+		await addVoiceTypes();
 	}
 
 	// Delete rows from mediafiles where status <> 'success' or 'completed' or 'percentage' = '0'

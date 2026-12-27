@@ -367,6 +367,38 @@ const detectFileType = async (buffer: Buffer): Promise<FileTypeResult | undefine
 	}
 };
 
+/**
+ * One name per type: "audio/ogg; codecs=opus" and audio/opus are audio/ogg, audio/x-m4a is audio/mp4.
+ * @param mime - As the client or file-type says it.
+ */
+const plainMime = (mime: string): string => {
+	const plain = String(mime || "").split(";")[0].trim().toLowerCase();
+	if (plain == "audio/x-m4a" || plain == "audio/m4a") return "audio/mp4";
+	return plain == "audio/opus" ? "audio/ogg" : plain;
+};
+
+/**
+ * Whether a file has moving pictures. The cover of a song doesn't count.
+ * @param buffer - The file.
+ * @returns null when it can't be read.
+ */
+const hasVideo = async (buffer: Buffer): Promise<boolean | null> => {
+	const probePath = path.join(getConfig(null, ["storage", "local", "tempPath"]), `probe-${crypto.randomUUID()}`);
+	try {
+		await fs.promises.writeFile(probePath, buffer);
+		return await new Promise<boolean | null>(resolve => ffmpeg.ffprobe(probePath, (error, metadata) => {
+			const streams = error ? [] : metadata.streams || [];
+			if (streams.length == 0) return resolve(null);
+			resolve(streams.some(stream => stream.codec_type == "video" && stream.disposition?.attached_pic != 1));
+		}));
+	} catch (error) {
+		logger.error(`hasVideo - Could not read the file: ${error}`);
+		return null;
+	} finally {
+		await fs.promises.rm(probePath, { force: true }).catch(() => undefined);
+	}
+};
+
 const getFileMimeType = async (file : Express.Multer.File): Promise<string> => {
 
 	const fileType: {mime: string, ext: string} = await detectFileType(file.buffer) || {mime: "", ext: ""};
@@ -378,6 +410,16 @@ const getFileMimeType = async (file : Express.Multer.File): Promise<string> => {
 	// it's left out). If the bytes don't match one, the client is lying about the type
 	// (encrypted blobs sent as video/mp4).
 	if (sniffed == "" && /^(image\/(?!svg)|video\/|audio\/)/.test(file.mimetype || "")) return "";
+
+	// mp4, webm and ogg hold sound or video. A voice note is not a video, and a video that
+	// says it's audio has to go through moderation like the rest.
+	fileType.mime = plainMime(fileType.mime);
+	const container = /^(?:video|audio)\/(mp4|webm|ogg)$/.exec(fileType.mime)?.[1];
+	if (container) {
+		const video = await hasVideo(file.buffer);
+		if (video === null && fileType.mime.startsWith("audio/")) return "";
+		if (video !== null) fileType.mime = `${video ? "video" : "audio"}/${container}`;
+	}
 
 	// Try to get mime type from file object.
 	if (fileType.mime == "") fileType.mime = file.mimetype
@@ -832,7 +874,7 @@ export {processFile,
 		isMediaQueueFull,
 		getMediaQueue, 
 		getUploadType, 
-		getFileMimeType, 
+		getFileMimeType, plainMime, 
 		getMediaDimensions, 
 		standardMediaConversion, 
 		prepareLegacMediaEvent,

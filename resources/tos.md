@@ -36,20 +36,28 @@ SERVERHOST strictly prohibits the hosting, uploading, or sharing of:
 * We may cooperate with **law enforcement agencies** when required to do so by law.
 * Users may report content violations to **SERVERHOST** using nostr [here](https://primal.net/p/SERVERCONTACT).
 
-## 5. Liability and Responsibility
+## 5. Payments
+
+* Some addresses and extra storage may be paid, in bitcoin over Lightning. The price is always shown before you pay.
+* An address is paid once.
+* Extra storage lasts 30 days and does not renew by itself. When it ends your files stay, but you can't upload more until you are under your limit.
+* What you pay is used at once and is not refunded, and neither is the balance of your account.
+* If something you paid for does not work, write to us [here](https://primal.net/p/SERVERCONTACT) and we will fix it.
+
+## 6. Liability and Responsibility
 
 * You are **solely responsible** for the content you upload and share on SERVERHOST.
 * **SERVERHOST assumes no liability** for user-generated content but will take necessary actions against violations.
 * You are responsible for **regularly reviewing these Terms of Service**, and your continued use of SERVERHOST constitutes acceptance of any changes.
 * **SERVERHOST may share user information with law enforcement** when legally required, in accordance with applicable privacy and data protection laws.
 
-## 6. Data Privacy and Storage
+## 7. Data Privacy and Storage
 
 * **SERVERHOST** may log connection data, including IP addresses, for security and legal compliance.
 * Any data stored will be handled in accordance with our [**Privacy Policy**](/privacy).
 
-## 7. Final Notes
+## 8. Final Notes
 
 SERVERHOST is committed to providing a safe and responsible platform while maintaining the principles of free speech within legal boundaries.
 
-**Last updated:** 02242025
+**Last updated:** 27 December 2026

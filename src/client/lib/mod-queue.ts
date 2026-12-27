@@ -158,7 +158,7 @@ const kindOf = (mimetype: string, filename: string = ''): ModKind => {
 		const ext = filename.split('.').pop()?.toLowerCase() || '';
 		if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'].includes(ext)) return 'image';
 		if (['mp4', 'mov', 'webm'].includes(ext)) return 'video';
-		if (['mp3', 'wav', 'ogg', 'm4a', 'flac'].includes(ext)) return 'audio';
+		if (['mp3', 'wav', 'ogg', 'm4a', 'weba', 'flac'].includes(ext)) return 'audio';
 	}
 	if (mimetype.startsWith('image/')) return 'image';
 	if (mimetype.startsWith('video/')) return 'video';
