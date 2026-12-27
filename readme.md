@@ -33,7 +33,21 @@ Nostrcheck server is open source software to run your own Nostr services, for yo
 - **Moderation.** Files are looked at by an AI model that can run on the same server. There is a review page, reports, bans and an audit log.
 - **Plugins.** Your own rules for uploads and relay events, for example by web of trust or by country.
 
-It is written in TypeScript and runs on Node.js with MariaDB and Redis.
+## Powered by
+
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-5FA04E?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Preact](https://img.shields.io/badge/Preact-673AB8?style=for-the-badge&logo=preact&logoColor=white)
+![MariaDB](https://img.shields.io/badge/MariaDB-003545?style=for-the-badge&logo=mariadb&logoColor=white)
+![LMDB](https://img.shields.io/badge/LMDB-5B3FA0?style=for-the-badge)
+![Redis](https://img.shields.io/badge/Redis-D92B21?style=for-the-badge&logo=redis&logoColor=white)
+![nginx](https://img.shields.io/badge/nginx-009639?style=for-the-badge&logo=nginx&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![FFmpeg](https://img.shields.io/badge/FFmpeg-007808?style=for-the-badge&logo=ffmpeg&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![nostr-tools](https://img.shields.io/badge/nostr--tools-7C3AED?style=for-the-badge)
+![S3](https://img.shields.io/badge/S3-C46A00?style=for-the-badge)
+![Nostr Wallet Connect](https://img.shields.io/badge/Nostr%20Wallet%20Connect-7C3AED?style=for-the-badge)
 
 ## What's new in 0.8.0
 
