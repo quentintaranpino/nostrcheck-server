@@ -89,10 +89,15 @@
 	<!-- What the appearance settings change of the tokens. After them, so it wins. -->
 	<link rel="stylesheet" href="/static/css/theme.css?v=<%= siteStyle.version %>" data-site-look>
 
-	<link rel="icon" href="/favicon.ico<%= imagesVersion %>">
-	<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png<%= imagesVersion %>">
+	<%# With the SVG the PNG ones stay out, or some browsers prefer them. -%>
+	<link rel="icon" href="/favicon.ico<%= imagesVersion %>" sizes="48x48">
+	<% if (hasIconSvg(request.hostname)) { -%>
+	<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg<%= imagesVersion %>">
+	<% } else { -%>
 	<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png<%= imagesVersion %>">
 	<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png<%= imagesVersion %>">
+	<% } -%>
+	<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png<%= imagesVersion %>">
 	<link rel="manifest" href="/site.webmanifest">
 
 	<script type="module" src="<%= asset('base.js') %>"></script>

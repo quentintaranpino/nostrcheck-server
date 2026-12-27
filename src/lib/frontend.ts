@@ -6,7 +6,7 @@ import { hextoNpub } from "./nostr/NIP19.js";
 import path from "path";
 import fs from "fs";
 import { Page } from "../interfaces/frontend.js";
-import { siteImagesVersion, siteLook } from "./frontend/look.js";
+import { siteIconSvg, siteImagesVersion, siteLook } from "./frontend/look.js";
 import { fillSnippets, snippetValues } from "./frontend/settings/snippets.js";
 
 const countPubkeyFiles = async (pubkey: string): Promise<number> => {
@@ -108,6 +108,8 @@ const getResource = async (tenant : string, filename : string): Promise<string |
   // ../ in either one read any file of the server, config/local.json included.
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,200}$/.test(filename) || filename.includes("..")) return null;
   const safeTenant = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(tenant) ? tenant.toLowerCase() : "";
+
+  if (filename == "favicon.svg") return siteIconSvg(safeTenant);
 
   const ext = path.extname(filename);
   const name = path.basename(filename, ext);

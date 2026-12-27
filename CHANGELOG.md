@@ -14,7 +14,7 @@
 
 ### Frontend
 
-- New logo and icons.
+- New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network, live figures and the latest files and notes. It loads much faster.
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.

@@ -6,7 +6,7 @@ import { robot } from "./lib/frontend/robot.js";
 import { homeMesh } from "./lib/frontend/mesh.js";
 import { moduleWords } from "./lib/frontend/modules.js";
 import { DRAWING_POLICY, pagePolicy, themeScript } from "./lib/frontend/csp.js";
-import { siteImagesVersion, siteLogo, siteLook } from "./lib/frontend/look.js";
+import { hasIconSvg, siteImagesVersion, siteLogo, siteLook } from "./lib/frontend/look.js";
 import { blossomMethods, CORS_ALLOWED_HEADERS, CORS_EXPOSED_HEADERS } from "./lib/blossom/BUD01.js";
 
 // The v8 pages can't render without the client bundle. Stop here, with the
@@ -34,6 +34,7 @@ app.locals.themeScript = themeScript;
 app.locals.siteLook = siteLook;
 app.locals.siteImagesVersion = siteImagesVersion;
 app.locals.siteLogo = siteLogo;
+app.locals.hasIconSvg = hasIconSvg;
 
 // Every page goes out with its policy. Here and not in helmet: files, the API
 // and the relay answer other sites and set their own.

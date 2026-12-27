@@ -88,10 +88,13 @@ const saveSiteImage = async (key: string, folder: string, file: Buffer, maxPixel
 		const square = (size: number, inner = size): Promise<Buffer> => {
 			const icon = picture().resize(inner, inner, { fit: "contain", background: clear });
 			const edge = (size - inner) / 2;
-			return (edge > 0 ? icon.extend({ top: edge, bottom: edge, left: edge, right: edge, background: clear }).flatten({ background: "#ffffff" }) : icon).png().toBuffer();
+			// Both white: sharp flattens before it extends, and a clear edge would stay clear.
+			return (edge > 0 ? icon.flatten({ background: "#ffffff" }).extend({ top: edge, bottom: edge, left: edge, right: edge, background: "#ffffff" }) : icon).png().toBuffer();
 		};
 		const small = await Promise.all([16, 32, 48].map(async size => ({ size, png: await square(size) })));
 		written.push(
+			// As it came: it can carry colors for light and dark tabs.
+			...(svg ? [{ name: "favicon.svg", body: file }] : []),
 			{ name: "favicon.ico", body: toIco(small) },
 			{ name: "favicon-16x16.png", body: small[0].png },
 			{ name: "favicon-32x32.png", body: small[1].png },

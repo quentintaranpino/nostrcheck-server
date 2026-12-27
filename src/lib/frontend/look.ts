@@ -91,6 +91,26 @@ const siteLogo = (hostname: string, ground: "light" | "dark", height: number): S
 };
 
 /**
+ * The icon of a site as an SVG. The first folder with an icon decides: a site that
+ * uploaded a PNG has none, and must not get the drawing of the server instead.
+ * @param tenant - Domain with images of its own, "" for the global ones.
+ * @returns Its path, null when the icon is only in PNG.
+ */
+const siteIconSvg = (tenant: string): string | null => {
+	const folders = [tenant, "global"].filter(folder => /^[a-z0-9.-]+$/i.test(folder) && !folder.includes("..")).map(folder => path.join(TENANTS_BASE, folder.toLowerCase()));
+	const own = folders.find(folder => hasSiteImage("appearance.site.icon", folder));
+	const file = path.resolve(own || path.join(TENANTS_BASE, ".."), "favicon.svg");
+	return fs.existsSync(file) ? file : null;
+};
+
+/**
+ * Whether a page can link the SVG icon.
+ * @param hostname - Host of the request.
+ * @returns True when the site has one.
+ */
+const hasIconSvg = (hostname: string): boolean => siteIconSvg(getConfig("", ["multiTenancy"]) ? hostname : "") != null;
+
+/**
  * Whether the image of a setting was uploaded, and isn't the one the server comes with.
  * @param key - Setting the image belongs to.
  * @param domain - The domain, null for the global settings.
@@ -98,4 +118,4 @@ const siteLogo = (hostname: string, ground: "light" | "dark", height: number): S
  */
 const hasUploadedImage = (key: string, domain: string | null): boolean => hasSiteImage(key, path.join(TENANTS_BASE, domain || "global"));
 
-export { hasUploadedImage, siteImagesVersion, siteLogo, siteLook };
+export { hasIconSvg, hasUploadedImage, siteIconSvg, siteImagesVersion, siteLogo, siteLook };

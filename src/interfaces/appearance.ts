@@ -40,6 +40,7 @@ const settingsFileConfig: Record<string, SettingsFileOptions> = {
 
 // What one site icon is turned into. Same names as the ones the server comes with.
 const siteIconFiles = [
+	"favicon.svg",
 	"favicon.ico",
 	"favicon-16x16.png",
 	"favicon-32x32.png",
