@@ -109,3 +109,13 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 	}, 20000);
 
 });
+
+it('the bar keeps the place of its logos and loads both with the page', async () => {
+	const page = await (await fetch(new URL('/', BASE))).text();
+	const logos = page.match(/<img class="nc-nav-logo[^>]*>/g) || [];
+	expect(logos).toHaveLength(2);
+	for (const logo of logos) {
+		expect(logo).toMatch(/ width="[1-9]\d*" height="40"/);
+		expect(logo).not.toContain('lazy');
+	}
+});

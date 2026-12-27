@@ -36,6 +36,8 @@
 	border-bottom: 1px solid transparent;
 	transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
 }
+/* A change of theme is at once, the bar with the rest of the page (behaviors/theme.ts). */
+html[data-switching] *:not(.nc-icon) { transition: none !important; }
 /* Hairline appears once the content scrolls under the bar. */
 .nc-nav.is-scrolled { border-bottom-color: var(--border-subtle); background: var(--bg); }
 

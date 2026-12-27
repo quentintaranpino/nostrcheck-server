@@ -1,0 +1,4 @@
+/* What is on screen until the fonts arrive, as wide as they are, so the lines
+   break in the same place and nothing moves. */
+@font-face { font-family: 'Geist Stand-in'; src: local('Arial'), local('Liberation Sans'); size-adjust: 104%; }
+@font-face { font-family: 'Archivo Stand-in'; font-weight: 100 900; src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'); size-adjust: 110%; }

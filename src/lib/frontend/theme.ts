@@ -93,7 +93,7 @@ const INKS: { [key in ThemeName]: Vars } = {
 // Fonts the bundle already has, or the ones of the system. No downloads.
 const SERIF = "'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif";
 const FONTS: { [key in Look["fonts"]]: Vars } = {
-	geist: { "--font-ui": "'Geist Variable', system-ui, sans-serif", "--font-display": "'Archivo Variable', var(--font-ui)", "--display-stretch": "112%", "--tracking-display": "-0.03em", "--display-words": "normal" },
+	geist: { "--font-ui": "'Geist Variable', 'Geist Stand-in', system-ui, sans-serif", "--font-display": "'Archivo Variable', 'Archivo Stand-in', var(--font-ui)", "--display-stretch": "112%", "--tracking-display": "-0.03em", "--display-words": "normal" },
 	plain: { "--font-display": "var(--font-ui)", "--display-stretch": "100%", "--tracking-display": "-0.035em" },
 	condensed: { "--display-stretch": "72%", "--tracking-display": "0", "--display-words": "0.06em" },
 	serif: { "--font-display": SERIF, "--display-stretch": "100%", "--tracking-display": "-0.015em" },

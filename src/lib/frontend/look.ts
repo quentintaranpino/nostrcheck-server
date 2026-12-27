@@ -49,6 +49,47 @@ const siteImagesVersion = (hostname: string): string => {
 	return newest == 0 ? "" : `?v=${Math.floor(newest).toString(36)}`;
 };
 
+// Size of a drawing or a PNG from its first bytes, null when it doesn't say.
+const pictureSize = (bytes: Buffer): { width: number, height: number } | null => {
+	if (bytes.length >= 24 && bytes.readUInt32BE(0) == 0x89504e47) return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+	const tag = /<svg\b[^>]*>/i.exec(bytes.toString("utf8"))?.[0] || "";
+	const box = /\bviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag);
+	const width = Number(box?.[1] || /\swidth\s*=\s*["']([\d.]+)/i.exec(tag)?.[1]), height = Number(box?.[2] || /\sheight\s*=\s*["']([\d.]+)/i.exec(tag)?.[1]);
+	return width > 0 && height > 0 ? { width, height } : null;
+};
+
+const logoWidths = new Map<string, number>();
+
+/**
+ * Width of the logo of the site when it is as high as the bar wants it. The
+ * page keeps the place for it, so the menu doesn't move when it arrives.
+ * @param hostname - Host of the request.
+ * @param ground - The theme it is for.
+ * @param height - How high it is shown.
+ * @returns The width, 0 when the file doesn't say its size.
+ */
+const siteLogoWidth = (hostname: string, ground: "light" | "dark", height: number): number => {
+	const tenant = getConfig("", ["multiTenancy"]) && /^[a-z0-9.-]+$/i.test(hostname) && !hostname.includes("..") ? hostname.toLowerCase() : "";
+	const key = `${tenant} ${ground} ${height} ${siteImagesVersion(hostname)}`;
+	const known = logoWidths.get(key);
+	if (known != undefined) return known;
+
+	// Same order as getResource (lib/frontend.ts).
+	const name = `appearance-server-logo-${ground}`;
+	const files = [...(tenant ? [tenant] : []), "global"].flatMap(folder => ["svg", "png"].map(extension => path.join(TENANTS_BASE, folder, `${name}.${extension}`)));
+	let width = 0;
+	for (const file of [...files, path.join(TENANTS_BASE, "..", `${name}.default.png`)]) {
+		let bytes: Buffer;
+		try { bytes = fs.readFileSync(file); } catch { continue; }
+		const size = pictureSize(bytes);
+		width = size ? Math.round(size.width * height / size.height) : 0;
+		break;
+	}
+	if (logoWidths.size > 200) logoWidths.clear();
+	logoWidths.set(key, width);
+	return width;
+};
+
 /**
  * Whether the image of a setting was uploaded, and isn't the one the server comes with.
  * @param key - Setting the image belongs to.
@@ -57,4 +98,4 @@ const siteImagesVersion = (hostname: string): string => {
  */
 const hasUploadedImage = (key: string, domain: string | null): boolean => hasSiteImage(key, path.join(TENANTS_BASE, domain || "global"));
 
-export { hasUploadedImage, siteImagesVersion, siteLook };
+export { hasUploadedImage, siteImagesVersion, siteLogoWidth, siteLook };

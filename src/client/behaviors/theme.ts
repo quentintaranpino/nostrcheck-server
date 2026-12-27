@@ -29,7 +29,10 @@ const initTheme = (): void => {
 
 	button?.addEventListener('click', () => {
 		const next: Theme = root.getAttribute('data-theme') == 'dark' ? 'light' : 'dark';
+		// No fades in the change: a bar of the old color over the new page looks broken.
+		root.setAttribute('data-switching', '');
 		paint(next);
+		requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-switching')));
 		try { localStorage.setItem('theme', next); } catch { /* private mode */ }
 	});
 

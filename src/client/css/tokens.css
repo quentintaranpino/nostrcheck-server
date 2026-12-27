@@ -51,9 +51,9 @@
 	--z-toast: 600;
 
 	/* type */
-	--font-ui: 'Geist Variable', system-ui, sans-serif;
+	--font-ui: 'Geist Variable', 'Geist Stand-in', system-ui, sans-serif;
 	/* Display: h1 and h2 only. Archivo pushed wide on its width axis. */
-	--font-display: 'Archivo Variable', var(--font-ui);
+	--font-display: 'Archivo Variable', 'Archivo Stand-in', var(--font-ui);
 	--display-stretch: 112%;
 	--display-words: normal;
 	--font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
