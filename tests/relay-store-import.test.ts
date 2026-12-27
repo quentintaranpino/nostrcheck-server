@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll, vi } from "vitest";
 
 // No MySQL here: the rows come from an array.
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/database/core.js", () => ({ connect: vi.fn(async () => { throw new Error("no database in tests"); }) }));
 
 import { getEventHash } from "nostr-tools";

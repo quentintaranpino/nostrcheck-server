@@ -6,7 +6,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), "nc-plugins-"));
 const state: { list: Record<string, { enabled: boolean }>, module: boolean } = { list: {}, module: true };
 
-vi.mock("../lib/logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock("../lib/logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../lib/nostr/NIP01.js", () => ({}));
 vi.mock("../lib/nostr/NIP19.js", () => ({}));
 vi.mock("../lib/register.js", () => ({}));

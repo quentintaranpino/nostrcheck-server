@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const settings: { [key: string]: unknown } = {};
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
 	getConfig: (domain: string, path: string[]) => settings[`${domain}:${path.join(".")}`],
 	isModuleEnabled: () => true,

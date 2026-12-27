@@ -4,7 +4,7 @@ import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 // checkTransaction over a real SQL engine, with a wallet that says what each test needs.
 const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0, max: 5000 }));
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: vi.fn(async () => true) }));
 vi.mock("../src/lib/nostr/NIP47.js", () => ({ generateNwcInvoice: vi.fn(), isInvoicePaidNwc: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({

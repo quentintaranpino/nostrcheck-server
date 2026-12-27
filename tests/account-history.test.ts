@@ -24,7 +24,7 @@ Object.assign(state.settings, {
 	"media.maxMBfilesize": 1, "payments.satoshi.mediaMaxSatoshi": 100, "security.media.maxUploadsMinute": 10,
 });
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/diagnostics.js", () => ({ registerGauge: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
 	getConfig: (_tenant: string | null, keyPath: string[]) => state.settings[keyPath.join(".")],

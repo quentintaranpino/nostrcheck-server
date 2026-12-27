@@ -37,7 +37,7 @@ const select = (table: string, where: string, values: any[], limit = "") => {
 	return found.slice(0, max ? Number(max[1]) : undefined).map(r => ({ ...r }));
 };
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({
 	get: async (k: string) => h.cache.get(k) ?? null, set: async (k: string, v: string) => { h.cache.set(k, v); return true; }, del: async () => true,
 	delByFilenames: async (names: string[]) => { for (const k of [...h.cache.keys()]) if (names.some(n => k.includes(n))) h.cache.delete(k); return 0; },

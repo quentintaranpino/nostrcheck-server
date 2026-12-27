@@ -2,7 +2,7 @@ import { describe, test, expect, vi } from "vitest";
 import dns from "dns";
 
 // Unit tests: no running server or database needed.
-vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../lib/database/core.js", () => ({
 	dbMultiSelect: vi.fn(async (_fields: string[], table: string) => table == "events"
 		? [{ event_id: "e".repeat(64) }]

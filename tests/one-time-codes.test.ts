@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Redis, the database and the direct message are in memory.
 const state = vi.hoisted(() => ({ redis: new Map<string, string>(), sent: "", rows: [] as any[] }));
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({
 	get: async (key: string) => state.redis.get(key) ?? null,
 	set: async (key: string, value: string) => { state.redis.set(key, value); return true; },

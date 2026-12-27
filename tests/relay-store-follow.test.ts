@@ -6,7 +6,7 @@ import path from "path";
 // Whether the store may be served: only when it got everything MySQL did.
 const settings: { [key: string]: unknown } = { "relay.storage": "mysql", "relay.lmdb.minFreeMB": 0 };
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/diagnostics.js", () => ({ registerGauge: vi.fn() }));
 vi.mock("../src/lib/database/core.js", () => ({ connect: vi.fn(async () => { throw new Error("no database in tests"); }) }));
 vi.mock("../src/lib/config/core.js", () => ({

@@ -10,7 +10,7 @@ const { purgeServedFiles, purgeDomains, mediaRows } = vi.hoisted(() => ({
 const H = "a".repeat(64);
 const P = "c".repeat(64);
 
-vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../lib/config/core.js", () => ({ getConfig: () => "serverpubkey", isModuleEnabled: () => true }));
 vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ set: vi.fn(async () => true), del: vi.fn(async () => 1), delByFilenames: vi.fn(async () => 0) })) }));
 vi.mock("../lib/audit/core.js", () => ({ logAuditEvent: vi.fn(async () => true) }));

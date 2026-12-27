@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from "vitest";
 
 // Unit tests: no running server, Redis or database needed.
-vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../lib/redis/client.js", () => ({ initRedis: vi.fn(async () => ({ get: vi.fn(async () => null), set: vi.fn(async () => true) })) }));
 vi.mock("../lib/database/core.js", () => ({ dbMultiSelect: vi.fn(async () => []), dbUpdate: vi.fn(async () => true) }));
 vi.mock("../lib/audit/core.js", () => ({ logAuditEvent: vi.fn(async () => ({ status: "success", message: "" })) }));

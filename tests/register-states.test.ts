@@ -3,7 +3,7 @@ import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 
 const state = vi.hoisted(() => ({ db: null as any, release: "gone" as string }));
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/authorization.js", () => ({ generatePassword: async () => "x" }));
 vi.mock("../src/lib/payments/core.js", () => ({ releaseTransaction: async () => state.release, calculateSatoshi: () => 100 }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => 100, isModuleEnabled: (_name: string, domain: string) => domain == "paid.test" }));

@@ -5,7 +5,7 @@ type Answer = (sql: string, params: unknown[]) => unknown;
 const db: { answer: Answer, queries: { sql: string, params: unknown[] }[] } = vi.hoisted(() => ({ answer: () => [], queries: [] }));
 const settings: { [key: string]: unknown } = { "relay.memoryDays": 90 };
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/diagnostics.js", () => ({ registerGauge: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
 	getConfig: (_tenant: string | null, keyPath: string[]) => settings[keyPath.join(".")],

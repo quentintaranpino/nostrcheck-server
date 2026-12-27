@@ -9,7 +9,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relay-store-wiring-"));
 const settings: { [key: string]: unknown } = { "relay.storage": "mysql", "relay.lmdb.path": dir, "relay.lmdb.shadowSample": 1, "relay.lmdb.minFreeMB": 0 };
 const warnings: string[] = [];
 
-vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn((message: string) => warnings.push(message)), error: vi.fn((message: string) => warnings.push(message)) } }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn((message: string) => warnings.push(message)), error: vi.fn((message: string) => warnings.push(message)) }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/diagnostics.js", () => ({ registerGauge: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
 	getConfig: (tenant: string | null, keyPath: string[]) => tenant == "isolated.example" && keyPath.join(".") == "relay.isolated" ? true : settings[keyPath.join(".")],
