@@ -1,36 +1,52 @@
 import { describe, expect, test } from "vitest";
-import { rowsToDraw } from "../src/client/lib/gallery/rows.js";
+import { layRows, ratioOf, rowsToDraw } from "../src/client/lib/gallery/rows.js";
 import { blurColor } from "../src/lib/frontend/blur-color.js";
 
-const at = (scrolled: number, count: number = 100000) => rowsToDraw({ count, cols: 8, step: 230, top: -scrolled, screen: 1000 });
+const shapes = ["1920x1080", "1080x1920", "800x800", "", "4000x500", "1170x2532", "1024x768", "undefinedxundefined"];
+const ratios = Array.from({ length: 400 }, (_, i) => ratioOf(shapes[(i * 7 + (i >> 3)) % shapes.length]));
 
-describe("gallery: which files are in the page", () => {
-	test("at the start: what is on screen and one screen more", () => {
-		const view = at(0);
-		expect([view.from, view.to]).toEqual([0, 80]);
-		expect(view.nearEnd).toBe(false);
+describe("gallery: the rows", () => {
+
+	test("keeps the shape of a file, within limits, and takes a square when it isn't known", () => {
+		expect(ratioOf("1920x1080")).toBe(1.778);
+		expect(ratioOf("4000x500")).toBe(2);
+		expect(ratioOf("300x3000")).toBe(0.5);
+		for (const dim of ["", "0x0", "undefinedxundefined", "NaNxNaN"]) expect(ratioOf(dim)).toBe(1);
 	});
 
-	test("the number of tiles doesn't grow with the scroll or the list", () => {
-		for (const y of [5000, 500000, 2800000]) {
-			const view = at(y);
-			expect(view.to - view.from).toBeLessThanOrEqual(14 * 8);
-			expect(view.from % 8).toBe(0);
-			expect(view.fromRow * 230).toBeLessThanOrEqual(y);
-			expect(view.to / 8 * 230).toBeGreaterThanOrEqual(y + 1000);
+	test.each([[1280, 190, 4], [360, 112, 3], [90, 112, 3]])("fills %i px with every file once and in order", (width, low, gap) => {
+		const { rows, boxes, height } = layRows(ratios, width, low, gap);
+		expect(boxes.length).toBe(ratios.length);
+		let next = 0;
+		let y = 0;
+		for (const [i, row] of rows.entries()) {
+			expect(row.from).toBe(next);
+			expect(row.to).toBeGreaterThan(row.from);
+			expect(row.y).toBeCloseTo(y, 3);
+			next = row.to;
+			y = row.y + row.h + gap;
+			const end = boxes[row.to - 1];
+			if (i < rows.length - 1) expect(end.x + end.w).toBeCloseTo(width, 3);
+			else expect(end.x + end.w).toBeLessThanOrEqual(width + 0.001);
 		}
+		expect(next).toBe(ratios.length);
+		expect(height).toBeCloseTo(y - gap, 3);
 	});
 
-	test("the end, past the end, and an empty list", () => {
-		expect(at(0, 11)).toMatchObject({ rows: 2, from: 0, to: 11, nearEnd: true });
-		const past = at(9000000, 100);
-		expect(past.to).toBe(100);
-		expect(past.from).toBeLessThan(100);
-		expect(at(0, 0)).toMatchObject({ rows: 0, from: 0, to: 0, nearEnd: true });
-	});
-
-	test("before the gallery is reached nothing is skipped", () => {
-		expect(rowsToDraw({ count: 500, cols: 4, step: 150, top: 2000, screen: 800 }).from).toBe(0);
+	test("draws what is on screen wherever the scroll is", () => {
+		const { rows, height } = layRows(ratios, 1280, 190, 4);
+		for (const top of [300, 0, -1, -2500, -height + 200, -height - 500]) {
+			const view = rowsToDraw({ rows, top, screen: 900, height });
+			for (const row of rows) {
+				if (top + row.y + row.h <= 0 || top + row.y >= 900) continue;
+				expect(view.from).toBeLessThanOrEqual(row.from);
+				expect(view.to).toBeGreaterThanOrEqual(row.to);
+			}
+			expect(view.to - view.from).toBeLessThan(110);
+		}
+		expect(rowsToDraw({ rows, top: 0, screen: 900, height }).nearEnd).toBe(false);
+		expect(rowsToDraw({ rows, top: 0, screen: height, height }).nearEnd).toBe(true);
+		expect(rowsToDraw({ rows: [], top: 0, screen: 900, height: 0 })).toMatchObject({ from: 0, to: 0, nearEnd: true });
 	});
 });
 

@@ -1,5 +1,5 @@
 <%#
-	The gallery (islands/gallery): a grid of files that goes on as it is scrolled.
+	The gallery (islands/gallery): rows of files that go on as it is scrolled.
 	Locals: path  - the public listing it reads
 	        first - { files, next }: the first files, to show them before any script
 	                runs, and where the next page starts. Optional.
@@ -10,6 +10,11 @@
 	const files = (locals.first && locals.first.files) || [];
 	const props = JSON.stringify({ path, next: locals.first ? locals.first.next : null }).replace(/</g, '\\u003c');
 	const extension = (url) => (String(url).split('?')[0].split('.').pop() || '').toLowerCase();
+	// Width over height, as ratioOf in lib/gallery/rows.ts.
+	const ratio = (dim) => {
+		const [w, h] = String(dim || '').split('x').map(Number);
+		return w > 0 && h > 0 ? Math.round(Math.min(2, Math.max(0.5, w / h)) * 1000) / 1000 : 1;
+	};
 	const weight = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b ? Math.max(1, Math.round(b / 1024)) + ' KB' : '';
 -%>
 <div class="nc-gallery" data-island="gallery" data-keep data-size="<%= locals.size || 'full' %>" data-props='<%- props %>'>
@@ -19,9 +24,10 @@
 				const ext = extension(f.url);
 				const video = f.mime.startsWith('video/') || ['mp4', 'mov', 'webm'].includes(ext);
 				const picture = video || f.mime.startsWith('image/') || ['webp', 'gif', 'jpg', 'jpeg', 'png', 'avif'].includes(ext);
+				const shape = ratio(f.dim);
 				const label = [video ? 'Video' : picture ? 'Picture' : ext.toUpperCase() + ' file', weight(f.size)].filter(Boolean).join(', ');
 			-%>
-			<li class="nc-gal-cell"><a class="nc-gal-tile" href="<%= f.url %>" aria-label="<%= label %>"<% if (video) { %> data-video<% } %> data-id="<%= f.id %>" data-mime="<%= f.mime %>" data-hash="<%= f.hash %>" data-dim="<%= f.dim %>" data-size="<%= f.size %>" data-created="<%= f.created %>" data-pubkey="<%= f.pubkey %>" data-color="<%= f.color %>"<% if (f.color) { %> style="background-color: <%= f.color %>"<% } %>><% if (picture) { %><img alt="" decoding="async" draggable="false"<%- i < 8 ? ' fetchpriority="high"' : i < 24 ? '' : ' loading="lazy"' %> sizes="(max-width: 600px) 33vw, 260px" srcset="<%= f.url %>?w=200 200w, <%= f.url %>?w=400 400w, <%= f.url %>?w=800 800w" src="<%= f.url %>?w=400"><% } else { %><span class="nc-gal-ext"><%= ext.toUpperCase() || 'FILE' %></span><% } %><% if (video) { %><span class="nc-gal-kind">Video</span><% } %></a></li>
+			<li class="nc-gal-cell" style="--r: <%= shape %>"><a class="nc-gal-tile" href="<%= f.url %>" aria-label="<%= label %>"<% if (video) { %> data-video<% } %> data-id="<%= f.id %>" data-mime="<%= f.mime %>" data-hash="<%= f.hash %>" data-dim="<%= f.dim %>" data-size="<%= f.size %>" data-created="<%= f.created %>" data-pubkey="<%= f.pubkey %>" data-color="<%= f.color %>"<% if (f.color) { %> style="background-color: <%= f.color %>"<% } %>><% if (picture) { %><img alt="" decoding="async" draggable="false"<%- i < 8 ? ' fetchpriority="high"' : i < 24 ? '' : ' loading="lazy"' %> sizes="(max-width: 600px) <%= Math.round(shape * 140) %>px, <%= Math.round(shape * 230) %>px" srcset="<%= f.url %>?w=200 200w, <%= f.url %>?w=400 400w, <%= f.url %>?w=800 800w" src="<%= f.url %>?w=400"><% } else { %><span class="nc-gal-ext"><%= ext.toUpperCase() || 'FILE' %></span><% } %><% if (video) { %><span class="nc-gal-kind">Video</span><% } %></a></li>
 			<% } -%>
 		</ul>
 	</div>

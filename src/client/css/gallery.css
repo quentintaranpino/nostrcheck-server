@@ -1,5 +1,5 @@
 /* The gallery, on its page and in the files of a profile (components/gallery.ejs,
-   islands/gallery): a grid of square tiles with only the rows on screen in it. */
+   islands/gallery): rows of files in their own shape, only the ones on screen. */
 .nc-main.nc-gal { padding: 0 var(--space-5) var(--space-8); }
 .nc-gal-head {
 	padding: var(--space-6) 0 var(--space-5);
@@ -13,26 +13,24 @@
 .nc-gal-noscript { margin: 0; color: var(--ink-muted); }
 
 /* ── Grid ──────────────────────────────────────────────────── */
-/* The columns are decided here, by the room there is; the script reads them. */
-.nc-gallery { --tile: 200px; --gap: 4px; }
-.nc-gallery[data-size="small"] { --tile: 150px; }
-@media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --tile: 108px; --gap: 3px; } }
+/* How low a row can be is decided here; the script reads it. */
+.nc-gallery { --row: 190px; --gap: 4px; }
+.nc-gallery[data-size="small"] { --row: 140px; }
+@media (max-width: 600px) { .nc-gallery, .nc-gallery[data-size="small"] { --row: 112px; --gap: 3px; } }
 .nc-gal-wrapper { position: relative; overflow-anchor: none; }
-.nc-gal-grid, .nc-gal-skeleton {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(var(--tile), 50% - var(--gap)), 1fr));
-	gap: var(--gap);
-}
-.nc-gal-grid { list-style: none; margin: 0; padding: 0; outline: none; }
-/* Once the script runs: only the rows on screen, moved into place. */
-.nc-gal-wrapper[data-live] .nc-gal-grid { position: absolute; inset: 0 0 auto 0; will-change: transform; }
-.nc-gal-cell { min-width: 0; }
+.nc-gal-grid { display: flex; flex-wrap: wrap; gap: var(--gap); list-style: none; margin: 0; padding: 0; outline: none; }
+/* Before the script: as many as fit at the lowest, then up to the edge (layRows does the same). */
+.nc-gal-cell { flex: var(--r, 1) 1 calc(var(--r, 1) * var(--row)); min-width: 0; aspect-ratio: var(--r, 1); }
+/* Once the script runs: only the rows on screen, each file in its place. */
+.nc-gal-wrapper[data-live] .nc-gal-grid { display: block; }
+.nc-gal-wrapper[data-live] .nc-gal-cell { position: absolute; inset: 0 auto auto 0; aspect-ratio: auto; }
 .nc-gal-tile {
 	position: relative;
 	display: grid;
 	width: 100%;
+	height: 100%;
+	grid-template: 100% / 100%;
 	place-items: center;
-	aspect-ratio: 1;
 	padding: 0;
 	border: 0;
 	border-radius: var(--radius-sm);
@@ -79,7 +77,8 @@
 .nc-gal-status:empty { padding: 0; }
 .nc-gal-status p { margin: 0; }
 .nc-gal-status[data-kind="loading"] { display: block; padding: var(--gap) 0 0; }
-.nc-gal-skel { aspect-ratio: 1; border-radius: var(--radius-sm); }
+.nc-gal-skeleton { display: grid; gap: var(--gap); }
+.nc-gal-skel { height: var(--row); border-radius: var(--radius-sm); }
 
 @media (max-width: 480px) {
 	.nc-main.nc-gal { padding-inline: var(--space-2); }

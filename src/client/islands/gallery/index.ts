@@ -52,7 +52,7 @@ const mount: Mount = (root, props) => {
 		if (state == 'loading') {
 			const bones = el('div', 'nc-gal-skeleton');
 			bones.setAttribute('aria-hidden', 'true');
-			for (let i = (grid.columns() || 4) * (count ? 1 : 3); i > 0; i--) bones.append(el('span', 'nc-skel nc-gal-skel'));
+			for (let i = count ? 1 : 3; i > 0; i--) bones.append(el('span', 'nc-skel nc-gal-skel'));
 			status.append(bones, el('span', 'nc-sr', 'Loading files…'));
 		} else if (state == 'failed') {
 			const again = el('button', 'nc-button', 'Try again');
