@@ -53,4 +53,8 @@ button.nc-rl-flag:focus-visible { outline: 2px solid var(--accent); outline-offs
 .nc-rl-foot { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; }
 .nc-rl-url { padding: 0; border: 0; background: none; color: var(--ink-muted); font-size: var(--text-xs); cursor: copy; overflow-wrap: anywhere; text-align: left; }
 .nc-rl-url:hover { color: var(--ink); }
+.nc-rl-url .nc-icon { margin-left: 0.4em; vertical-align: -0.15em; }
+.nc-rl-url:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nc-rl-url[data-copied="yes"] { color: var(--success); }
+.nc-rl-url[data-copied="no"] { color: var(--danger); }
 .nc-rl-nips { font-size: var(--text-xs); color: var(--ink-muted); }

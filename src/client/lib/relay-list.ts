@@ -9,6 +9,7 @@
  *   [data-rl-add]   form with an <input> (owner) [data-rl-save]        publish button (owner)
  *   [data-rl-ours]  adds this server's relay (owner)  [data-rl-save-state]  publish status (owner)
  */
+import { copyButton } from './copy-button.js';
 import { el } from './dom.js';
 import { STARTER_RELAYS, normRelay, query, reachable, relayInfo, signer, type NostrEvent } from './nostr.js';
 import { hostKey } from './nostr-lists.js';
@@ -124,10 +125,9 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 		li.append(flags);
 		if (relay.description) li.append(el('p', 'nc-rl-desc', relay.description));
 		const foot = el('div', 'nc-rl-foot');
-		const url = el('button', 'nc-rl-url nc-mono', relay.url);
-		url.type = 'button';
-		url.title = 'Copy address';
-		url.addEventListener('click', async () => { try { await navigator.clipboard.writeText(relay.url); url.textContent = 'Copied'; window.setTimeout(() => { url.textContent = relay.url; }, 1400); } catch { /* blocked */ } });
+		// Only its icon changes when copied, or the card would move.
+		const url = copyButton(`Copy ${relay.url}`, relay.url, 'nc-rl-url nc-mono');
+		url.prepend(el('span', '', relay.url));
 		foot.append(url);
 		if (relay.nips.length) foot.append(el('span', 'nc-rl-nips', `NIPs ${relay.nips.join(', ')}`));
 		li.append(foot);
