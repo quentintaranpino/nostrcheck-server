@@ -7,7 +7,7 @@ import { logger } from "../logger.js";
 import { BUDKinds } from "../../interfaces/blossom.js";
 import { isPubkeyValid } from "../authorization.js";
 import { getClientInfo } from "../security/ips.js";
-import { getConfig } from "../config/core.js";
+import { getConfig, isOwnHost } from "../config/core.js";
 import { isEventValid } from "../nostr/core.js";
 import { getHostInfo } from "../utils.js";
 import { initRedis } from "../redis/client.js";
@@ -269,7 +269,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
     // `server` tag is optional. If present, one of them MUST be our domain name, written as a
     // lowercase domain (BUD-11), or its http(s) origin. `cdn.nostrcheck.me` and `nostrcheck.me` match each other.
     try {
-        const hosts = [req.hostname, getHostInfo(req.hostname).hostname];
+        const hosts = [...(isOwnHost(req.hostname) ? [req.hostname] : []), getHostInfo(req.hostname).hostname];
         if (!isServerTagValid(authevent.tags, hosts)) {
             const serverTags = authevent.tags.filter(tag => tag[0] === "server").map(tag => tag[1]);
             logger.debug(`isBUD11AuthValid - Auth header server tag does not include this host: ${serverTags.join(",")} <> ${hosts.join("|")} | ${getClientInfo(req).ip}`);

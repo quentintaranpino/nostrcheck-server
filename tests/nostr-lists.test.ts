@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { addRelay, addServer, hostKey, isPublicHost, readAddress, setAddress } from "../src/client/lib/nostr-lists.js";
+import { addRelay, addServer, hostKey, isPublicHost, readAddress, setAddress, setServers } from "../src/client/lib/nostr-lists.js";
 import { publishNext, readLatest } from "../src/client/lib/replaceable.js";
 
 const sk = generateSecretKey();
@@ -30,6 +30,11 @@ describe("lists on Nostr", () => {
 		expect(next!.tags).toEqual([["i", "github"]]);
 		expect(setAddress(event(0, [], "not json"), "ana@y.com")).toBeNull();
 		expect(readAddress(event(0, [], "null"))).toBe("");
+	});
+	it("keeps the entries of the server list it doesn't understand", () => {
+		const list = event(10063, [["server", "HTTPS://A.com", "extra"], ["server", "b.com"], ["x", "1"]]);
+		expect(addServer(list, "https://c.com", false).tags).toEqual([["server", "HTTPS://A.com", "extra"], ["server", "https://c.com"], ["server", "b.com"], ["x", "1"]]);
+		expect(setServers(list, []).tags).toEqual([["server", "b.com"], ["x", "1"]]);
 	});
 	it("tells hosts apart", () => {
 		expect(hostKey("https://cdn.Nostrcheck.me/")).toBe(hostKey("wss://relay.nostrcheck.me"));
@@ -71,6 +76,25 @@ describe("reading before replacing", () => {
 		expect((await readLatest(me, [10063], usual)).sure).toBe(false);
 		fakeRelays(url => url == "wss://one" ? [] : null);
 		expect((await readLatest(me, [10063], usual)).sure).toBe(false);
+	});
+	it("needs more relays to say there is no list than to change one", async () => {
+		const five = ["wss://a", "wss://b", "wss://c", "wss://d"];
+		fakeRelays(url => ["wss://a", "wss://b"].includes(url) ? [] : null);
+		expect((await readLatest(me, [10002], five)).sure).toBe(false);
+		fakeRelays(url => url == "wss://d" ? null : []);
+		expect((await readLatest(me, [10002], five)).sure).toBe(true);
+		fakeRelays(url => ["wss://a", "wss://b"].includes(url) ? [event(10002, [["r", "wss://a"]])] : null);
+		expect((await readLatest(me, [10002], five)).sure).toBe(true);
+		// This server doesn't count as one of them.
+		vi.stubGlobal("location", { origin: "https://ours.com" });
+		fakeRelays(url => ["wss://relay.ours.com", "wss://one"].includes(url) ? [] : null);
+		expect((await readLatest(me, [10002], ["wss://relay.ours.com", ...usual])).sure).toBe(false);
+	});
+	it("isn't published once nobody waits for it", async () => {
+		const sent = fakeRelays(() => []);
+		const current = await readLatest(me, [10063], usual);
+		expect(await publishNext(me, { kind: 10063, tags: [], content: "" }, current, "", () => false)).toBeNull();
+		expect(sent).toEqual([]);
 	});
 	it("publishes a newer event, everywhere the person writes", async () => {
 		const before = event(10063, [], "", at + 1300);

@@ -12,7 +12,7 @@ vi.mock("../src/lib/config/local.js", async original => ({ ...await original<obj
 // The setup file already loaded the config with the real local.js, which writes
 // config/local.json: load it again to get the one above.
 vi.resetModules();
-const { configStore, getConfig, getModuleInfo, isModuleEnabled, setConfig } = await import("../src/lib/config/core.js");
+const { configStore, getConfig, getModuleInfo, isModuleEnabled, isOwnHost, setConfig } = await import("../src/lib/config/core.js");
 const { loadTenants } = await import("../src/lib/config/tenant.js");
 
 const relayModule = (enabled: boolean) => ({ name: "relay", enabled, path: "/relay", methods: [], description: "" });
@@ -33,6 +33,25 @@ describe("settings per domain", () => {
 		expect(isModuleEnabled("relay", "relay.other.test")).toBe(true);
 		expect(isModuleEnabled("relay", "")).toBe(true);
 		expect(getModuleInfo("relay", "relay.site.test")?.path).toBe("/relay");
+	});
+
+	it("settings that could not be read are never saved over", async () => {
+		configStore.tenants = {};
+		state.domains = [{ id: "1", domain: "site.test", config: "{ broken" } as any];
+		await loadTenants();
+		expect(await setConfig("site.test", ["register", "minUsernameLength"], 9)).toBe(false);
+		// The next reading brings them.
+		state.domains = [{ id: "1", domain: "site.test", config: JSON.stringify({ register: { requireinvite: true } }) } as any];
+		await loadTenants();
+		expect(await setConfig("site.test", ["register", "minUsernameLength"], 9)).toBe(true);
+		expect(JSON.parse(state.saved[0].config)).toEqual({ register: { requireinvite: true, minUsernameLength: 9 } });
+	});
+
+	it("only its own hosts are its own, whatever a request says", () => {
+		configStore.global.server.host = "main.example:443";
+		configStore.domainMap.domainToId["shop.example"] = "3";
+		for (const host of ["shop.example", "relay.shop.example", "CDN.shop.example", "main.example", "relay.main.example", "localhost", "192.168.1.4", "umbrel.local"]) expect(isOwnHost(host), host).toBe(true);
+		for (const host of ["evil.example", "shop.example.evil.example", "notmain.example", "8.8.8.8", ""]) expect(isOwnHost(host), host).toBe(false);
 	});
 
 	it("a domain added since the start keeps its own value", async () => {

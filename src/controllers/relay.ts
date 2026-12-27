@@ -33,7 +33,7 @@ import { startTagBackfill } from "../lib/relay/tagbackfill.js";
 import { getIsolatedTenants, initRelayStore, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
-import { getConfig, isModuleEnabled, toConfigList } from "../lib/config/core.js";
+import { getConfig, isOwnHost, isModuleEnabled, toConfigList } from "../lib/config/core.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
 import crypto from "crypto";
@@ -351,9 +351,9 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
 };
 
 // URLs this relay is reached at, for NIP-62 `relay` tags: the configured public URL, the
-// relay.<host> subdomain, <host>/relay, the WebSocket path, and the host the client is on.
+// relay.<host> subdomain, <host>/relay, the WebSocket path, and the host the client is on when it is one of this server.
 const getRelayServiceUrls = (domain: string): string[] => {
-  const hosts = new Set([String(getConfig(domain, ["server", "host"]) || ""), domain].filter(host => host !== ""));
+  const hosts = new Set([String(getConfig(domain, ["server", "host"]) || ""), isOwnHost(domain) ? domain : ""].filter(host => host !== ""));
   const urls = [String(getConfig(domain, ["relay", "url"]) || "")];
   // cdn.<host> too: some clients list the media host as a relay, and nginx passes its
   // root WebSocket upgrades here.

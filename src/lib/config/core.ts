@@ -93,6 +93,17 @@ const resolveDomainId = (tenant: string | null): string | null => {
 };
 
 /**
+ * Whether a request's host is one of this server: its domains, cdn. and relay. included, the
+ * configured host, or a name that only works on this computer or network. A request can carry any other.
+ */
+const isOwnHost = (host: string): boolean => {
+  const name = String(host || "").toLowerCase();
+  const main = String(configStore.global?.server?.host || "").toLowerCase().split(":")[0];
+  return resolveDomainId(name) !== null || (main !== "" && (name === main || name.endsWith(`.${main}`)))
+    || /(^|\.)(localhost|local|lan|internal|home|test)$/.test(name) || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)[\d.]+$/.test(name) || name === "[::1]" || name === "::1";
+};
+
+/**
  * * Get a configuration value for a specific tenant or globally.
  * * @param {string | null} tenant - The tenant (domain) for which to get the configuration. If null, gets the global configuration.
  * * @param {string[]} keyPath - The path to the configuration key as an array of strings.
@@ -171,9 +182,12 @@ const setConfig = async (tenant: string, keyPath: string[], newValue: string | b
     }
   }
 
-  // A known domain with no overrides yet gets its own object. Falling through to global
-  // changed the value for every domain in memory and saved an empty tenant row.
-  if (domainId && !configStore.tenants[domainId]) configStore.tenants[domainId] = {};
+  // Every domain loaded has its own object, empty without overrides. Without one its settings
+  // could not be read, and saving now would replace them all with this one.
+  if (domainId && !configStore.tenants[domainId]) {
+    console.error("Config not saved, the settings of this domain could not be read:", tenant);
+    return false;
+  }
 
   const target = domainId ? configStore.tenants[domainId] : configStore.global;
   
@@ -340,4 +354,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { isOwnHost, configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };

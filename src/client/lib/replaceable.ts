@@ -6,6 +6,7 @@
  * read from the key's own relays before a change, and `sure` tells whether
  * enough of them answered to publish over it.
  */
+import { hostKey } from './nostr-lists.js';
 import { ask, normRelay, now, publish, signEvent, type NostrEvent } from './nostr.js';
 
 interface Current { events: Map<number, NostrEvent>; relays: string[]; sure: boolean }
@@ -31,22 +32,29 @@ const readLatest = async (author: string, kinds: number[], usual: string[]): Pro
 	const read = (urls: string[]) => Promise.all(urls.map(async url => ({ url, ...await ask(url, { kinds: wanted, authors: [author], limit: wanted.length }) })));
 	const answers = await read([...new Set(usual)]);
 	const list = (await newestValid(answers.flatMap(a => a.events), [10002], author)).get(10002);
-	const own = (list?.tags || []).filter(t => t[0] == 'r' && /^wss?:\/\//.test(t[1] || '') && t[2] != 'read').map(t => normRelay(t[1])).slice(0, 10);
+	const own = (list?.tags || []).filter(t => t[0] == 'r' && /^wss?:\/\//i.test(t[1] || '') && t[2] != 'read').map(t => normRelay(t[1])).slice(0, 10);
 	answers.push(...await read([...new Set(own)].filter(url => !usual.includes(url))));
 	const answered = answers.filter(a => a.answered).map(a => a.url);
+	const events = await newestValid(answers.flatMap(a => a.events), kinds, author);
+	// "There is none" starts a list from nothing, so it needs more relays than one found:
+	// nearly all the usual ones, this server aside, and half of the ones the key writes to.
+	const ours = typeof location == 'undefined' ? '' : hostKey(location.origin);
+	const others = [...new Set(usual)].filter(url => hostKey(url) != ours);
+	const count = (urls: string[]): number => urls.filter(url => answered.includes(url)).length;
+	const enough = count(others) >= Math.max(Math.min(2, others.length), others.length - 1) && count(own) >= own.length / 2;
 	return {
-		events: await newestValid(answers.flatMap(a => a.events), kinds, author),
+		events,
 		relays: [...new Set([...own, ...usual])],
 		// One of the relays the key writes to has to be among those that answered.
-		sure: answered.length >= 2 && (own.length == 0 || own.some(url => answered.includes(url))),
+		sure: answered.length >= 2 && (own.length == 0 || own.some(url => answered.includes(url))) && (enough || kinds.every(kind => events.has(kind))),
 	};
 };
 
-/** Signs and publishes the next version of `template.kind`. Null when no relay took it. */
-const publishNext = async (author: string, template: { kind: number, tags: string[][], content: string }, current: Current, nsec: string): Promise<NostrEvent | null> => {
+/** Signs and publishes the next version of `template.kind`. Null when no relay took it, or when `wanted` says no once signed. */
+const publishNext = async (author: string, template: { kind: number, tags: string[][], content: string }, current: Current, nsec: string, wanted = (): boolean => true): Promise<NostrEvent | null> => {
 	const before = current.events.get(template.kind)?.created_at || 0;
 	const signed = await signEvent({ ...template, created_at: Math.max(now(), before + 1) }, author, nsec);
-	if (!await publish(current.relays, signed)) return null;
+	if (!wanted() || !await publish(current.relays, signed)) return null;
 	sent.set(template.kind, signed);
 	return signed;
 };

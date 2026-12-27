@@ -66,6 +66,8 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 	let from: HTMLButtonElement | null = null;
 	let current: Current | null = null;
 	let next: Next | null = null;
+	// Each opening of the dialog. What an earlier one was still waiting for no longer counts.
+	let turn = 0;
 
 	const preview = (): void => {
 		if (!from || !current) return;
@@ -73,11 +75,12 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 		const first = order.querySelector<HTMLInputElement>('input:checked')?.value == 'first';
 		next = what == 'blossom' ? addServer(event, value, first) : what == 'relay' ? addRelay(event, value) : setAddress(event, value);
 		intro.textContent = TEXTS[what].intro(event);
-		const lines = what == 'address' ? [value] : (next?.tags || []).filter(t => t[0] == (what == 'blossom' ? 'server' : 'r')).map(t => t[1]);
-		list.replaceChildren(...lines.map((line, i) => {
-			const li = el('li', '', line.replace(/^(https?|wss?):\/\//, '').replace(/\/+$/, ''));
+		const lines = what == 'address' ? [['', value]] : (next?.tags || []).filter(t => t[0] == (what == 'blossom' ? 'server' : 'r') && t[1]);
+		list.replaceChildren(...lines.map(([, line, use], i) => {
+			const li = el('li', '', line.replace(/^(https?|wss?):\/\//i, '').replace(/\/+$/, ''));
 			if (line == value) li.dataset.mine = '';
 			if (what == 'blossom') li.append(el('span', '', i == 0 ? 'Main' : 'Backup'));
+			if (what == 'relay' && (use == 'read' || use == 'write')) li.append(el('span', '', use == 'read' ? 'Read only' : 'Write only'));
 			return li;
 		}));
 		if (what == 'address' && readAddress(event)) { const old = el('li', '', readAddress(event)); old.dataset.old = ''; list.prepend(old); }
@@ -87,7 +90,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 	order.addEventListener('change', preview);
 
 	const open = async (button: HTMLButtonElement): Promise<void> => {
-		from = button; current = null; next = null;
+		from = button; current = null; next = null; turn++;
 		const what = whatOf(button), value = button.dataset.value || '';
 		title.textContent = TEXTS[what].title;
 		intro.textContent = options.pubkey ? 'Reading what you have on Nostr…' : 'Your browser extension will ask to share your public key.';
@@ -129,20 +132,38 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 
 	go.addEventListener('click', async () => {
 		if (!from || !current || !next) return;
-		const button = from;
+		const button = from, what = whatOf(button), kind = KINDS[what], mine = turn;
+		const still = (): boolean => mine == turn && dialog.open;
 		go.disabled = true;
-		say('Signing…');
+		say('Checking…');
 		try {
-			if (!await publishNext(pubkey, { kind: KINDS[whatOf(button)], ...next }, current, '')) throw new Error('No relay accepted it. Nothing changed.');
-			markDone(whatOf(button));
-			dialog.close();
+			// They may have changed it in another app while the dialog was open.
+			const latest = await read([kind]);
+			if (!still()) return;
+			if (!latest.sure) throw new Error(NOT_SURE);
+			const changed = latest.events.get(kind)?.id != current.events.get(kind)?.id;
+			current = latest;
+			if (changed) {
+				if (has(what, latest.events.get(kind), button.dataset.value || '')) { markDone(what); dialog.close(); return; }
+				preview();
+				say('It changed on Nostr in the meantime. This is how it would look now.');
+				go.disabled = !next;
+				return;
+			}
+			say('Signing…');
+			const done = await publishNext(pubkey, { kind, ...next }, current, '', still);
+			if (!done && !still()) return;
+			if (!done) throw new Error('No relay accepted it. Nothing changed.');
+			markDone(what);
+			if (still()) dialog.close();
 		} catch (error) {
+			if (!still()) return;
 			say(error instanceof Error ? error.message : 'It could not be published.');
 			go.disabled = false;
 		}
 	});
 	$('cancel').addEventListener('click', () => dialog.close());
-	dialog.addEventListener('close', () => { from = null; });
+	dialog.addEventListener('close', () => { from = null; turn++; });
 	return what => new Promise(resolve => {
 		const button = buttons.find(b => whatOf(b) == what && !b.disabled);
 		if (!button) { resolve(); return; }
