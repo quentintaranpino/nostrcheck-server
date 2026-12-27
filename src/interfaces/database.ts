@@ -768,6 +768,31 @@ const mediaDownloadsTableFields: MediaDownloadsTableStructure = {
 	},
 };
 
+interface PageVisitsTableStructure extends RowDataPacket {
+	id: string;
+	day: string;
+	kind: string;
+	name: string;
+	visits: string;
+	_indexes?: string[];
+}
+
+// Visits to the pages per day (lib/visits.ts): numbers only. kind is "visitors", "page"
+// (name says which) or "from" (name is the site they came from).
+const pageVisitsTableFields: PageVisitsTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	day: "date NOT NULL",
+	kind: "varchar(10) NOT NULL",
+	name: "varchar(100) NOT NULL DEFAULT ''",
+	visits: "int(11) unsigned NOT NULL DEFAULT 0",
+	_indexes: [
+		"UNIQUE INDEX idx_day_kind_name (day, kind, name)",
+	],
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 //If you add a new field that is substituting an old one, add it here
 const newFieldcompatibility = [
 	{ newfield: 'newFieldname', oldField: 'oldFiedName' },
@@ -790,6 +815,7 @@ const newFieldcompatibility = [
 	{"jobstate": jobStateTableFields},
 	{"storagequota": storageQuotaTableFields},
 	{"mediadownloads": mediaDownloadsTableFields},
+	{"pagevisits": pageVisitsTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},
 	{"userprefs": userPreferencesTableFields},

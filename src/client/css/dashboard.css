@@ -196,6 +196,13 @@ a.nc-ov-figure:hover dt { color: var(--ink); text-decoration-color: var(--ink); 
 .nc-ov-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 0 var(--space-6); }
 .nc-ov-trends .nc-trend { margin-top: var(--space-2); }
 
+/* Visits: the charts and the tables of the account's statistics. */
+.nc-visits { container: acct / inline-size; max-width: 72rem; }
+.nc-visits h2 { margin: 0 0 var(--space-3); font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
+.nc-visits .nc-acs-range { margin-bottom: var(--space-5); }
+.nc-visits-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--space-6) var(--space-7); }
+.nc-visits-lists tbody th { overflow-wrap: anywhere; }
+
 /* ── Trend ─────────────────────────────────────────────────── */
 .nc-trend { container-type: inline-size; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--border-subtle); }
 .nc-trend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }

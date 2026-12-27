@@ -27,6 +27,7 @@
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - Pages only run the server's own scripts.
 - Visitors get no cookies. Only signing in sets them.
+- Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who.
 
 ### Your account
 

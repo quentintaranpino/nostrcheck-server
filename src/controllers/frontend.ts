@@ -25,6 +25,8 @@ import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
+import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
+import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
 import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
@@ -156,6 +158,18 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0,
         res.locals.version || "");
+    if (section == "visits") {
+        const range = readRange(req.query.range);
+        const now = new Date();
+        res.locals.rangeStart = dayKey(rangeStarts(range, now)[0]);
+        const [rows, since] = await Promise.all([readVisits(res.locals.rangeStart), visitsSince()]);
+        const bars = (kind: string) => uploadsByRange(rows.filter(row => row.kind == kind).map(row => ({ day: row.day, files: row.visits, bytes: 0 })), range, now);
+        res.locals.visits = { visitors: bars("visitors"), pages: bars("page"), topPages: topVisits(rows, "page", 15), topSites: topVisits(rows, "from", 15), since };
+        res.locals.range = range;
+        res.locals.ranges = RANGES;
+        res.locals.fmt = accountFormat;
+        res.locals.topOf = (list: { files: number }[]) => chartTop(Math.max(0, ...list.map(bar => bar.files)));
+    }
     // What waits in each place: the reported files, and the ones nobody has reviewed.
     const media = modules.includes("media");
     const [reported, unreviewed] = await Promise.all([

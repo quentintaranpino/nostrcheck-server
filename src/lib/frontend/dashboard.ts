@@ -114,6 +114,8 @@ interface DashContext {
 }
 
 const dashboardSections: DashSection[] = [
+	// Not a table: charts drawn by the server (components/admin/visits.ejs).
+	{ slug: "visits", label: "Visits", group: "Server", module: "frontend" },
 	{ slug: "users", label: "Users", group: "People", module: "nostraddress" },
 	{ slug: "invites", label: "Invites", group: "People", module: "register" },
 	{ slug: "domains", label: "Domains", group: "People", module: "domains" },
@@ -407,6 +409,12 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 			],
 		},
 		{
+			label: "Visits", module: "frontend", metrics: [
+				{ key: "visitors", label: "Visitors today", section: "visits", source: insight("visitorsToday") },
+				{ key: "pages", label: "Pages opened today", section: "visits", source: insight("pagesToday") },
+			],
+		},
+		{
 			label: "People", module: "nostraddress", metrics: [
 				{ key: "users", label: "Users", section: "users", source: count("nostraddress", "checked", 12) },
 				{ key: "domains", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
@@ -509,6 +517,7 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number, version: string): Record<string, unknown> => {
 	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context), version };
+	if (slug == "visits") return { visits: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays) };
 };

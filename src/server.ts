@@ -33,6 +33,11 @@ const startServer = async () => {
     const { startDownloads, flushDownloads } = await import("./lib/downloads.js");
     startDownloads();
 
+    // Visits to the pages, as numbers per day.
+    const { countVisits, startVisits, flushVisits } = await import("./lib/visits.js");
+    app.use(countVisits);
+    startVisits();
+
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");
     migrateDBLocalpath().catch(error => console.error("migrateDBLocalpath - Error:", error));
@@ -68,6 +73,7 @@ const startServer = async () => {
             const { closeRelayStore } = await import("./lib/relay/store/shadow.js");
             await closeRelayStore();
             await flushDownloads();
+            await flushVisits();
         } catch (error) {
             console.error("stop - Error:", error);
         }

@@ -4,6 +4,8 @@ import { getConfig } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
 import { readOpenReports } from "./reports.js";
+import { readVisits } from "./visits.js";
+import { dayKey } from "./frontend/account.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -148,8 +150,19 @@ const serverInsights = (): Insights => {
 	};
 };
 
+const visitInsights = async (): Promise<Insights> => {
+	const now = new Date();
+	const today = dayKey(now);
+	const rows = await readVisits(dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)));
+	const sum = (kind: string, isToday: boolean): number => rows.filter(row => row.kind == kind && (row.day == today) == isToday).reduce((all, row) => all + row.visits, 0);
+	return {
+		visitorsToday: { value: sum("visitors", true), sub: `${sum("visitors", false).toLocaleString("en")} yesterday` },
+		pagesToday: { value: sum("page", true), sub: `${sum("page", false).toLocaleString("en")} yesterday` },
+	};
+};
+
 const readInsights = async (): Promise<Insights> => {
-	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights()]);
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), visitInsights()]);
 	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 

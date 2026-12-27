@@ -17,6 +17,8 @@ When you use **SERVERHOST**, we may collect the following types of data:
 
 Reading **SERVERHOST** takes no cookies. There are no analytics services, no ads and no trackers, ours or anyone else's. Where you go is your business.
 
+We do count visits, as numbers: how many people come in a day, which pages they open and which site sent them. We don't keep who. To count you once, the server holds a scrambled code in memory, never on disk, and throws it away every day.
+
 If you sign in, two cookies keep your session open. Only this server reads them, and signing out removes them. Choices like the light or dark theme are kept in your browser and are not sent to us.
 
 Some pages show pictures and notes that live on other Nostr servers. Your browser asks those servers for them, as any Nostr app does.

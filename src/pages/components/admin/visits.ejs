@@ -1,0 +1,54 @@
+<%#
+	/dashboard/visits, drawn by the server like the statistics of an account:
+	the period is in the URL. Data: loadDashboardPage (controllers/frontend.ts).
+-%>
+<%
+	const { count, day } = locals.fmt;
+	const { visitors, pages, topPages, topSites, since } = locals.visits;
+	const every = locals.ranges.find(r => r.key == locals.range).every;
+	const sum = (bars) => bars.reduce((all, bar) => all + bar.files, 0);
+	const some = (n, one, many) => count(n) + ' ' + (n == 1 ? one : many);
+	const sinceNote = since && since > locals.rangeStart ? 'counted since ' + day(new Date(since + 'T12:00:00').getTime() / 1000) : '';
+	const share = (part, all) => all > 0 ? Math.round(part / all * 1000) / 10 : 0;
+	const lists = [
+		{ id: 'pages', title: 'Pages', head: 'Page', rows: topPages, all: sum(pages), empty: 'No visits in this period yet.' },
+		{ id: 'sites', title: 'Where they come from', head: 'Site', rows: topSites, all: topSites.reduce((all, row) => all + row.visits, 0), empty: 'Nobody has come from another site yet, or their browser does not say it.' },
+	];
+-%>
+<div class="nc-visits">
+	<nav class="nc-segmented nc-acs-range" aria-label="Period">
+		<% for (const option of locals.ranges) { %><a href="/dashboard/visits?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
+	</nav>
+	<div class="nc-acs-charts">
+		<section aria-labelledby="visits-people">
+			<h2 id="visits-people">Visitors per <%= every %></h2>
+			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(sum(visitors), 'visitor', 'visitors') %></span><% if (sinceNote) { %><span class="nc-acct-usage-of"><%= sinceNote %></span><% } %></p>
+			<%- include('../account-chart', { bars: visitors, top: locals.topOf(visitors), caption: 'Visitors per ' + every, columns: ['Visitors'], cells: (bar) => [some(bar.files, 'visitor', 'visitors')] }); %>
+			<p class="nc-acct-note">Each one counts once a day, so whoever comes back tomorrow counts again.</p>
+		</section>
+		<section aria-labelledby="visits-views">
+			<h2 id="visits-views">Pages opened per <%= every %></h2>
+			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(sum(pages), 'page', 'pages') %></span></p>
+			<%- include('../account-chart', { bars: pages, top: locals.topOf(pages), caption: 'Pages opened per ' + every, columns: ['Pages'], cells: (bar) => [some(bar.files, 'page', 'pages')] }); %>
+		</section>
+	</div>
+	<div class="nc-visits-lists">
+		<% for (const list of lists) { -%>
+		<section aria-labelledby="visits-<%= list.id %>">
+			<h2 id="visits-<%= list.id %>"><%= list.title %></h2>
+			<% if (list.rows.length) { -%>
+			<table class="nc-acs-table">
+				<thead><tr><th scope="col"><%= list.head %></th><th scope="col">Visits</th><th scope="col" class="nc-acs-share">Share</th></tr></thead>
+				<tbody>
+					<% for (const row of list.rows) { -%>
+					<tr><th scope="row"><%= row.name %></th><td><%= count(row.visits) %></td><td class="nc-acs-share"><span class="nc-acs-meter" aria-hidden="true"><i style="inline-size: <%= share(row.visits, list.all) %>%"></i></span><span class="nc-acs-pct"><%= share(row.visits, list.all) < 1 ? 'under 1' : Math.round(share(row.visits, list.all)) %>%</span></td></tr>
+					<% } -%>
+				</tbody>
+			</table>
+			<% } else { -%>
+			<p class="nc-acct-note"><%= list.empty %></p>
+			<% } -%>
+		</section>
+		<% } -%>
+	</div>
+</div>
