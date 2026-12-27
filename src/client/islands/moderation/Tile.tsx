@@ -3,7 +3,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
 import { bytes } from '../../lib/dash-format.js';
-import { hasReports, fileUrl, isRetryable, kindOf, videoUrl } from '../../lib/mod-queue.js';
+import { hasReports, fileUrl, isRetryable, kindOf, noPicture, videoUrl } from '../../lib/mod-queue.js';
 import type { ModRow } from '../../lib/mod-queue.js';
 import { usePreparing } from './preparing.js';
 import type { Videos } from './videos.js';
@@ -54,6 +54,7 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 	const [loaded, setLoaded] = useState(false);
 	const [broken, setBroken] = useState(false);
 	const [waiting, setWaiting] = useState(false);
+	const [blind, setBlind] = useState(false);
 	const preparing = usePreparing(waiting && !loaded && !broken);
 
 	useEffect(() => {
@@ -72,7 +73,7 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 		if (!element) return;
 		videos.watch(element);
 		return () => videos.unwatch(element);
-	}, [spent, broken]);
+	}, [spent, broken, blind]);
 
 	if (kind == 'image') {
 		if (broken) return <Fallback row={row} note="the file could not be loaded" />;
@@ -87,13 +88,14 @@ const Media = ({ row, videos, spent, on }: { row: ModRow; videos: Videos; spent:
 		// A processed tile lets go of its video: nothing is watched under the panel.
 		if (spent) return <Fallback row={row} />;
 		if (broken) return <Fallback row={row} note="not a playable video" />;
+		if (blind) return <Fallback row={row} note={noPicture(row)}><audio controls preload="none" src={fileUrl(row)}></audio></Fallback>;
 		if (row.filesize > BIG_BYTES) return <Fallback row={row} note="too big for the grid"><button type="button" class="nc-button nc-button-small" onClick={e => on(row.id, 'open', e)}>Play in the viewer</button></Fallback>;
 		return (
 			<>
 				<video class="nc-mod-media" data-loaded={loaded ? '' : undefined} ref={video} muted loop playsInline preload="metadata" data-src={videoUrl(row)} data-poster={`${fileUrl(row)}?w=400`} data-filesize={String(row.filesize)}
 					onLoadStart={() => setWaiting(true)} onEmptied={() => setWaiting(false)}
 					onLoadedData={() => setLoaded(true)}
-					onLoadedMetadata={e => { e.currentTarget.playbackRate = videos.speed(); }}
+					onLoadedMetadata={e => { e.currentTarget.playbackRate = videos.speed(); if (e.currentTarget.videoWidth == 0) setBlind(true); }}
 					onError={e => { const code = e.currentTarget.error?.code; if ((code == 3 || code == 4) && e.currentTarget.getAttribute('src')) setBroken(true); }}></video>
 				{preparing && <span class="nc-mod-preparing">Preparing the video…</span>}
 			</>

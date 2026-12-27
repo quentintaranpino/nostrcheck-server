@@ -75,7 +75,8 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 
 .nc-mod-empty { margin: var(--space-7) 0; text-align: center; color: var(--ink-muted); }
 .nc-mod-more { display: flex; justify-content: center; min-height: 3rem; padding: var(--space-4) 0; }
-.nc-mod-datemark { position: fixed; right: var(--space-4); top: 50%; z-index: var(--z-sticky); padding: 2px var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); font-size: var(--text-xs); font-variant-numeric: tabular-nums; pointer-events: none; }
+/* The bar of the picked files takes its place on a phone. */
+@media (max-width: 760px) { .nc-mod[data-picking] .nc-gal-where { display: none; } }
 
 /* The viewer: the file on the left, what can be done to it on the right. */
 .nc-mod-viewer { width: min(96vw, 100rem); max-width: none; height: 92vh; max-height: none; overflow: hidden; }

@@ -21,10 +21,10 @@
 <a href="#main" class="nc-skip">Skip to content</a>
 <header class="nc-nav nc-adm-bar" data-nav>
 	<div class="nc-nav-inner">
-		<a href="/" class="nc-nav-brand" title="Back to the site">
-<%- include('./logo') -%>
+		<a href="/" class="nc-nav-brand" title="Back to the site" aria-label="Back to the site">
+<%- include('./symbol') -%>
 		</a>
-		<a href="/dashboard" class="nc-adm-area"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#gauge"/></svg><%= locals.areaLabel || "" %></a>
+		<a href="/dashboard" class="nc-adm-area"><%= locals.areaLabel || "" %></a>
 
 		<div class="nc-nav-actions">
 			<a href="/" class="nc-adm-site">View site</a>

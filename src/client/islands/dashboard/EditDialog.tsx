@@ -5,6 +5,7 @@ import { text } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
 import type { DashColumn, DashTable } from '../../../lib/frontend/dashboard.js';
 import { Cell } from './Cell.js';
+import { PeopleInput } from './PeopleInput.js';
 
 type EditDialogProps = {
 	table: DashTable;
@@ -141,7 +142,8 @@ const EditDialog = ({ table, row, busy, error, onSave, onCancel }: EditDialogPro
 										)
 										: isLong(column)
 											? <textarea class="nc-input nc-set-textarea" id={id} rows={4} value={value} data-autofocus={focus} onInput={e => set(column.field, e.currentTarget.value)} />
-											: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} placeholder={column.field == 'count' ? '1' : column.field == 'origin' ? 'You, or name@domain' : undefined} inputMode={column.field == 'count' ? 'numeric' : undefined} onInput={e => set(column.field, e.currentTarget.value)} />}
+											: column.field == 'origin' ? <PeopleInput id={id} value={value} placeholder="You, or name@domain" focus={focus} onChange={text => set(column.field, text)} />
+											: <input class="nc-input" type="text" id={id} value={value} data-autofocus={focus} aria-required={column.required} spellcheck={false} placeholder={column.field == 'count' ? '1' : undefined} inputMode={column.field == 'count' ? 'numeric' : undefined} onInput={e => set(column.field, e.currentTarget.value)} />}
 								</div>
 							);
 						})}

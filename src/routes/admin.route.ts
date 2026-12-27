@@ -22,7 +22,7 @@ import {
     banDBRecord,
     updateSettingsFile,
     serverUpdates,
-    serverInsights,
+    serverInsights, findPeople,
     getMediaModerationData,
     getModerationVideoPreview,
     bulkModerateRecords, dismissReports,
@@ -55,6 +55,9 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
 
     // Figures of the dashboard overview beyond the counters
     app.get(`${base}/insights`, limiter(), cors(adminCORS), serverInsights);
+
+    // Names for the forms of the dashboard
+    app.get(`${base}/people`, limiter(), cors(adminCORS), findPeople);
 
     // Reset user password
     app.post(`${base}/resetpassword`, limiter(), cors(adminCORS), express.json(), resetUserPassword);

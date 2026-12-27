@@ -4,7 +4,7 @@ import { useDialog } from '../../lib/admin-hooks.js';
 import { bytes } from '../../lib/dash-format.js';
 import { docKindOf, mountPreview } from '../../lib/file-preview.js';
 import type { DocKind } from '../../lib/file-preview.js';
-import { fileUrl, kindOf, stateWords, videoUrl } from '../../lib/mod-queue.js';
+import { fileUrl, kindOf, noPicture, stateWords, videoUrl } from '../../lib/mod-queue.js';
 import type { ModField, ModRow } from '../../lib/mod-queue.js';
 import { usePreparing } from './preparing.js';
 
@@ -47,6 +47,7 @@ const Preview = ({ row, cover }: { row: ModRow; cover: boolean }) => {
 	const [broken, setBroken] = useState(false);
 	const [covered, setCovered] = useState(cover);
 	const [playable, setPlayable] = useState(false);
+	const [blind, setBlind] = useState(false);
 	const preparing = usePreparing(kind == 'video' && !covered && !playable && !broken);
 
 	// Stepping to the next file has to abort the transfer of this one.
@@ -56,7 +57,7 @@ const Preview = ({ row, cover }: { row: ModRow; cover: boolean }) => {
 			if (!element) return;
 			try { element.pause(); element.removeAttribute('src'); element.load(); } catch { /* nothing buffered */ }
 		};
-	}, [covered]);
+	}, [covered, blind]);
 
 	if (covered && !broken) return (
 		<div class="nc-mod-covered">
@@ -66,7 +67,8 @@ const Preview = ({ row, cover }: { row: ModRow; cover: boolean }) => {
 	);
 	if (broken) return <div class="nc-mod-fallback"><strong>{row.mimetype || 'unknown'}</strong><span>The file could not be loaded.</span></div>;
 	if (kind == 'image') return <img src={url} alt="" onError={() => setBroken(true)} />;
-	if (kind == 'video') return <><video ref={media} src={videoUrl(row)} controls autoplay loop playsInline onLoadedData={() => setPlayable(true)} onError={() => setBroken(true)}></video>{preparing && <span class="nc-mod-preparing">Preparing the video…</span>}</>;
+	if (kind == 'video' && blind) return <div class="nc-mod-fallback"><strong>{row.mimetype}</strong><span>{noPicture(row)}</span><audio ref={media} src={url} controls autoplay></audio></div>;
+	if (kind == 'video') return <><video ref={media} src={videoUrl(row)} controls autoplay loop playsInline onLoadedMetadata={e => { if (e.currentTarget.videoWidth == 0) setBlind(true); }} onLoadedData={() => setPlayable(true)} onError={() => setBroken(true)}></video>{preparing && <span class="nc-mod-preparing">Preparing the video…</span>}</>;
 	if (kind == 'audio') return <audio ref={media} src={url} controls></audio>;
 	const doc = docKindOf(row.mimetype, row.filename.split('.').pop()?.toLowerCase() || '');
 	if (doc) return <DocPreview url={url} kind={doc} />;

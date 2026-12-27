@@ -7,12 +7,15 @@
 .nc-adm-bar { border-bottom-color: var(--border-subtle); }
 .nc-adm-bar .nc-nav-inner { padding-inline: var(--space-5); }
 .nc-adm-bar .nc-nav-actions { margin-left: auto; }
-.nc-adm-bar .nc-nav-brand { min-width: calc(15rem - var(--space-5)); }
+.nc-adm-bar .nc-nav-inner { gap: var(--space-3); }
+.nc-adm-symbol { display: block; width: 40px; height: 40px; fill: currentColor; }
+.nc-adm-symbol path:first-child { fill: var(--accent); }
+.nc-adm-bar .nc-nav-brand { border-radius: var(--radius-sm); }
 /* Settings are a mode: the bar is of another colour and only leads back. */
 .nc-adm-bar[data-mode="settings"] { background: var(--accent); border-bottom-color: transparent; color: var(--bg); }
-/* The logo in the colour of the text: its own would get lost on the violet. One with a background stays as it is. */
-.nc-adm-bar[data-mode="settings"] .nc-nav-logo:not([data-solid]) { filter: brightness(0) invert(1); }
-html[data-theme="dark"] .nc-adm-bar[data-mode="settings"] .nc-nav-logo:not([data-solid]) { filter: brightness(0); }
+/* All of it in the colour of the text: the violet would get lost on the violet. */
+.nc-adm-bar[data-mode="settings"] .nc-nav-brand { color: inherit; }
+.nc-adm-bar[data-mode="settings"] .nc-adm-symbol path { fill: currentColor; }
 .nc-adm-mode { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 auto 0 0; font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-lg); font-weight: 650; letter-spacing: var(--tracking-snug); }
 .nc-adm-mode-scope { min-width: 0; font-family: var(--font-ui); font-stretch: normal; font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
 [data-mode="settings"] :is(.nc-nav-icon, .nc-nav-icon:hover) { color: var(--bg); }
@@ -20,7 +23,7 @@ html[data-theme="dark"] .nc-adm-bar[data-mode="settings"] .nc-nav-logo:not([data
 .nc-adm-bar[data-mode="settings"] :is(a, button):focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
 .nc-adm[data-mode="settings"] .nc-side { --side-on: color-mix(in oklch, var(--accent) 16%, var(--bg)); }
 .nc-adm[data-mode="settings"] .nc-adm-side { background: color-mix(in oklch, var(--accent) 7%, var(--bg)); }
-/* Which area this is, next to the logo. */
+/* Which area this is, next to the symbol. */
 .nc-adm-area { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) 0; border-radius: var(--radius-sm); color: var(--ink); font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-lg); font-weight: 650; letter-spacing: var(--tracking-snug); text-decoration: none; }
 .nc-adm-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nc-adm-open { display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -84,14 +87,11 @@ html[data-theme="dark"] .nc-adm-bar[data-mode="settings"] .nc-nav-logo:not([data
 .nc-adm-foot a:hover { color: var(--ink); }
 
 @media (max-width: 920px) {
-	.nc-adm-bar .nc-nav-brand { min-width: 0; }
 	.nc-adm-bar .nc-nav-acct { display: block; }
 	.nc-adm-bar .nc-nav-acct summary { min-width: 44px; min-height: 44px; }
 	.nc-adm-site { display: none; }
 	/* The button that unfolds the sections says it already. */
 	.nc-adm-area { display: none; }
-	/* No room for it next to the way back. */
-	.nc-adm-bar[data-mode="settings"] .nc-nav-brand { display: none; }
 	.nc-adm-mode-scope { font-size: var(--text-xs); }
 	.nc-adm-leave { min-height: 44px; }
 	/* No tab bar here: nothing to leave room for. */

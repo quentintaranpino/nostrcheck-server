@@ -202,6 +202,14 @@
 .nc-dash-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .nc-dash-facts .nc-dt-num { text-align: left; }
 .nc-dash-form-row .nc-set-switch { min-height: 32px; }
+/* Names suggested under a field, over what comes next. */
+.nc-suggest { position: relative; min-width: 0; }
+.nc-suggest .nc-input { width: 100%; }
+.nc-suggest-list { position: absolute; inset: calc(100% + 2px) 0 auto; z-index: var(--z-dropdown); margin: 0; padding: var(--space-1); list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-menu); font-size: var(--text-sm); }
+.nc-suggest-list li { padding: var(--space-2); border-radius: var(--radius-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.nc-suggest-list li span { color: var(--ink-muted); }
+.nc-suggest-list li:hover, .nc-suggest-list li[aria-selected="true"] { background: var(--surface); }
+@media (hover: none) { .nc-suggest-list li { padding-block: var(--space-3); } }
 .nc-dash-dialog .nc-dash-hint { margin-top: var(--space-3); }
 
 /* What is still loading: a bar where the text will be, as tall as its line. */

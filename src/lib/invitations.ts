@@ -126,10 +126,13 @@ const addInvites = async (row: Record<string, unknown>, admin: string): Promise<
 	if (!Number.isInteger(count) || count < 1 || count > ADD_MAX) return `Between 1 and ${ADD_MAX} at a time`;
 	if (domain != "" && (await dbMultiSelect(["id"], "domains", "domain = ?", [domain], true)).length == 0) return `${domain} is not a domain of this server`;
 	const at = origin.lastIndexOf("@");
-	const [from] = origin != ""
-		? await dbMultiSelect(["id"], "registered", at > 0 ? "username = ? AND domain = ?" : "username = ?", at > 0 ? [origin.slice(0, at), origin.slice(at + 1)] : [origin], true)
-		: await dbMultiSelect(["id"], "registered", "hex = ? ORDER BY active DESC, id ASC", [admin], true);
+	const found = origin != ""
+		? await dbMultiSelect(["id", "domain"], "registered", at > 0 ? "username = ? AND domain = ?" : "username = ?", at > 0 ? [origin.slice(0, at), origin.slice(at + 1)] : [origin], false)
+		: await dbMultiSelect(["id", "domain"], "registered", "hex = ? ORDER BY active DESC, id ASC", [admin], true);
+	const [from] = found;
 	if (!from) return origin != "" ? `Nobody here is called ${origin}` : "Write whose invites they are";
+	// The same name can be somebody else on another domain.
+	if (origin != "" && at <= 0 && found.length > 1) return `${origin} exists on several domains. Write it whole, like ${origin}@${from.domain}`;
 	let added = 0;
 	for (let i = 0; i < count; i++) {
 		const id = await dbInsert("invitations", ["active", "code", "originid", "domain", "createdate", "comments"],
@@ -139,5 +142,24 @@ const addInvites = async (row: Record<string, unknown>, admin: string): Promise<
 	return added > 0 ? added : "The invites could not be saved";
 };
 
-export { addInvites, generateInviteCode, validateInviteCode, invitesPerUser, canInvite, getInvites, createInvite };
+const PEOPLE_MAX = 6;
+
+/**
+ * Names that match what is being typed, for the forms of the dashboard.
+ * @param typed - Part of a name, or name@part of a domain.
+ * @returns Up to six active addresses, those that start like it first.
+ */
+const suggestPeople = async (typed: string): Promise<string[]> => {
+	const escaped = (text: string): string => text.replace(/[\\%_]/g, "\\$&");
+	const at = typed.indexOf("@");
+	const name = escaped((at >= 0 ? typed.slice(0, at) : typed).trim().slice(0, 64));
+	const domain = at >= 0 ? escaped(typed.slice(at + 1).trim().slice(0, 100)) : "";
+	if (name == "") return [];
+	const rows = await dbMultiSelect(["username", "domain"], "registered",
+		`active = 1 AND username LIKE ?${at >= 0 ? " AND domain LIKE ?" : ""} ORDER BY username LIKE ? DESC, CHAR_LENGTH(username), username, domain LIMIT ${PEOPLE_MAX}`,
+		[at >= 0 ? name : `%${name}%`, ...(at >= 0 ? [`${domain}%`] : []), `${name}%`], false);
+	return rows.map(row => `${row.username}@${row.domain}`);
+};
+
+export { addInvites, suggestPeople, generateInviteCode, validateInviteCode, invitesPerUser, canInvite, getInvites, createInvite };
 export type { AddressInvites, Invite, InviteAddress };

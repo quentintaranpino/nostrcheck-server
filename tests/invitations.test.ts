@@ -19,7 +19,8 @@ vi.mock("../src/lib/database/core.js", () => ({
 	}),
 }));
 
-import { addInvites, createInvite, generateInviteCode, invitesPerUser } from "../src/lib/invitations.js";
+import { dbMultiSelect } from "../src/lib/database/core.js";
+import { addInvites, suggestPeople, createInvite, generateInviteCode, invitesPerUser } from "../src/lib/invitations.js";
 
 describe("invites", () => {
 
@@ -56,5 +57,21 @@ describe("invites", () => {
 		expect(await addInvites({ count: "500" }, "a")).toBe("Between 1 and 100 at a time");
 		expect(await addInvites({ domain: "other.test" }, "a")).toBe("other.test is not a domain of this server");
 		expect(await addInvites({ origin: "nobody@club.test" }, "a")).toBe("Nobody here is called nobody@club.test");
+	});
+
+	it("ask for the domain when a name is on several", async () => {
+		vi.mocked(dbMultiSelect).mockResolvedValueOnce([{ id: 1, domain: "a.test" }, { id: 2, domain: "b.test" }]);
+		expect(await addInvites({ origin: "ana" }, "a")).toBe("ana exists on several domains. Write it whole, like ana@a.test");
+	});
+
+	it("suggest names as they are typed", async () => {
+		vi.mocked(dbMultiSelect).mockResolvedValueOnce([{ username: "ana", domain: "a.test" }]);
+		expect(await suggestPeople(" an_ ")).toEqual(["ana@a.test"]);
+		expect(vi.mocked(dbMultiSelect).mock.lastCall?.[3]).toEqual(["%an\\_%", "an\\_%"]);
+		await suggestPeople("ana@a.t");
+		expect(vi.mocked(dbMultiSelect).mock.lastCall?.[3]).toEqual(["ana", "a.t%", "ana%"]);
+		vi.mocked(dbMultiSelect).mockClear();
+		expect(await suggestPeople("  ")).toEqual([]);
+		expect(dbMultiSelect).not.toHaveBeenCalled();
 	});
 });

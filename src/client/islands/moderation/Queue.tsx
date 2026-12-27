@@ -14,6 +14,7 @@ import { Viewer } from './Viewer.js';
 import { createColumns } from '../../lib/columns.js';
 import { createPicking } from '../../lib/pick.js';
 import { createVideos } from './videos.js';
+import { createWhere } from '../../lib/gallery/where.js';
 
 type QueueProps = { categories: Category[] };
 
@@ -117,7 +118,7 @@ const Queue = ({ categories }: QueueProps) => {
 	const stepColumns = (delta: number): void => { setShownColumns(columns.step(delta)); requestAnimationFrame(videos.reconcile); };
 	useEffect(() => { columns.apply(); setShownColumns(columns.now()); }, []);
 	const sentinel = useRef<HTMLDivElement>(null);
-	const datemark = useRef<HTMLDivElement>(null);
+	const root = useRef<HTMLDivElement>(null);
 	const pubkeyTimer = useRef(0);
 	const live = useRef({ filters });
 	live.current = { filters };
@@ -201,7 +202,8 @@ const Queue = ({ categories }: QueueProps) => {
 	useEffect(() => {
 		const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) loadPage(); }, { rootMargin: '400px' });
 		if (sentinel.current) observer.observe(sentinel.current);
-		// The date of the row in the middle of the screen: how far back the review got.
+		// The date of the row in the middle of the screen: how far back the review got, and the way up.
+		const where = root.current && grid.current ? createWhere(root.current, grid.current) : (): void => undefined;
 		let scheduled = false;
 		const onScroll = (): void => {
 			if (scheduled) return;
@@ -209,17 +211,15 @@ const Queue = ({ categories }: QueueProps) => {
 			requestAnimationFrame(() => {
 				scheduled = false;
 				videos.reconcile();
-				const mark = datemark.current;
 				const box = grid.current?.getBoundingClientRect();
-				if (!mark || !box) return;
+				if (!box) return;
 				let date = '';
 				for (const [fx, fy] of [[0.5, 0.5], [0.3, 0.45], [0.7, 0.55]]) {
 					const tile = document.elementFromPoint(box.left + box.width * fx, window.innerHeight * fy)?.closest('.nc-mod-tile') as HTMLElement | null;
 					date = tile ? (data.rows.get(Number(tile.dataset.id))?.date || '') : '';
 					if (date != '') break;
 				}
-				mark.textContent = date.slice(0, 10);
-				mark.hidden = date == '' || window.scrollY < 200;
+				where(date == '' ? 0 : Date.parse(`${date.slice(0, 10)}T12:00:00`) / 1000, window.scrollY / window.innerHeight);
 			});
 		};
 		window.addEventListener('scroll', onScroll, { passive: true });
@@ -574,7 +574,7 @@ const Queue = ({ categories }: QueueProps) => {
 	const known = (facets.mimetypes || []).map(item => String(item.mimetype || ''));
 
 	return (
-		<div class="nc-mod" data-picking={picked.length > 0 ? '' : undefined}>
+		<div class="nc-mod" ref={root} data-picking={picked.length > 0 ? '' : undefined}>
 			<div class="nc-mod-filters">
 				<label>Status
 					<select class="nc-input nc-select" value={filters.reported ? 'reported' : preset || 'custom'} onChange={e => { const status = e.currentTarget.value; setFilters(now => status == 'reported' ? { ...now, facets: { ...PRESETS.all }, mimetype: '', reported: true } : { ...now, facets: { ...PRESETS[status as ModStatus] }, mimetype: now.reported ? 'visual' : now.mimetype, reported: false }); }}>
@@ -668,7 +668,7 @@ const Queue = ({ categories }: QueueProps) => {
 				</p>
 			</div>
 
-			<ul class="nc-mod-grid" ref={grid} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
+			<ul class="nc-mod-grid" ref={grid} tabIndex={-1} data-blur={blur ? '' : undefined} aria-busy={data.loading}>
 				{[...data.rows.values()].map(row => <Tile key={row.id} row={row} picked={data.picked.has(row.id)} busy={data.busy.has(row.id)} spent={data.spent.get(row.id)?.label || null} videos={videos} on={onTileStable} />)}
 				{first && Array.from({ length: 18 }, (_, i) => <li key={`wait-${i}`} class="nc-mod-tile nc-skel" aria-hidden="true"></li>)}
 			</ul>
@@ -680,7 +680,6 @@ const Queue = ({ categories }: QueueProps) => {
 				{data.exhausted && data.rows.size > 0 && <span class="nc-dash-hint">End of the queue for this filter.</span>}
 			</div>
 			<div ref={sentinel} aria-hidden="true"></div>
-			<div class="nc-mod-datemark" ref={datemark} hidden aria-hidden="true"></div>
 
 			{view && viewed && (
 				<Viewer row={viewed} position={`${view.index + 1} / ${view.ids.length}${data.exhausted ? '' : '+'}${data.loading ? ' …' : ''}`} first={view.index == 0} last={data.exhausted && view.index >= view.ids.length - 1}

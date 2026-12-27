@@ -167,6 +167,12 @@ const kindOf = (mimetype: string, filename: string = ''): ModKind => {
 };
 
 /**
+ * Why a file declared as video shows nothing: a voice note saved as a video has
+ * no picture (the server read no size either), or the browser can't draw it.
+ */
+const noPicture = (row: ModRow): string => row.dimensions == '' || row.dimensions == '0x0' ? 'only sound, it has no picture' : 'this browser can only play its sound, not its picture';
+
+/**
  * Whether a row meets every condition of the filter.
  * @param row - The file.
  * @param facets - The conditions.
@@ -336,5 +342,5 @@ const counterParts = (preset: ModStatus | 'reported' | '', pending: number | nul
 	return parts;
 };
 
-export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, matchesFacets, matchesFilters, hasReports, withFacet, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, noPicture, matchesFacets, matchesFilters, hasReports, withFacet, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
 export type { ModStatus, ModFacet, ModFacets, ModSort, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModNotification };

@@ -27,7 +27,7 @@ import { clearLightningCache } from "../lib/lightning.js";
 import { loadTenants } from "../lib/config/tenant.js";
 import { settingProblem, settingValue } from "../lib/config/validate.js";
 import { findSetting } from "../lib/frontend/settings/index.js";
-import { addInvites } from "../lib/invitations.js";
+import { addInvites, suggestPeople } from "../lib/invitations.js";
 import { dismissFileReports, filesByHash, isNudity, readOpenReports, typeOf } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -145,6 +145,33 @@ const serverInsights = async (req: Request, res: Response): Promise<Response> =>
         logger.error(`serverInsights - Could not read the figures: ${error}`);
         return res.status(500).send({"status": "error", "message": "Could not read the figures"});
     }
+};
+
+/**
+ * Names that match what an admin is typing in a form of the dashboard.
+ *
+ * @param req - The request object. `q`: what is typed.
+ * @param res - The response object.
+ * @returns `{ people: ["name@domain"] }`.
+ */
+const findPeople = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.debug(`findPeople - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.debug("findPeople - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "findPeople", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    return res.status(200).send({ status: "success", people: await suggestPeople(String(req.query.q ?? "")) });
 };
 
 /**
@@ -2448,7 +2475,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 };
 
 export { dismissReports,    serverStatus,
-            serverInsights,
+            serverInsights, findPeople,
             getModerationVideoPreview,
             applyCloudflareRules,
             serverUpdates,

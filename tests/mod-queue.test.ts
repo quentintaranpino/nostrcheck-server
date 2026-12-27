@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { withFacet, applyField, counterParts, isRetryable, kindOf, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
+import { withFacet, applyField, counterParts, isRetryable, kindOf, noPicture, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
 import { mediaModerationStatusFacets } from "../src/interfaces/admin.js";
 import type { ModFilters, ModStatus } from "../src/client/lib/mod-queue.js";
 
@@ -32,6 +32,8 @@ describe("mod-queue: rows", () => {
 		expect(kindOf("video/mp4")).toBe("video");
 		expect(kindOf("audio/mpeg")).toBe("audio");
 		expect(kindOf("application/json")).toBe("other");
+		expect(noPicture(toRow({ mimetype: "video/mp4", dimensions: "0x0" }))).toContain("only sound");
+		expect(noPicture(toRow({ mimetype: "video/mp4", dimensions: "1280x720" }))).toContain("this browser");
 		expect(kindOf("")).toBe("other");
 	});
 
