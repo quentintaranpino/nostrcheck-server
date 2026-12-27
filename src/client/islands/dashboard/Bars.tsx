@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson } from '../../lib/dash-api.js';
 import { BUCKETS, bucketName, bucketSeries } from '../../lib/dash-format.js';
 import type { Bucket, Point } from '../../lib/dash-format.js';
@@ -35,31 +35,29 @@ type Series = { points: Point[] | null; failure: string };
 
 /**
  * How many rows came in per day, week, month or year, for one or more sources.
- * The last ones read stay until the new ones arrive.
- * @returns By module, and the bucket they are of.
+ * Each one shows as soon as it arrives, and what was read before shows at once
+ * while it is read again.
+ * @returns By module; one that isn't there is still on its way.
  */
-const useSeries = (sources: Source[], bucket: Bucket): { series: Record<string, Series>; of: Bucket } => {
-	const [state, setState] = useState<{ series: Record<string, Series>; of: Bucket }>({ series: {}, of: bucket });
+const useSeries = (sources: Source[], bucket: Bucket): Record<string, Series> => {
+	const [read, setRead] = useState<Partial<Record<Bucket, Record<string, Series>>>>({});
 	useEffect(() => {
 		let stale = false;
-		const read = async (): Promise<void> => {
-			const answers = await Promise.all(sources.map(async ({ module, field }): Promise<[string, Series]> => {
-				try {
-					const answer = await getJson<{ data?: { bucket?: unknown; count?: unknown }[]; today?: string }>(`${COUNT_URL}?module=${encodeURIComponent(module)}&action=bucketCount&field=${encodeURIComponent(field)}&bucket=${bucket}`);
+		const ask = ({ module, field }: Source): void => {
+			getJson<{ data?: { bucket?: unknown; count?: unknown }[]; today?: string }>(`${COUNT_URL}?module=${encodeURIComponent(module)}&action=bucketCount&field=${encodeURIComponent(field)}&bucket=${bucket}`)
+				.then((answer): Series => {
 					// The days are the ones of the server.
 					const today = /^\d{4}-\d\d-\d\d$/.test(answer.today || '') ? new Date(`${answer.today}T12:00:00`) : new Date();
-					return [module, { points: bucketSeries(bucket, Array.isArray(answer.data) ? answer.data : [], today), failure: '' }];
-				} catch (e) {
-					return [module, { points: null, failure: e instanceof Error ? e.message : 'No answer from the server' }];
-				}
-			}));
-			if (!stale) setState({ series: Object.fromEntries(answers), of: bucket });
+					return { points: bucketSeries(bucket, Array.isArray(answer.data) ? answer.data : [], today), failure: '' };
+				})
+				.catch((e): Series => ({ points: null, failure: e instanceof Error ? e.message : 'No answer from the server' }))
+				.then(series => { if (!stale) setRead(all => ({ ...all, [bucket]: { ...all[bucket], [module]: series } })); });
 		};
-		read();
-		const timer = setInterval(() => { if (!document.hidden) read(); }, REFRESH_MS);
+		sources.forEach(ask);
+		const timer = setInterval(() => { if (!document.hidden) sources.forEach(ask); }, REFRESH_MS);
 		return () => { stale = true; clearInterval(timer); };
 	}, [bucket]);
-	return state;
+	return read[bucket] || {};
 };
 
 const BucketPicker = ({ bucket, onPick }: { bucket: Bucket; onPick: (bucket: Bucket) => void }) => (
@@ -68,28 +66,31 @@ const BucketPicker = ({ bucket, onPick }: { bucket: Bucket; onPick: (bucket: Buc
 	</div>
 );
 
-type BarsProps = { name: string; bucket: Bucket; series: Series | undefined; waiting: boolean };
+type BarsProps = { name: string; bucket: Bucket; series: Series | undefined };
 
 /**
  * The bars of one series and, under them, what the one pointed at says. The
- * last one is still filling, so it is drawn as an outline.
+ * last one is still filling, so it is drawn as an outline. While another count
+ * arrives the last bars stay as a grey shape that says so.
  */
-const Bars = ({ name, bucket, series, waiting }: BarsProps) => {
+const Bars = ({ name, bucket, series }: BarsProps) => {
 	const [at, setAt] = useState(-1);
 	useEffect(() => setAt(-1), [bucket, name]);
 
-	const points = series?.points || null;
+	const last = useRef<Point[] | null>(null);
+	if (series?.points) last.current = series.points;
+	const waiting = !series;
+	const points = series ? series.points : last.current;
 	if (series?.failure) return <p class="nc-dash-hint nc-trend-failed" data-state="bad">Could not load the counts: {series.failure}</p>;
 	// The same boxes as the chart, empty: nothing moves when the counts arrive.
 	if (!points) return (
 		<div class="nc-trend-figure" role="status">
-			<span class="nc-sr">Loading the chart</span>
 			<div class="nc-trend-plot" aria-hidden="true">
 				<div class="nc-trend-scale"><span>&nbsp;</span></div>
 				<div class="nc-trend-wait nc-skel"></div>
 				<div class="nc-trend-axis"><span>&nbsp;</span></div>
 			</div>
-			<p class="nc-trend-read" aria-hidden="true"><span class="nc-skel" style={{ width: '18ch' }}>&nbsp;</span></p>
+			<p class="nc-trend-read">Counting by {bucket}…</p>
 		</div>
 	);
 
@@ -105,7 +106,7 @@ const Bars = ({ name, bucket, series, waiting }: BarsProps) => {
 
 	const move = (e: KeyboardEvent): void => {
 		const to = { ArrowLeft: at < 0 ? end : at - 1, ArrowRight: at < 0 ? 0 : at + 1, Home: 0, End: end, Escape: -1 }[e.key];
-		if (to == undefined) return;
+		if (to == undefined || waiting) return;
 		e.preventDefault();
 		setAt(e.key == 'Escape' ? -1 : Math.min(end, Math.max(0, to)));
 	};
@@ -121,7 +122,7 @@ const Bars = ({ name, bucket, series, waiting }: BarsProps) => {
 					{points.map((point, index) => {
 						const height = point.count == 0 ? 0 : Math.max(2, point.count / top * H);
 						return (
-							<g key={index} onMouseEnter={() => setAt(index)} onClick={() => setAt(index)}>
+							<g key={index} onMouseEnter={() => { if (!waiting) setAt(index); }} onClick={() => { if (!waiting) setAt(index); }}>
 								<rect x={index * slot} y="0" width={slot} height={H} class="nc-trend-hit" />
 								{height > 0 && <rect x={index * slot + slot * 0.15} y={H - height} width={slot * 0.7} height={height} class="nc-trend-bar" data-open={index == end ? '' : undefined} data-on={at == index ? '' : undefined} />}
 							</g>
@@ -133,7 +134,7 @@ const Bars = ({ name, bucket, series, waiting }: BarsProps) => {
 				</div>
 			</div>
 			<figcaption class="nc-trend-read" aria-live="polite">
-				{at >= 0 && at <= end
+				{waiting ? <span>Counting by {bucket}…</span> : at >= 0 && at <= end
 					? <span><strong>{points[at].count.toLocaleString('en')}</strong> {at == end ? `${bucketName(bucket, 0)} so far` : `${bucket == 'day' ? 'on' : bucket == 'week' ? 'in the week of' : 'in'} ${points[at].label}`}</span>
 					: sum == 0
 						? <span>Nothing in the last {points.length} {bucket}s.</span>

@@ -8,14 +8,14 @@ type TrendProps = { module: string; chart: DashChart };
  */
 const Trend = ({ module, chart }: TrendProps) => {
 	const [bucket, setBucket] = useBucket();
-	const { series, of } = useSeries([{ module, field: chart.field }], bucket);
+	const series = useSeries([{ module, field: chart.field }], bucket);
 	return (
 		<section class="nc-trend" aria-labelledby={`trend-${module}`}>
 			<div class="nc-trend-head">
-				<h2 id={`trend-${module}`}>{chart.name} per {of}</h2>
+				<h2 id={`trend-${module}`}>{chart.name} per {bucket}</h2>
 				<BucketPicker bucket={bucket} onPick={setBucket} />
 			</div>
-			<Bars name={chart.name} bucket={of} series={series[module]} waiting={of != bucket} />
+			<Bars name={chart.name} bucket={bucket} series={series[module]} />
 		</section>
 	);
 };

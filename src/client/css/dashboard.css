@@ -240,7 +240,7 @@
 .nc-trend-rule { stroke: var(--border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .nc-trend-base { stroke: var(--border); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .nc-trend-hit { fill: transparent; }
-.nc-trend-bar { fill: color-mix(in oklch, var(--accent) 72%, var(--bg)); }
+.nc-trend-bar { fill: color-mix(in oklch, var(--accent) 72%, var(--bg)); transition: fill var(--dur-base) var(--ease-out); }
 .nc-trend-bar[data-on] { fill: var(--accent); }
 /* The current one is not over yet. */
 .nc-trend-bar[data-open] { fill: color-mix(in oklch, var(--accent) 18%, var(--bg)); stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
@@ -254,8 +254,13 @@
 .nc-trend-read strong { color: var(--ink); font-weight: 600; }
 .nc-trend-wait { display: block; height: var(--plot); }
 .nc-trend-failed { min-height: calc(var(--plot) + 3.5rem); }
-.nc-trend-figure { transition: opacity var(--dur-base) var(--ease-out); }
-.nc-trend-figure[data-waiting] { opacity: 0.5; }
+/* Another count is on its way: the bars lose their colour and beat, the numbers go. */
+.nc-trend-figure[data-waiting] :is(.nc-trend-bar, .nc-trend-bar[data-open]) { fill: var(--border); stroke: none; }
+.nc-trend-figure[data-waiting] :is(.nc-trend-scale, .nc-trend-axis) { visibility: hidden; }
+@keyframes nc-trend-beat { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: no-preference) {
+	.nc-trend-figure[data-waiting] svg { animation: nc-trend-beat 1.1s ease-in-out infinite; }
+}
 .nc-trend-read { margin-bottom: 0; }
 
 @media (max-width: 920px) {
