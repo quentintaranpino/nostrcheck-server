@@ -6,6 +6,8 @@
  */
 import { failing } from '../../lib/frontend/settings/when.js';
 import type { Condition } from '../../lib/frontend/settings/when.js';
+import { inWords } from '../../lib/frontend/settings/words.js';
+import type { Reads } from '../../lib/frontend/settings/types.js';
 import { displayValue, problemOf, sameValue, wireValue } from './settings-values.js';
 import type { Change, FieldKind } from './settings-values.js';
 
@@ -172,7 +174,7 @@ const changeIn = (field: Field): Change | null => {
 	if (inheriting(field)) return { ...change, action: 'inherit', from: wordsFor(field, from), to: `the global value, ${wordsFor(field, row.dataset.global || '')}` };
 	// Letters in a number field read as empty: the browser knows better.
 	if (sameValue(kind, from, to) && !field.controls[0]?.validity.badInput) return null;
-	return { ...change, from: wordsFor(field, from), to: wordsFor(field, to), problem: problemIn(field), value: wireValue(kind, to) };
+	return { ...change, from: wordsFor(field, from), to: wordsFor(field, to), problem: problemIn(field), value: wireValue(kind, to, Number(row.dataset.scale) || 1) };
 };
 
 /**
@@ -296,8 +298,12 @@ const commit = (change: Change): void => {
 
 const setText = (el: HTMLElement | null, text: string): void => { if (el && el.textContent != text) el.textContent = text; };
 
-const paintRow = (field: Field, change: Change | undefined, failed: boolean): void => {
+// What each snippet becomes, from the list of the Pages section.
+const snippets = (): { [path: string]: string } => JSON.parse(form()?.querySelector<HTMLElement>('[data-snippets]')?.dataset.snippets || '{}');
+
+const paintRow = (field: Field, change: Change | undefined, failed: boolean, values: { [path: string]: string }): void => {
 	const { row } = field;
+	if (row.dataset.reads) setText(row.querySelector<HTMLElement>('[data-words]'), inWords(row.dataset.reads as Reads, read(field), values));
 	const edited = row.querySelector<HTMLElement>('[data-edited]');
 	if (edited) {
 		edited.hidden = !change;
@@ -346,7 +352,8 @@ const paint = (failed: Set<string> = new Set()): Change[] => {
 		if (el.hidden != hidden) el.hidden = hidden;
 	}
 	const changes = pendingChanges();
-	for (const field of fields()) paintRow(field, changes.find(change => change.name == field.name), failed.has(field.name));
+	const values = snippets();
+	for (const field of fields()) paintRow(field, changes.find(change => change.name == field.name), failed.has(field.name), values);
 	return changes;
 };
 

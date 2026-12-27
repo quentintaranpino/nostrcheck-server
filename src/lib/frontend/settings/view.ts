@@ -2,8 +2,10 @@
 // decisions are taken here, so the templates only write markup.
 import { settingsSections } from "../admin.js";
 import { allGroups, sectionOf } from "./index.js";
+import { SNIPPETS, snippetValues } from "./snippets.js";
 import type { Setting, SettingGroup, SettingNote, SettingOption } from "./types.js";
 import { conditionsFor, failing } from "./when.js";
+import { inWords } from "./words.js";
 
 interface SettingsContext {
 	// The domain being edited, null for the global settings.
@@ -37,10 +39,14 @@ interface FieldView extends Setting {
 	hidden: boolean;
 	conditions: string;
 	needed: boolean;
+	// What the value means (words.ts).
+	words: string;
 }
 
 interface GroupView extends Omit<SettingGroup, "fields"> {
 	fields: FieldView[];
+	// Only in the group that lists them.
+	snippets?: { path: string; label: string; value: string }[];
 	hidden: boolean;
 	conditions: string;
 }
@@ -60,12 +66,13 @@ const text = (value: unknown): string => value == null ? "" : Array.isArray(valu
 
 // A switch reads "true" and "false"; configs of old versions hold them as text or numbers too.
 const shown = (setting: Setting, value: unknown): string => {
+	if (setting.scale && value != null && value !== "" && Number.isFinite(Number(value))) return String(Number((Number(value) / setting.scale).toFixed(3)));
 	return setting.type == "checkbox" ? String([true, "true", 1, "1"].includes(value as string)) : text(value);
 };
 
 const pathValue = (config: any, key: string): unknown => key.split(".").reduce((at, part) => at?.[part], config);
 
-const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext): FieldView => {
+const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext, snippets: { [path: string]: string }): FieldView => {
 	const secret = setting.type == "password";
 	const global = pathValue(context.config, setting.key);
 	const stored = setting.global ? undefined : context.read(setting.key);
@@ -83,6 +90,8 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 	const query = [inheritable ? `domain=${encodeURIComponent(context.domain as string)}` : "", (context.picturesVersion || "").replace(/^\?/, "")].filter(Boolean).join("&");
 	return {
 		...setting,
+		...(setting.scale && setting.min !== undefined ? { min: setting.min / setting.scale } : {}),
+		...(setting.scale && setting.max !== undefined ? { max: setting.max / setting.scale } : {}),
 		helpId: setting.help ? `help-${setting.key}` : "",
 		value: secret ? "" : value,
 		globalValue: secret ? "" : globalValue,
@@ -98,6 +107,7 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		hidden,
 		conditions,
 		needed: setting.type == "number" ? setting.required !== false : setting.required == true,
+		words: secret ? "" : inWords(setting.reads, value, snippets),
 	};
 };
 
@@ -117,6 +127,8 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 		return shown(field, value === undefined ? pathValue(context.config, key) : value);
 	};
 
+	const snippets = snippetValues(path => context.read(path) ?? pathValue(context.config, path));
+
 	return settingsSections.map(entry => {
 		const section = sectionOf(entry.slug, context.config);
 		return {
@@ -130,11 +142,12 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 				const conditions = conditionsFor([group.when], groups);
 				return {
 					...group,
+					...(group.partial == "snippets" ? { snippets: SNIPPETS.map(({ path, label }) => ({ path, label, value: snippets[path] || "" })) } : {}),
 					hidden: failing(conditions, read) != null,
 					conditions: conditions.length > 0 ? JSON.stringify(conditions) : "",
 					fields: group.fields.map(field => {
 						const all = conditionsFor([group.when, field.when], groups);
-						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, context);
+						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, context, snippets);
 					}),
 				};
 			}),

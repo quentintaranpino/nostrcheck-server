@@ -234,6 +234,18 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 .nc-set-edited { color: var(--accent); font-weight: 600; }
 .nc-set-row[data-error] .nc-set-edited { color: var(--danger); }
 
+.nc-set-words { margin: var(--space-1) 0 0; font-size: 0.75rem; color: var(--ink-muted); overflow-wrap: anywhere; }
+.nc-set-words:empty { display: none; }
+
+/* The words in brackets of the page texts, and what each becomes. */
+.nc-set-snippets { margin: 0 0 var(--space-6); }
+.nc-set-snippets > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: var(--space-1) var(--space-6); align-items: center; padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); }
+.nc-set-snippets dt { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.nc-set-snippets code { color: var(--ink); overflow-wrap: anywhere; }
+.nc-set-snippets dd { margin: 0; min-width: 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-set-snippets strong { display: block; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .nc-set-snippets > div { grid-template-columns: minmax(0, 1fr); } }
+
 .nc-set-problem { margin: var(--space-1) 0 0; font-size: 0.75rem; color: var(--danger); }
 .nc-set-problem:empty { display: none; }
 .nc-set-problem[data-state=""] { color: var(--ink-muted); }

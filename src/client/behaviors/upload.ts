@@ -19,6 +19,7 @@
  */
 
 import { copyButton } from '../lib/copy-button.js';
+import { guardLeaving } from '../lib/leave-guard.js';
 import { drawInvoice } from '../lib/qr.js';
 
 interface NostrSigner {
@@ -452,7 +453,13 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		document.dispatchEvent(new CustomEvent('uploadsFinished', { detail: { done, failed: items.filter(i => i.run == 'failed').length } }));
 	});
 	// Leaving the page would cut what is going up.
-	window.addEventListener('beforeunload', event => { if (busy) event.preventDefault(); });
+	guardLeaving({
+		pending: () => busy,
+		title: 'Stop the upload?',
+		text: () => 'Files are still going up. The ones that have not finished will not be saved.',
+		stay: 'Keep uploading',
+		leave: 'Leave',
+	});
 
 	// Said before anyone picks a file. Extensions add window.nostr a moment after the page loads.
 	const noSigner = root.querySelector<HTMLElement>('[data-up-nosigner]');

@@ -1,0 +1,12 @@
+<%#
+	The words in brackets of the page texts, with what each one becomes here.
+	Params: group - its snippets come from lib/frontend/settings/snippets.ts
+-%>
+<dl class="nc-set-snippets" data-snippets="<%= JSON.stringify(Object.fromEntries(group.snippets.map(snippet => [snippet.path, snippet.value]))) %>">
+	<% for (const snippet of group.snippets) { -%>
+	<div>
+		<dt><code>{<%= snippet.path %>}</code><%- include('../../copy', { value: `{${snippet.path}}`, label: `Copy {${snippet.path}}` }) %></dt>
+		<dd><%= snippet.label %><strong><%= snippet.value || "Empty now" %></strong></dd>
+	</div>
+	<% } -%>
+</dl>

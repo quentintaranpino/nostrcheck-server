@@ -8,7 +8,9 @@ import { allGroups, definitions, findSetting, sectionOf } from '../src/lib/front
 import type { Setting } from '../src/lib/frontend/settings/types.js';
 import { settingsView } from '../src/lib/frontend/settings/view.js';
 import type { FieldView } from '../src/lib/frontend/settings/view.js';
+import { fillSnippets, snippetValues, unknownSnippets } from '../src/lib/frontend/settings/snippets.js';
 import { conditionsFor, failing } from '../src/lib/frontend/settings/when.js';
+import { inWords } from '../src/lib/frontend/settings/words.js';
 import { wireValue } from '../src/client/lib/settings-values.js';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -189,7 +191,7 @@ describe('the page', () => {
 		for (const field of viewOf().values()) {
 			if (['file', 'fixed', 'password'].includes(field.type)) continue;
 			const value = at(config, field.key);
-			expect(wireValue(field.type, field.value), field.key).toEqual(field.type == 'number' ? Number(value) : value);
+			expect(wireValue(field.type, field.value, field.scale), field.key).toEqual(field.type == 'number' ? Number(value) : value);
 		}
 	});
 	it('an option that is not in the list any more stays, or opening the page would change it', () => {
@@ -200,6 +202,44 @@ describe('the page', () => {
 		const more = clone(config);
 		more.appearance.pages.extra = { title: '', description: '', noindex: false };
 		expect(sectionOf('pages', more).groups.some(group => group.id == 'page-extra')).toBe(true);
+	});
+});
+
+describe('large numbers', () => {
+	it('show in a unit that can be read, with their limits', () => {
+		const pixels = viewOf().get('media.maxInputPixels') as FieldView;
+		expect([pixels.value, pixels.min]).toEqual(['200', 1]);
+		expect(wireValue('number', '24.5', pixels.scale)).toBe(24500000);
+		expect(wireValue('number', '', pixels.scale)).toBe('');
+		expect((viewOf({ 'relay.limitation.max_message_length': 262144 }).get('relay.limitation.max_message_length') as FieldView).value).toBe('262.144');
+	});
+	it('say what they mean', () => {
+		expect(inWords('seconds', '3600')).toBe('1 hour');
+		expect(inWords('seconds', '5400')).toBe('1.5 hours');
+		expect(inWords('seconds', '200')).toBe('about 3.3 minutes');
+		expect(inWords('seconds', '30')).toBe('');
+		expect(inWords('ms', '10000')).toBe('10 seconds');
+		expect(inWords('days', '1095')).toBe('3 years');
+		expect(inWords('days', '30')).toBe('');
+		expect(inWords('megapixels', '200')).toBe('A photo of up to 16,300 x 12,200 pixels');
+		for (const none of ['', '0', '-1', 'x']) expect(inWords('seconds', none), none).toBe('');
+	});
+});
+
+describe('the snippets of the pages', () => {
+	const values = snippetValues(path => ({ 'server.host': 'a.test', 'appearance.siteName': '', 'media.maxMBfilesize': 100, 'server.secretKey': SECRET } as any)[path]);
+	it('become their value, the site name being the domain without one', () => {
+		expect(fillSnippets('{appearance.siteName} at {server.host}, {media.maxMBfilesize} MB', values)).toBe('a.test at a.test, 100 MB');
+	});
+	it('nothing else of the config gets in a public text', () => {
+		for (const text of ['{server.secretKey}', '{session.secret}', '{constructor}', '{__proto__}', '{}', '{ server.host']) expect(fillSnippets(text, values)).toBe(text);
+		expect(unknownSnippets('{server.host} {nope} {nope}')).toEqual(['{nope}']);
+	});
+	it('are listed with their value, and each text shows how it ends up', async () => {
+		const page = await html({ 'server.host': 'a.test', 'appearance.siteName': '', 'appearance.pages.login.title': 'Sign in, {server.host}', 'appearance.pages.docs.title': 'Docs {nope}' });
+		expect(page).toContain('data-copy="{server.host}"');
+		expect(page).toContain('Shows as: Sign in, a.test</p>');
+		expect(page).toContain('{nope} is not a snippet, it shows as it is written</p>');
 	});
 });
 

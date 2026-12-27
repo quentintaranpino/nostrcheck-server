@@ -32,6 +32,9 @@ interface SettingNote {
 	text: string;
 }
 
+// What a value is, to say it in words under the control (words.ts).
+type Reads = "seconds" | "ms" | "days" | "megapixels" | "snippets";
+
 interface Setting {
 	// Dotted path in the config.
 	key: string;
@@ -50,6 +53,9 @@ interface Setting {
 	// number: 0 is the smallest if not said.
 	min?: number;
 	max?: number;
+	// number: how many of what the config holds make one of what the page shows. min and max are of the config.
+	scale?: number;
+	reads?: Reads;
 	// Regular expression for the whole value, and what it asks for in words.
 	pattern?: string;
 	rule?: string;
@@ -90,4 +96,4 @@ interface SettingSection {
 // A section can depend on the config: the modules and the pages it has.
 type SectionDefinition = SettingSection | ((config: any) => SettingSection);
 
-export type { SettingType, SettingOption, When, SettingNote, Setting, SettingGroup, SettingSection, SectionDefinition };
+export type { SettingType, Reads, SettingOption, When, SettingNote, Setting, SettingGroup, SettingSection, SectionDefinition };

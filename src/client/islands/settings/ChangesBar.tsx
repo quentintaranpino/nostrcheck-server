@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { guardLeaving } from '../../lib/leave-guard.js';
 import { commit, form, paint, pendingChanges, resetToGlobal, revert, stageClear, stageRestore } from '../../lib/settings-form.js';
 import { openSection, openSetting, paintNav } from '../../lib/settings-nav.js';
 import { sendChange } from '../../lib/settings-save.js';
@@ -113,12 +114,13 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		};
 		document.addEventListener('keydown', onKey);
 
-		const onLeave = (e: BeforeUnloadEvent): void => {
-			if (pendingChanges().length == 0) return;
-			e.preventDefault();
-			e.returnValue = '';
-		};
-		window.addEventListener('beforeunload', onLeave);
+		const unguard = guardLeaving({
+			pending: () => pendingChanges().length > 0,
+			title: 'Leave without saving?',
+			text: () => { const count = pendingChanges().length; return `${countLabel(count)} in the settings ${count == 1 ? 'is' : 'are'} not saved and will be lost.`; },
+			stay: 'Keep editing',
+			leave: 'Leave without saving',
+		});
 
 		refresh();
 		showKept();
@@ -128,7 +130,7 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 			root.removeEventListener('click', onClick);
 			root.removeEventListener('submit', onSubmit);
 			document.removeEventListener('keydown', onKey);
-			window.removeEventListener('beforeunload', onLeave);
+			unguard();
 		};
 	}, []);
 

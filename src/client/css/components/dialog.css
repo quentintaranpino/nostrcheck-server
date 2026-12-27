@@ -38,6 +38,10 @@
 	border-radius: var(--radius-md);
 }
 
+/* The question before leaving with something unsaved (lib/leave-guard.ts). */
+.nc-leave { width: min(28rem, calc(100vw - var(--space-6))); }
+.nc-leave-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+
 .nc-btn {
 	background: none;
 	border: 1px solid var(--border);

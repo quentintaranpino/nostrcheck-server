@@ -28,6 +28,9 @@
 - Pages only run the server's own scripts.
 - Visitors get no cookies. Only signing in sets them.
 - Settings are a mode of their own: another bar, and your key confirms it's you before they open and to save.
+- Settings say what a number means, and the largest image is written in megapixels.
+- The words in brackets of the page texts are listed, and each text shows how it ends up. Only `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}` are replaced now.
+- Leaving with something unsaved asks first, with the look of the site.
 - Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who.
 
 ### Your account

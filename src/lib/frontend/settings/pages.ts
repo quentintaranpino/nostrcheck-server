@@ -11,9 +11,9 @@ const PRIVATE = ["dashboard", "settings"];
 
 // Only some pages have these.
 const EXTRAS: { [field: string]: Omit<Setting, "key"> } = {
-	pageTitle: { type: "text", label: "Heading" },
-	pageSubtitle: { type: "text", label: "Line under the heading" },
-	intro: { type: "textarea", label: "Intro", help: "Two or three plain sentences. Search engines and AI assistants read them.", rows: 4 },
+	pageTitle: { type: "text", reads: "snippets", label: "Heading" },
+	pageSubtitle: { type: "text", reads: "snippets", label: "Line under the heading" },
+	intro: { type: "textarea", reads: "snippets", label: "Intro", help: "Two or three plain sentences. Search engines and AI assistants read them.", rows: 4 },
 };
 
 // One group per page of the config, so a page added there gets its fields here.
@@ -21,19 +21,22 @@ const pages = (config: any): SettingSection => {
 	const stored = config?.appearance?.pages || {};
 	const list = Object.keys(stored).filter(page => !SKIP.includes(page) && stored[page] != null && typeof stored[page] == "object");
 	return {
-		help: "How each page shows in search results. {server.host} becomes the domain.",
+		help: "How each page shows in search results.",
 		jump: true,
-		groups: list.map(page => {
+		groups: [{
+			label: "Snippets", id: "page-snippets", fields: [], partial: "snippets",
+			help: "Write one of these in any text below, brackets included, and visitors get its value. Under each text you see how it ends up.",
+		}, ...list.map(page => {
 			const label = NAMES[page] || page.charAt(0).toUpperCase() + page.slice(1);
 			const key = (field: string): string => `appearance.pages.${page}.${field}`;
 			const fields: Setting[] = [];
 			if (!OWN_WORDS.includes(page)) fields.push(
-				{ key: key("title"), type: "text", label: "Title", placeholder: `${label} - {server.host}` },
-				{ key: key("description"), type: "text", label: "Description" });
+				{ key: key("title"), type: "text", reads: "snippets", label: "Title", placeholder: `${label} - {server.host}` },
+				{ key: key("description"), type: "text", reads: "snippets", label: "Description" });
 			if (!PRIVATE.includes(page)) fields.push({ key: key("noindex"), type: "checkbox", label: "Hide from search engines" });
 			for (const field of Object.keys(EXTRAS)) if (field in stored[page]) fields.push({ ...EXTRAS[field], key: key(field) });
 			return { label, id: `page-${page}`, fields };
-		}),
+		})],
 	};
 };
 

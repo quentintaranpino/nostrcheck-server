@@ -8,6 +8,7 @@
  */
 import { waiting } from './skeleton.js';
 import { robotNode } from './dom.js';
+import { askToLeave } from './leave-guard.js';
 import { openViewer, extOf } from './viewer.js';
 import type { ViewerItem } from './viewer.js';
 
@@ -219,7 +220,7 @@ const build = (): void => {
 			event.preventDefault();
 			const current = options()[activeIndex()];
 			if (current) current.click();
-			else if (input.value.trim()) location.href = footer.href;
+			else if (input.value.trim()) footer.click();
 		}
 	});
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
@@ -228,7 +229,7 @@ const build = (): void => {
 	results.addEventListener('click', event => {
 		const row = (event.target as Element).closest<HTMLElement>('[data-option]');
 		if (!row) return;
-		if (row.dataset.href) { location.href = row.dataset.href; return; }
+		if (row.dataset.href) { const to = row.dataset.href; askToLeave().then(yes => { if (yes) location.href = to; }); return; }
 		if (row.dataset.media != undefined) {
 			dialog?.close();
 			openViewer({ items: () => currentMedia }, Number(row.dataset.media));

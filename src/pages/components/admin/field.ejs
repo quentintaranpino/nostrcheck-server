@@ -10,10 +10,10 @@
 	const { key, type, value, locked } = field;
 	const secret = type == "password";
 	const tracked = type != "fixed";
-	const described = [field.helpId, `problem-${key}`].filter(Boolean).join(" ");
+	const described = [field.helpId, field.reads ? `words-${key}` : "", `problem-${key}`].filter(Boolean).join(" ");
 	const off = locked ? " disabled" : "";
 -%>
-<div class="nc-set-row" data-field="<%= key %>" data-kind="<%= type %>"<% if (tracked) { %> data-initial="<%= type == 'file' ? '' : value %>"<% } %><% if (field.inheritable && !secret) { %> data-global="<%= type == 'file' ? '' : field.globalValue %>"<% } %><%= field.inheritable ? " data-inheritable" : "" %><%= field.own ? " data-own" : "" %><%= field.stored ? " data-stored" : "" %><%= field.uploaded ? " data-uploaded" : "" %><%= field.globalStored ? " data-global-stored" : "" %><%= locked ? " data-locked" : "" %><% if (field.conditions) { %> data-when="<%= field.conditions %>"<% } %><%= field.hidden ? " hidden" : "" %>>
+<div class="nc-set-row" data-field="<%= key %>" data-kind="<%= type %>"<% if (field.scale) { %> data-scale="<%= field.scale %>"<% } %><% if (field.reads) { %> data-reads="<%= field.reads %>"<% } %><% if (tracked) { %> data-initial="<%= type == 'file' ? '' : value %>"<% } %><% if (field.inheritable && !secret) { %> data-global="<%= type == 'file' ? '' : field.globalValue %>"<% } %><%= field.inheritable ? " data-inheritable" : "" %><%= field.own ? " data-own" : "" %><%= field.stored ? " data-stored" : "" %><%= field.uploaded ? " data-uploaded" : "" %><%= field.globalStored ? " data-global-stored" : "" %><%= locked ? " data-locked" : "" %><% if (field.conditions) { %> data-when="<%= field.conditions %>"<% } %><%= field.hidden ? " hidden" : "" %>>
 	<div class="nc-set-what">
 		<% if (type == "choice" || type == "fixed") { -%>
 		<span class="nc-set-label" id="label-<%= key %>"><%= field.label %></span>
@@ -82,6 +82,7 @@
 		<% } else { -%>
 		<p class="nc-set-fixed"><code><%= value || "Not set" %></code></p>
 		<% } -%>
+		<% if (field.reads) { %><p class="nc-set-words" id="words-<%= key %>" data-words><%= field.words %></p><% } %>
 		<p class="nc-set-state">
 			<% if (locked) { %><span class="nc-tag">Same for every domain</span><% } -%>
 			<% if (field.inheritable) { %><span class="nc-tag" data-inherit data-state="<%= field.overridden ? 'on' : '' %>"<%= type == "file" ? " hidden" : "" %>><%= field.overridden ? "Own value" : "Global value" %></span><% } -%>

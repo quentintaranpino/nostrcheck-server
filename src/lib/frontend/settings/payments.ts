@@ -32,7 +32,7 @@ const payments: SettingSection = {
 		label: "Invoices",
 		fields: [
 			{ key: "payments.sendMessageToPubkey", type: "checkbox", label: "Send the invoice by DM", global: true },
-			{ key: "payments.invoicePaidInterval", type: "number", label: "Check for payments every (seconds)", global: true, min: 1, placeholder: "60" },
+			{ key: "payments.invoicePaidInterval", type: "number", reads: "seconds", label: "Check for payments every (seconds)", global: true, min: 1, placeholder: "60" },
 		],
 	}],
 };

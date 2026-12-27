@@ -10,6 +10,7 @@
  * [data-pf-nip05-suggest] to offer an address registered here.
  */
 import { clean, signEvent, signer, now, type Kind0 } from './nostr.js';
+import { guardLeaving } from './leave-guard.js';
 import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 interface ProfileFormOptions {
@@ -80,7 +81,13 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 		setState(event ? '' : !sure ? 'Your relays did not answer. Reload the page to try again.' : 'No profile found on your relays yet. Fill it in and publish to create one.');
 	});
 
-	window.addEventListener('beforeunload', event => { if (dirty()) event.preventDefault(); });
+	guardLeaving({
+		pending: dirty,
+		title: 'Leave without publishing?',
+		text: () => 'The changes to your profile are not published and will be lost.',
+		stay: 'Keep editing',
+		leave: 'Leave without publishing',
+	});
 
 	// Picture and banner: upload over Blossom signed by the extension, then fill the field.
 	const picker = form.querySelector<HTMLInputElement>('[data-pf-file]');

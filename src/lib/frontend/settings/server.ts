@@ -35,7 +35,7 @@ const server: SettingSection = {
 				more: "It has to answer JSON with a tag_name, like the GitHub releases API.",
 			},
 			{
-				key: "redis.expireTime", type: "number", label: "Cache time (seconds)", global: true, placeholder: "300",
+				key: "redis.expireTime", type: "number", reads: "seconds", label: "Cache time (seconds)", global: true, placeholder: "300",
 				help: "300 to 600 is a good range. Saving it empties the cache.",
 			},
 		],

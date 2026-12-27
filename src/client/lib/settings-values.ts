@@ -41,12 +41,13 @@ const listItems = (text: string): string[] => text.split(',').map(item => item.t
  * Value sent to the server for a field, in the type the config holds it in.
  * @param kind - Kind of field.
  * @param current - Current value as text ("true" / "false" for a switch).
+ * @param scale - For a number the page shows in a larger unit than the config: how many make one.
  * @returns The value for the request body.
  */
-const wireValue = (kind: FieldKind, current: string): string | boolean | number | string[] => {
+const wireValue = (kind: FieldKind, current: string, scale: number = 1): string | boolean | number | string[] => {
 	if (kind == 'checkbox') return current == 'true';
 	// Not a number after all: sent as typed, and the server says so.
-	if (kind == 'number' && current.trim() != '' && Number.isFinite(Number(current))) return Number(current);
+	if (kind == 'number' && current.trim() != '' && Number.isFinite(Number(current))) return scale == 1 ? Number(current) : Math.round(Number(current) * scale);
 	if (kind == 'list') return listItems(current);
 	return current;
 };

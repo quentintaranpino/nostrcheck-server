@@ -8,11 +8,11 @@ const media: SettingSection = {
 			{ key: "media.allowPublicUploads", type: "checkbox", label: "Anyone can upload", help: "Off: only registered users." },
 			{ key: "media.maxMBfilesize", type: "number", label: "Largest file (MB)" },
 			{
-				key: "media.maxInputPixels", type: "number", label: "Largest image (pixels)", global: true, min: 1, placeholder: "200000000",
-				help: "Under 20,000,000, common phone photos are rejected.",
-				more: "It stops small files that become huge images in memory. 50,000,000 covers 8K; 200,000,000 covers 10K x 20K.",
+				key: "media.maxInputPixels", type: "number", label: "Largest image (megapixels)", global: true, min: 1000000, scale: 1000000, reads: "megapixels", placeholder: "200",
+				help: "Larger ones are refused. Phones take photos of 12 to 200.",
+				more: "A small file can hold a huge image that fills the memory of the server when it is opened. The size is read from the start of the file, before opening it.",
 			},
-			{ key: "media.cdnCacheSeconds", type: "number", label: "CDN cache time (seconds)", placeholder: "3600", help: "How long a deleted or banned file can stay in a CDN in front of the server." },
+			{ key: "media.cdnCacheSeconds", type: "number", reads: "seconds", label: "CDN cache time (seconds)", placeholder: "3600", help: "How long a deleted or banned file can stay in a CDN in front of the server." },
 			{
 				key: "media.reports.enabled", type: "checkbox", label: "Accept reports of files",
 				help: "A CSAM report hides the file until you review it.",

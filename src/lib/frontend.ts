@@ -7,6 +7,7 @@ import path from "path";
 import fs from "fs";
 import { Page } from "../interfaces/frontend.js";
 import { siteImagesVersion, siteLook } from "./frontend/look.js";
+import { fillSnippets, snippetValues } from "./frontend/settings/snippets.js";
 
 const countPubkeyFiles = async (pubkey: string): Promise<number> => {
 
@@ -183,14 +184,7 @@ const getSiteManifest = async (req: Request, res: Response) => {
 
 const replaceTokens = (domain: string | null, input: string | null | undefined): string => {
   if (typeof input !== 'string') return '';
-  return input.replace(/{([^}]+)}/g, (match, tokenPath) => {
-    const keys = tokenPath.split(".");
-    const value = getConfig(domain, keys);
-    if (value === undefined || value === null) {
-      return match;
-    }
-    return String(value);
-  });
+  return fillSnippets(input, snippetValues(path => getConfig(domain, path.split("."))));
 };
 
 
