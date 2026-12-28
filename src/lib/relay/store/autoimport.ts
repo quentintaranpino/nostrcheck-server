@@ -23,7 +23,7 @@ import { getRelayStorage, getRelayStore, getTenantScope, isFollowChecked } from 
 const IMPORT_SCRIPT = path.resolve("./scripts/relay-lmdb-import.mjs");
 const CHECK_MS = 10 * 60 * 1000;
 const WAIT_MS = 10 * 1000;
-const WATCH_MS = 30 * 1000;
+const WATCH_MS = 5 * 1000;
 const RETRY_FIRST_MS = 60 * 1000;
 const RETRY_MAX_MS = 6 * 60 * 60 * 1000;
 // Room the store takes for each byte of the MySQL tables, on the safe side: it was 0.25 on a

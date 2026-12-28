@@ -185,20 +185,21 @@ const storeInsights = (): Insights => {
 
 const readInsights = async (): Promise<Insights> => {
 	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights()]);
-	return Object.assign({}, ...parts, inspectorInsights(), storeInsights(), serverInsights());
+	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 
 /**
  * The overview's extra figures, read at most once a minute whoever asks.
  */
 const getInsights = async (): Promise<Insights> => {
-	if (cached && Date.now() - cached.at < CACHE_MS) return cached.data;
+	// The move to LMDB is in memory and somebody may be watching it: always the last one.
+	if (cached && Date.now() - cached.at < CACHE_MS) return { ...cached.data, ...storeInsights() };
 	if (!reading) {
 		reading = readInsights()
 			.then(data => { cached = { at: Date.now(), data }; return data; })
 			.finally(() => { reading = null; });
 	}
-	return reading;
+	return { ...await reading, ...storeInsights() };
 };
 
 export { getInsights, recordBoot, Insight, Insights };

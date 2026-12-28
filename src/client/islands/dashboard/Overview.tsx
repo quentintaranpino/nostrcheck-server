@@ -6,7 +6,7 @@ import type { Figure } from './Figures.js';
 import { Activity } from './Activity.js';
 
 type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
-type Todo = { key: string; what: string; detail: string; href: string; warning: boolean };
+type Todo = { key: string; what: string; detail: string; href: string; warning: boolean; percent?: number };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
 const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean; detail?: string }[] = [
@@ -28,9 +28,11 @@ const COLUMNS = ['Server', 'People and files', 'Relay and payments'];
 
 const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always, detail }) => {
 	const figure = figures[key];
-	if (!figure || figure.failed || !(figure.bad || (always && /[1-9]/.test(figure.main)))) return [];
+	if (!figure || figure.failed || !(figure.bad || (always && (/[1-9]/.test(figure.main) || figure.main.endsWith('%'))))) return [];
 	const oldest = key == 'review-pending' && /[1-9]/.test(figures['review-oldest']?.main || '') ? `, the oldest from ${figures['review-oldest'].main} days ago` : '';
-	return [{ key, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true }];
+	// A figure that is a percentage of something under way has a bar.
+	const percent = key == 'relay-store' && !figure.bad ? parseInt(figure.main, 10) : undefined;
+	return [{ key, percent, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true }];
 });
 
 type Update = { latest: string; url: string };
@@ -86,6 +88,7 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 							<li key={todo.key} data-tone={todo.warning ? 'warning' : undefined}>
 								{todo.href != '' ? <a href={todo.href}>{todo.what}</a> : <span>{todo.what}</span>}
 								{todo.detail != '' && <span>{todo.detail}</span>}
+								{todo.percent != undefined && <div class="nc-ov-progress" role="progressbar" aria-label={todo.what} aria-valuemin={0} aria-valuemax={100} aria-valuenow={todo.percent}><i style={{ width: `${todo.percent}%` }} /></div>}
 							</li>
 						))}
 					</ul>
