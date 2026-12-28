@@ -17,12 +17,13 @@ import { logger } from "../../logger.js";
 import { getConfig, getTenants, isModuleEnabled } from "../../config/core.js";
 import { registerGauge } from "../../diagnostics.js";
 import { MetadataEvent, StoredEventsResult } from "../../../interfaces/relay.js";
-import { RelayStorage, StoreEnv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
+import { RelayStorage, StoreEnv, StorePageResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { FOLLOWED_GRACE_SECONDS, GAP_MARK, catchUpStore, clearVanishPending, closeStore, getPendingVanishes, getFollowed, getStoreCount, getStoreMark, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap } from "./env.js";
 import { idKey } from "./keys.js";
+import type { PageArgs, PageData, PageRead } from "./pages.js";
 import { StoreReader, createReader } from "./reader.js";
 import { RestoreResult, RestoreTarget, restoreToMySQL } from "./restore.js";
-import { deleteStoredEvents, purgeVanished, putEvents, sweepExpired } from "./write.js";
+import { deleteStoredEvents, purgeVanished, putEvents, setChecked, sweepExpired } from "./write.js";
 import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
 const STORAGE_MODES: RelayStorage[] = ["mysql", "shadow", "lmdb", "lmdb-only"];
@@ -420,6 +421,13 @@ const shadowDeleteEvents = (ids: string[]): void => {
 };
 
 /**
+ * Follows the "reviewed" mark an admin gives an event.
+ * @returns False when the store could not take it.
+ */
+const shadowCheckEvents = async (ids: string[], checked: boolean): Promise<boolean> =>
+	store == null || ids.length == 0 || await setChecked(store, ids, checked) >= 0;
+
+/**
  * NIP-62: removes from the LMDB store what a pubkey left behind, without waiting for MySQL.
  * Returns at once.
  * @param pubkey - The pubkey that asked to vanish.
@@ -561,6 +569,22 @@ const collectRelayStore = async (filter: Filter, maxRecords: number, options: St
 };
 
 /**
+ * What a web page asks the LMDB store (see pages.ts).
+ * @returns The answer, null when the store could not give it whole.
+ */
+const readRelayStore = async <K extends PageRead>(read: K, args: PageArgs<K>, budgetMs: number = 4000): Promise<PageData<K> | null> => {
+	if (store == null || reader == null) return null;
+	try {
+		const answer = await reader.readPage<StorePageResult<PageData<K>>>([store.path, read, args], budgetMs);
+		if (typeof answer != "string" && answer.status == "success") return answer.data;
+		logger.warn(`readRelayStore - The LMDB store did not answer ${read}: ${typeof answer == "string" ? answer : answer.message}`);
+	} catch (error) {
+		logger.error(`readRelayStore - Error: ${error instanceof Error ? error.message : String(error)}`);
+	}
+	return null;
+};
+
+/**
  * Shadow comparison of the record set behind a COUNT or a NEG-OPEN: the same sample and
  * rules as shadowCompareReq, under the classes "records:...". Returns at once.
  * @param filter - The client's filter.
@@ -664,4 +688,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { isFollowChecked, recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { isFollowChecked, recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, shadowCheckEvents, readRelayStore, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

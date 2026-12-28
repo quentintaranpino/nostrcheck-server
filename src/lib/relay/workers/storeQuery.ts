@@ -1,9 +1,10 @@
 import { Filter } from "nostr-tools";
 import workerpool from "workerpool";
 
-import { StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
+import { StorePageResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { openStore } from "../store/env.js";
-import { collectRecords, queryEvents } from "../store/query.js";
+import { OutOfTime, PageRead, pageReads } from "../store/pages.js";
+import { DEFAULT_BUDGET_MS, collectRecords, queryEvents } from "../store/query.js";
 
 /**
  * Answers a REQ from the LMDB store. The worker opens the environment read-only the first
@@ -39,6 +40,27 @@ const _collectStore = (path: string, filter: Filter, maxRecords: number, options
 	return collectRecords(opened.store, filter, maxRecords, options);
 };
 
-workerpool.worker({ _queryStore: _queryStore, _collectStore: _collectStore });
+/**
+ * What a web page asks the LMDB store (store/pages.ts).
+ * @param path - Directory of the environment.
+ * @param read - Which one.
+ * @param args - Its own arguments.
+ * @param options - Time budget.
+ */
+const _readPage = (path: string, read: PageRead, args: unknown[], options: StoreQueryOptions): StorePageResult<unknown> => {
+	const started = Date.now();
+	const answer = (status: "success" | "error", message: string, data: unknown = null, timedOut: boolean = false): StorePageResult<unknown> => ({ status, message, data, timedOut, ms: Date.now() - started });
+	const opened = openStore(path, { readOnly: true });
+	if (opened.store == null) return answer("error", opened.message);
+	try {
+		opened.store.root.resetReadTxn();
+		const run = pageReads[read] as (...given: unknown[]) => unknown;
+		return answer("success", "", run(opened.store, started + (options.budgetMs ?? DEFAULT_BUDGET_MS), ...args));
+	} catch (error) {
+		return answer("error", error instanceof OutOfTime ? "out of time" : `${error}`, null, error instanceof OutOfTime);
+	}
+};
 
-export { _queryStore, _collectStore };
+workerpool.worker({ _queryStore: _queryStore, _collectStore: _collectStore, _readPage: _readPage });
+
+export { _queryStore, _collectStore, _readPage };

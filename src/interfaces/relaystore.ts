@@ -140,4 +140,57 @@ interface StoreRecordsResult {
 	ms: number;
 }
 
-export { RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
+// An event as the web shows it (store/pages.ts).
+interface StoreWebEvent {
+	event_id: string;
+	pubkey: string;
+	kind: number;
+	created_at: number;
+	received_at: number;
+	content: string;
+	tags: string[][];
+	checked: boolean;
+}
+
+// What the order and the search of a list need of an event.
+type StoreListItem = Pick<StoreWebEvent, "event_id" | "pubkey" | "kind" | "created_at" | "received_at"> & { content?: string };
+
+interface StoreListQuery {
+	sort: string;
+	desc: boolean;
+	offset: number;
+	limit: number;
+	search: string;
+	skip: string[];
+	extra: StoreListItem[];
+}
+
+interface StoreListResult {
+	rows: (StoreWebEvent | { extra: string })[];
+	total: number;
+	// Without the search.
+	all: number;
+	// Events a search read when it did not get to the oldest one, 0 when it did.
+	searched: number;
+}
+
+interface StoreReportRow {
+	event_id: string;
+	checked: boolean;
+	reporter: string;
+	content: string;
+	created_at: number;
+	blob_hash: string;
+	// The rest of the x tag as JSON, as eventtags keeps it.
+	report_type_extra: string | null;
+}
+
+interface StorePageResult<T> {
+	status: StoreReadStatus;
+	message: string;
+	data: T | null;
+	timedOut: boolean;
+	ms: number;
+}
+
+export { StoreWebEvent, StoreListItem, StoreListQuery, StoreListResult, StoreReportRow, StorePageResult, RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
