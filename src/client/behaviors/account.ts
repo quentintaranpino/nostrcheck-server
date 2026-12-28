@@ -347,6 +347,8 @@ const mountIdentity = async (section: HTMLElement, root: HTMLElement, { pubkey, 
 			if (mine != turn) return;
 			const says = key == pubkey ? 'Points to this key' : key ? 'Points to another key' : 'Its domain does not know this key, or did not answer';
 			note.textContent = [says, line.note].filter(Boolean).join('. ');
+			// It works already: changing it is up to them.
+			add?.classList.toggle('nc-button-primary', key != pubkey);
 			node.toggleAttribute('data-warn', !!key && key != pubkey);
 		}
 	};

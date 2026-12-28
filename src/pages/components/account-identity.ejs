@@ -2,10 +2,13 @@
 	with lib/identity.ts, and lib/add-to-nostr.ts runs the buttons.
 	Params: own - their address here, "" without one
 	        accent - { relay, files }: whether to insist on adding ours (Settings > Register) -%>
-<% const rows = [
-	{ key: 'address', title: 'Address', nip: 'NIP-05', ours: own, copy: 'Copy your address', add: 'Use it', label: 'Use your address here on your profile', edit: '/account/profile#pf-nip05', accent: true },
-	{ key: 'relay', title: 'Relays', nip: 'NIP-65', ours: connect.relay, copy: 'Copy the relay address', add: 'Add ours', label: 'Add our relay', edit: '/account/relays', accent: accent.relay },
-	{ key: 'blossom', title: 'File servers', nip: 'Blossom', ours: connect.blossom, copy: 'Copy the Blossom address', add: 'Add ours', label: 'Add our file hosting', edit: '/account/servers', accent: accent.files },
+<%
+	// The site as people know it: cdn. and relay. are the same server.
+	const site = (url) => String(url || '').replace(/^(https?|wss?):\/\//, '').replace(/^(cdn|relay)\./, '').replace(/\/.*$/, '');
+	const rows = [
+	{ key: 'address', title: 'Address', nip: 'NIP-05', ours: own, copy: 'Copy your address', add: 'Use @' + own.split('@')[1], label: 'Use ' + own + ' on your profile', edit: '/account/profile#pf-nip05', accent: true },
+	{ key: 'relay', title: 'Relays', nip: 'NIP-65', ours: connect.relay, copy: 'Copy the relay address', add: 'Add ' + site(connect.relay), label: 'Add ' + site(connect.relay) + ' to your relays', edit: '/account/relays', accent: accent.relay },
+	{ key: 'blossom', title: 'File servers', nip: 'Blossom', ours: connect.blossom, copy: 'Copy the Blossom address', add: 'Add ' + site(connect.blossom), label: 'Add ' + site(connect.blossom) + ' to your file servers', edit: '/account/servers', accent: accent.files },
 ]; -%>
 <section class="nc-id" aria-labelledby="acct-identity" data-identity>
 	<h2 id="acct-identity">Your identity</h2>
@@ -19,7 +22,7 @@
 		<div data-id-row="<%= row.key %>" data-ours="<%= row.ours %>">
 			<dt><%= row.title %> <span><%= row.nip %></span></dt>
 			<dd>
-				<p><strong class="nc-wait" data-id-value>…</strong><span data-id-note><%= row.ours ? (row.key == 'address' ? 'Yours here is ' : 'Ours is ') + row.ours.replace(/^(https?|wss?):\/\//, '') : '' %></span></p>
+				<p><strong class="nc-wait" data-id-value>…</strong><span data-id-note></span></p>
 				<div class="nc-id-acts">
 					<% if (row.ours) { %><%- include('./copy', { value: row.ours, label: row.copy }) %><button type="button" class="nc-button nc-button-small<%= row.accent ? ' nc-button-primary' : '' %>" data-nostr-add="<%= row.key %>" data-value="<%= row.ours %>" aria-label="<%= row.label %>"><%= row.add %></button><% } %>
 					<a class="nc-button nc-button-small" href="<%= row.edit %>" aria-label="Edit <%= row.title.toLowerCase() %>">Edit</a>
