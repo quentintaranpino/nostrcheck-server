@@ -249,7 +249,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	app.get(["/site.webmanifest", "/api/v2/media/site.webmanifest", "/api/v2/relay/site.webmanifest"], limiter(), getSiteManifest);
 
 	// Sitemap
-	app.get("/sitemap.xml", loadSitemap);
+	app.get("/sitemap.xml", limiter(), loadSitemap);
 
 	// robots.txt
 	app.get("/robots.txt", loadRobots);

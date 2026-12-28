@@ -5,6 +5,7 @@ import { getConfig, isModuleEnabled } from "../config/core.js";
 import { initRedis } from "../redis/client.js";
 import { logAuditEvent } from "../audit/core.js";
 import { deleteFile } from "../storage/core.js";
+import { dropPreview } from "../moderation/preview.js";
 import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
 import { getPurgeDomains } from "./cfpurge.js";
 import { purgeServedFiles } from "../servecache.js";
@@ -79,6 +80,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
     if (result.length == 0) {
         return { status: "error", message: "Record not found" };
     }
+    // Every check asks in lower case.
+    if (result[0].hex) result[0].hex = String(result[0].hex).toLowerCase();
 
     // Files from before hashing (2023) have no original_hash: `original_hash = NULL`
     // matches nothing, so they are banned by their own row.
@@ -147,7 +150,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     // (plus host-prefixed variants), and a cache hit short-circuits this very ban
                     // check. Drop those keys or the file keeps being served until they expire.
                     const bannedFiles = result[0].original_hash
-                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        ? await rowsOfBlob(result[0].original_hash, ["filename"])
                         : [{ filename: result[0].filename }];
                     const bannedNames = bannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
                     if (purgeLater) purgeLater.push(...bannedNames);
@@ -169,7 +172,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                 }
             }
         } else if (action === "unban") {
-            await redisCore.del(redisKeyPrimary);
+            // The reload writes one key per row, not only for the one chosen here.
+            await Promise.all([originId, ...resultRecords.map(record => record.id)].map(id => redisCore.del(`banned:${originTable}:${id}`)));
 
             switch (originTable) {
                 case "registered":
@@ -184,7 +188,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
 
                     // Same cache as in the ban branch: clear it so the file is servable again at once.
                     const unbannedFiles = result[0].original_hash
-                        ? await dbMultiSelect(["filename"], "mediafiles", "original_hash = ?", [result[0].original_hash], false)
+                        ? await rowsOfBlob(result[0].original_hash, ["filename"])
                         : [{ filename: result[0].filename }];
                     const unbannedNames = unbannedFiles.map(file => String(file.filename || "")).filter(name => name != "");
                     if (purgeLater) purgeLater.push(...unbannedNames);
@@ -267,6 +271,17 @@ const unbanEntity = async (originId: number, originTable: string, actor?: string
 };
 
 /**
+ * The rows a ban of these bytes reaches: the ones uploaded with that hash, and the ones that
+ * hold the same file under another name, as somebody uploaded the converted one as their own.
+ */
+const rowsOfBlob = async (originalHash: string, fields: string[]): Promise<any[]> => {
+	const own = await dbMultiSelect(["hash"], "mediafiles", "original_hash = ?", [originalHash], false);
+	const hashes = [...new Set([originalHash, ...own.map(row => String(row.hash || ""))])].filter(hash => /^[a-f0-9]{64}$/i.test(hash));
+	const marks = hashes.map(() => "?").join(", ");
+	return await dbMultiSelect(fields, "mediafiles", `(original_hash IN (${marks}) OR hash IN (${marks}))`, [...hashes, ...hashes], false);
+};
+
+/**
  * Deletes the stored objects of a banned media file, keeping every database row.
  *
  * Bans are resolved by `original_hash` and cover every row that shares it, so
@@ -299,7 +314,7 @@ const deleteBannedObjects = async (originId: number, actor?: string, source?: st
 
 	// Same query the ban path uses to purge the cache: one hash, every row, every
 	// filename. Deleting only the selected row's file leaves processed variants.
-	const hashRecords = await dbMultiSelect(["id", "filename"], "mediafiles", "original_hash = ?", [originalHash], false);
+	const hashRecords = await rowsOfBlob(originalHash, ["id", "filename"]);
 	if (hashRecords.length == 0) {
 		return { status: "error", message: "No records found for that hash", deleted: 0, failed: 0 };
 	}
@@ -329,6 +344,7 @@ const deleteBannedObjects = async (originId: number, actor?: string, source?: st
 		}
 
 		deleted++;
+		await dropPreview(record.filename);
 		await logAuditEvent({
 			eventtype: "deleted",
 			origintable: "mediafiles",
@@ -401,8 +417,7 @@ const isEntityBanned = async (id: string, table: string): Promise<boolean> => {
     await bannedCacheReady();
 
     const redisKey = `banned:${table}:${id}`;
-    const cachedStatus = await redisCore.get(redisKey);
-    if (cachedStatus !== null) {
+    if (await isAnyKeyBanned([redisKey])) {
         logger.debug(`isEntityBanned - Content is banned: ${id} | ${table}`);
         return true;
     }
@@ -428,7 +443,15 @@ const isAnyEntityBanned = async (entities: { id: string | number | null | undefi
 
     await bannedCacheReady();
 
-    return await redisCore.countExisting(keys) > 0;
+    return await isAnyKeyBanned(keys);
+};
+
+// The keys of the last load, for when Redis doesn't answer: banned people would be let in.
+let lastKeys: Set<string> = new Set();
+
+const isAnyKeyBanned = async (keys: string[]): Promise<boolean> => {
+    const found = await redisCore.countExisting(keys);
+    return found === null ? keys.some(key => lastKeys.has(key)) : found > 0;
 };
 
 // Makes sure the banned keys are in Redis before they are read.
@@ -497,9 +520,10 @@ const loadBannedEntities = async (): Promise<void> => {
         // value would write banned:<table>:null and match any lookup with a null.
         const rows = await dbMultiSelect([`t.${lookup.field} AS value`], `banned b JOIN ${lookup.table} t ON t.id = b.originid`,
             `b.active = 1 AND b.origintable = ? AND t.${lookup.field} IS NOT NULL AND t.${lookup.field} <> ''`, [lookup.table], false);
-        for (const row of rows) keys.push(`banned:${lookup.keyTable}:${row.value}`);
+        for (const row of rows) keys.push(`banned:${lookup.keyTable}:${lookup.field == "hex" ? String(row.value).toLowerCase() : row.value}`);
     }
 
+    lastKeys = new Set(keys);
     const written = await redisCore.setMany(keys, JSON.stringify("1"), { EX: BAN_KEY_TTL });
     if (!written) {
         logger.error(`loadBannedEntities - Failed to write ${keys.length} banned keys to Redis`);

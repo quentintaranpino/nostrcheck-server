@@ -68,7 +68,7 @@ const confirmFor = (name: string, path: string, admin: boolean, open: (req: Requ
 		const url = signed.status == "success" ? body.tags.find((tag: string[]) => tag[0] == "u")?.[1] : "";
 		if (signed.status != "success") problem = signed.message;
 		// A signature made to sign in, or for anything else, doesn't count here.
-		else if (new URL(url).pathname != path) problem = "That signature is for something else";
+		else if (!URL.canParse(String(url)) || new URL(String(url)).pathname != path) problem = "That signature is for something else";
 	}
 
 	if (problem != "") {

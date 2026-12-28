@@ -842,9 +842,15 @@ const initDatabase = async (): Promise<void> => {
 	// This is to delete any media that is not processed or failed.
 	const mediaToDelete = await dbMultiSelect(["id"], "mediafiles", "(status <> 'success' AND status <> 'completed')", [], false);
 	if (mediaToDelete.length > 0) {
-        const { dbDelete } = await import("./core.js");
+        const { dbDelete, dbUpdate } = await import("./core.js");
+		const { uploadReference } = await import("../payments/ledger.js");
+		// What was paid for a file that didn't get stored is good for the next try.
+		for (const row of await dbMultiSelect(["transactionid", "original_hash", "pubkey"], "mediafiles", "status IN ('error', 'failed', 'processing') AND transactionid > 0 AND original_hash IS NOT NULL AND pubkey IS NOT NULL", [], false))
+			await dbUpdate("transactions", { comments: uploadReference(row.original_hash, row.pubkey) }, ["id", "paid"], [row.transactionid, 1]);
 		await dbDelete("mediafiles", ["status"], ["error"]);
 		await dbDelete("mediafiles", ["status"], ["failed"]);
+		// Hidden by moderation while it was processed: without its row the same bytes could come back.
+		await dbUpdate("mediafiles", { status: "hidden" }, ["status", "active"], ["processing", "0"]);
 		await dbDelete("mediafiles", ["status"], ["processing"]);
 	}
 	

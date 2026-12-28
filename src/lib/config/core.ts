@@ -198,7 +198,16 @@ const setConfig = async (tenant: string, keyPath: string[], newValue: string | b
     }
     current = current[keyPath[i]];
   }
-  current[keyPath[keyPath.length - 1]] = newValue;
+  // Not saved, not used: or it would work until the next start.
+  const last = keyPath[keyPath.length - 1];
+  const had = Object.prototype.hasOwnProperty.call(current, last), before = current[last];
+  current[last] = newValue;
+  const saved = await saveConfig(domainId, keyPath, newValue);
+  if (!saved) { if (had) current[last] = before; else delete current[last]; }
+  return saved;
+};
+
+const saveConfig = async (domainId: string | null | undefined, keyPath: string[], newValue: string | boolean | number | object | undefined): Promise<boolean> => {
 
   if (domainId) {
     try {

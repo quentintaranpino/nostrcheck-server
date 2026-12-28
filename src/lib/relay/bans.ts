@@ -31,7 +31,7 @@ const refreshRelayBans = async (): Promise<void> => {
 		const [eventRows] = await pool.query<RowDataPacket[]>("SELECT e.event_id AS event_id FROM banned b JOIN events e ON e.id = b.originid WHERE b.origintable = 'events' AND b.active = 1");
 
 		bannedPubkeys.clear();
-		for (const row of [...registeredRows, ...pubkeyRows]) bannedPubkeys.add(row.hex);
+		for (const row of [...registeredRows, ...pubkeyRows]) bannedPubkeys.add(String(row.hex).toLowerCase());
 		bannedEventIds.clear();
 		for (const row of eventRows) bannedEventIds.add(row.event_id);
 	} catch (error) {

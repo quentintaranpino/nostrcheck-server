@@ -53,7 +53,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 
 import crypto from "crypto";
 import sharp from "sharp";
-import { getMediaQueue } from "../src/lib/media.js";
+import { getMediaQueue, getMediaDimensions, extractVideoFrames } from "../src/lib/media.js";
 import { deleteStoredFile, pickStoredName } from "../src/lib/storage/core.js";
 import { acquireLock } from "../src/lib/storage/locks.js";
 
@@ -211,4 +211,32 @@ describe("Locks", () => {
 		expect(order).toEqual([1, 2, 3]);
 		(await acquireLock("k"))();
 	});
+});
+
+describe("Looking at a file", () => {
+
+	test("the size of a picture lying on its side is the one it is seen with", async () => {
+		const { default: sharp } = await import("sharp");
+		const file = path.join(h.dir, "side.jpg");
+		for (const [orientation, size] of [[1, { width: 300, height: 200 }], [3, { width: 300, height: 200 }], [6, { width: 200, height: 300 }]] as const) {
+			fs.writeFileSync(file, await sharp({ create: { width: 300, height: 200, channels: 3, background: "red" } }).withMetadata({ orientation }).jpeg().toBuffer());
+			expect(await getMediaDimensions(file, { originalmime: "image/jpeg" })).toEqual(size);
+		}
+	});
+
+	test("a video gives a few hundred frames at most, also when it doesn't say how long it is", async () => {
+		const { spawnSync } = await import("child_process");
+		const make = (name: string, seconds: number, ...options: string[]): string => {
+			const file = path.join(h.dir, name);
+			// Pictures one after another, as not every ffmpeg can draw its own.
+			const made = spawnSync("ffmpeg", ["-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "16x16", "-r", "1", "-i", "-", ...options, file], { input: Buffer.alloc(16 * 16 * seconds, 90) });
+			if (made.status != 0) throw new Error(String(made.stderr));
+			return file;
+		};
+		expect((await extractVideoFrames(make("a.mp4", 5), path.join(h.dir, "a"))).length).toBeGreaterThan(0);
+		// As a browser records it: no duration in the file.
+		expect((await extractVideoFrames(make("b.webm", 5, "-live", "1"), path.join(h.dir, "b"))).length).toBeGreaterThan(0);
+		// Longer than what is looked at, and it didn't say.
+		expect(await extractVideoFrames(make("c.webm", 700, "-live", "1"), path.join(h.dir, "c"))).toEqual([]);
+	}, 30000);
 });

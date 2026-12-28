@@ -4,7 +4,7 @@ import cors from "cors";
 
 import { limiter } from "../lib/security/core.js";
 import { getHostInfo } from "../lib/utils.js";
-import { needSettingsOpen, needSettingsOpenForPlugins } from "../lib/settings-lock.js";
+import { needSettingsOpen, needSettingsOpenForSome } from "../lib/settings-lock.js";
 import { getModuleInfo } from "../lib/config/core.js";
 import { ipGateMiddleware, multipartUploadMiddleware } from "../lib/middleware/upload.js";
 
@@ -63,8 +63,8 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/resetpassword`, limiter(), cors(adminCORS), express.json(), resetUserPassword);
 
     // Update/insert/delete/moderate DB records
-    app.post(`${base}/updaterecord`, limiter(), cors(adminCORS), express.json(), needSettingsOpenForPlugins, updateDBRecord);
-    app.post(`${base}/insertrecord`, limiter(), cors(adminCORS), express.json(), insertDBRecord);
+    app.post(`${base}/updaterecord`, limiter(), cors(adminCORS), express.json(), needSettingsOpenForSome, updateDBRecord);
+    app.post(`${base}/insertrecord`, limiter(), cors(adminCORS), express.json(), needSettingsOpenForSome, insertDBRecord);
     app.post(`${base}/deleterecord`, limiter(), cors(adminCORS), express.json(), deleteDBRecord);
     app.post(`${base}/moderaterecord`, limiter(), cors(adminCORS), express.json(), moderateDBRecord);
     app.post(`${base}/ban`, limiter(), cors(adminCORS), express.json(), banDBRecord);

@@ -75,6 +75,9 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 		return {status: "error", message: "Auth header event created_at is not within a reasonable time window", authkey: "", pubkey: "", kind: 0};
 	}
 
+	// With two of them, what the person was shown and what is used here could differ.
+	if (["u", "method"].some(name => authevent.tags.filter(t => t[0] === name).length > 1)) return {status: "error", message: "Auth header event has a repeated u or method tag", authkey: "", pubkey: "", kind: 0};
+
 	// Event endpoint
 	const u = authevent.tags.find((t) => t.length === 2 && t[0] === "u")?.[1]
 	if (!u) return {status: "error", message: "Auth header event has no u tag", authkey: "", pubkey: "", kind: 0};

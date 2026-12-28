@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
+import { settingsFetch } from '../../lib/settings-confirm.js';
 import { bytes, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, text, unixToLocal } from '../../lib/dash-format.js';
 import type { Row, TableQuery } from '../../lib/dash-format.js';
 import { openContextMenu } from '../../lib/context-menu.js';
@@ -334,12 +335,12 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 		setDialogError('');
 		let failed = '';
 		if (row == null) {
-			const answer = await postJson(`${API}/insertrecord/`, { table: table.id, row: changes });
+			const answer = await postJson(`${API}/insertrecord/`, { table: table.id, row: changes }, settingsFetch);
 			if (!answer.ok) failed = answer.message;
 		} else {
 			// One field per request, as the endpoint takes them.
 			for (const [field, value] of Object.entries(changes)) {
-				const answer = await postJson(`${API}/updaterecord/`, { table: table.id, field, value, id: row.id });
+				const answer = await postJson(`${API}/updaterecord/`, { table: table.id, field, value, id: row.id }, settingsFetch);
 				if (!answer.ok) { failed = `${field}: ${answer.message}`; break; }
 			}
 		}

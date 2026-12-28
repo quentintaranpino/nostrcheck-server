@@ -51,8 +51,31 @@ def load_model(model_name):
     
     return loaded_models[model_name]
 
+# Frames looked at in a moving picture, spread from the first to the last.
+MAX_FRAMES = 8
+
+def open_frames(image_bytes):
+    image = Image.open(io.BytesIO(image_bytes))
+    total = getattr(image, "n_frames", 1)
+    if total <= 1:
+        return [image.convert("RGB")]
+
+    count = min(total, MAX_FRAMES)
+    frames = []
+    for position in sorted({round(i * (total - 1) / max(1, count - 1)) for i in range(count)}):
+        try:
+            image.seek(position)
+            frames.append(image.convert("RGB"))
+        except (EOFError, OSError):
+            break
+    return frames or [Image.open(io.BytesIO(image_bytes)).convert("RGB")]
+
 def classify_image(model, feature_extractor, image_bytes, strictness=0.0):
-    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    # Labels go from safe to unsafe: a moving picture is as its worst frame.
+    worst = max(classify_frame(model, feature_extractor, frame, strictness) for frame in open_frames(image_bytes))
+    return model.config.id2label[worst]
+
+def classify_frame(model, feature_extractor, image, strictness):
     # In a picture of a few pixels the colours can't be told from the size.
     if min(image.size) < 8:
         image = image.resize((max(8, image.width), max(8, image.height)))
@@ -76,7 +99,7 @@ def classify_image(model, feature_extractor, image_bytes, strictness=0.0):
                 predicted_class_idx = idx
                 break
 
-    return model.config.id2label[predicted_class_idx]
+    return predicted_class_idx
 
 def get_model_classes(model_name):
     model, _ = load_model(model_name)

@@ -39,7 +39,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbUpdateByIds: async (table: string, fields: any, ids: number[]) => { for (const id of ids) await state.db.execute(`UPDATE ${table} SET transactionid = NULL WHERE id = ?`, [id]); return ids; },
 }));
 
-import { addBalance, calculateSatoshi, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
+import { addBalance, calculateSatoshi, checkTransaction, claimPaidQuote, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction, returnToQuote } from "../src/lib/payments/core.js";
 import { logger, logMeasure } from "../src/lib/logger.js";
 import { createDeposit } from "../src/lib/payments/deposit.js";
 import { emptyTransaction } from "../src/interfaces/payments.js";
@@ -185,6 +185,18 @@ describe.skipIf(!hasSqlite)("quotes", () => {
 		await quote();
 		const results = await Promise.all([claim("hash1", "Quote for: x", "1"), claim("hash1", "Quote for: x", "2")]);
 		expect(results.filter(id => id > 0)).toHaveLength(1);
+	});
+
+	it("a payment whose proof got lost is found, once, and goes back when nothing was stored", async () => {
+		const claimPaid = (file: string, reference = "Quote for: x") => claimPaidQuote(reference, "mediafiles", file, 1000, 1000, 100);
+		const { transactionid } = await quote();
+		expect(await claimPaid("1")).toBe(0);
+		state.db.run("UPDATE transactions SET paid = 1 WHERE id = ?", transactionid);
+		expect(await claimPaid("1", "Quote for: y")).toBe(0);
+		expect(await claimPaid("1")).toBe(transactionid);
+		expect(await claimPaid("2")).toBe(0);
+		expect(await returnToQuote(transactionid, "Quote for: x")).toBe(true);
+		expect(await claimPaid("2")).toBe(transactionid);
 	});
 
 	it("refuses the invoice of a smaller file", async () => {

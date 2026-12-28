@@ -1,7 +1,7 @@
 import { dbDelete, dbMultiSelect, dbUpdate, dbUpsert } from "./database/core.js";
 import { generatePassword } from "./authorization.js";
 import { hashString } from "./hash.js";
-import { hextoNpub, npubToHex, validatePubkey } from "./nostr/NIP19.js";
+import { hextoNpub, normalizePubkey } from "./nostr/NIP19.js";
 import { validateInviteCode } from "./invitations.js";
 import { getNewDate } from "./utils.js";
 import { logger } from "./logger.js";
@@ -46,6 +46,9 @@ const isPubkeyOnDomainAvailable = async (pubkey: string, domain: string): Promis
     return true;
 }
 
+// The domain itself (NIP-05), and the account of the server.
+const isReservedName = (username: string): boolean => /^(_|public)$/i.test(username);
+
 // One at a time per address: two keys asking at once both found it free.
 // And per key, taken before the address: its registration could change between reading and confirming it.
 const lockAddress = (username: string, domain: string): Promise<() => void> => acquireLock(`address:${username}@${domain}`.toLowerCase());
@@ -66,9 +69,8 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     if (username == "" || username == undefined) {return 0}
     if (pubkey == "" || pubkey == undefined) {return 0}
     if (domain == "" || domain == undefined) {return 0}
-    if (await validatePubkey(pubkey) == false) {return 0}
-
-    pubkey = pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey;
+    pubkey = await normalizePubkey(pubkey);
+    if (pubkey == "") {return 0}
 
     // Without a password the column stays empty, and nobody signs in with one until they set it.
     const hashedPassword = password ? await hashString(password, 'password') : "";
@@ -274,4 +276,4 @@ const cleanPendingUsers = async (): Promise<void> => {
 */
 setInterval(cleanPendingUsers, 10 * 60 * 1000) // 10 minutes
 
-export { isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, confirmRegistration, isAlreadyTheirs, activateRegistration, deleteRegistration, cleanPendingUsers };
+export { isReservedName, isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, confirmRegistration, isAlreadyTheirs, activateRegistration, deleteRegistration, cleanPendingUsers };

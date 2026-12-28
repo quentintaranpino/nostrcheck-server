@@ -21,11 +21,12 @@ services:
       - |
         cd /usr/src/app
         [ "$$(stat -c %u files)" = 1000 ] || chown -R 1000:1000 files
-        find config logs data/relay-lmdb src/pages/static/resources/tenants ! -user 1000 -exec chown 1000:1000 {} +
+        find config logs plugins data/relay-lmdb src/pages/static/resources/tenants ! -user 1000 -exec chown 1000:1000 {} +
     volumes:
       - ./files:/usr/src/app/files
       - ./config:/usr/src/app/config
       - ./logs:/usr/src/app/logs
+      - ./plugins:/usr/src/app/plugins
       - ./data/relay-lmdb:/usr/src/app/data/relay-lmdb
       - ./data/logos:/usr/src/app/src/pages/static/resources/tenants
   app:

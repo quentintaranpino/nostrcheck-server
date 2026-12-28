@@ -1,14 +1,14 @@
 import { Request, Response } from "express";
 import validator from "validator";
 import { logger } from "../lib/logger.js";
-import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isAlreadyTheirs, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
-import { generateOTC, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
+import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isAlreadyTheirs, isPubkeyOnDomainAvailable, isReservedName, isUsernameAvailable } from "../lib/register.js";
+import { generateOTC, isPubkeyBanned, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
 import { signatureProblem } from "../lib/nostr/NIP98.js";
-import { hextoNpub, npubToHex, validatePubkey } from "../lib/nostr/NIP19.js";
+import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { registerFormResult } from "../interfaces/register.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { validateInviteCode } from "../lib/invitations.js";
-import { calculateSatoshi, checkTransaction } from "../lib/payments/core.js";
+import { calculateSatoshi, checkTransaction, releaseTransaction } from "../lib/payments/core.js";
 import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
 import { Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -96,14 +96,13 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(400).send({status: "error", message: "Public key not provided"});
 	}
 	
-	const validPubkey = await validatePubkey(pubkey);
-	if (!validPubkey) {
+	const hex = await normalizePubkey(pubkey);
+	if (hex == "") {
 		logger.info(`registerUsername - 422 Bad request - Invalid public key format`, "|", reqInfo.ip);
 		return res.status(422).send({status: "error", message: "Invalid public key format"});
 	}
 
 	// If the pubkey from the auth header is different than the one provided in the body, we will set the needOTC to true and activateUser to false
-	const hex = pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey;
 	// Signed in here with that same key: it proved itself then, and another address needs no code.
 	if (req.body.session === true && req.session?.identifier && req.session.identifier == hex) {
 		activateUser = true;
@@ -114,6 +113,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 	
 	const provenKey = !needOTC;
+	if (provenKey && await isPubkeyBanned(hex)) {
+		logger.info(`registerUsername - 403 Forbidden - Banned key ${hex}`, "|", reqInfo.ip);
+		return res.status(403).send({status: "error", message: "This key can't register here"});
+	}
 
 	const username = req.body.username || "";
 	if (username == null || username == "" || username == undefined) {
@@ -143,6 +146,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		logger.debug(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
 		return res.status(401).send({status: "error", message: "Invalid username format"});
 	}
+	if (isReservedName(username)) {
+		logger.debug(`registerUsername - 406 Not Acceptable - Reserved name`, "|", reqInfo.ip);
+		return res.status(406).send({status: "error", message: "That name is reserved"});
+	}
 
 	// Someone who left before paying comes back to the same registration and its invoice.
 	const unpaid = await getUnpaidRegistration(hex, domain, username);
@@ -158,7 +165,14 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		return res.status(406).send({status: "error", message: "Username already registered"});
 	}
 
-	if (!unpaid && !await isPubkeyOnDomainAvailable(pubkey, domain)) {
+	// Another name than the one it left without paying.
+	const left = unpaid || !provenKey ? null : await getUnpaidRegistration(hex, domain);
+	if (left && (await releaseTransaction(left.transactionid) != "gone" || !await deleteRegistration(left.id))) {
+		logger.info(`registerUsername - 406 Not Acceptable - Waiting for the payment of ${left.username}`, "|", reqInfo.ip);
+		return res.status(406).send({status: "error", message: `This key is waiting for the payment of ${left.username}@${domain}. Pay that one, or try another name when its invoice expires`});
+	}
+
+	if (!unpaid && !await isPubkeyOnDomainAvailable(hex, domain)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Pubkey already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Pubkey already registered"});
 	}
@@ -221,7 +235,8 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	if (requirePayment && !needOTC) {
 		const charge = await chargeRegistration(addUsername, username, domain, hex);
 		if (charge.failed) {
-			if (!unpaid) await deleteRegistration(addUsername);
+			// The same request sent twice: the other one may have its invoice.
+			if (!unpaid && !(await getUnpaidRegistration(hex, domain, username))?.transactionid) await deleteRegistration(addUsername);
 			return res.status(503).send({status: "error", message: `${NO_INVOICE}. Try again in a few minutes`});
 		}
 		({ paymentRequest, satoshi } = charge);
@@ -352,7 +367,7 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 	// Resolve target domain. Optional ?domain= lets registerform check availability/price
 	// for a tenant different from the one serving the page; fall back to req.hostname for
 	// the home widget. Unknown domains collapse to req.hostname to avoid config leaks.
-	let domain = (req.query.domain as string || req.hostname).toLowerCase().trim();
+	let domain = (typeof req.query.domain == "string" && req.query.domain || req.hostname).toLowerCase().trim();
 	try {
 		const domains = await getDomains();
 		if (!domains[domain]) domain = req.hostname;
@@ -364,7 +379,7 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 		return res.status(403).send({status: "error", message: "Module is not enabled"});
 	}
 
-	const name = (req.query.name as string || "").toLowerCase().trim();
+	const name = (typeof req.query.name == "string" ? req.query.name : "").toLowerCase().trim();
 	if (name === "") {
 		return res.status(400).send({status: "error", available: false, reason: "Username not provided"});
 	}
@@ -372,6 +387,10 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 	// Character set must match the registerform server-side rule.
 	if (!/^[a-z0-9_-]+$/.test(name)) {
 		return res.status(200).send({status: "success", available: false, reason: "Invalid characters"});
+	}
+
+	if (isReservedName(name)) {
+		return res.status(200).send({status: "success", available: false, reason: "Reserved"});
 	}
 
 	// Per-domain length limits 

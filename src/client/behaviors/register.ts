@@ -254,11 +254,14 @@ const initRegister = (root: HTMLElement): void => {
 	const publishFirst = async (active: boolean, lists: boolean): Promise<boolean> => {
 		const key = own;
 		if (!key) return false;
-		const [{ firstLists, firstProfile, withAddress }, { DEFAULT_RELAYS, newest, publish }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js')]);
+		const [{ firstLists, firstProfile, withAddress }, { DEFAULT_RELAYS, publish }, { readLatest }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js'), import('../lib/replaceable.js')]);
 		const relays = [...new Set([...(ourRelay ? [ourRelay] : []), ...DEFAULT_RELAYS])];
 		const name = address.split('@')[0];
 		// Published before paying: they may have filled it in an app since.
-		const before = lists ? null : await newest(relays, 0, key.pubkey);
+		const current = lists ? null : await readLatest(key.pubkey, [0], relays);
+		const before = current?.events.get(0) || null;
+		// Nobody answered: a bare one would go over theirs.
+		if (current && !before && !current.sure) return false;
 		const events = [before ? withAddress(before, address) : firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
 		return (await Promise.all(events.map(event => publish(relays, key.sign(event)))))[0];
 	};

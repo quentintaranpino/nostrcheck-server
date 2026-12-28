@@ -11,13 +11,14 @@ import { logger } from "../lib/logger.js";
 import { noteRefusal } from "../lib/refusals.js";
 import { getNostrToken, parseAuthHeader } from "../lib//authorization.js";
 import { hasAccount } from "../lib/accounts.js";
+import { uploadReference } from "../lib/payments/ledger.js";
 import { getUploadType, getFileMimeType, plainMime, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
 import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.js";
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
-import { generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
+import { createSlots, generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
 import { dropFileTags } from "../lib/filetags.js";
 import { deleteStoredFile, getFilePath, getLocalFilePath, getUploadName } from "../lib/storage/core.js";
@@ -26,7 +27,7 @@ import { isTorExit } from "../lib/security/tor.js";
 import { deleteLocalFile, getLocalThumbnail, saveTmpFile, thumbnailWidths, thumbnailHeights } from "../lib/storage/local.js";
 import { getRemoteFile } from "../lib/storage/remote.js";
 import { emptyTransaction, Transaction } from "../interfaces/payments.js";
-import { calculateSatoshi, checkTransaction, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, updateAccountId } from "../lib/payments/core.js";
+import { calculateSatoshi, checkTransaction, claimPaidQuote, claimTransaction, getUnpaidInvoices, priceUpload, quoteTransaction, returnToQuote, updateAccountId } from "../lib/payments/core.js";
 import { areDepositsOpen } from "../lib/payments/deposit.js";
 import { checkLightningProof } from "../lib/blossom/BUD07.js";
 import { BlobDescriptor, BUDKinds } from "../interfaces/blossom.js";
@@ -64,11 +65,10 @@ const blobLookup = (hash: string): { where: string, values: string[] } => {
 	return { where: "(hash = ? OR original_hash = ?) ORDER BY (hash = ?) DESC, id DESC", values: [hash, hash, hash] };
 };
 
+const blurhashSlots = createSlots(2);
+
 // Rows of one blob looked at per request. A blob has a handful (one per uploader).
 const BLOB_ROWS_LIMIT = 20;
-
-// What an invoice given before the upload is for (HEAD /upload): these bytes, from this key.
-const uploadReference = (hash: string, pubkey: string): string => `Quote for: mediafiles:${hash}:${pubkey.slice(0, 16)}`;
 
 // Reading a file never makes its first invoice: one uploaded for free stays free.
 const hasInvoice = (transactionid: unknown): boolean => Number(transactionid) > 0;
@@ -630,7 +630,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		return res.status(code).send({"status": "error", "message": asSentence(verdict.reason)});
 	}
 
-	if (isMediaQueueFull(filedata)) {
+	if (isMediaQueueFull(filedata, reqInfo.ip)) {
 		logger.warn(`uploadMedia - 503 - Too many videos waiting to be converted`, "|", reqInfo.ip);
 		res.setHeader("Retry-After", "120");
 		res.setHeader("X-Reason", "Too many videos are being converted, try again in a few minutes");
@@ -655,6 +655,8 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	let brokenRow = "";
 	// 201 only when the bytes are new to the server (BUD-02 / BUD-13), whoever uploaded them before.
 	let isNewBlob = true;
+	// Stored already by this same key, and for free: it stays free.
+	let isOwnFree = false;
 	// Stored file of another uploader this upload is recorded against (server-wide dedup).
 	let sharedFile: any = null;
 
@@ -757,6 +759,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			processFile = isNewBlob;
 			insertfiledb = false;
 			countsForQuota = dbFile.pubkey != pubkey || UNSTORED_STATUS.includes(dbFile.status);
+			isOwnFree = !countsForQuota && !isNewBlob && !hasInvoice(dbFile.transactionid);
 			makeBlurhash = false;
 
 			// Stored by someone else: record this uploader's own row so it shows in
@@ -814,7 +817,10 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		if (makeBlurhash) {
 			if (filedata.originalmime.toString().startsWith("image")){
 				logger.debug(`uploadMedia - originalmime: ${filedata.originalmime.toString()} | `, reqInfo.ip);
-				filedata.blurhash = await generateBlurhash(filedata.conversionInputPath);
+				// The whole picture is opened: a few big ones at once left no thread to read files with.
+				const opened = await blurhashSlots.acquire(60 * 1000);
+				try { filedata.blurhash = opened ? await generateBlurhash(filedata.conversionInputPath) : ""; }
+				finally { if (opened) blurhashSlots.release(); }
 
 				if (filedata.blurhash == "") {
 					await dropTmpFiles();
@@ -926,7 +932,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	locks.push(releaseQuota);
 
 	// Payment engine
-	if (isModuleEnabled("payments", req.hostname)) {
+	if (!isOwnFree && isModuleEnabled("payments", req.hostname)) {
 
 		// Get preimage from header (BUD-07 proof). A malformed value is rejected below.
 		const lightningHeader = req.headers["x-lightning"]?.toString();
@@ -946,6 +952,11 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		if (!hasInvoice(filedata.transaction_id) && preimage != undefined) {
 			const claimed = await claimTransaction(await hashString(preimage, "preimage"), uploadReference(filedata.originalhash, filedata.pubkey), "mediafiles", filedata.fileid, ...price);
 			filedata.transaction_id = claimed ? claimed.toString() : "";
+		}
+		// The proof got lost, but it is paid.
+		if (!hasInvoice(filedata.transaction_id)) {
+			const paid = await claimPaidQuote(uploadReference(filedata.originalhash, filedata.pubkey), "mediafiles", filedata.fileid, ...price);
+			if (paid) filedata.transaction_id = paid.toString();
 		}
 
 		// If we have a transaction_id, we update the mediafiles table with the transaction_id and update the transaction table with the mediafiles id
@@ -981,6 +992,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 
 		// If we have a preimage, compare the paymenthash with the transaction paymenthash and update the invoice status.
 		// BUD-07: a proof that can't be accepted gets a 400 with X-Reason, not another 402.
+		if (transaction.transactionid > 0) filedata.transaction_id = transaction.transactionid.toString();
 		if (transaction.isPaid == false) {
 			const lightningProof = await checkLightningProof(req.hostname, lightningHeader, transaction.transactionid.toString());
 			if (lightningProof.status == "valid") transaction.isPaid = true;
@@ -1039,6 +1051,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 			const undo = async (err: unknown): Promise<void> => {
 				logger.error(`uploadMedia - Error processing Blossom upload: ${err}`, "|", reqInfo.ip);
 				await dropTmpFiles();
+				if (insertfiledb && hasInvoice(filedata.transaction_id)) await returnToQuote(Number(filedata.transaction_id), uploadReference(filedata.originalhash, filedata.pubkey));
 				if (insertfiledb && filedata.fileid != "") await dbDelete("mediafiles", ["id", "status"], [filedata.fileid, "error"]);
 			};
 
@@ -1485,7 +1498,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 			filesize: Number(e.filesize),
 			date: e.date ? Math.floor(e.date / 1000) : Math.floor(Date.now() / 1000),
 			fileid: e.id,
-			pubkey: eventHeader.pubkey ? eventHeader.pubkey : e.pubkey,
+			pubkey: e.pubkey,
 			width: Number(e.dimensions?.toString().split("x")[0]),
 			height: Number(e.dimensions?.toString().split("x")[1]),
 			url: "",
@@ -2685,6 +2698,13 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 	// The price the upload itself will have: whole, or a third when the server converts the file.
 	const converts = headEndpoint == "media" && getConfig(req.hostname, ["media", "transform", "enabled"]) != false && /^(image|video)\//.test(type);
 	const ownInvoice = (await dbMultiSelect(["transactionid"], "mediafiles", `${converts ? "original_hash" : "hash"} = ? AND pubkey = ?`, [hash, eventHeader.pubkey], true))[0]?.transactionid;
+
+	// Stored for free before it had a price: it still has none, as in the upload.
+	if (ownFile.length > 0 && !hasInvoice(ownInvoice)) {
+		if (req.headers["x-upload-quote"] == "1") res.setHeader("X-Upload-Price", 0);
+		res.setHeader("X-Reason", "Upload allowed");
+		return res.status(200).send();
+	}
 
 	// Our upload page adds up its files and pays them from the balance: it wants the price, not an invoice for each.
 	if (req.headers["x-upload-quote"] == "1" && areDepositsOpen(req.hostname) && await hasAccount(eventHeader.pubkey)) {

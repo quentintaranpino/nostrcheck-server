@@ -65,11 +65,23 @@ const needJustConfirmed = (req: Request, res: Response, next: NextFunction): voi
 	res.status(403).send({ status: "error", message: "Confirm it's you to add code to the server", confirm: true });
 };
 
-/** The tables of the dashboard and the switch of a plugin share an endpoint: only the second is a setting. */
-const needSettingsOpenForPlugins = (req: Request, res: Response, next: NextFunction): void => {
+// What makes an administrator, or lets somebody sign in as one.
+const ACCOUNT_FIELDS = ["allowed", "hex", "pubkey", "password"];
+
+/**
+ * The tables of the dashboard share an endpoint with the switch of a plugin, and with who is an
+ * admin: those two ask for the key, or a session left open would be enough to stay in for good.
+ */
+const needSettingsOpenForSome = (req: Request, res: Response, next: NextFunction): void => {
 	const table = typeof req.body?.table == "string" ? req.body.table : "";
 	if (Object.prototype.hasOwnProperty.call(moduleDataKeys, table) && moduleDataKeys[table] == "plugins") return needSettingsOpen(req, res, next);
+	if (table == "registeredData") {
+		const row = req.body.row && typeof req.body.row == "object" ? req.body.row : null;
+		// A new account always has its key: it only matters with rights or a password.
+		const touches = row ? ![undefined, null, "", 0, "0", false].includes(row.allowed) || !!row.password : ACCOUNT_FIELDS.includes(String(req.body.field));
+		if (touches) return needSettingsOpen(req, res, next);
+	}
 	next();
 };
 
-export { closePassword, isPasswordOpen, isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, needJustConfirmed, openPassword, openSettings };
+export { closePassword, isPasswordOpen, isSettingsOpen, needSettingsOpen, needSettingsOpenForSome, needJustConfirmed, openPassword, openSettings };

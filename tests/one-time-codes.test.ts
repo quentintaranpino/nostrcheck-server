@@ -49,10 +49,23 @@ describe("one-time codes", () => {
 
 	it("stops after ten wrong codes, a new code doesn't start the count again", async () => {
 		await generateOTC("site.test", KEY, "10.0.0.1");
-		for (let i = 0; i < 6; i++) expect(await verifyOTC(wrong(), KEY)).toBe("");
+		for (let i = 0; i < 6; i++) expect(await verifyOTC(wrong(), KEY, "10.0.0.1")).toBe("");
 		await generateOTC("site.test", KEY, "10.0.0.1");
-		for (let i = 0; i < 4; i++) expect(await verifyOTC(wrong(), KEY)).toBe("");
-		expect(await verifyOTC(state.sent, KEY)).toBe("");
+		for (let i = 0; i < 4; i++) expect(await verifyOTC(wrong(), KEY, "10.0.0.1")).toBe("");
+		expect(await verifyOTC(state.sent, KEY, "10.0.0.1")).toBe("");
+		expect(await generateOTC("site.test", KEY, "10.0.0.1")).toBe(false);
+	});
+
+	it("somebody else getting it wrong doesn't leave its owner out", async () => {
+		await generateOTC("site.test", KEY, "10.0.0.1");
+		for (let i = 0; i < 12; i++) await verifyOTC(wrong(), KEY, "10.0.0.66");
+		expect(await verifyOTC(state.sent, KEY, "10.0.0.1")).toBe(KEY);
+	});
+
+	it("thirty wrong ones from many addresses stop them all", async () => {
+		await generateOTC("site.test", KEY, "10.0.0.1");
+		for (let i = 0; i < 31; i++) await verifyOTC(wrong(), KEY, `10.0.1.${i}`);
+		expect(await verifyOTC(state.sent, KEY, "10.0.0.1")).toBe("");
 		expect(await generateOTC("site.test", KEY, "10.0.0.1")).toBe(false);
 	});
 

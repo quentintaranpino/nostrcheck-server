@@ -162,6 +162,23 @@ const claimTransaction = async (paymentHash: string, reference: string, originTa
 }
 
 /**
+ * The same without its proof: the page was closed after paying, or the wallet gave none.
+ * The reference says the key, and the upload is signed by it.
+ */
+const claimPaidQuote = async (reference: string, originTable: string, originId: string, size: number, maxSize: number, maxSatoshi: number): Promise<number> => {
+    const satoshi = _calculateSatoshi(tableCalculateMode[originTable], size, 0, maxSize, maxSatoshi);
+    if (satoshi == 0) return 0;
+    for (const quote of await dbMultiSelect(["id"], "transactions", "comments = ? AND paid = 1 AND satoshi >= ? ORDER BY id ASC", [reference, satoshi], false)) {
+        if (await dbTransaction(`claim ${quote.id} for ${originTable}:${originId}`, conn => claimInvoice(conn, Number(quote.id), reference, satoshi, originTable, originId))) return Number(quote.id);
+    }
+    return 0;
+}
+
+/** What was paid for something that could not be done is good for the next try. */
+const returnToQuote = async (transactionid: number, reference: string): Promise<boolean> =>
+    await dbUpdate("transactions", { comments: reference }, ["id", "paid"], [transactionid, 1]);
+
+/**
  * What an upload costs and what the key can spend, for our own page: it adds up
  * several files and pays them with one deposit, so no invoice is made here.
  */
@@ -600,12 +617,19 @@ const isInvoicePaid = async (tenant: string, paymentHash: string) : Promise<Invo
 
 const isPaymentsActive = (): boolean => isModuleEnabled("payments", "") || getTenants().some(tenant => isModuleEnabled("payments", tenant.domain));
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+let oldInvoicesAt = 0;
+
 // Check periodically for pending invoices and update the balance
 const processPendingInvoices = async () => {
 
     try {
         if (isPaymentsActive()) {
-            const pendingInvoices = (await getPendingInvoices()).filter(invoice => invoice.paymentHash);
+            // The newest first, somebody may be waiting. One nobody paid in a day is asked for once a day.
+            const now = Date.now();
+            const withOld = now - oldInvoicesAt > DAY_MS;
+            if (withOld) oldInvoicesAt = now;
+            const pendingInvoices = (await getPendingInvoices()).filter(invoice => invoice.paymentHash && (withOld || !(new Date(invoice.expiryDate || 0).getTime() < now - DAY_MS))).sort((a, b) => b.transactionid - a.transactionid);
             logger.debug(`processPendingInvoices - Processing pending invoices: ${pendingInvoices.length}`);
             for (const invoice of pendingInvoices) {
                 await new Promise(resolve => setTimeout(resolve, 300));
@@ -672,6 +696,8 @@ const updateAccountId = async (tenant: string, pubkey : string, transaction_id :
 export {    checkTransaction, 
             quoteTransaction,
             claimTransaction,
+            claimPaidQuote,
+            returnToQuote,
             getUnpaidInvoices,
             getSpendableBalance,
             getKeyBalance,

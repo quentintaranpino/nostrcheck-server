@@ -1339,11 +1339,13 @@ const STORE_REQ_BUDGET_MS = 4000;
 
 // Answers being given to each connection. Every one holds its events until they are sent, and
 // one that was replaced takes a moment to let go.
+// A client that opens many at once, or the same one again and again, is served.
+const MIN_ANSWERS = 120;
 const answersUnderWay: WeakMap<WebSocket, number> = new WeakMap();
 
 const handleReqOrCount = async (socket: ExtendedWebSocket, subId: string, filters: Filter[], type: string) => {
   const underWay = answersUnderWay.get(socket) ?? 0;
-  const maxAnswers = (Number(getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_subscriptions"])) || 10) * 2;
+  const maxAnswers = Math.max(MIN_ANSWERS, (Number(getConfig(socket.reqInfo.domain, ["relay", "limitation", "max_subscriptions"])) || 10) * 2);
   if (underWay >= maxAnswers) {
     logger.debug(`handleReqOrCount - Too many answers under way: ${subId} |`, socket.reqInfo.ip);
     socketReply(socket, ["CLOSED", subId, "rate-limited: too many requests being answered on this connection"]);

@@ -41,6 +41,15 @@
 			</div>
 			<% } -%>
 		</div>
+	<% if (table && table.id == 'registeredData') { -%>
+	<dialog class="nc-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+		<div class="nc-dialog-head">
+			<h2 id="confirm-title">Confirm it's you</h2>
+			<form method="dialog"><button class="nc-btn">Close</button></form>
+		</div>
+		<div class="nc-dialog-body"><%- include('./components/admin/confirm', { id: 'dialog' }) %></div>
+	</dialog>
+	<% } -%>
 	<%- include('./layout/admin-foot') %>
 </body>
 </html>

@@ -80,11 +80,17 @@ const getMediaQueue = (filedata: FileData): queueAsPromised<MediaJob> => {
 // their file in the temporary folder, so there is an end to how many.
 const CONVERSION_TIMEOUT_MS = 30 * 60 * 1000;
 const MAX_VIDEOS_WAITING = 40;
+// Of those, how many from the same key (or address, for guests).
+const MAX_VIDEOS_WAITING_EACH = 5;
 
 /** Whether there is no room for another file of this kind. The client is told to come back. */
-const isMediaQueueFull = (filedata: FileData): boolean => {
+const isMediaQueueFull = (filedata: FileData, ip: string): boolean => {
 	const queue = getMediaQueue(filedata);
-	return queue == videoQueue && queue.length() >= MAX_VIDEOS_WAITING;
+	if (queue != videoQueue) return false;
+	if (queue.length() >= MAX_VIDEOS_WAITING) return true;
+	const isGuest = filedata.pubkey == getConfig(null, ["server", "pubkey"]);
+	const theirs = queue.getQueue().filter(job => job.filedata.pubkey == filedata.pubkey && (!isGuest || getClientInfo(job.req).ip == ip));
+	return theirs.length >= MAX_VIDEOS_WAITING_EACH;
 };
 
 const processFile = async ( inputFile: Express.Multer.File,	options: FileData, retry:number = 0): Promise<boolean> =>{
@@ -500,12 +506,12 @@ const getMediaDimensions = async (file: string, fileData: { originalmime: string
 			try {
 				if (fileData.originalmime.startsWith("image")) {
 
-					const { info } = await sharp(file, { limitInputPixels: Number(getConfig(null, ["media", "maxInputPixels"])) || undefined })
-						.rotate()
-						.toBuffer({ resolveWithObject: true });
+					// From the header alone. An orientation of 5 or more is a picture lying on its side.
+					const info = await sharp(file, { limitInputPixels: Number(getConfig(null, ["media", "maxInputPixels"])) || undefined }).metadata();
+					const [width, height] = (info.orientation ?? 1) >= 5 ? [info.height, info.width] : [info.width, info.height];
 
-					logger.debug(`getMediaDimensions - Image info: ${info.width}x${info.height}`);
-					resolve({ width: info.width, height: info.height });
+					logger.debug(`getMediaDimensions - Image info: ${width}x${height}`);
+					resolve({ width: width || 640, height: height || 480 });
 					return;
 				}
 
@@ -789,12 +795,17 @@ const getVideoDuration = async (videoPath: string): Promise<number> => {
 			if (err) {
 				reject(err);
 			} else {
-				resolve(metadata.format.duration ?? 0 );
+				// "N/A" in a file that doesn't say, like the ones a browser records.
+				resolve(Number(metadata.format.duration) || 0);
 			}
 		});
 	});
 };
 
+
+// What a video says it lasts can be anything: these hold whatever it says.
+const FRAMES_MAX = 600;
+const FRAMES_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
  * Extract frames from a video file into a directory of their own: the temp path also holds
@@ -806,12 +817,12 @@ const getVideoDuration = async (videoPath: string): Promise<number> => {
  **/
 const extractVideoFrames = async (videoPath: string, outputDir: string): Promise<string[]> => {
 
-	const mediaDuration = await getVideoDuration(videoPath);
+	const mediaDuration = await getVideoDuration(videoPath).catch(() => 0);
 	fs.mkdirSync(outputDir, { recursive: true });
 	let fps: number = 1;
-	if (mediaDuration < 1800) {
+	if (mediaDuration > 0 && mediaDuration < 1800) {
 		fps = Math.max(0.5, Math.min(500 / mediaDuration, 10));
-	} else {
+	} else if (mediaDuration > 0) {
 		fps = 600 / mediaDuration;
 	}
 
@@ -819,17 +830,26 @@ const extractVideoFrames = async (videoPath: string, outputDir: string): Promise
 
     return new Promise((resolve) => {
 
-        ffmpeg(videoPath)
+        const command = ffmpeg(videoPath);
+        const timer = setTimeout(() => command.kill("SIGKILL"), FRAMES_TIMEOUT_MS);
+        command
             .output(path.join(outputDir, `${Math.random().toString(36).substring(7)}-frame-%04d.jpg`))
 			.size("240x240")
             .videoFilter(`fps=${fps}`)	
-			.outputOptions("-threads 2")
+			.outputOptions(["-threads 2", `-frames:v ${FRAMES_MAX}`])
             .on("end", () => {
+                clearTimeout(timer);
                 const extractedFrames = fs.readdirSync(outputDir).map(file => path.join(outputDir, file));
+                // It goes on after what it said: the rest was not looked at, so it isn't answered for.
+                if (extractedFrames.length >= FRAMES_MAX && !(mediaDuration * fps >= FRAMES_MAX - 1)) {
+                    logger.warn(`extractVideoFrames - Longer than it says (${mediaDuration} s), left for review: ${videoPath}`);
+                    return resolve([]);
+                }
                 logger.debug(`extractVideoFrames - Extracted frames from ${videoPath}: ${extractedFrames.length}`);
                 resolve(extractedFrames);
             })
             .on("error", (err) => {
+                clearTimeout(timer);
                 logger.info(`extractVideoFrames - Error extracting frames from ${videoPath}: ${err}`);
                 resolve([]);
             })

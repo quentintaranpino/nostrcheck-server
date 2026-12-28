@@ -286,13 +286,13 @@ class RedisService {
     }
   }
 
-  // How many of these keys exist, in one round trip.
-  public async countExisting(keys: string[]): Promise<number> {
+  // How many of these keys exist, in one round trip. null when Redis didn't answer.
+  public async countExisting(keys: string[]): Promise<number | null> {
     if (keys.length == 0) return 0;
     try {
       return await this.client.exists(keys.map(key => this.withPrefix(key)));
     } catch (error) {
-      return 0;
+      return null;
     }
   }
 

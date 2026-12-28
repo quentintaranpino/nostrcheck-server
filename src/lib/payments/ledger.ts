@@ -16,6 +16,9 @@ type PaymentSource = "payment" | "expenses" | "balance";
 type SettleResult = "settled" | "already" | "missing" | "insufficient";
 
 const PENDING_PAYMENT = "Pending payment";
+
+// What an invoice given before the upload is for (HEAD /upload): these bytes, from this key.
+const uploadReference = (hash: string, pubkey: string): string => `Quote for: mediafiles:${hash}:${pubkey.slice(0, 16)}`;
 const DEPOSIT = "deposit";
 const ANONYMOUS_ACCOUNT = 1100000000;
 
@@ -253,4 +256,4 @@ const spendFromAccounts = async (conn: LedgerConnection, accountids: number[], a
 	return first;
 };
 
-export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, DEPOSIT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, addDeposit, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };
+export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, uploadReference, DEPOSIT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, addDeposit, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };

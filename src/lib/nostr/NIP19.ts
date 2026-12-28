@@ -42,31 +42,20 @@ const npubToHex = async (npub : string) : Promise<string> => {
 }
 
 /**
+ * One way to write a public key, whichever it came in.
+ * @returns 64 lower case hex characters, or "" when it isn't a public key.
+ */
+const normalizePubkey = async (pubkey: unknown): Promise<string> => {
+    const text = typeof pubkey == "string" ? pubkey.trim() : "";
+    const hex = text.startsWith("npub") ? await npubToHex(text) : text;
+    return /^[0-9a-f]{64}$/i.test(hex) ? hex.toLowerCase() : "";
+};
+
+/**
  * Validates a pubkey.
  * @param pubkey - The pubkey to be validated. (hex or npub)
  * @returns True if the pubkey is valid, false otherwise.
  */
-const validatePubkey = async (pubkey : string) : Promise<boolean> => {
-    
-    if (pubkey == null || pubkey == "" || pubkey == undefined) {return false}
-    if (pubkey.length > 64) {return false}
+const validatePubkey = async (pubkey : string) : Promise<boolean> => await normalizePubkey(pubkey) != "";
 
-    if (pubkey.startsWith("npub")) {
-        const hex = await npubToHex(pubkey);
-        if (hex == "") {return false}
-        if (hex.length != 64) {return false}
-        return true;
-    }
-
-    if (!pubkey.startsWith("npub")){
-        const npub = await hextoNpub(pubkey);
-        if (npub == "") {return false}
-        if (npub.length < 57) {return false}
-        return true;
-    }
-
-    return false;
-
-}
-    
-export {hextoNpub, npubToHex, validatePubkey};
+export {hextoNpub, normalizePubkey, npubToHex, validatePubkey};

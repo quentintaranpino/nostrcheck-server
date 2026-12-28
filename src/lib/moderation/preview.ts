@@ -66,6 +66,8 @@ const remux = (input: string, output: string): Promise<void> => new Promise((res
 	command.save(partial);
 });
 
+const previewPath = (filename: string): string => path.join(previewDir, `${path.basename(filename).replace(/[^A-Za-z0-9._-]/g, "_")}.mp4`);
+
 /**
  * Path of a browser-playable copy of a fragmented MP4, remuxed once and kept
  * for a day. Concurrent requests for the same file share one ffmpeg run.
@@ -76,7 +78,7 @@ const remux = (input: string, output: string): Promise<void> => new Promise((res
  */
 const getRemuxedPreview = async (filePath: string, filename: string): Promise<string> => {
 
-	const output = path.join(previewDir, `${path.basename(filename).replace(/[^A-Za-z0-9._-]/g, "_")}.mp4`);
+	const output = previewPath(filename);
 	if (fs.existsSync(output)) return output;
 
 	const running = inFlight.get(output);
@@ -100,4 +102,7 @@ const getRemuxedPreview = async (filePath: string, filename: string): Promise<st
 	return job;
 };
 
-export { isFragmentedMp4, getRemuxedPreview };
+/** The copy goes with the file. */
+const dropPreview = (filename: string): Promise<void> => fs.promises.rm(previewPath(filename), { force: true }).catch(error => { logger.warn(`dropPreview - ${filename}: ${error}`); });
+
+export { isFragmentedMp4, getRemuxedPreview, dropPreview };

@@ -4,6 +4,20 @@ import { exit } from "process";
 import { Modules } from "../../interfaces/config.js";
 import { localPath, oldPageTitles } from "../../interfaces/config.js";
 
+// In one go: half a file, after a full disk or a crash, would lose the keys of the server.
+const writeConfig = (file: string, content: string): void => {
+	const partial = `${file}.new`;
+	try {
+		fs.writeFileSync(partial, content, { mode: fs.statSync(file).mode & 0o777 });
+		fs.renameSync(partial, file);
+	} catch (err) {
+		fs.rmSync(partial, { force: true });
+		// A file mounted on its own (Docker) can't be replaced, only written.
+		if (!["EBUSY", "EXDEV", "EACCES", "EPERM"].includes(String((err as NodeJS.ErrnoException).code))) throw err;
+		fs.writeFileSync(file, content);
+	}
+};
+
 const syncDefaultConfigValues = async (defaultConf : Record<string,any>, localConf: string) : Promise<boolean> => {
 
 	//Compare default config with local config json files
@@ -16,7 +30,7 @@ const syncDefaultConfigValues = async (defaultConf : Record<string,any>, localCo
 	try{
 		console.debug("Updating config file: " + localConf)
 		fs.copyFileSync(localConf, localConf + ".bak");
-		fs.writeFileSync(localConf, JSON.stringify(LocalConfig, null, 4));
+		writeConfig(localConf, JSON.stringify(LocalConfig, null, 4));
 		return true;
 	}catch(err){
 		console.error("Error writing config file: ", err);
@@ -86,7 +100,7 @@ const updateLocalConfigKey = async (key: string, value: string | number | boolea
         // Never the value: some are secrets, and the console ends up in the journal.
         console.debug("Updating config file: " + localPath + " with key: " + key);
         fs.copyFileSync(localPath, localPath + ".bak");
-        fs.writeFileSync(localPath, JSON.stringify(LocalConfig, null, 4));
+        writeConfig(localPath, JSON.stringify(LocalConfig, null, 4));
 
         return true;
     } catch (err) {

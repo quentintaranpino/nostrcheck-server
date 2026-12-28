@@ -144,9 +144,9 @@ const initLogin = (root: HTMLElement): void => {
 				const key = (keyInput?.value || '').trim();
 				if (!key) { say('Enter your npub, hex key or Nostr address.'); keyInput?.focus(); return; }
 				// A private key never leaves the browser: it would travel in the URL.
-				if (/^nsec1/i.test(key)) {
+				if (/^(nsec|ncryptsec)1/i.test(key)) {
 					if (keyInput) keyInput.value = '';
-					say('That is your private key (nsec). It doesn\'t go here. Use your public key (npub), or sign in with it under "Use your private key".');
+					say('That is your private key. It doesn\'t go here. Use your public key (npub), or sign in with it under "Use your private key".');
 					return;
 				}
 				otcKey = isAddress(key) ? await keyOfAddress(key) : key;

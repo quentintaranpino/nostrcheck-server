@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { config } = vi.hoisted(() => ({ config: { autoLogin: false } }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: (_tenant: unknown, keys: string[]) => (config as Record<string, unknown>)[keys[0]] }));
 
-import { isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, openSettings } from "../src/lib/settings-lock.js";
+import { isSettingsOpen, needSettingsOpen, needSettingsOpenForSome, openSettings } from "../src/lib/settings-lock.js";
 
 const MINUTE = 60 * 1000;
 type Fake = Parameters<typeof isSettingsOpen>[0];
@@ -44,8 +44,18 @@ describe("the settings ask to confirm it's you", () => {
 		expect(run(needSettingsOpen, req)).toBe(200);
 	});
 	it("leave the tables of the dashboard alone", () => {
-		expect(run(needSettingsOpenForPlugins, request({ body: { table: "filesData" } }))).toBe(200);
-		expect(run(needSettingsOpenForPlugins, request({ body: { table: "constructor" } }))).toBe(200);
-		expect(run(needSettingsOpenForPlugins, request({ body: { table: "pluginsData" } }))).toBe(403);
+		expect(run(needSettingsOpenForSome, request({ body: { table: "filesData" } }))).toBe(200);
+		expect(run(needSettingsOpenForSome, request({ body: { table: "constructor" } }))).toBe(200);
+		expect(run(needSettingsOpenForSome, request({ body: { table: "pluginsData" } }))).toBe(403);
+	});
+	it("ask before somebody is made an admin, and not for the rest of an account", () => {
+		const update = (field: string): number => run(needSettingsOpenForSome, request({ body: { table: "registeredData", field, value: 1 } }));
+		for (const field of ["allowed", "hex", "pubkey", "password"]) expect(update(field)).toBe(403);
+		for (const field of ["active", "username", "comments"]) expect(update(field)).toBe(200);
+		const insert = (row: object): number => run(needSettingsOpenForSome, request({ body: { table: "registeredData", row } }));
+		expect(insert({ username: "x", hex: "a", allowed: 0 })).toBe(200);
+		expect(insert({ username: "x", hex: "a", allowed: 1 })).toBe(403);
+		expect(insert({ username: "x", hex: "a", allowed: "1" })).toBe(403);
+		expect(insert({ username: "x", hex: "a", password: "y" })).toBe(403);
 	});
 });

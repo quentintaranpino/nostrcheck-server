@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
 	rows: [] as any[], nextId: 1, dir: "", banned: new Set<string>(), cache: new Map<string, string>(),
 	kind: 24242, pubkey: "", quota: false, used: 0,
 	verdict: { allowed: true, reason: "", failed: false }, told: [] as any[],
+	charges: false, pay: null as any, claim: null as any, back: null as any,
 }));
 
 const select = (table: string, where: string, values: any[], limit = "") => {
@@ -49,7 +50,7 @@ vi.mock("../src/lib/config/core.js", () => ({
 		"media.transform.enabled": true, "media.allowPublicUploads": true, "media.maxMBfilesize": 10, "server.pubkey": "server", "environment": "production",
 		"media.quota.enabled": h.quota, "media.quota.anonymousGB": 1, "media.quota.registeredGB": 1, "media.quota.pricePerGbMonth": 1, "redis.expireTime": 300,
 	} as any)[keys.join(".")] ?? (/width|height/.test(keys.join(".")) ? 640 : ""),
-	isModuleEnabled: (name: string) => name == "media",
+	isModuleEnabled: (name: string) => name == "media" || (name == "payments" && h.charges),
 	initGlobalConfig: vi.fn(),
 }));
 vi.mock("../src/lib/authorization.js", () => ({ parseAuthHeader: async () => ({ status: "success", pubkey: h.pubkey, kind: h.kind, message: "", authkey: "" }), isPubkeyRegistered: async () => true, getNostrToken: () => "" }));
@@ -60,7 +61,7 @@ vi.mock("../src/lib/security/banned.js", () => ({
 	isEntityBanned: async (id: string, table: string) => h.banned.has(`${table}:${id}`),
 	isAnyEntityBanned: async (list: any[]) => list.some(e => h.banned.has(`${e.table}:${e.id}`)),
 }));
-vi.mock("../src/lib/payments/core.js", () => ({ checkTransaction: async () => ({ paymentHash: "", isPaid: true, transactionid: 0 }), getUnpaidInvoices: async () => new Map(), quoteTransaction: vi.fn(), claimTransaction: vi.fn(), getSpendableBalance: vi.fn(), updateAccountId: vi.fn(), formatAccountNumber: vi.fn(), getBalance: vi.fn(), payFromBalance: vi.fn() }));
+vi.mock("../src/lib/payments/core.js", () => ({ checkTransaction: (...a: any[]) => h.pay(...a), getUnpaidInvoices: async () => new Map(), quoteTransaction: vi.fn(), claimTransaction: vi.fn(async () => 0), claimPaidQuote: (...a: any[]) => h.claim(...a), returnToQuote: (...a: any[]) => h.back(...a), getSpendableBalance: vi.fn(), updateAccountId: vi.fn(), formatAccountNumber: vi.fn(), getBalance: vi.fn(), payFromBalance: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD07.js", () => ({ checkLightningProof: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD09.js", () => ({ isBUD09ReportValid: vi.fn(), saveBlobReport: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD13.js", () => ({ parseMirrorSources: vi.fn(), resolveAuthorSources: vi.fn() }));
@@ -131,6 +132,8 @@ beforeEach(() => {
 	h.dir = fs.mkdtempSync(path.join(os.tmpdir(), "nc-upload-"));
 	h.rows = []; h.banned.clear(); h.cache.clear(); h.quota = false; h.used = 0;
 	h.verdict = { allowed: true, reason: "", failed: false }; h.told = [];
+	h.charges = false; h.claim = vi.fn(async () => 0); h.back = vi.fn(async () => true);
+	h.pay = vi.fn(async () => ({ paymentHash: "", isPaid: true, transactionid: 0, satoshi: 0 }));
 });
 
 describe("The untouched file and its converted version", () => {
@@ -263,5 +266,40 @@ describe("Plugins", () => {
 		const bytes = await webp("red");
 		expect((await send(bytes))[0]).toBe(201);
 		expect(h.told).toEqual([["upload.after", "h", expect.objectContaining({ pubkey: A, hash: sha(bytes), mime: "image/webp", size: bytes.length, url: expect.stringContaining(sha(bytes)) })]]);
+	});
+});
+
+describe("With a price", () => {
+
+	test("a file stored for free stays free when it is sent again", async () => {
+		const bytes = await webp("red");
+		expect((await put(A, "/upload", bytes)).statusCode).toBe(201);
+		h.charges = true;
+		h.pay = vi.fn(async () => ({ paymentHash: "x", isPaid: false, transactionid: 9, satoshi: 10, paymentRequest: "lnbc" }));
+		expect((await put(A, "/upload", bytes)).statusCode).toBe(200);
+		expect(h.pay).not.toHaveBeenCalled();
+		// Somebody else's copy has its own price.
+		h.pay = vi.fn(async () => ({ paymentHash: "x", isPaid: true, transactionid: 9, satoshi: 10 }));
+		await put(B, "/upload", bytes);
+		expect(h.pay).toHaveBeenCalledTimes(1);
+	});
+
+	test("what was paid without its proof is found by the file and the key", async () => {
+		h.charges = true;
+		h.claim = vi.fn(async () => 7);
+		const bytes = await webp("red");
+		expect((await put(A, "/upload", bytes)).statusCode).toBe(201);
+		expect(h.claim.mock.calls[0][0]).toBe(`Quote for: mediafiles:${sha(bytes)}:${A.slice(0, 16)}`);
+		expect(h.pay.mock.calls[0][1]).toBe("7");
+	});
+
+	test("a file that could not be stored leaves its payment for the next try", async () => {
+		h.charges = true;
+		// The temporary file goes between the payment and the conversion.
+		h.pay = vi.fn(async () => { fs.rmSync(h.dir, { recursive: true }); return { paymentHash: "x", isPaid: true, transactionid: 7, satoshi: 10 }; });
+		const bytes = await webp("red");
+		expect((await put(A, "/media", bytes)).statusCode).toBe(422);
+		expect(h.back).toHaveBeenCalledWith(7, `Quote for: mediafiles:${sha(bytes)}:${A.slice(0, 16)}`);
+		expect(h.rows).toHaveLength(0);
 	});
 });

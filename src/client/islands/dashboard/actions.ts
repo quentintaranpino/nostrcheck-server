@@ -4,6 +4,7 @@
  * request it makes. Same endpoints and bodies as the page this replaces.
  */
 import { getJson, postJson } from '../../lib/dash-api.js';
+import { settingsFetch } from '../../lib/settings-confirm.js';
 import type { Answer } from '../../lib/dash-api.js';
 import { countOf, moduleDataUrl, shorten, text } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
@@ -127,7 +128,7 @@ const ACTIONS: ActionSpec[] = [
 		ask: (rows, table) => Number(rows[0].allowed) == 1
 			? { title: 'Remove admin rights', body: `The ${named(rows, table)} will no longer open the dashboard or the settings.`, confirm: 'Remove admin rights' }
 			: { title: 'Make admin', body: `The ${named(rows, table)} will be able to open the dashboard and change every setting.`, confirm: 'Make admin' },
-		run: (rows, table) => each(rows, table, 'updated', row => postJson(`${API}/updaterecord/`, { table: table.id, field: 'allowed', value: Number(row.allowed) == 1 ? 0 : 1, id: row.id })),
+		run: (rows, table) => each(rows, table, 'updated', row => postJson(`${API}/updaterecord/`, { table: table.id, field: 'allowed', value: Number(row.allowed) == 1 ? 0 : 1, id: row.id }, settingsFetch)),
 	},
 	{
 		key: 'password', label: 'Reset password', needs: 'one', done: 'sent a new password',

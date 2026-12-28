@@ -19,7 +19,7 @@ import { getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
+import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled, isOwnHost } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
@@ -1006,11 +1006,11 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
 // The newest public, reviewed, safe files: the home and the upload page show them.
 const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:media`, 60, async () => {
     const rows = await dbMultiSelect(
-        ["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
+        ["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
         "mediafiles",
         "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
         [], false);
-    return rows.map((r: any) => ({
+    return (await withoutBanned(rows)).map((r: any) => ({
         ...r,
         url: getFileUrl(r.filename, "", req.hostname),
         ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
@@ -1494,19 +1494,15 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
 };
 
 // Public profiles of the addresses on this domain, newest first, banned keys left
-// out. Built at most once an hour per host: it walks the ban cache per key.
+// out. Built at most once an hour per host.
 const SITEMAP_PROFILES_MAX = 20000;
 const sitemapProfiles = new Map<string, { at: number, pages: typeof sitemapPages }>();
 const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
     const cached = sitemapProfiles.get(host);
     if (cached && Date.now() - cached.at < 3600_000) return cached.pages;
     const rows = await dbMultiSelect(["username", "hex"], "registered",
-        `domain = ? AND active = '1' AND username <> '' ORDER BY id DESC LIMIT ${SITEMAP_PROFILES_MAX}`, [host], false);
-    const pages: typeof sitemapPages = [];
-    for (const row of rows as any[]) {
-        if (await isPubkeyBanned(row.hex)) continue;
-        pages.push({ path: `/u/${encodeURIComponent(row.username)}`, lastmod: "", changefreq: "weekly", priority: 0.3 });
-    }
+        `domain = ? AND ${LISTED_ROW} AND username <> '' ORDER BY id DESC LIMIT ${SITEMAP_PROFILES_MAX}`, [host], false);
+    const pages: typeof sitemapPages = rows.map((row: any) => ({ path: `/u/${encodeURIComponent(row.username)}`, lastmod: "", changefreq: "weekly", priority: 0.3 }));
     sitemapProfiles.set(host, { at: Date.now(), pages });
     return pages;
 };
@@ -1515,7 +1511,8 @@ const loadSitemap = async (req: Request, res: Response): Promise<void> => {
     const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
     const baseUrl = `${proto}://${req.hostname}`;
     let profiles: typeof sitemapPages = [];
-    try { profiles = await profilePagesFor(req.hostname); }
+    // Any other name can come in a request, and each one would be kept.
+    try { if (isOwnHost(req.hostname)) profiles = await profilePagesFor(req.hostname); }
     catch (error) { logger.warn(`loadSitemap - Profiles left out: ${error}`); }
     const sitemap = generateSitemap([...sitemapPages, ...profiles], baseUrl);
     res.setHeader("Content-Type", "application/xml");
@@ -1580,13 +1577,13 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     [like], false)
                 : Promise.resolve([]),
             mediaEnabled
-                ? dbMultiSelect(["id", "filename", "hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"], "mediafiles",
+                ? dbMultiSelect(["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"], "mediafiles",
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),
             relayEnabled ? searchNotes(q, req.hostname) : Promise.resolve([]),
         ]);
-        const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
+        const mediaWithUrl = (await withoutBanned(media as any[])).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
         return { users, media: mediaWithUrl, events };
     }, 1);
 

@@ -107,6 +107,9 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
 	return {status: "success", message: "Report event is valid"};
 }
 
+// Files a report can name. Each one is looked for, and written down in the audit log.
+const REPORT_FILES_MAX = 50;
+
 /**
  * Persists a validated BUD-09 report event into the existing `events` /
  * `eventtags` / `eventmetadata` tables (same store the relay uses for nostr
@@ -126,7 +129,13 @@ const isBUD09ReportValid = async (reportEvent: Event, req: Request): Promise<Res
  */
 const saveBlobReport = async (reportEvent: Event, req: Request): Promise<boolean> => {
 
-	const xTags = reportEvent.tags.filter(tag => tag[0] === "x" && /^[a-f0-9]{64}$/i.test(tag[1] || ""));
+	const named = new Set<string>();
+	const xTags = reportEvent.tags.filter(tag => {
+		const hash = tag[0] === "x" && /^[a-f0-9]{64}$/i.test(tag[1] || "") ? tag[1].toLowerCase() : "";
+		if (hash == "" || named.has(`${hash}:${tag[2] || ""}`) || named.size >= REPORT_FILES_MAX) return false;
+		named.add(`${hash}:${tag[2] || ""}`);
+		return true;
+	});
 	if (xTags.length == 0) {
 		logger.debug(`saveBlobReport - No reportable x tag in event ${reportEvent.id} | ${getClientInfo(req).ip}`);
 		return false;

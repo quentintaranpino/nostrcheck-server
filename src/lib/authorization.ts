@@ -342,12 +342,11 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 
 		const credential = crypto.randomBytes(13).toString('hex');
 		const hashedCredential = await hashString(credential, 'password');
+		// Sent before it is saved: when nobody takes the message, the old one still works.
+		if (sendDM && !await sendMessage(`Your new password: ${credential}`, pubkey, tenant)) return "";
 		const update = await dbUpdate("registered", {"password" : hashedCredential}, userid > 0 ? ["id"] : ["hex"], [userid > 0 ? userid : pubkey]);
 		if (update){
 			logger.debug(`generatePassword - New password generated and saved to database`);
-			if (pubkey != "" && sendDM){
-				const DM = await sendMessage(`Your new password: ${credential}`, pubkey, tenant);
-				if (!DM) return "";			}
 			if (returnHashed) return hashedCredential;
 			return credential;
 		}
@@ -359,8 +358,10 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 }
 
 
-// Wrong one-time codes a key can get in OTC_TRIES_SECONDS, however many codes it asks for.
+// Wrong one-time codes a key can get in OTC_TRIES_SECONDS, however many codes it asks for: from one
+// address, and from all of them, so somebody else getting it wrong doesn't leave its owner out.
 const OTC_MAX_TRIES = 10;
+const OTC_MAX_TRIES_ALL = 30;
 const OTC_TRIES_SECONDS = 60 * 60;
 const OTC_SECONDS = 15 * 60;
 // A code asked for again so soon isn't sent twice: the one on its way still works.
@@ -382,7 +383,7 @@ const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Pr
 	if (await isPubkeyRegistered(pubkey) === false) return false;
     if (await isPubkeyBanned(pubkey) === true) return false;
 
-	if (Number(await redisCore.get(`otc:tries:${pubkey}`)) >= OTC_MAX_TRIES) {
+	if (Number(await redisCore.get(`otc:tries:${pubkey}`)) >= OTC_MAX_TRIES_ALL || Number(await redisCore.get(`otc:tries:${pubkey}:${ip}`)) >= OTC_MAX_TRIES) {
 		logger.warn(`generateOTC - Too many wrong codes, no new one for now: ${pubkey}`, "|", ip);
 		return false;
 	}
@@ -429,9 +430,14 @@ const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): P
 	if (!storedHash) return "";
 
 	// Counted before looking, so guesses sent at once count too. No counter, no login.
-	const tries = await redisCore.incrementWithExpire(`otc:tries:${key}`, OTC_TRIES_SECONDS);
-	if (tries == null || tries > OTC_MAX_TRIES) {
+	const mine = await redisCore.incrementWithExpire(`otc:tries:${key}:${ip}`, OTC_TRIES_SECONDS);
+	if (mine == null || mine > OTC_MAX_TRIES) {
 		logger.warn(`verifyOTC - Too many wrong codes: ${key}`, "|", ip);
+		return "";
+	}
+	const tries = await redisCore.incrementWithExpire(`otc:tries:${key}`, OTC_TRIES_SECONDS);
+	if (tries == null || tries > OTC_MAX_TRIES_ALL) {
+		logger.warn(`verifyOTC - Too many wrong codes from everywhere: ${key}`, "|", ip);
 		await redisCore.del(`otc:code:${key}`);
 		return "";
 	}
@@ -442,6 +448,7 @@ const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): P
 	if (!await redisCore.del(`otc:code:${key}`)) return "";
 	await redisCore.del(`otc:sent:${key}`);
 	await redisCore.del(`otc:tries:${key}`);
+	await redisCore.del(`otc:tries:${key}:${ip}`);
     return key;
 }
 

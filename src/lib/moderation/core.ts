@@ -60,10 +60,12 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
         logger.info(`moderateFile - SAFE verdict held for review (${heldBy}) | ${task.originTable}#${task.originId}`);
     }
 
-    const updateChecked: boolean = await dbUpdate(task.originTable, { checked: checkedValue }, ["id"], [task.originId]);
+    // "2" is what it was given while it waited: anything else is what a person decided meanwhile.
+    const updateChecked: boolean = await dbUpdate(task.originTable, { checked: checkedValue }, ["id", "checked"], [task.originId, "2"]);
     if (!updateChecked) {
-        const still = await dbMultiSelect(["id"], task.originTable, "id = ?", [task.originId], true);
-        if (still.length > 0) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
+        const still = await dbMultiSelect(["checked"], task.originTable, "id = ?", [task.originId], true);
+        if (still.length > 0 && still[0].checked != "2") logger.info(`moderateFile - Decided by somebody while it was classified | ${task.originTable}#${task.originId}`);
+        else if (still.length > 0) logger.error(`moderateFile - Failed to update record | ${task.originId}`);
         else logger.info(`moderateFile - Deleted while it was classified | ${task.originTable}#${task.originId}`);
     }
 

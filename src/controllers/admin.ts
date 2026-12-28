@@ -10,7 +10,8 @@ import { generatePassword } from "../lib/authorization.js";
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
-import { npubToHex } from "../lib/nostr/NIP19.js";
+import { hextoNpub, normalizePubkey, npubToHex } from "../lib/nostr/NIP19.js";
+import { clearAddressCache } from "../lib/addresscache.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
@@ -360,6 +361,14 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
 
     const lightningPubkey = table == "lightning" && req.body.field == "pubkey" ? (await dbMultiSelect(["pubkey"], table, "id = ?", [req.body.id]))[0]?.pubkey : "";
 
+    // Keys are compared letter by letter everywhere else.
+    if (table == "registered" && (req.body.field == "hex" || req.body.field == "pubkey")) {
+        const hex = await normalizePubkey(req.body.value);
+        if (hex == "") return res.status(400).send({ status: "error", message: "That is not a public key" });
+        req.body.value = req.body.field == "hex" ? hex : await hextoNpub(hex);
+    }
+    const addressBefore = table == "registered" ? await dbMultiSelect(["username", "domain"], table, "id = ?", [req.body.id]) : [];
+
     let update;
     if (table == "plugins"){
         // Special case for plugins
@@ -394,6 +403,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
 
         // The domains answered for change now, not at the next start.
         if (table === "domains") await loadTenants();
+        if (table === "registered") await clearAddressCache([...addressBefore, ...await dbMultiSelect(["username", "domain"], table, "id = ?", [req.body.id])]);
 
         // The redirect of an address changed or switched off, and of the key it belonged to.
         if (table === "lightning") {
@@ -660,6 +670,16 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // that could be recorded is an id nobody will be able to interpret later.
     const deleteSnapshot = await readModerationSnapshot(table, recordKeyFields[table] || [], [Number(req.body.id)]);
 
+    // A ban goes by the key or the bytes, and its record is what remembers it: deleting one of
+    // them would let back every address of that person, or every copy of that file.
+    if (table == "registered" || table == "mediafiles") {
+        const banned = await dbMultiSelect(["id"], "banned", "originid = ? AND origintable = ? AND active = 1", [req.body.id, table], true);
+        if (banned.length > 0) {
+            logger.info(`deleteDBRecord - Not deleted, it is banned: ${table} | ${req.body.id} | ${reqInfo.ip}`);
+            return res.status(409).send({ status: "error", message: table == "mediafiles" ? "It is banned, and its record keeps the ban. Delete the stored file instead, or unban it first" : "It is banned, and its record keeps the ban. Unban it first" });
+        }
+    }
+
     // Special case for mediafiles table
     let deletedFile : ServedFile | null = null;
     if (table == "mediafiles") {
@@ -728,15 +748,19 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Special case for ips table
     if (table == "ips") {
         const ip = await dbMultiSelect(["ip"], table, "id = ?", [req.body.id]);
+        if (ip.length == 0) return res.status(404).send({ status: "error", message: "Record not found, somebody may have deleted it already" });
         const redisKeyIp = `ips:${ip[0].ip}`;
         const redisKeyIpWindow = `ips:window:${ip[0].ip}`;
         await redisCore.del(redisKeyIp);
         await redisCore.del(redisKeyIpWindow);
     }
 
+    let deletedAddress: { username: string, domain: string } | null = null;
     // Special case for registered table (can't delete public user)
     if (table == "registered") {
-        const dbData = await dbMultiSelect(["username"], table, "id = ?", [req.body.id]);
+        const dbData = await dbMultiSelect(["username", "domain"], table, "id = ?", [req.body.id]);
+        if (dbData.length == 0) return res.status(404).send({ status: "error", message: "Record not found, somebody may have deleted it already" });
+        deletedAddress = dbData[0];
         if (dbData[0].username === "public") {
             const result : ResultMessagev2 = {
                 status: "error",
@@ -756,13 +780,14 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
     // Unban the record if it was banned and delete it from banned redis cache.
     // Attributed too: the unban this triggers is an admin decision, not the
     // server's own.
-    await unbanEntity(req.body.id, table, eventHeader.pubkey, "admin");
+    if (table != "registered" && table != "mediafiles") await unbanEntity(req.body.id, table, eventHeader.pubkey, "admin");
 
     // Delete record from table
     const deletedRecord = await dbDelete(table, ['id'], [req.body.id]);
     if(deletedRecord){
 
         if (deletedEventId != "") await forgetEvent(deletedEventId);
+        if (deletedAddress) await clearAddressCache([deletedAddress]);
         if (deletedFile) await dropFileTags(req.body.id);
         if (deletedFile) void purgeServedFiles([deletedFile]);
         if (table == "domains") await loadTenants();
@@ -901,7 +926,8 @@ const insertDBRecord = async (req: Request, res: Response): Promise<Response> =>
 
     // Specific case for registered table
     if (req.body.table == "registeredData"){
-        if (await npubToHex(req.body.row["pubkey"]) != req.body.row["hex"]){
+        const hex = await normalizePubkey(req.body.row["hex"]);
+        if (hex == "" || await normalizePubkey(req.body.row["pubkey"]) != hex){
 
             const result : ResultMessagev2 = {
                 status: "error",
