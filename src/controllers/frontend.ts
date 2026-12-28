@@ -272,7 +272,7 @@ const confirmSettings = async (req: Request, res: Response): Promise<Response> =
     const body = req.body || {};
     if (body.send === true) {
         const sent = await generateOTC(req.hostname, who, reqInfo.ip);
-        return sent ? res.status(200).send({ status: "success", message: "One-time code sent" })
+        return sent ? res.status(200).send({ status: "success", message: "One-time code sent", relays: sent })
             : res.status(403).send({ status: "error", message: "The code could not be sent. Try again in a while" });
     }
 
@@ -1378,9 +1378,9 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     // OTC code request and return.
     if (req.params.param1 && req.params.param1.length <= 64) {
         const OTC = await generateOTC(req.hostname, req.params.param1, reqInfo.ip);
-        if (OTC == true) {
+        if (OTC) {
             logger.info(`frontendLogin - One-time code generated for ${req.params.param1}`, "|", getClientInfo(req).ip);
-            return res.status(200).send({"status": "success", "message": "One-time code generated"});
+            return res.status(200).send({"status": "success", "message": "One-time code generated", "relays": OTC});
         } else {
             logger.debug(`frontendLogin - Failed to generate one-time code for ${req.params.param1}`, "|", getClientInfo(req).ip);
             return res.status(401).send({"status": "error", "message": "Failed to generate one-time code"});

@@ -7,7 +7,8 @@ import { dbMultiSelect, dbSelect, dbUpdate } from "./database/core.js";
 import { logger } from "./logger.js";
 import { authHeaderResult } from "../interfaces/authorization.js";
 import { hashString, validateHash } from "./hash.js";
-import { sendMessage } from "./nostr/NIP04.js";
+import { deliverMessage, sendMessage } from "./nostr/NIP04.js";
+import type { Delivery } from "./nostr/core.js";
 import { isNIP98Valid } from "./nostr/NIP98.js";
 import { isBUD11AuthValid } from "./blossom/BUD11.js";
 import { NIPKinds } from "../interfaces/nostr.js";
@@ -346,7 +347,7 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 // Wrong one-time codes a key can get in OTC_TRIES_SECONDS, however many codes it asks for.
 const OTC_MAX_TRIES = 10;
 const OTC_TRIES_SECONDS = 60 * 60;
-const OTC_SECONDS = 5 * 60;
+const OTC_SECONDS = 15 * 60;
 // A code asked for again so soon isn't sent twice: the one on its way still works.
 const OTC_PAUSE_SECONDS = 60;
 
@@ -354,9 +355,9 @@ const OTC_PAUSE_SECONDS = 60;
 * Generates a one-time code for a key and sends it to the key by direct message. It replaces the previous one.
 * @param {string} pubkey - The public key to which to send the OTC code.
 * @param {string} ip - The address asking for it. A client that doesn't say the key with the code can only use it from there.
-* @returns {Promise<boolean>} True if the code was sent.
+* @returns {Promise<false | Delivery[]>} The relays it was sent to and which ones took it, false if it wasn't sent.
 */
-const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Promise<boolean> => {
+const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Promise<false | Delivery[]> => {
 
 	if (pubkey === undefined || pubkey === "") {return false;}
 	if (pubkey.startsWith("npub")) pubkey = await npubToHex(pubkey);
@@ -372,20 +373,21 @@ const generateOTC = async (tenant: string, pubkey: string, ip: string = "") : Pr
 	}
 
 	if (ip) await redisCore.set(`otc:ip:${ip}`, pubkey, { EX: OTC_SECONDS });
-	if (await redisCore.get(`otc:sent:${pubkey}`) && await redisCore.get(`otc:code:${pubkey}`)) return true;
+	const onItsWay = await redisCore.get(`otc:sent:${pubkey}`);
+	if (onItsWay && await redisCore.get(`otc:code:${pubkey}`)) return JSON.parse(onItsWay) as Delivery[];
 
     const otc = crypto.randomInt(100000, 1000000).toString()
 	const hashedOTC = await hashString(otc, 'otc');
 	
 	await redisCore.set(`otc:code:${pubkey}`, hashedOTC, { EX: OTC_SECONDS });
-	const DM = await sendMessage(`Your one-time code: ${otc}`, pubkey, tenant);
-	if(!DM) {
+	const relays = await deliverMessage(`${otc} is your code for ${getConfig(tenant, ["server", "host"])}. It works for ${OTC_SECONDS / 60} minutes. If you didn't ask for it, ignore this message.`, pubkey, tenant);
+	if (!relays.some(item => item.ok)) {
 		logger.warn(`generateOTC - The code could not be sent: ${pubkey}`);
 		return false;
 	}
-	await redisCore.set(`otc:sent:${pubkey}`, "1", { EX: OTC_PAUSE_SECONDS });
+	await redisCore.set(`otc:sent:${pubkey}`, JSON.stringify(relays), { EX: OTC_PAUSE_SECONDS });
 
-    return true;
+    return relays;
 
 };
 

@@ -214,9 +214,11 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	}
 
 	// If needOTC is true, generate OTC and send it to the user.
+	let codeRelays: registerFormResult["otc_relays"];
 	if (needOTC) {
 		const OTC = await generateOTC(domain, pubkey, reqInfo.ip)
-		if (OTC == false){
+		if (OTC) codeRelays = OTC;
+		else {
 			logger.error(`registerUsername - Failed to generate OTC`, "|", reqInfo.ip);
 			return res.status(500).send({status: "error", message: "Failed to generate OTC"});
 		}
@@ -233,6 +235,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		status: "success",
 		message: message,
 		otc: needOTC,
+		otc_relays: codeRelays,
 		payment_request: paymentRequest,
 		satoshi: satoshi
 	};

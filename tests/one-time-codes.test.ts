@@ -14,7 +14,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbMultiSelect: async (fields: string[]) => fields[0].startsWith("COUNT") ? [{ total: state.rows.length, pending: state.rows.filter(row => row.pending).length }] : state.rows.filter(row => fields[0] != "active" || !row.pending),
 	dbSelect: async () => "", dbUpdate: async () => true,
 }));
-vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: async (text: string) => { state.sent = text.replace(/\D/g, ""); return true; } }));
+vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: vi.fn(), deliverMessage: async (text: string) => { state.sent = text.match(/^\d{6}/)?.[0] || ""; return [{ relay: "wss://one.test", ok: true }, { relay: "wss://two.test", ok: false }]; } }));
 vi.mock("../src/lib/nostr/NIP98.js", () => ({ isNIP98Valid: vi.fn() }));
 vi.mock("../src/lib/blossom/BUD11.js", () => ({ isBUD11AuthValid: vi.fn() }));
 vi.mock("../src/lib/security/banned.js", () => ({ isEntityBanned: async () => false }));
@@ -24,6 +24,7 @@ import { generateOTC, isPubkeyValid, verifyOTC } from "../src/lib/authorization.
 
 const KEY = "a".repeat(64);
 const OTHER = "b".repeat(64);
+const SENT = [{ relay: "wss://one.test", ok: true }, { relay: "wss://two.test", ok: false }];
 const wrong = (): string => state.sent == "123456" ? "654321" : "123456";
 
 describe("one-time codes", () => {
@@ -34,7 +35,7 @@ describe("one-time codes", () => {
 	});
 
 	it("is good once, for its own key", async () => {
-		expect(await generateOTC("site.test", KEY, "10.0.0.1")).toBe(true);
+		expect(await generateOTC("site.test", KEY, "10.0.0.1")).toEqual(SENT);
 		expect(await verifyOTC(state.sent, OTHER, "10.0.0.1")).toBe("");
 		expect(await verifyOTC(state.sent, KEY.toUpperCase(), "10.0.0.9")).toBe(KEY);
 		expect(await verifyOTC(state.sent, KEY, "10.0.0.1")).toBe("");
@@ -66,7 +67,7 @@ describe("one-time codes", () => {
 		await generateOTC("site.test", KEY, "10.0.0.1");
 		const first = state.sent;
 		state.sent = "";
-		expect(await generateOTC("site.test", KEY, "10.0.0.2")).toBe(true);
+		expect(await generateOTC("site.test", KEY, "10.0.0.2")).toEqual(SENT);
 		expect(state.sent).toBe("");
 		expect(await verifyOTC(first, undefined, "10.0.0.2")).toBe(KEY);
 	});

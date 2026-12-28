@@ -107,7 +107,7 @@ const isPublicUrl = async (rawUrl: string): Promise<boolean> => {
 		return false;
 	}
 
-	const hostname = parsed.hostname;
+	const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
 	if (hostname == "" || hostname == null) {
 		logger.debug(`isPublicUrl - Empty hostname: ${rawUrl}`);
 		return false;

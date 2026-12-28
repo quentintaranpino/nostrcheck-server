@@ -5,17 +5,22 @@ import { NostrEvent } from "nostr-tools"
 import {SimplePool, useWebSocketImplementation } from "nostr-tools/pool"
 import WebSocket from 'ws'
 import { ResultMessagev2 } from '../../interfaces/server.js';
+import { isPublicUrl } from "../security/urls.js";
 useWebSocketImplementation(WebSocket)
 
 const relays = [
 	"wss://relay.nostrcheck.me",
 	"wss://relay.damus.io",
-	"wss://relay.nostr.band",
 	"wss://nos.lol",
 	"wss://relay.primal.net",
-	"wss://nostr-pub.wellorder.net/",
-	"wss://relay.current.fyi"
+	"wss://nostr.mom"
 	]
+// Only keeps profiles and relay lists: to look somebody up, never to publish.
+const LISTS_RELAY = "wss://purplepag.es"
+const MAX_OWN_RELAYS = 5
+const PUBLISH_MAX_MS = 6000
+// Once a relay has it, how long the rest get to answer.
+const PUBLISH_MORE_MS = 1500
 const relaysPool = new SimplePool()
 
 /**
@@ -44,48 +49,60 @@ const getPubkeyFromSecret = async (secretKey : string) : Promise<string> => {
 	}
 }
 
+type Delivery = { relay: string, ok: boolean };
+
 /**
- * Publishes an event to the Nostr network.
- * @param event - The event to be published.
- * @returns A promise that resolves to a boolean indicating whether the event was published successfully.
+ * Publishes an event to the given relays and says which ones took it.
+ * @returns One entry per relay, in the order given. A relay that didn't answer in time counts as no.
  */
-const publishEvent = async (event : NostrEvent): Promise<boolean> => {
-	try{
-			await Promise.any(relaysPool.publish(relays, event))
-			logger.debug(`publishEvent - Event published successfully: ${event.id}`)
-			return true
-	}catch (error) {
-			logger.warn(`publishEvent - Error publishing event: ${error}`)
-			return false
+const publishEventTo = async (event : NostrEvent, targetRelays: string[]): Promise<Delivery[]> => {
+	const result: Delivery[] = targetRelays.map(relay => ({ relay, ok: false }))
+	if (result.length == 0) return result
+	await new Promise<void>(resolve => {
+		let timer = setTimeout(resolve, PUBLISH_MAX_MS)
+		let first = true
+		const all = relaysPool.publish(targetRelays, event).map((sent, i) => sent.then(() => {
+			result[i].ok = true
+			if (!first) return
+			first = false
+			clearTimeout(timer)
+			timer = setTimeout(resolve, PUBLISH_MORE_MS)
+		}).catch(error => logger.debug(`publishEventTo - ${targetRelays[i]} didn't take ${event.id}: ${error}`)))
+		Promise.all(all).then(() => { clearTimeout(timer); resolve() })
+	})
+	return result.map(item => ({ ...item }))
+}
+
+// The addresses somebody wrote on a list, only the ones out on the internet: the server connects to them.
+const publicRelays = async (urls: string[]): Promise<string[]> => {
+	const clean = new Set<string>()
+	for (const url of urls) {
+		try {
+			const parsed = new URL(url.trim())
+			if (parsed.protocol == "wss:" && parsed.username == "") clean.add(parsed.href.replace(/\/$/, ""))
+		} catch { /* not an address */ }
 	}
+	const some = [...clean].slice(0, MAX_OWN_RELAYS)
+	const open = await Promise.all(some.map(url => isPublicUrl(url.replace(/^wss:/, "https:"))))
+	return some.filter((_, i) => open[i])
 }
 
 /**
- * Publishes an event to the given relays only (NIP-17 gift wraps go to the recipient's DM relays).
+ * Where a pubkey reads: its inbox for direct messages (kind 10050) and the relays it reads
+ * from (kind 10002), up to five of each. Empty when it has none or the lookup fails.
  */
-const publishEventTo = async (event : NostrEvent, targetRelays: string[]): Promise<boolean> => {
+const getOwnRelays = async (pubkey: string): Promise<{ inbox: string[], read: string[] }> => {
 	try{
-			await Promise.any(relaysPool.publish(targetRelays, event))
-			logger.debug(`publishEventTo - Event published successfully: ${event.id}`)
-			return true
+		const events = await relaysPool.querySync([...relays, LISTS_RELAY], { kinds: [10002, 10050], authors: [pubkey] }, { maxWait: 3000 })
+		const newest = (kind: number): string[][] => events.filter(event => event.kind == kind).sort((a, b) => b.created_at - a.created_at)[0]?.tags || []
+		const [inbox, read] = await Promise.all([
+			publicRelays(newest(10050).filter(tag => tag[0] === "relay").map(tag => tag[1] || "")),
+			publicRelays(newest(10002).filter(tag => tag[0] === "r" && tag[2] !== "write").map(tag => tag[1] || "")),
+		])
+		return { inbox, read }
 	}catch (error) {
-			logger.warn(`publishEventTo - Error publishing event: ${error}`)
-			return false
-	}
-}
-
-/**
- * Relays where a pubkey wants to receive direct messages (NIP-17 kind 10050), up to five.
- * Empty when it has none or the lookup fails.
- */
-const getDMRelays = async (pubkey: string): Promise<string[]> => {
-	try{
-		const event = await relaysPool.get(relays, { kinds: [10050], authors: [pubkey] }, { maxWait: 3000 })
-		if (!event) return []
-		return event.tags.filter(tag => tag[0] === "relay" && /^wss?:\/\//i.test(tag[1] || "")).map(tag => tag[1]).slice(0, 5)
-	}catch (error) {
-		logger.debug(`getDMRelays - Error getting DM relays for ${pubkey}: ${error}`)
-		return []
+		logger.debug(`getOwnRelays - Error getting the relays of ${pubkey}: ${error}`)
+		return { inbox: [], read: [] }
 	}
 }
 
@@ -144,4 +161,5 @@ function isEventTimestampValid(event: Event, created_at_lower_limit = 60, create
 	return true;
 }
 
-export {publishEvent, publishEventTo, getDMRelays, isEventValid, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}
+export type { Delivery }
+export {publishEventTo, getOwnRelays, isEventValid, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}

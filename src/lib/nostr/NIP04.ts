@@ -1,26 +1,28 @@
-import { nip04, nip17, finalizeEvent} from "nostr-tools"
+import { nip04, nip17, finalizeEvent, type NostrEvent } from "nostr-tools"
 import { hexToBytes } from '@noble/hashes/utils'
 import { logger } from "../logger.js";
-import { getDMRelays, publishEvent, publishEventTo } from "./core.js";
+import { type Delivery, getOwnRelays, publishEventTo, relays } from "./core.js";
 import { NIP04_event } from "../../interfaces/nostr.js";
 import { npubToHex } from "./NIP19.js";
 import { getConfig } from "../config/core.js";
 
+const took = (deliveries: Delivery[]): boolean => deliveries.some(item => item.ok)
+
 /**
- * Sends a direct message to a specified public key. NIP-17 when the recipient publishes a DM
- * relay list (kind 10050), NIP-04 otherwise: a client without NIP-17 would never see a login
- * code sent as a gift wrap.
- * 
+ * Sends a direct message and says which relays took it. NIP-17 to the inbox of who has one
+ * (kind 10050). To the rest, or when no inbox relay takes it, both NIP-17 and NIP-04, as some
+ * clients only show one of them, to the common relays and the ones they read from.
+ *
  * @param message - The message to be sent.
  * @param sendToPubkey - The public key of the recipient.
- * @returns A promise that resolves to a boolean indicating whether the message was sent successfully.
+ * @returns One entry per relay. Empty when it couldn't be sent at all.
  */
-const sendMessage = async (message: string, sendToPubkey : string, tenant: string) : Promise<boolean> => {
+const deliverMessage = async (message: string, sendToPubkey : string, tenant: string) : Promise<Delivery[]> => {
 
     const sk : string = getConfig(tenant, ["server", "secretKey"]);
     if (sk == "" || sk == undefined) {
-        logger.error(`sendMessage - Error: No secret key found in config file`)
-        return false
+        logger.error(`deliverMessage - Error: No secret key found in config file`)
+        return []
     }
 
     if (sendToPubkey && sendToPubkey.startsWith("npub")) {
@@ -28,41 +30,49 @@ const sendMessage = async (message: string, sendToPubkey : string, tenant: strin
     }
 
     if (!message || !sendToPubkey || sendToPubkey.length != 64) {
-        logger.warn(`sendMessage - Error: Invalid message or public key`)
-        return false
+        logger.warn(`deliverMessage - Error: Invalid message or public key`)
+        return []
     }
 
-    const dmRelays = await getDMRelays(sendToPubkey)
-    if (dmRelays.length > 0) {
+    const own = await getOwnRelays(sendToPubkey)
+    const wrap = (): NostrEvent => nip17.wrapEvent(hexToBytes(sk), { publicKey: sendToPubkey }, message)
+
+    let tried: Delivery[] = []
+    if (own.inbox.length > 0) {
         try {
-            const wrap = nip17.wrapEvent(hexToBytes(sk), { publicKey: sendToPubkey }, message)
-            if (await publishEventTo(wrap, dmRelays)) return true
-            logger.warn(`sendMessage - NIP-17 publish failed for ${sendToPubkey}, falling back to NIP-04`)
+            tried = await publishEventTo(wrap(), own.inbox)
+            if (took(tried)) return tried
+            logger.warn(`deliverMessage - No inbox relay of ${sendToPubkey} took the message, sending it to the common ones`)
         } catch (error) {
-            logger.warn(`sendMessage - NIP-17 wrap failed for ${sendToPubkey}, falling back to NIP-04: ${error}`)
+            logger.warn(`deliverMessage - NIP-17 failed for ${sendToPubkey}: ${error}`)
         }
     }
 
-    try {
-        const encriptedMessage =  await nip04.encrypt(sk, sendToPubkey, message)
+    const targets = [...new Set([...relays, ...own.read])]
 
+    const modern = async (): Promise<Delivery[]> => publishEventTo(wrap(), targets)
+    const old = async (): Promise<Delivery[]> => {
         const eventTemplate : NIP04_event= {
             kind: 4,
             created_at: Math.floor(Date.now() / 1000),
             tags: [["p", sendToPubkey]],
-            content: encriptedMessage,
+            content: await nip04.encrypt(sk, sendToPubkey, message),
         }
-
-        const signedEvent = finalizeEvent(eventTemplate, hexToBytes(sk))
-
-        return await publishEvent(signedEvent)
-
-    } catch (error) {
-        logger.error(`sendMessage - Error sending message: ${error}`)
-        return false
+        return publishEventTo(finalizeEvent(eventTemplate, hexToBytes(sk)), targets)
     }
 
+    const sent = await Promise.all([modern, old].map(send => send().catch(error => {
+        logger.error(`deliverMessage - Error sending message: ${error}`)
+        return [] as Delivery[]
+    })))
+
+    const common = targets.map(relay => ({ relay, ok: sent.some(list => list.some(item => item.relay == relay && item.ok)) }))
+    if (!took(common)) logger.warn(`deliverMessage - No relay took the message for ${sendToPubkey}`)
+    return [...tried.filter(item => !targets.includes(item.relay)), ...common]
 }
 
-export {sendMessage}
+/** The same, for who only wants to know whether it went out. */
+const sendMessage = async (message: string, sendToPubkey : string, tenant: string) : Promise<boolean> =>
+    took(await deliverMessage(message, sendToPubkey, tenant))
 
+export { deliverMessage, sendMessage }
