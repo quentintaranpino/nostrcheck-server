@@ -35,7 +35,7 @@ interface AccountKind { key: string; label: string; files: number; bytes: number
 interface AccountUploads { label: string; short: string; files: number; bytes: number }
 
 // A file as components/recent-files and the shared viewer need it.
-interface AccountFile { url: string; filename: string; mimetype: string; ext: string; hash: string; dimensions: string; pubkey: string; filesize: number; created: number }
+interface AccountFile { url: string; filename: string; mimetype: string; ext: string; hash: string; dimensions: string; pubkey: string; filesize: number; created: number; hidden: boolean; tags: string[] }
 
 interface AccountStats {
 	uploads: AccountUploads[];

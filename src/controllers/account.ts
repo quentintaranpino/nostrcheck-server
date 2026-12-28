@@ -86,8 +86,9 @@ const accountKinds = async (pubkey: string): Promise<AccountKind[]> => {
 const accountFiles = async (pubkey: string, host: string, order: string, limit: number, servedHashes: string[] = []): Promise<(AccountFile & { served: string })[]> => {
 	const only = servedHashes.length ? `AND hash IN (${servedHashes.map(() => "?").join(", ")}) ` : "";
 	const rows = await dbMultiSelect(
-		["filename", "mimetype", "original_hash", "hash", "filesize", "dimensions", "date"],
+		["id", "filename", "mimetype", "original_hash", "hash", "filesize", "dimensions", "date", "visibility"],
 		"mediafiles", `pubkey = ? AND active = '1' AND original_hash IS NOT NULL ${only}ORDER BY ${order} LIMIT ${limit}`, [pubkey, ...servedHashes], false);
+	const tags = await tagsOfFiles(rows.map(row => Number(row.id)));
 	return rows.map(row => ({
 		url: getFileUrl(String(row.filename), undefined, host),
 		filename: String(row.filename),
@@ -99,6 +100,8 @@ const accountFiles = async (pubkey: string, host: string, order: string, limit: 
 		pubkey,
 		filesize: Number(row.filesize) || 0,
 		created: row.date ? Math.floor(new Date(row.date).getTime() / 1000) : 0,
+		hidden: Number(row.visibility) != 1,
+		tags: tags.get(Number(row.id)) || [],
 	}));
 };
 
@@ -119,13 +122,22 @@ const accountEvents = async (pubkey: string): Promise<NonNullable<AccountStats["
 };
 
 // Downloads of the key's files in a period: the bars and the files most asked for.
-// A file others uploaded too counts for each of them. Kept ten minutes, like the events.
+// A file others uploaded too counts for each of them. The counts are kept ten minutes, like
+// the events; the files are read each time, one may have been hidden or deleted.
 type Downloads = Pick<AccountStats, "downloads" | "mostDownloaded" | "downloadsSince">;
-const downloadsCache = new Map<string, { at: number; value: Downloads }>();
+type DownloadCounts = Omit<Downloads, "mostDownloaded"> & { top: { hash: string; total: number }[] };
+const downloadsCache = new Map<string, { at: number; value: DownloadCounts }>();
+const withFiles = async (pubkey: string, host: string, { top, ...counts }: DownloadCounts): Promise<Downloads> => {
+	const files = top.length ? await accountFiles(pubkey, host, "id DESC", 50, top.map(row => row.hash)) : [];
+	return { ...counts, mostDownloaded: top.flatMap(row => {
+		const file = files.find(f => f.served == row.hash);
+		return file ? [{ ...file, downloads: row.total }] : [];
+	}) };
+};
 const accountDownloads = async (pubkey: string, host: string, range: Range, now: Date): Promise<Downloads> => {
-	const key = `${pubkey} ${range} ${host}`;
+	const key = `${pubkey} ${range}`;
 	const hit = downloadsCache.get(key);
-	if (hit && Date.now() - hit.at < EVENTS_CACHE_MS) return hit.value;
+	if (hit && Date.now() - hit.at < EVENTS_CACHE_MS) return withFiles(pubkey, host, hit.value);
 	const from = "(SELECT DISTINCT UNHEX(hash) AS hash FROM mediafiles WHERE pubkey = ? AND active = '1' AND hash IS NOT NULL) f JOIN mediadownloads d ON d.hash = f.hash";
 	const values = [pubkey, dayKey(rangeStarts(range, now)[0])];
 	const [days, top, first] = await Promise.all([
@@ -133,18 +145,14 @@ const accountDownloads = async (pubkey: string, host: string, range: Range, now:
 		dbMultiSelect(["LOWER(HEX(d.hash)) AS hash", "SUM(d.downloads) AS total"], from, "d.day >= ? GROUP BY d.hash ORDER BY total DESC LIMIT 5", values, false),
 		dbMultiSelect(["DATE_FORMAT(MIN(day), '%Y-%m-%d') AS since"], "mediadownloads", "1 = 1", [], true),
 	]);
-	const files = top.length ? await accountFiles(pubkey, host, "id DESC", 50, top.map(row => String(row.hash))) : [];
-	const value: Downloads = {
+	const value: DownloadCounts = {
 		downloads: uploadsByRange(days.map(row => ({ day: String(row.on_day), files: Number(row.total), bytes: 0 })), range, now),
-		mostDownloaded: top.flatMap(row => {
-			const file = files.find(f => f.served == row.hash);
-			return file ? [{ ...file, downloads: Number(row.total) }] : [];
-		}),
+		top: top.map(row => ({ hash: String(row.hash), total: Number(row.total) })),
 		downloadsSince: String(first[0]?.since || ""),
 	};
 	if (downloadsCache.size > 1000) downloadsCache.clear();
 	downloadsCache.set(key, { at: Date.now(), value });
-	return value;
+	return withFiles(pubkey, host, value);
 };
 
 const accountStats = async (pubkey: string, host: string, range: Range): Promise<AccountStats> => {

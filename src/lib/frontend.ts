@@ -87,6 +87,9 @@ const isAutoLoginEnabled = async (req : Request, res: Response): Promise<boolean
  */
 const setAuthCookie = (res: Response, token: string) => {
 
+    // Nothing to renew. An empty cookie would sign out who only opened a file.
+    if (!token) return;
+
     const currentToken = res.getHeader('Set-Cookie')?.toString().includes(`authkey=${token}`) ? token : null;
 
     if (currentToken  == token) return;

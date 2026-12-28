@@ -247,7 +247,7 @@
 			<% if (showStorage && locals.latest.length) { -%>
 			<section class="nc-acct-section" aria-labelledby="acct-latest">
 				<div class="nc-acct-head"><h2 id="acct-latest">Latest files</h2><a class="nc-acct-more" href="/account/files">All files</a></div>
-				<%- include('./components/recent-files', { files: locals.latest }); %>
+				<%- include('./components/recent-files', { files: locals.latest, own: true }); %>
 			</section>
 			<% } -%>
 

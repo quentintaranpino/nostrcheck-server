@@ -11,6 +11,7 @@
  * lands on the same list. More files come as it is scrolled.
  */
 import { copyButton } from '../lib/copy-button.js';
+import { changeOwnFile, confirmDelete } from '../lib/own-files.js';
 import { openContextMenu } from '../lib/context-menu.js';
 import { audioButton } from '../lib/audio-tile.js';
 import { swapAccountSide } from '../lib/account-side.js';
@@ -54,8 +55,7 @@ const initAccountFiles = (): void => {
 	const selectToggle = $<HTMLButtonElement>('[data-af-select]');
 	const selBar = $('[data-af-sel]');
 	const selCount = $('[data-af-sel-count]');
-	const confirm = $<HTMLDialogElement>('[data-af-confirm]');
-	if (!items || !state || !pager || !range || !moreButton || !sortSelect || !box || !query || !active || !clear || !options || !panel || !panelToggle || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount || !confirm) return;
+	if (!items || !state || !pager || !range || !moreButton || !sortSelect || !box || !query || !active || !clear || !options || !panel || !panelToggle || !tagDialog || !tagInput || !selectToggle || !selBar || !selCount) return;
 
 	// What is on screen, from the URL first.
 	const params = new URLSearchParams(location.search);
@@ -430,13 +430,9 @@ const initAccountFiles = (): void => {
 	};
 	// One tag on one file, from the viewer. Resolves to what went wrong, or ''.
 	const tagOne = async (file: OwnFile, text: string, add: boolean): Promise<string> => {
-		try {
-			const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: add ? 'tag' : 'untag', ids: [file.sha256], tags: text.split(',') }) });
-			const data = await response.json().catch(() => ({}));
-			if (!Array.isArray(data.done) || !data.done.includes(file.sha256)) return `Not saved: ${data.failed?.[0]?.message || data.message || `the server answered ${response.status}`}.`;
-			const changed: string[] = data.tags || [];
-			file.tags = add ? [...new Set([...file.tags, ...changed])].sort() : file.tags.filter(tag => !changed.includes(tag));
-		} catch { return 'Not saved: the server did not answer.'; }
+		const { problem, tags: changed } = await changeOwnFile(file.sha256, add ? 'tag' : 'untag', text.split(','));
+		if (problem) return `Not saved: ${problem}.`;
+		file.tags = add ? [...new Set([...file.tags, ...changed])].sort() : file.tags.filter(tag => !changed.includes(tag));
 		render();
 		updateSelection();
 		loadTags();
@@ -521,7 +517,7 @@ const initAccountFiles = (): void => {
 		if (selected.size == 0) { setSelecting(false); selectToggle.focus(); return; }
 		updateSelection();
 	});
-	root.addEventListener('keydown', event => { if (event.key == 'Escape' && selecting && !confirm.open && !tagDialog.open) setSelecting(false); });
+	root.addEventListener('keydown', event => { if (event.key == 'Escape' && selecting && !document.querySelector('dialog[open]')) setSelecting(false); });
 
 	const run = async (action: string, tags: string[] = []): Promise<void> => {
 		const ids = [...selected];
@@ -567,34 +563,12 @@ const initAccountFiles = (): void => {
 		});
 	}
 
-	// The delete dialog, worded for one file or many. Opens over the viewer too.
-	const confirmDelete = (n: number): Promise<boolean> => new Promise(resolve => {
-		const title = $('[data-af-confirm-title]');
-		const go = $('[data-af-confirm-go]');
-		const body = $('[data-af-confirm-body]');
-		const count = `${n.toLocaleString('en')} ${n == 1 ? 'file' : 'files'}`;
-		if (title) title.textContent = n == 1 ? 'Delete this file?' : `Delete ${count}?`;
-		if (go) go.textContent = n == 1 ? 'Delete' : `Delete ${count}`;
-		if (body) body.textContent = n == 1
-			? 'It is removed from this server for good and its link stops working. Copies on other servers, or already saved by clients, are not affected.'
-			: 'They are removed from this server for good and their links stop working. Copies on other servers, or already saved by clients, are not affected.';
-		confirm.returnValue = '';
-		confirm.addEventListener('close', () => resolve(confirm.returnValue == 'delete'), { once: true });
-		confirm.showModal();
-	});
-
 	// One file hidden, shown or deleted (viewer, list row), the page updated
 	// in place. Resolves to whether the server did it.
 	const actOne = async (file: OwnFile, action: 'hide' | 'show' | 'delete'): Promise<boolean> => {
 		if (action == 'delete' && !(await confirmDelete(1))) return false;
-		try {
-			const response = await fetch('/api/v2/account/files', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ids: [file.sha256] }) });
-			const data = await response.json().catch(() => ({}));
-			if (!Array.isArray(data.done) || !data.done.includes(file.sha256)) throw new Error(data.failed?.[0]?.message || data.message || `The server answered ${response.status}`);
-		} catch (error) {
-			state.textContent = `Not changed: ${error instanceof Error ? error.message : 'the server did not answer'}.`;
-			return false;
-		}
+		const { problem } = await changeOwnFile(file.sha256, action);
+		if (problem) { state.textContent = `Not changed: ${problem}.`; return false; }
 		if (action == 'delete') {
 			files = files.filter(f => f != file);
 			total = Math.max(0, total - 1);
