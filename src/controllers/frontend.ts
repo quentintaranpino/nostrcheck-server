@@ -997,6 +997,9 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.locals.blossomUrl = isModuleEnabled("media", req.hostname) && getConfig(req.hostname, ["register", "offerFiles"]) !== false ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "";
     res.locals.registeredCount = await homeFeedCache("register:count", 600, async () => Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0));
 
+    // Another address for whoever is signed in.
+    res.locals.sessionKey = /^[a-f0-9]{64}$/.test(String(req.session.identifier || "")) ? req.session.identifier : "";
+
     res.render("register.ejs", {request: req});
 };
 

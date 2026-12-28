@@ -61,6 +61,8 @@
 				</div>
 			</header>
 
+			<%- include('./components/account-key') %>
+
 			<% if (showStorage || showBalance) { -%>
 			<section class="nc-acct-plan" aria-label="Storage and balance" data-acct-plan<% if (plan) { %> data-tone="<%= plan.tone %>" data-due="<%= quota.due %>"<% if (plan.canPay) { %> data-can-pay<% } %><% } %>>
 				<div class="nc-acct-plan-top" data-acct-swap="notice"<% if (!plan || plan.tone == 'ok') { %> hidden<% } %>>

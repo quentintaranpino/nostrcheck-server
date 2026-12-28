@@ -41,7 +41,7 @@
 					<a href="/" class="nc-adm-menu-area">View site</a>
 					<a href="/account">Account</a>
 					<div class="nc-nav-menu-sep"></div>
-					<a href="/api/v2/logout" data-logout>Log out</a>
+					<a href="/api/v2/logout" data-logout="<%= (request.session && request.session.identifier) || '' %>">Log out</a>
 				</div>
 			</details>
 		</div>

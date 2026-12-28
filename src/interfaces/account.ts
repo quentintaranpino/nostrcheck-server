@@ -49,3 +49,17 @@ interface AccountStats {
 }
 
 export { AccountKind, AccountUploads, AccountFile, AccountStats, AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };
+
+/** An address a key could still get on another domain of this server. */
+export interface AddressOffer {
+	domain: string;
+	state: "free" | "taken" | "short" | "long";
+	// In sats, paid once. 0 when the domain doesn't charge.
+	price: number;
+	// What its longest names cost.
+	from: number;
+	min: number;
+	max: number;
+	invite: boolean;
+	color: string;
+}

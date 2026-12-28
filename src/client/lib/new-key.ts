@@ -31,8 +31,8 @@ const keyFromNsec = (nsec: string): OwnKey | null => {
 /** The first profile of an account. Its address only once it works: apps look it up. */
 const firstProfile = (name: string, address: string): Template => ({ kind: 0, tags: [], content: JSON.stringify({ name, ...(address ? { nip05: address } : {}) }) });
 
-/** Where to find it (NIP-65) and where to write to it in private (NIP-17), starting with the relay of this server if it has one. */
-const firstLists = (ours: string): Template[] => {
+/** Where to find it (NIP-65), where to write to it in private (NIP-17) and where its files are (BUD-03), with the relay and the file hosting of this server. */
+const firstLists = (ours: string, files: string): Template[] => {
 	const own = ours ? [normRelay(ours)] : [];
 	const relays = [...new Set([...own, ...STARTER_RELAYS])];
 	// Few inbox relays, as NIP-17 asks: every message goes to all of them.
@@ -40,6 +40,7 @@ const firstLists = (ours: string): Template[] => {
 	return [
 		{ kind: 10002, tags: relays.map(url => ['r', url]), content: '' },
 		{ kind: 10050, tags: inbox.map(url => ['relay', url]), content: '' },
+		...(files ? [{ kind: 10063, tags: [['server', files]], content: '' }] : []),
 	];
 };
 

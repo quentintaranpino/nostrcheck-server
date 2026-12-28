@@ -64,8 +64,12 @@ const initNav = (): void => {
 	// The endpoint kills the session, but the cached profile lives in
 	// localStorage. Drop it too.
 	for (const link of document.querySelectorAll('[data-logout]')) {
-		link.addEventListener('click', () => {
+		link.addEventListener('click', async event => {
+			if (!(link instanceof HTMLAnchorElement)) return;
+			event.preventDefault();
+			try { if (!await (await import('../lib/sign-out.js')).askBeforeSignOut(link.dataset.logout || '')) return; } catch { /* signing out goes on */ }
 			try { localStorage.removeItem('profileData'); } catch { /* private mode */ }
+			location.href = link.href;
 		});
 	}
 };

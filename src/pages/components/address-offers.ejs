@@ -1,0 +1,29 @@
+<%#
+	Another address for the same key, one card per domain that can still give one
+	(lib/offers.ts). client/lib/address-offers.ts asks again as the name changes.
+	Params: offers, name, offerText
+-%>
+<section class="nc-acct-section nc-offers" aria-labelledby="offers-title" data-offers>
+	<div class="nc-offers-head">
+		<div>
+			<h2 id="offers-title">Get another name</h2>
+			<p class="nc-acct-lede">Same key, same followers, same files. People can find you at any of your addresses, and you choose which one your profile shows.</p>
+		</div>
+		<form novalidate>
+			<label class="nc-field-label" for="offer-name">Name you would like</label>
+			<input id="offer-name" class="nc-input" type="text" value="<%= name %>" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="offer-state" data-offer-name>
+			<p class="nc-field-hint" id="offer-state" data-offer-state aria-live="polite">Shorter names cost more where there is a price.</p>
+		</form>
+	</div>
+	<ul class="nc-offers-list">
+		<% for (const offer of offers) { const text = offerText(offer); -%>
+		<li class="nc-offer" data-offer-domain="<%= offer.domain %>" data-state="<%= offer.state %>" style="--offer: <%= offer.color %>">
+			<p class="nc-offer-name"><span data-offer-user><%= name %></span><span>@<%= offer.domain %></span></p>
+			<div class="nc-offer-foot">
+				<p><strong data-offer-price><%= text.price %></strong><span data-offer-note><%= text.note %></span><% if (offer.invite) { %><span>By invitation</span><% } %></p>
+				<a class="nc-button nc-button-primary nc-button-small" data-offer-get href="/register?name=<%= encodeURIComponent(name) %>&domain=<%= encodeURIComponent(offer.domain) %>" aria-label="Get <%= name %>@<%= offer.domain %>"<% if (!text.free) { %> hidden<% } %>>Get it</a>
+			</div>
+		</li>
+		<% } -%>
+	</ul>
+</section>

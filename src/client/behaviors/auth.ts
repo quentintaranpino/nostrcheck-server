@@ -3,6 +3,7 @@
  */
 
 import { busy, postJson, signer } from '../lib/auth-form.js';
+import { keptKey, keptKeys } from '../lib/kept-key.js';
 import { isAddress, keyOfAddress } from '../lib/nip05.js';
 import { wireTabs } from '../lib/tabs.js';
 import { initRegister } from './register.js';
@@ -47,6 +48,26 @@ const initLogin = (root: HTMLElement): void => {
 	wireTabs(tabs, tab => select(tab.dataset.authTab || 'ext'));
 	select(signer() ? 'ext' : 'otc');
 
+	const request = () => ({
+		kind: 27235,
+		created_at: Math.floor(Date.now() / 1000),
+		tags: [['u', location.href], ['method', 'POST'], ['cookie', remember() ? 'true' : 'false']],
+		content: '',
+	});
+
+	// The key made here, when the session ended before they signed out.
+	const keptButton = root.querySelector<HTMLButtonElement>('[data-auth-kept]');
+	keptKeys().then(keys => {
+		if (!keptButton || !keys.length) return;
+		keptButton.hidden = false;
+		keptButton.addEventListener('click', () => busy(keptButton, 'Signing in…', async () => {
+			const key = await keptKey(keys[keys.length - 1]);
+			if (!key) { say('That key could not be read. Use the copy you saved.'); return; }
+			const data = await postJson(endpoint, key.sign(request()));
+			if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
+		}));
+	});
+
 	// Extension.
 	const extButton = root.querySelector<HTMLButtonElement>('[data-auth-ext]');
 	extButton?.addEventListener('click', () => busy(extButton, 'Waiting for the extension…', async () => {
@@ -55,12 +76,7 @@ const initLogin = (root: HTMLElement): void => {
 		let event: object;
 		try {
 			await nostr.getPublicKey();
-			event = await nostr.signEvent({
-				kind: 27235,
-				created_at: Math.floor(Date.now() / 1000),
-				tags: [['u', location.href], ['method', 'POST'], ['cookie', remember() ? 'true' : 'false']],
-				content: '',
-			});
+			event = await nostr.signEvent(request());
 		} catch { say('The extension did not sign the request.'); return; }
 		const data = await postJson(endpoint, event);
 		if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));

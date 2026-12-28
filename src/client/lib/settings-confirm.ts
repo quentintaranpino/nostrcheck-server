@@ -4,9 +4,7 @@
  * the account, in a dialog each time.
  */
 import { postJson } from './dash-api.js';
-
-interface Signer { signEvent: (event: object) => Promise<object> }
-const signer = (): Signer | null => (window as unknown as { nostr?: Signer }).nostr || null;
+import { hasOwnSigner, signer } from './nostr.js';
 
 const URL_CONFIRM = '/settings/confirm';
 
@@ -37,6 +35,7 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 	if (!signer() && other) other.open = true;
 
 	const sign = find<HTMLButtonElement>('sign');
+	if (sign && hasOwnSigner()) sign.textContent = 'Confirm with the key in this browser';
 	sign?.addEventListener('click', () => send(sign, async () => {
 		const nostr = signer();
 		if (!nostr) { say('No Nostr extension found in this browser. Use one of the other ways.'); if (other) other.open = true; return null; }

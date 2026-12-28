@@ -6,12 +6,15 @@
 import { decode, npubEncode } from 'nostr-tools/nip19';
 import { busy, postJson, sha256Hex, signer } from '../lib/auth-form.js';
 import { el, robotNode } from '../lib/dom.js';
+import { setOwnSigner } from '../lib/nostr.js';
 import { isPublicHost } from '../lib/nostr-lists.js';
+import { keepKey } from '../lib/kept-key.js';
 import { drawInvoice } from '../lib/qr.js';
+import { copyKey, saveKeyFile } from '../lib/save-key.js';
 import type { OwnKey } from '../lib/new-key.js';
 
 interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number }
-type Way = 'ext' | 'key' | 'new';
+type Way = 'ext' | 'key' | 'new' | 'session';
 type Delivery = { relay: string; ok: boolean };
 
 // Asked for again sooner, the server answers with the code already on its way.
@@ -44,6 +47,8 @@ const initRegister = (root: HTMLElement): void => {
 	let pubkey = '';
 	let own: OwnKey | null = null;
 	let address = '';
+	// Its key stays in this browser until they sign out.
+	let kept = false;
 	let polling = 0;
 
 	const screen = (name: string): HTMLElement | null => find(`[data-reg-screen="${name}"]`);
@@ -188,8 +193,8 @@ const initRegister = (root: HTMLElement): void => {
 		if (npub) npub.textContent = key?.npub || '';
 		if (saved) saved.checked = false;
 		if (finishButton) finishButton.disabled = true;
-		const kept = find('[data-reg-kept]');
-		if (kept) kept.textContent = '';
+		const fileState = find('[data-reg-kept]');
+		if (fileState) fileState.textContent = '';
 		reveal(false);
 		window.removeEventListener('beforeunload', warnLeaving);
 		if (!key) return;
@@ -212,11 +217,7 @@ const initRegister = (root: HTMLElement): void => {
 	find('[data-reg-forget]')?.addEventListener('click', () => { useOwn(null); pubkey = ''; });
 	showButton?.addEventListener('click', () => reveal(showButton.getAttribute('aria-pressed') != 'true'));
 	for (const button of all<HTMLButtonElement>('[data-reg-copykey]')) button.addEventListener('click', async () => {
-		if (!own) return;
-		const words = button.dataset.words ??= button.textContent || '';
-		try { await navigator.clipboard.writeText(own.nsec()); button.textContent = 'Copied'; }
-		catch { button.textContent = 'Not copied'; reveal(true); }
-		window.setTimeout(() => { button.textContent = words; }, 2000);
+		if (own && !await copyKey(button, own)) reveal(true);
 	});
 	const fileButton = find<HTMLButtonElement>('[data-reg-file]');
 	const filePass = find<HTMLInputElement>('#reg-filepass');
@@ -229,30 +230,19 @@ const initRegister = (root: HTMLElement): void => {
 	});
 	const saveFile = find<HTMLButtonElement>('[data-reg-savefile]');
 	const writeFile = (): Promise<void> => busy(saveFile, 'Preparing…', async () => {
-		const kept = find('[data-reg-kept]');
-		const password = filePass?.value || '';
-		if (password.length < 10) { if (kept) kept.textContent = 'Use 10 characters or more.'; filePass?.focus(); return; }
+		const fileState = find('[data-reg-kept]');
 		if (!own) return;
-		// The button says so before the work, which holds the page for a moment.
-		await new Promise(resolve => setTimeout(resolve, 60));
-		const locked = await own.protect(password);
-		const link = document.createElement('a');
-		link.href = URL.createObjectURL(new Blob([`${locked}\n`], { type: 'text/plain' }));
-		link.download = `nostr-key-${clean(nameInput?.value || '')}.txt`;
-		link.click();
-		window.setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-		if (filePass) filePass.value = '';
-		if (kept) kept.textContent = 'File saved. Keep its password too.';
+		const problem = await saveKeyFile(own, filePass?.value || '', clean(nameInput?.value || ''));
+		if (fileState) fileState.textContent = problem || 'File saved. Keep its password too.';
+		if (problem) filePass?.focus(); else if (filePass) filePass.value = '';
 	});
 	saveFile?.addEventListener('click', writeFile);
 	filePass?.addEventListener('keydown', event => { if (event.key == 'Enter') { event.preventDefault(); if (!saveFile?.disabled) writeFile(); } });
 	saved?.addEventListener('change', () => { if (finishButton) finishButton.disabled = !saved.checked; });
 
 	// Its first profile and lists. The address goes on the profile once it is active.
-	const ourRelay = ((): string => {
-		const url = root.dataset.relay || '';
-		try { return isPublicHost(new URL(url).host) ? url : ''; } catch { return ''; }
-	})();
+	const ours = (url = ''): string => { try { return isPublicHost(new URL(url).host) ? url : ''; } catch { return ''; } };
+	const ourRelay = ours(root.dataset.relay), ourFiles = ours(root.dataset.files);
 	const wantsPublish = (): boolean => !!own && !!find<HTMLInputElement>('[data-reg-publish]')?.checked;
 	const publishFirst = async (active: boolean, lists: boolean): Promise<boolean> => {
 		const key = own;
@@ -260,7 +250,7 @@ const initRegister = (root: HTMLElement): void => {
 		const [{ firstLists, firstProfile }, { DEFAULT_RELAYS, publish }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js')]);
 		const relays = [...new Set([...(ourRelay ? [ourRelay] : []), ...DEFAULT_RELAYS])];
 		const name = address.split('@')[0];
-		const events = [firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay) : [])];
+		const events = [firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
 		return (await Promise.all(events.map(event => publish(relays, key.sign(event)))))[0];
 	};
 	let listsOut: Promise<boolean> | null = null;
@@ -278,6 +268,8 @@ const initRegister = (root: HTMLElement): void => {
 		const isNew = !!own;
 		const newKey = find('[data-reg-newkey]'), lists = find('[data-reg-lists]');
 		if (newKey) newKey.hidden = !isNew;
+		const where = find('[data-reg-where]');
+		if (where) where.textContent = kept ? 'Your key stays in this browser until you sign out. Keep your own copy too.' : 'Your key is still in this tab. It goes away when you leave.';
 		if (lists) lists.hidden = isNew;
 		if (!isNew) await offerLists();
 		const [signedIn, published] = await Promise.all([
@@ -293,10 +285,12 @@ const initRegister = (root: HTMLElement): void => {
 			isNew && published === null ? ' Nothing was published, so add the address to your profile in your app.' : ''].join('');
 	};
 	const offerLists = async (): Promise<void> => {
-		const able = !!signer();
+		const keptSigner = import('../lib/kept-key.js').then(m => m.keptKey(pubkey)).then(key => { if (key) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) }); return !!key; });
+		const able = await keptSigner || !!signer();
 		for (const part of all('[data-reg-sign]')) part.hidden = !able;
 		for (const part of all('[data-reg-byhand]')) part.hidden = able;
 		if (!able) return;
+		if (await keptSigner) { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have on them stays. You see each change before it is signed.'; }
 		const [{ mountAddToNostr }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/add-to-nostr.js'), import('../lib/nostr.js')]);
 		mountAddToNostr(root, { pubkey, readRelays: () => [...new Set([...(root.dataset.relay ? [root.dataset.relay] : []), ...DEFAULT_RELAYS])] });
 	};
@@ -395,9 +389,9 @@ const initRegister = (root: HTMLElement): void => {
 	const submit = async (): Promise<void> => {
 		say('');
 		const username = clean(nameInput?.value || ''), dom = domain();
-		const body = JSON.stringify({ pubkey, username, domain: dom, password: '', inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '' });
+		const body = JSON.stringify({ pubkey, username, domain: dom, password: '', inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
 		const headers: Record<string, string> = {};
-		if (way != 'key') {
+		if (way == 'ext' || way == 'new') {
 			const request = {
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
@@ -414,6 +408,8 @@ const initRegister = (root: HTMLElement): void => {
 		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
 
 		address = `${username}@${dom}`;
+		// From here on the account exists: closing the page must not lose its key.
+		if (own && find<HTMLInputElement>('[data-reg-keep]')?.checked) kept = await keepKey(own);
 		for (const label of all('[data-reg-address]')) label.textContent = address;
 		if (data.otc == true) {
 			const from = find('[data-reg-from]');
@@ -452,7 +448,9 @@ const initRegister = (root: HTMLElement): void => {
 	for (const button of all<HTMLButtonElement>('[data-reg-way]')) button.addEventListener('click', () => {
 		const wanted = button.dataset.regWay as Way;
 		if (wanted == 'ext') { withExtension(button); return; }
-		if (nameReady()) show(wanted);
+		if (!nameReady()) return;
+		if (wanted == 'session') { way = 'session'; pubkey = root.dataset.session || ''; button.disabled = true; submit().finally(() => { button.disabled = false; }); return; }
+		show(wanted);
 	});
 	for (const button of all('[data-reg-to]')) button.addEventListener('click', () => show(button.dataset.regTo || 'start'));
 
@@ -483,6 +481,8 @@ const initRegister = (root: HTMLElement): void => {
 	// A new invoice for the same registration.
 	const renew = find<HTMLButtonElement>('[data-reg-again]');
 	renew?.addEventListener('click', () => busy(renew, 'Asking for it…', submit));
+
+	if (root.dataset.session) showKey(root.dataset.session);
 
 	// Extensions show up a moment after the page.
 	const lookForExtension = (): void => {

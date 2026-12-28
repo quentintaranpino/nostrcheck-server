@@ -20,7 +20,7 @@ import { 	loadDashboardPage,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
 import { confirmPassword, confirmSettings, updatePassword } from "../controllers/confirm.js";
-import { createAccountInvite, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
+import { getAccountOffers, createAccountInvite, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
 import { downloadAccountEvents, importAccountEvents, missingAccountFiles } from "../controllers/accounthistory.js";
 import { logger } from "../lib/logger.js";
 import { isPubkeyValid } from "../lib/authorization.js";
@@ -191,6 +191,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	for (const view of ["files", "stats", "addresses", "invites", "profile", "relays", "servers"] as const) app.get(`/account/${view}`, limiter(), (req, res) => { loadAccountPage(req, res, view); });
 	app.get(`/api/${version}/account`, limiter(), getAccount);
 	app.post(`/api/${version}/account/invites`, limiter(30), express.json({ limit: "4kb" }), createAccountInvite);
+	app.get(`/api/${version}/account/offers`, limiter(60), getAccountOffers);
 	app.post(`/api/${version}/account/password`, limiter(10), parseBody(express.json({ limit: "4kb" })), updatePassword);
 	app.post(`/api/${version}/account/password/confirm`, limiter(6), parseBody(express.json({ limit: "10kb" })), confirmPassword);
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);

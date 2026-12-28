@@ -15,6 +15,7 @@ import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { asSentence } from "../lib/plugins/manifest.js";
+import { priceOf } from "../lib/offers.js";
 import { getDomains } from "../lib/domains.js";
 
 /**
@@ -97,7 +98,11 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 
 	// If the pubkey from the auth header is different than the one provided in the body, we will set the needOTC to true and activateUser to false
 	const hex = pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey;
-	if (hex != eventHeader.pubkey) {
+	// Signed in here with that same key: it proved itself then, and another address needs no code.
+	if (req.body.session === true && req.session?.identifier && req.session.identifier == hex) {
+		activateUser = true;
+		needOTC = false;
+	} else if (hex != eventHeader.pubkey) {
 		activateUser = false;
 		needOTC = true;
 	}
@@ -374,14 +379,7 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 	const maxSats = Number(getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) || 0);
 	if (isModuleEnabled("payments", domain) && maxSats > 0) {
 		try {
-			price = await calculateSatoshi(
-				domain,
-				"reversed",
-				name.length,
-				getConfig(domain, ["register","minUsernameLength"]),
-				getConfig(domain, ["register","maxUsernameLength"]),
-				maxSats,
-			);
+			price = priceOf(domain, name.length);
 		} catch (e) {
 			logger.error(`checkUsernameAvailable - calculateSatoshi failed for ${name}@${domain}`, e);
 		}

@@ -31,11 +31,12 @@ describe("a key made while registering", () => {
 		expect(() => decrypt(locked, "otra")).toThrow();
 	});
 
-	it("starts its lists with the relay of the server, if it has one", () => {
-		const [relays, inbox] = firstLists("wss://relay.nc.test/");
+	it("starts its lists with the relay and the files of the server, if it has them", () => {
+		const [relays, inbox, files] = firstLists("wss://relay.nc.test/", "https://cdn.nc.test");
+		expect(files).toMatchObject({ kind: 10063, tags: [["server", "https://cdn.nc.test"]] });
 		expect(relays.tags[0]).toEqual(["r", "wss://relay.nc.test"]);
 		expect(inbox.tags[0]).toEqual(["relay", "wss://relay.nc.test"]);
 		expect(inbox.tags.length).toBeLessThanOrEqual(3);
-		expect(firstLists("")[0].tags.length).toBeGreaterThan(1);
+		expect(firstLists("", "")[0].tags.length).toBeGreaterThan(1);
 	});
 });

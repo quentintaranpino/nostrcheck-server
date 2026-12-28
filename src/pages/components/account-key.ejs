@@ -1,0 +1,31 @@
+<%# The key of an account made here, while this browser keeps it (client/lib/account-key.ts shows it and fills it). -%>
+<section class="nc-key" id="your-key" aria-labelledby="your-key-title" data-own-key="panel" hidden>
+	<div class="nc-key-save">
+		<h2 id="your-key-title">Save your private key</h2>
+		<p>It is your account in every Nostr app. This browser keeps it only until you sign out, and nobody can give you another. <strong>Don't share it with anyone, not even with us.</strong></p>
+		<code class="nc-secret" data-key-secret></code>
+		<button type="button" class="nc-linkbutton" data-key-show aria-pressed="false">Show it</button>
+		<div class="nc-key-acts">
+			<button type="button" class="nc-button nc-button-primary" data-key-copy>Copy the key</button>
+			<button type="button" class="nc-button" data-key-file aria-expanded="false" aria-controls="your-key-file">Protected file</button>
+		</div>
+		<form id="your-key-file" data-key-fileform novalidate hidden>
+			<label class="nc-field-label" for="your-key-pass">Password for the file</label>
+			<div class="nc-input-group">
+				<input id="your-key-pass" class="nc-input" type="password" autocomplete="off" aria-describedby="your-key-pass-hint">
+				<button type="submit" class="nc-button nc-input-addon">Save the file</button>
+			</div>
+			<p class="nc-field-hint" id="your-key-pass-hint">10 characters or more, only for this file. Without it the file is useless, also for you.</p>
+		</form>
+		<p class="nc-field-hint" data-key-state role="status"></p>
+	</div>
+	<div class="nc-key-next">
+		<h3>Then use it everywhere</h3>
+		<ol>
+			<li><strong>On your phone</strong>, open Damus, Amethyst or Primal and sign in with the key.</li>
+			<li><strong>On this computer</strong>, install a browser extension and import the key into it. It signs for you on every Nostr site, and you never paste the key again.
+				<span class="nc-key-links"><a href="https://getalby.com/alby-extension" target="_blank" rel="noopener noreferrer">Alby</a><a href="https://chromewebstore.google.com/detail/nos2x/kpgefcfmnafjgpblomihpgmejjdanjjp" target="_blank" rel="noopener noreferrer" data-key-for="chrome">nos2x</a><a href="https://addons.mozilla.org/en-US/firefox/addon/nos2x-fox/" target="_blank" rel="noopener noreferrer" data-key-for="firefox" hidden>nos2x-fox</a></span></li>
+			<li>Once it is there, <button type="button" class="nc-linkbutton" data-key-remove>remove it from this browser</button></li>
+		</ol>
+	</div>
+</section>

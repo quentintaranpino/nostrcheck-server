@@ -13,7 +13,7 @@
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
 import { paintProfile } from '../lib/profile-head.js';
-import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, newest, signer, type Kind0 } from '../lib/nostr.js';
+import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, hasOwnSigner, newest, signer, type Kind0 } from '../lib/nostr.js';
 
 // ── Plan band: add funds and pay storage from the balance ─────────────
 // POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
@@ -416,6 +416,9 @@ const initAccount = (): void => {
 	// Its figures are drawn by the server.
 	document.addEventListener('files-changed', () => location.reload());
 
+	const offers = $('[data-offers]');
+	if (offers) import('../lib/address-offers.js').then(m => m.mountOffers(offers)).catch(e => console.error('offers script failed', e));
+
 	const password = $('[data-acct-password]');
 	if (password) import('../lib/account-password.js').then(m => m.mountPassword(password)).catch(e => console.error('password script failed', e));
 
@@ -424,6 +427,7 @@ const initAccount = (): void => {
 	if (plan) mountPlan(plan);
 
 	// ── What lives on Nostr: profile, relays, media servers ──────────────────────────
+	const kept = import('../lib/account-key.js').then(m => m.mountAccountKey(document, pubkey, addresses[0]?.split('@')[0] || '')).catch(() => false);
 	const nsecRow = $('[data-acct-nsec-row]');
 	const nsecInput = $<HTMLInputElement>('#acct-nsec');
 	const signerState = $('[data-acct-signer]');
@@ -431,9 +435,11 @@ const initAccount = (): void => {
 	const nsec = (): string => nsecInput?.value || '';
 	const start = async (): Promise<void> => {
 		// Extensions inject window.nostr a moment after load: give them that moment.
-		window.setTimeout(() => {
+		window.setTimeout(async () => {
+			await kept;
 			if (!signerState) return;
-			if (signer()) signerState.textContent = 'Signing with your browser extension.';
+			if (hasOwnSigner()) signerState.textContent = 'Signing with the key this browser keeps for you.';
+			else if (signer()) signerState.textContent = 'Signing with your browser extension.';
 			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (Alby, nos2x).'; if (nsecRow) nsecRow.hidden = false; }
 		}, 600);
 		const form = $<HTMLFormElement>('[data-pf-form]');

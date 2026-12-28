@@ -15,7 +15,7 @@
 -%>
 	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'register' }); %>
-		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>">
+		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>" data-files="<%= locals.blossomUrl || '' %>" data-session="<%= locals.sessionKey || '' %>">
 			<section class="nc-auth-intro" data-reg-intro>
 				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
 				<p class="nc-auth-lede">A name people can read and remember, instead of a long key.<% if (locals.registeredCount >= 50) { %> <strong><%= Number(locals.registeredCount).toLocaleString('en') %></strong> people already have one here.<% } %></p>
@@ -63,8 +63,10 @@
 					</div>
 
 					<fieldset class="nc-reg-ways" data-reg-ways>
-						<legend>Do you already use Nostr?</legend>
-						<button type="button" class="nc-reg-way" data-reg-way="ext" data-main hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
+						<% if (locals.sessionKey) { %><legend>Whose address is it?</legend>
+						<button type="button" class="nc-reg-way" data-reg-way="session" data-main><b>Mine, for the account I'm signed in with</b><small>Same key, one more address. No code needed.</small></button>
+						<% } else { %><legend>Do you already use Nostr?</legend><% } %>
+						<button type="button" class="nc-reg-way" data-reg-way="ext"<% if (!locals.sessionKey) { %> data-main<% } %> hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="key"><b>Yes, I have a key in an app</b><small>We send a code to your Nostr messages.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="new"><b>No, I'm new</b><small>Create your key here. It takes a minute.</small></button>
 					</fieldset>
@@ -72,7 +74,7 @@
 					<div data-reg-mine hidden>
 						<div class="nc-field">
 							<span class="nc-field-label">Using the key you just made</span>
-							<code class="nc-reg-secret" data-reg-mine-npub></code>
+							<code class="nc-secret" data-reg-mine-npub></code>
 							<p class="nc-field-hint">It is only in this tab. Nothing was sent to us.</p>
 						</div>
 						<button type="submit" class="nc-button nc-button-primary nc-auth-go">Continue with this key</button>
@@ -106,7 +108,7 @@
 				<form data-reg-screen="save" hidden novalidate>
 					<h2 tabindex="-1">Save your private key</h2>
 					<p>It is your account and your password in one. Whoever has it can post as you, and nobody can give you another. <strong>Don't share it with anyone, not even with us.</strong></p>
-					<code class="nc-reg-secret" data-reg-secret data-hidden></code>
+					<code class="nc-secret" data-reg-secret data-hidden></code>
 					<button type="button" class="nc-linkbutton" data-reg-show aria-pressed="false">Show it</button>
 					<div class="nc-auth-actions nc-reg-keep">
 						<button type="button" class="nc-button" data-reg-copykey>Copy the key</button>
@@ -122,9 +124,10 @@
 					</div>
 					<p class="nc-field-hint" data-reg-kept role="status"></p>
 					<label class="nc-check nc-reg-tick"><input type="checkbox" data-reg-saved><span>I saved it somewhere safe, like a password manager</span></label>
+					<label class="nc-check nc-reg-tick"><input type="checkbox" checked data-reg-keep><span>Keep it in this browser until I sign out. Untick it on a shared computer</span></label>
 					<details class="nc-reg-more">
 						<summary>What we publish for your new account</summary>
-						<p>Your name and address on a profile, a list of relays, and a list for private messages, so apps can find you and codes can reach you. Your key signs all of it here, in your browser.</p>
+						<p>Your name and address on a profile, a list of relays and another for private messages, so apps can find you and codes can reach you<% if (locals.relayUrl || locals.blossomUrl) { %>. <%= locals.relayUrl && locals.blossomUrl ? 'Our relay and our file hosting are' : locals.relayUrl ? 'Our relay is' : 'Our file hosting is' %> on them from the start, and you can change it later<% } %>. Your key signs all of it here, in your browser.</p>
 						<label class="nc-check nc-reg-tick"><input type="checkbox" checked data-reg-publish><span>Publish them for me</span></label>
 					</details>
 					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-finish disabled>Register</button>
@@ -182,7 +185,7 @@
 							<li><span>Android</span><span>Amethyst, Primal</span></li>
 							<li><span>Computer</span><span>A browser extension like Alby or nos2x</span></li>
 						</ul>
-						<p class="nc-reg-note">Your key is still in this tab. It goes away when you leave.</p>
+						<p class="nc-reg-note" data-reg-where></p>
 						<button type="button" class="nc-button nc-auth-go" data-reg-copykey>Copy the key again</button>
 					</div>
 

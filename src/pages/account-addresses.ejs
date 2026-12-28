@@ -17,7 +17,6 @@
 			<section class="nc-acct-first" aria-labelledby="acct-addresses">
 				<div class="nc-acct-head">
 					<h1 id="acct-addresses">Your addresses</h1>
-					<% if (addresses.length && hasModule('register')) { %><a class="nc-acct-more" href="/register">Register another</a><% } %>
 				</div>
 				<% if (addresses.length) { -%>
 				<ul class="nc-acct-addrs">
@@ -41,6 +40,8 @@
 				<%- include('./components/account-no-address'); %>
 				<% } -%>
 			</section>
+
+			<% if (hasModule('register') && (locals.offers || []).length) { %><%- include('./components/address-offers', { offers: locals.offers, name: locals.offerName, offerText: locals.offerText }) %><% } %>
 
 			<% if (lightningOn) { -%>
 			<section class="nc-acct-section" aria-labelledby="acct-lightning" data-acct-lightning>

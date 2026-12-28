@@ -16,6 +16,8 @@ import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { canInvite, createInvite, getInvites } from "../lib/invitations.js";
+import { addressOffers } from "../lib/offers.js";
+import { offerText } from "../lib/frontend/offers.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 
@@ -239,6 +241,10 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 24) : [];
 	}
 	if (view == "addresses") {
+		const mine: AccountAddress[] = res.locals.account.addresses;
+		res.locals.offerName = (mine.find(a => a.active) || mine[0])?.username.toLowerCase() || "";
+		res.locals.offers = mine.length ? await addressOffers(res.locals.offerName, mine.map(a => a.domain)) : [];
+		res.locals.offerText = offerText;
 		res.locals.hasPassword = (await getPasswordHashes(pubkey)).length > 0;
 		res.locals.minPassword = Number(getConfig(req.hostname, ["register", "minPasswordLength"])) || 0;
 	}
@@ -262,6 +268,14 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 
 	setAuthCookie(res, req.cookies.authkey);
 	return res.render(view == "overview" ? "account.ejs" : `account-${view}.ejs`, { request: req });
+};
+
+/** GET /api/v2/account/offers?name= : that name on the domains where the key has no address yet. */
+const getAccountOffers = async (req: Request, res: Response): Promise<Response> => {
+	const pubkey = await accountKey(req, res, "getAccountOffers");
+	if (!pubkey) return res;
+	const owned = await dbMultiSelect(["domain"], "registered", "hex = ?", [pubkey], false);
+	return res.status(200).send({ status: "success", offers: await addressOffers(String(req.query.name || "").toLowerCase().slice(0, 64), owned.map(row => String(row.domain))) });
 };
 
 // The signed-in key from the auth cookie (or a NIP-98 header), or null after answering 401.
@@ -441,4 +455,4 @@ const createAccountInvite = async (req: Request, res: Response): Promise<Respons
 	return res.status(200).send({"status": "success", "message": "Invite ready", "code": made.code, "link": inviteLink(String(row.domain), made.code)});
 };
 
-export { createAccountInvite, accountKey, accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };
+export { getAccountOffers, createAccountInvite, accountKey, accountSummary, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount };

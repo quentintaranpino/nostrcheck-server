@@ -31,6 +31,8 @@
 - Register asks for the name first, then whose key it is for. Who is new to Nostr can create a key there, made in the browser and never sent to the server, and save it or a file protected with a password (NIP-49). Also from Tools, with the key made there.
 - One-time codes last 15 minutes and can be sent again. The page says which account they come from and which relays took them.
 - Registering leaves you signed in, and no longer makes up a password nobody asked for.
+- The relay and the file hosting of the server are on the lists of an account created there from the start.
+- A key created while registering stays in that browser, encrypted, until you sign out. The account shows it to copy or save, signs with it, and says how to move it to an app or an extension.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - Pages only run the server's own scripts.
@@ -44,6 +46,7 @@
 ### Your account
 
 - New account pages: files, notes, relays and media servers, storage and balance.
+- Get another name for the same key on the other domains of the server, with its price, in Addresses. Signed in it needs no code.
 - Set, change or remove your sign-in password from the account, in Addresses. It asks to confirm it's you.
 - Private tags, search, filters and bulk actions for your files, with a right button menu.
 - Statistics: downloads per day and most downloaded files.

@@ -25,7 +25,11 @@ const now = (): number => Math.floor(Date.now() / 1000);
 const safeUrl = (value: unknown): string => typeof value == 'string' && /^https?:\/\/[^\s"'<>]+$/i.test(value.trim()) ? value.trim() : '';
 const clean = (value: unknown, max: number): string => typeof value == 'string' ? calm(value).trim().slice(0, max) : '';
 const normRelay = (url: string): string => url.trim().replace(/\/+$/, '');
-const signer = (): Signer | null => (window as unknown as { nostr?: Signer }).nostr || null;
+// The key a new account has in this browser signs before an extension, which may hold another one.
+let ownSigner: Signer | null = null;
+const setOwnSigner = (own: Signer | null): void => { ownSigner = own; };
+const hasOwnSigner = (): boolean => ownSigner != null;
+const signer = (): Signer | null => ownSigner || (window as unknown as { nostr?: Signer }).nostr || null;
 
 // One socket per relay, closed on EOSE or timeout. `answered` tells a relay that
 // has nothing from one that never replied.
@@ -163,4 +167,4 @@ const signEvent = async (template: { kind: number, tags: string[][], content: st
 };
 
 export type { NostrEvent, Filter, Kind0 };
-export { ask, COUNT_RELAYS, DEFAULT_RELAYS, STARTER_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, query, newest, publish, reachable, relayInfo, signEvent };
+export { ask, COUNT_RELAYS, DEFAULT_RELAYS, STARTER_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, setOwnSigner, hasOwnSigner, query, newest, publish, reachable, relayInfo, signEvent };
