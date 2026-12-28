@@ -47,7 +47,7 @@
 - The words in brackets of the page texts are listed, and each text shows how it ends up. Only `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}` are replaced now.
 - Leaving with something unsaved asks first, with the look of the site.
 - The overview compares today with yesterday by this same time, and so with weeks, months and years. Its notices can be dismissed for a day.
-- Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who.
+- Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who. Robots that pass for a browser are left out.
 
 ### Your account
 

@@ -10,6 +10,9 @@ import { getClientInfo } from "./security/ips.js";
  * scripts, no third parties. The database gets numbers per day, and new
  * visitors per hour, and nothing about who. To count somebody once a day a scrambled code lives in memory; the
  * key that makes it is random, never written, and changes every day.
+ *
+ * Many robots say they are a browser and only take the page. So a page counts once
+ * the same visitor also asks for the empty style sheet it carries (SEEN_PATH).
  */
 
 const FLUSH_MS = 60 * 1000;
@@ -18,6 +21,9 @@ const KEEP_DAYS = 400;
 const MAX_VISITORS = 200000;
 // Anyone can write the address they say they come from: past this many in a day the rest go as one.
 const MAX_SITES = 200;
+const SEEN_PATH = "/static/seen";
+const SEEN_MS = 60 * 1000;
+const MAX_WAITING = 20000;
 const OTHER_SITES = "other";
 
 // "hour" is the visitors again, by the hour of the day they first came: "00" to "23".
@@ -92,14 +98,45 @@ const noteVisit = (page: string, site: string, who: string, now: Date = new Date
 	}
 };
 
-/** Express middleware: counts the page once it has been sent, admins aside. */
+type Waiting = { page: string; site: string; at: number };
+// Pages sent, waiting for their style sheet. Oldest visitors first.
+const waiting = new Map<string, Waiting[]>();
+
+/** Keeps a page sent until its style sheet is asked for. */
+const waitForSeen = (page: string, site: string, who: string, now: number = Date.now()): void => {
+	for (const [old, pages] of waiting) {
+		if (waiting.size < MAX_WAITING && now - pages[pages.length - 1].at < SEEN_MS) break;
+		waiting.delete(old);
+	}
+	const pages = (waiting.get(who) || []).filter(sent => now - sent.at < SEEN_MS).slice(-19);
+	waiting.delete(who);
+	waiting.set(who, [...pages, { page, site, at: now }]);
+};
+
+/** The oldest page this visitor has waiting, or null. One style sheet, one page. */
+const takeSeen = (who: string, now: number = Date.now()): Waiting | null => {
+	const pages = (waiting.get(who) || []).filter(sent => now - sent.at < SEEN_MS);
+	const [first, ...rest] = pages;
+	if (rest.length) waiting.set(who, rest); else waiting.delete(who);
+	return first || null;
+};
+
+const whoIs = (req: Request): string => `${getClientInfo(req).ip} ${req.headers["user-agent"]}`;
+
+/** Express middleware: counts the page once it has been sent and shown, admins aside. */
 const countVisits = (req: Request, res: Response, next: NextFunction): void => {
+	if (req.path == SEEN_PATH) {
+		const sent = takeSeen(whoIs(req));
+		if (sent) noteVisit(sent.page, sent.site, whoIs(req));
+		res.set("Cache-Control", "no-store").type("text/css").send("");
+		return;
+	}
 	const page = isVisit(req.method, req.headers) ? pageOf(req.originalUrl) : "";
 	if (page != "") {
 		res.on("finish", () => {
 			try {
 				if ((res.statusCode != 200 && res.statusCode != 304) || req.session?.allowed == true) return;
-				noteVisit(page, siteOf(req.headers.referer, req.headers["sec-fetch-site"]?.toString(), req.hostname || ""), `${getClientInfo(req).ip} ${req.headers["user-agent"]}`);
+				waitForSeen(page, siteOf(req.headers.referer, req.headers["sec-fetch-site"]?.toString(), req.hostname || ""), whoIs(req));
 			} catch (error) {
 				logger.debug(`countVisits - ${error}`);
 			}
@@ -182,5 +219,5 @@ const topVisits = (rows: VisitRow[], kind: VisitKind, size: number): { name: str
 	return [...totals].map(([name, visits]) => ({ name, visits })).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name)).slice(0, size);
 };
 
-export { countVisits, flushVisits, isVisit, noteVisit, pageOf, readVisits, siteOf, startVisits, topVisits, visitorsUntil, visitsSince };
+export { countVisits, flushVisits, isVisit, noteVisit, pageOf, readVisits, siteOf, startVisits, takeSeen, topVisits, visitorsUntil, visitsSince, waitForSeen };
 export type { VisitRow };

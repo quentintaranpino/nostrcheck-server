@@ -88,6 +88,8 @@
 	<% } -%>
 	<!-- What the appearance settings change of the tokens. After them, so it wins. -->
 	<link rel="stylesheet" href="/static/css/theme.css?v=<%= siteStyle.version %>" data-site-look>
+	<%# Empty: whoever asks for it is a browser and not a robot (lib/visits.ts). For print, so it never holds the page. -%>
+	<link rel="stylesheet" href="/static/seen" media="print">
 
 	<%# With the SVG the PNG ones stay out, or some browsers prefer them. -%>
 	<link rel="icon" href="/favicon.ico<%= imagesVersion %>" sizes="48x48">

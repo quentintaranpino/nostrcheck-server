@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isVisit, pageOf, siteOf, topVisits, visitorsUntil } from "../src/lib/visits.js";
+import { isVisit, pageOf, siteOf, takeSeen, topVisits, visitorsUntil, waitForSeen } from "../src/lib/visits.js";
 
 const browser = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0" };
 
@@ -35,6 +35,21 @@ describe("what counts as a visit", () => {
 		const rows = [["page", "Home", 2], ["page", "Gallery", 5], ["page", "Home", 4], ["visitors", "", 9]].map(([kind, name, visits]) => ({ day: "2026-12-27", kind, name, visits })) as Parameters<typeof topVisits>[0];
 		expect(topVisits(rows, "page", 5)).toEqual([{ name: "Home", visits: 6 }, { name: "Gallery", visits: 5 }]);
 		expect(topVisits(rows, "page", 1).length).toBe(1);
+	});
+});
+
+describe("a page counts when its style sheet is asked for", () => {
+	it("once per page, and only for who got it", () => {
+		waitForSeen("Home", "example.com", "a", 1000);
+		waitForSeen("Relay", "", "a", 2000);
+		expect(takeSeen("b", 3000)).toBeNull();
+		expect(takeSeen("a", 3000)).toMatchObject({ page: "Home", site: "example.com" });
+		expect(takeSeen("a", 3000)).toMatchObject({ page: "Relay" });
+		expect(takeSeen("a", 3000)).toBeNull();
+	});
+	it("forgets the ones that never do", () => {
+		waitForSeen("Profiles", "", "robot", 1000);
+		expect(takeSeen("robot", 62000)).toBeNull();
 	});
 });
 
