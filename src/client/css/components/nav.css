@@ -30,7 +30,7 @@
 .nc-nav {
 	position: sticky;
 	top: 0;
-	z-index: var(--z-sticky);
+	z-index: var(--z-nav);
 	height: 68px;
 	background: var(--nav-ground, var(--bg));
 	border-bottom: 1px solid transparent;

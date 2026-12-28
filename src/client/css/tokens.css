@@ -46,6 +46,7 @@
 
 	/* stacking: named steps, so nothing has to guess a number later */
 	--z-sticky: 100;
+	--z-nav: 150;
 	--z-dropdown: 200;
 	--z-modal: 400;
 	--z-toast: 600;
