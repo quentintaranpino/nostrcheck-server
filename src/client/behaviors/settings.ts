@@ -5,6 +5,7 @@
  */
 import { el } from '../lib/dom.js';
 import { refusal } from '../lib/dash-api.js';
+import { initReveal } from '../lib/reveal.js';
 import { settingsFetch } from '../lib/settings-confirm.js';
 import { toast } from '../lib/toast.js';
 import { initNavigation } from '../lib/settings-nav.js';
@@ -12,19 +13,6 @@ import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
 import { initFinder } from './settings-finder.js';
 import { initPlugins } from './settings-plugins.js';
-
-const initReveal = (root: HTMLElement): void => {
-	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-reveal]')) {
-		const input = button.parentElement?.querySelector<HTMLInputElement>('input');
-		if (!input) continue;
-		button.addEventListener('click', () => {
-			const show = input.type == 'password';
-			input.type = show ? 'text' : 'password';
-			button.textContent = show ? 'Hide' : 'Show';
-			button.setAttribute('aria-pressed', String(show));
-		});
-	}
-};
 
 // A domain's image is its own when its bytes differ from the global one.
 const initFileTags = (root: HTMLElement): void => {

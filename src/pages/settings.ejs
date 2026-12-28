@@ -25,9 +25,9 @@
 			</form>
 			<div class="nc-set-bar" data-island="settings" data-props="<%= JSON.stringify({ domain }) %>"></div>
 		</div>
-	<dialog class="nc-dialog" id="settings-confirm" aria-labelledby="settings-confirm-title">
+	<dialog class="nc-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
 		<div class="nc-dialog-head">
-			<h2 id="settings-confirm-title">Confirm it's you</h2>
+			<h2 id="confirm-title">Confirm it's you</h2>
 			<form method="dialog"><button class="nc-btn">Close</button></form>
 		</div>
 		<div class="nc-dialog-body"><%- include('./components/admin/confirm', { id: 'dialog' }) %></div>

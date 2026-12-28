@@ -4,6 +4,7 @@
  *   - the plan band: adding funds over Lightning (amount, invoice, paid) and
  *     paying extra storage from the balance, both behind a button press;
  *   - the name and picture from the key's Nostr profile (kind 0);
+ *   - the password of the site (lib/account-password.ts);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
  *   - what lives on Nostr: the profile, relay and media server editors, signed with the browser
  *     extension or an nsec typed in the page, and "Add to Nostr" on the home (lib/add-to-nostr.ts);
@@ -414,6 +415,9 @@ const initAccount = (): void => {
 
 	// Its figures are drawn by the server.
 	document.addEventListener('files-changed', () => location.reload());
+
+	const password = $('[data-acct-password]');
+	if (password) import('../lib/account-password.js').then(m => m.mountPassword(password)).catch(e => console.error('password script failed', e));
 
 	// ── Plan band ─────────────────────────────────────────────────────
 	const plan = $('[data-acct-plan]');

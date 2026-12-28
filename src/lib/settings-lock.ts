@@ -26,6 +26,23 @@ const openSettings = (req: Request, now: number = Date.now()): void => {
 	req.session.settingsOpen = { key: req.session.identifier, until: now + OPEN_MS, at: now };
 };
 
+/**
+ * Changing the password of an account asks apart: having the settings open doesn't
+ * count, and this doesn't open them. Auto-login is no excuse, or any visitor could set one.
+ */
+const openPassword = (req: Request, now: number = Date.now()): void => {
+	req.session.passwordOpen = { key: req.session.identifier, until: now + JUST_MS };
+};
+
+const isPasswordOpen = (req: Request, now: number = Date.now()): boolean => {
+	const who = req.session?.identifier;
+	const open = req.session?.passwordOpen;
+	return !!who && !!open && open.key == who && open.until > now;
+};
+
+/** It is good for one change. */
+const closePassword = (req: Request): void => { delete req.session.passwordOpen; };
+
 /** What the settings page writes needs them open. A request signed by itself (NIP-98) proves the key already. */
 const needSettingsOpen = (req: Request, res: Response, next: NextFunction): void => {
 	const signed = !req.cookies?.authkey && req.headers.authorization !== undefined;
@@ -55,4 +72,4 @@ const needSettingsOpenForPlugins = (req: Request, res: Response, next: NextFunct
 	next();
 };
 
-export { isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, needJustConfirmed, openSettings };
+export { closePassword, isPasswordOpen, isSettingsOpen, needSettingsOpen, needSettingsOpenForPlugins, needJustConfirmed, openPassword, openSettings };

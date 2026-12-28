@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { logger } from "../lib/logger.js";
 import { dbMultiSelect, dbSelect } from "../lib/database/core.js";
-import { parseAuthHeader } from "../lib/authorization.js";
+import { getPasswordHashes, parseAuthHeader } from "../lib/authorization.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub } from "../lib/nostr/NIP19.js";
 import { getLightningAddress, isLightningAddress } from "../lib/lightning.js";
@@ -237,6 +237,10 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.month = media ? await accountMonth(pubkey, req.hostname) : null;
 		res.locals.latest = media ? await accountFiles(pubkey, req.hostname, "date DESC, id DESC", 24) : [];
+	}
+	if (view == "addresses") {
+		res.locals.hasPassword = (await getPasswordHashes(pubkey)).length > 0;
+		res.locals.minPassword = Number(getConfig(req.hostname, ["register", "minPasswordLength"])) || 0;
 	}
 	if (view == "invites") {
 		if (!res.locals.account.addresses.some(canInvite)) return res.redirect("/account");

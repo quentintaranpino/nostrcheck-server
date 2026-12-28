@@ -3,7 +3,7 @@ import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
-import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, isPasswordOf, verifyOTC } from "../lib/authorization.js";
+import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
 import { hasAccount, LISTED_ROW, PENDING_ROW } from "../lib/accounts.js";
@@ -27,7 +27,7 @@ import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
 import { countEventHours, countEventsSince, findNotes, getEventsTotal, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
-import { isSettingsOpen, openSettings } from "../lib/settings-lock.js";
+import { isSettingsOpen } from "../lib/settings-lock.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -250,54 +250,6 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
     res.locals.adminNav = settingsNav(section, availableModules, domain);
     res.render("settings.ejs", { request: req });
 
-};
-
-/**
- * POST /settings/confirm: the key signed in says it is there, and the settings
- * open for a while. With a signed event (NIP-98 for this address), the one-time
- * code sent to it ({ send: true }, then { otc }), or its password.
- */
-const confirmSettings = async (req: Request, res: Response): Promise<Response> => {
-
-    const reqInfo = await isIpAllowed(req);
-    if (reqInfo.banned == true) {
-        logger.debug(`confirmSettings - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
-        return res.status(403).send({ status: "error", message: reqInfo.comments });
-    }
-
-    const who = req.session.identifier;
-    if (!who || !await isPubkeyValid(who, true)) return res.status(401).send({ status: "error", message: "Unauthorized" });
-
-    const body = req.body || {};
-    if (body.send === true) {
-        const sent = await generateOTC(req.hostname, who, reqInfo.ip);
-        return sent ? res.status(200).send({ status: "success", message: "One-time code sent", relays: sent })
-            : res.status(403).send({ status: "error", message: "The code could not be sent. Try again in a while" });
-    }
-
-    let problem = "";
-    if (body.otc !== undefined) {
-        if (await verifyOTC(body.otc, who, reqInfo.ip) != who) problem = "That code is not right, or it is an old one";
-    } else if (body.password !== undefined) {
-        if (!await isPasswordOf(who, body.password)) problem = "That is not your password";
-    } else if (body.pubkey !== undefined && body.pubkey != who) {
-        problem = "That is another key. Sign with the one you are signed in with";
-    } else {
-        const signed = await isNIP98Valid(body, req, true, true, true);
-        const url = signed.status == "success" ? body.tags.find((tag: string[]) => tag[0] == "u")?.[1] : "";
-        if (signed.status != "success") problem = signed.message;
-        // A signature made to sign in, or for anything else, doesn't open the settings.
-        else if (new URL(url).pathname != "/settings/confirm") problem = "That signature is for something else";
-    }
-
-    if (problem != "") {
-        logger.warn(`confirmSettings - Not confirmed for ${who}: ${problem}`, "|", reqInfo.ip);
-        return res.status(403).send({ status: "error", message: problem });
-    }
-
-    openSettings(req);
-    logger.info(`confirmSettings - Settings open for ${who}`, "|", reqInfo.ip);
-    return res.status(200).send({ status: "success", message: "Confirmed" });
 };
 
 const loadProfilePage = async (req: Request, res: Response, version:string): Promise<Response | void> => {
@@ -1627,7 +1579,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
 registerGauge("home.inflight", () => homeFeedInflight.size);
 
 export {loadDashboardPage, 
-        confirmSettings, loadSettingsPage, 
+        loadSettingsPage, 
         loadMdPage,
         loadNotFoundPage,
         loadGalleryPage,

@@ -155,7 +155,7 @@
 	.nc-acs-table .nc-acs-share { display: none; }
 	.nc-acs-table :is(th, td):nth-last-child(2) { padding-right: 0; }
 	.nc-acs-table :is(th, td):first-child { padding-right: var(--space-3); }
-	.nc-acct-head:has(.nc-acs-range) { flex-wrap: wrap; }
+	.nc-acct-head:has(.nc-acs-range, h1 + .nc-acct-more) { flex-wrap: wrap; }
 	.nc-acs-range { width: 100%; }
 	.nc-acs-range a { flex: 1; justify-content: center; min-height: 44px; }
 	.nc-acs-chart { --plot: 170px; }
@@ -227,7 +227,11 @@
 /* ── Lightning forwarding ──────────────────────────────────── */
 .nc-acct-ln { display: grid; gap: var(--space-1); max-width: 40rem; }
 .nc-acct-ln-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.nc-acct-ln-row .nc-input { flex: 1 1 16rem; }
+.nc-acct-ln-row > :is(.nc-input, .nc-input-group) { flex: 1 1 16rem; }
+
+/* ── Sign-in password ──────────────────────────────────────── */
+.nc-acct-pass-now { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-4); margin-bottom: var(--space-2); }
+.nc-acct-pass-now .nc-linkbutton { min-height: 44px; font-size: var(--text-sm); }
 
 /* ── The plan band: storage and balance in one tinted strip ─── */
 /* The one framed block on the page: it holds the numbers that cost money,

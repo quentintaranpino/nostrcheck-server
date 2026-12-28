@@ -41,6 +41,7 @@
 ### Your account
 
 - New account pages: files, notes, relays and media servers, storage and balance.
+- Set, change or remove your sign-in password from the account, in Addresses. It asks to confirm it's you.
 - Private tags, search, filters and bulk actions for your files, with a right button menu.
 - Statistics: downloads per day and most downloaded files.
 - Download your notes, or bring them from other relays.

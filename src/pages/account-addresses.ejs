@@ -2,7 +2,8 @@
 <html lang="en">
 <%
 	// /account/addresses: the key's addresses on every domain of this server and
-	// where the sats sent to them go. behaviors/account.ts runs the form.
+	// where the sats sent to them go, and the password to sign in with them.
+	// behaviors/account.ts runs the forms.
 	const acct = locals.account || {};
 	const addresses = Array.isArray(acct.addresses) ? acct.addresses : [];
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
@@ -56,6 +57,39 @@
 				</form>
 			</section>
 			<% } -%>
+
+			<% const signIn = addresses.find(a => a.active); if (signIn) { const has = locals.hasPassword == true; -%>
+			<section class="nc-acct-section" aria-labelledby="acct-password" data-acct-password data-min="<%= locals.minPassword %>">
+				<div class="nc-acct-head"><h2 id="acct-password">Sign-in password</h2></div>
+				<p class="nc-acct-lede">Optional. It lets you sign in to this site with your username, without an extension. It is not your Nostr key and can't replace it, so never write your nsec here.</p>
+				<form class="nc-acct-ln" novalidate>
+					<div class="nc-acct-pass-now">
+						<span data-pass-now><%= has ? 'You have a password.' : 'You have no password.' %></span>
+						<button type="button" class="nc-linkbutton" data-pass-remove<% if (!has) { %> hidden<% } %>>Remove password</button>
+					</div>
+					<input type="text" name="username" autocomplete="username" value="<%= signIn.username %>" readonly hidden>
+					<label class="nc-field-label" for="acct-pass" data-pass-label><%= has ? 'New password' : 'Password' %></label>
+					<div class="nc-acct-ln-row">
+						<div class="nc-input-group">
+							<input id="acct-pass" class="nc-input" type="password" autocomplete="new-password" aria-describedby="acct-pass-hint acct-pass-state" data-pass-new>
+							<button type="button" class="nc-button" aria-label="Show password" data-reveal>Show</button>
+						</div>
+						<button type="submit" class="nc-button nc-button-primary" data-pass-save><%= has ? 'Change password' : 'Set password' %></button>
+					</div>
+					<p class="nc-field-hint" id="acct-pass-hint"><% if (locals.minPassword > 1) { %>At least <%= locals.minPassword %> characters.<% } %><% if (addresses.length > 1) { %> The same one for all your addresses.<% } %></p>
+					<p class="nc-field-hint" id="acct-pass-state" data-pass-state aria-live="polite"></p>
+				</form>
+			</section>
+			<% } -%>
 		<%- include('./layout/account-foot'); %>
+		<% if (addresses.some(a => a.active)) { -%>
+		<dialog class="nc-dialog nc-leave" id="confirm-dialog" aria-labelledby="confirm-title" data-confirm-url="/api/v2/account/password/confirm">
+			<div class="nc-dialog-head">
+				<h2 id="confirm-title">Confirm it's you</h2>
+				<form method="dialog"><button class="nc-btn">Close</button></form>
+			</div>
+			<div class="nc-dialog-body"><%- include('./components/admin/confirm', { id: 'account', user: addresses.find(a => a.active).username, help: "Being signed in is not enough to change the password, so your key signs that it's you. Nothing is published." }) %></div>
+		</dialog>
+		<% } -%>
 	</body>
 </html>

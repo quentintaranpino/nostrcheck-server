@@ -1,6 +1,7 @@
 /**
- * "Confirm it's you" for the settings: on its own page before they open, and
- * in a dialog when the time runs out with something still to save.
+ * "Confirm it's you": for the settings, on its own page before they open and in a
+ * dialog when the time runs out with something still to save. For the password of
+ * the account, in a dialog each time.
  */
 import { postJson } from './dash-api.js';
 
@@ -15,6 +16,7 @@ const URL_CONFIRM = '/settings/confirm';
  * @param done - Called once the server has said yes.
  */
 const wireConfirm = (root: HTMLElement, done: () => void): void => {
+	const url = root.dataset.confirmUrl || URL_CONFIRM;
 	const find = <T extends HTMLElement>(name: string): T | null => root.querySelector<T>(`[data-confirm-${name}]`);
 	const msg = find('msg');
 	const say = (text: string, state = 'bad'): void => { if (msg) { msg.textContent = text; msg.dataset.state = state; } };
@@ -26,7 +28,7 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 		try {
 			const what = await body();
 			if (!what) return;
-			const answer = await postJson(URL_CONFIRM, what);
+			const answer = await postJson(url, what);
 			if (answer.ok) after(); else say(answer.message);
 		} finally { if (button) button.disabled = false; }
 	};
@@ -42,7 +44,7 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 			return await nostr.signEvent({
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
-				tags: [['u', location.origin + URL_CONFIRM], ['method', 'POST']],
+				tags: [['u', location.origin + url], ['method', 'POST']],
 				content: '',
 			}) as Record<string, unknown>;
 		} catch { say('The extension did not sign it.'); return null; }
@@ -58,7 +60,7 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 			const otc = (code?.value || '').trim();
 			if (otc == '') { say('Paste the code from your Nostr inbox.'); return null; }
 			return { otc };
-		});
+		}, () => { if (code) code.value = ''; done(); });
 	});
 
 	const passForm = find<HTMLFormElement>('pass');
@@ -76,9 +78,9 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 
 let asking: Promise<boolean> | null = null;
 
-/** Opens the dialog of the settings page. True once confirmed, false when it is closed. */
+/** Opens the dialog of the page. True once confirmed, false when it is closed. */
 const askConfirm = (): Promise<boolean> => {
-	const dialog = document.getElementById('settings-confirm');
+	const dialog = document.getElementById('confirm-dialog');
 	if (!(dialog instanceof HTMLDialogElement)) return Promise.resolve(false);
 	if (!asking) {
 		asking = new Promise<boolean>(resolve => {
@@ -96,7 +98,7 @@ const askConfirm = (): Promise<boolean> => {
 	return asking;
 };
 
-/** fetch for what the settings write: asks to confirm when the server wants it, then sends it again. */
+/** fetch for what needs it, the settings and the password: asks to confirm when the server wants it, then sends it again. */
 const settingsFetch: typeof fetch = async (url, init) => {
 	const response = await fetch(url, init);
 	if (response.status != 403) return response;

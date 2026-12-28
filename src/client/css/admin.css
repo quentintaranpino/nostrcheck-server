@@ -28,17 +28,9 @@
 .nc-adm-area:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .nc-adm-open { display: inline-flex; align-items: center; gap: var(--space-2); }
 
-/* Confirm it's you: the page before the settings, and the same in a dialog. */
+/* Confirm it's you: the page before the settings. The form is in components/dialog.css. */
 .nc-cfm { width: 100%; max-width: 30rem; margin: 0 auto; padding: var(--space-8) var(--space-4); }
 .nc-cfm h1 { margin: 0 0 var(--space-3); font-size: var(--text-2xl); }
-.nc-cfm-help { color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
-.nc-cfm-go { width: 100%; min-height: 46px; margin-top: var(--space-2); }
-.nc-cfm-other { margin-top: var(--space-5); }
-.nc-cfm-other summary { width: fit-content; padding-block: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); cursor: pointer; }
-.nc-cfm-other form { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-4); }
-.nc-cfm-other label { font-size: var(--text-sm); font-weight: 600; }
-.nc-cfm-row { display: flex; gap: var(--space-2); width: 100%; }
-.nc-cfm-row .nc-input { flex: 1; min-width: 0; }
 
 .nc-adm-site { color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; padding: var(--space-2); border-radius: var(--radius-sm); }
 .nc-adm-site:hover { color: var(--ink); }

@@ -42,6 +42,16 @@
 .nc-leave { width: min(28rem, calc(100vw - var(--space-6))); }
 .nc-leave-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
 
+/* Confirm it's you (components/admin/confirm.ejs): before the settings, and to change the password. */
+.nc-cfm-help { color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-button.nc-cfm-go { width: 100%; min-height: 46px; margin-top: var(--space-2); }
+.nc-cfm-other { margin-top: var(--space-5); }
+.nc-cfm-other summary { width: fit-content; padding-block: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); cursor: pointer; }
+.nc-cfm-other form { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-4); }
+.nc-cfm-other label { font-size: var(--text-sm); font-weight: 600; }
+.nc-cfm-row { display: flex; gap: var(--space-2); width: 100%; }
+.nc-cfm-row .nc-input { flex: 1; min-width: 0; }
+
 .nc-btn {
 	background: none;
 	border: 1px solid var(--border);

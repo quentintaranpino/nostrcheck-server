@@ -16,6 +16,8 @@ declare module 'express-session' {
         registering?: { key: string; until: number };
         // Until when the settings are open, and for which key (lib/settings-lock.ts).
         settingsOpen?: { key: string; until: number; at?: number };
+        // The same for changing the password.
+        passwordOpen?: { key: string; until: number };
     }
 }
 

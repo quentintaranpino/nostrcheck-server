@@ -245,6 +245,21 @@ const isPasswordOf = async (pubkey: string, password: unknown): Promise<boolean>
 };
 
 /**
+ * Changes the password of a key on all its addresses, the unfinished ones too, so
+ * that no old one is left working anywhere.
+ * @param {string} pubkey - The hex public key.
+ * @param {string} password - The new one, already looked at (lib/password.ts). "" removes it.
+ * @returns {Promise<boolean>} Whether it was saved.
+ */
+const changePassword = async (pubkey: string, password: string): Promise<boolean> => {
+	if (!pubkey || typeof password != "string") return false;
+	const hash = password == "" ? "" : await hashString(password, "password");
+	// An empty hash means no password: a failure must not end up removing it.
+	if (password != "" && hash == "") return false;
+	return dbUpdate("registered", { "password": hash }, ["hex"], [pubkey]);
+};
+
+/**
  * Verifies the authorization of a request by checking the provided authorization key.
  * @param {string} authString - The authorization key to verify.
  * @param {boolean} [checkAdminPrivileges=true] - A boolean indicating whether to check if the authorization key has admin privileges. Optional, default is true.
@@ -443,6 +458,7 @@ const generateAuthToken = (identifier: string, allowed: boolean): string => {
 };
 
 export { 	getPasswordHashes,
+			changePassword,
 			isPasswordOf,
 			isPubkeyValid, 
 			isPubkeyRegistered, 
