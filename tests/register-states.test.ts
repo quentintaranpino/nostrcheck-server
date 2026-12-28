@@ -89,8 +89,8 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 	});
 
 	it("cleans what nobody finished, not what is recent or anything else", async () => {
-		add({ id: 1, pendingotc: 1, date: ago(20) });
-		add({ id: 2, pendingotc: 1, date: ago(2) });
+		add({ id: 1, pendingotc: 1, date: ago(70) });
+		add({ id: 2, pendingotc: 1, date: ago(20) });
 		add({ id: 3, comments: "Pending payment", date: ago(25 * 60) });
 		add({ id: 4, comments: "Pending payment", date: ago(60) });
 		add({ id: 5, comments: "spam", date: ago(99999) });
@@ -103,7 +103,7 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 	});
 
 	it("keeps one whose invoice is paid or can still be", async () => {
-		add({ id: 1, pendingotc: 1, date: ago(20), transactionid: 5 });
+		add({ id: 1, pendingotc: 1, date: ago(70), transactionid: 5 });
 		for (const release of ["paid", "pending"]) {
 			state.release = release;
 			await cleanPendingUsers();

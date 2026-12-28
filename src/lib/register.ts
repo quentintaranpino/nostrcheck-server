@@ -222,13 +222,13 @@ const deleteRegistration = async (id: number): Promise<boolean> => {
     return true;
 };
 
-// A code lasts 5 minutes; an invoice nobody pays holds a name for a day.
-const PENDING_OTC_MS = 15 * 60 * 1000;
+// A code lasts 15 minutes and can be asked for again; an invoice nobody pays holds a name for a day.
+const PENDING_OTC_MS = 60 * 60 * 1000;
 const PENDING_PAYMENT_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Removes the registrations nobody finished: without their one-time code after 15
- * minutes, or without their payment after a day. One whose invoice was paid, or
+ * Removes the registrations nobody finished: without their one-time code after an
+ * hour, or without their payment after a day. One whose invoice was paid, or
  * can still be paid, stays.
  */
 let cleaning = false;
