@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
-import { connect, dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
+import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, isPasswordOf, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
@@ -26,8 +26,7 @@ import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
-import { getStoreCount } from "../lib/relay/store/env.js";
-import { getRelayStore, isServingFromStore } from "../lib/relay/store/shadow.js";
+import { countEventHours, countEventsSince, findNotes, getEventsTotal, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
 import { isSettingsOpen, openSettings } from "../lib/settings-lock.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -38,7 +37,7 @@ import { getFileUrl } from "../lib/media.js";
 import { supported_nips } from "../interfaces/nostr.js";
 import { registerGauge } from "../lib/diagnostics.js";
 import { eventStore } from "../interfaces/relay.js";
-import { getBannedWhere, isRelayHidden } from "../lib/relay/bans.js";
+import { getBannedWhere, getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
 
 // One loader per key at a time. Stale values keep being served for staleFactor x ttl
 // while a single background refresh runs, so a slow query never blocks a request
@@ -85,8 +84,8 @@ const homeFeedCache = async <T>(key: string, ttl: number, loader: () => Promise<
 // The LMDB store knows how many it has. Without it, the exact COUNT over the events table
 // reads all of it, a minute of disk on a large relay: once an hour, shared by every tenant.
 const getActiveEventsTotal = async (): Promise<number> => {
-	const store = isServingFromStore() ? getRelayStore() : null;
-	if (store) return getStoreCount(store);
+	const known = getEventsTotal();
+	if (known != null) return known;
 	return homeFeedCache("relay:events:total", 3600, async () => {
 		// dbSelect returns "" on error: don't cache that as 0 events. It also returns ""
 		// for a numeric 0, so the count comes back as text or an empty relay never loads.
@@ -821,15 +820,8 @@ const profileCard = (content: unknown): { name: string, about: string, picture: 
 };
 
 // Newest kind 0 this relay holds for each pubkey, in one query.
-const profilesFor = async (hexes: string[]): Promise<Map<string, { name: string, about: string, picture: string }>> => {
-	const found = new Map<string, { name: string, about: string, picture: string }>();
-	const list = [...new Set(hexes.filter(h => /^[a-f0-9]{64}$/.test(h)))].slice(0, 32);
-	if (list.length == 0) return found;
-	const rows = await dbMultiSelect(["pubkey", "content"], "events",
-		`kind = 0 AND active = 1 AND pubkey IN (${list.map(() => "?").join(",")}) ORDER BY created_at DESC`, list, false);
-	for (const row of rows as any[]) if (!found.has(row.pubkey)) found.set(row.pubkey, profileCard(row.content));
-	return found;
-};
+const profilesFor = async (hexes: string[]): Promise<Map<string, ReturnType<typeof profileCard>>> =>
+	new Map([...await readProfiles(hexes)].map(([pubkey, content]) => [pubkey, profileCard(content)]));
 
 // When something of each registered key last got here (a note, a repost, a reaction, its profile
 // or its follows, a public file), and how many public files it has. Worked out for everyone at
@@ -842,12 +834,11 @@ let activityAt = 0;
 let activityRunning: Promise<void> | null = null;
 const refreshActivity = async (): Promise<void> => {
 	const now = Math.floor(Date.now() / 1000);
-	const fresh: DirectoryActivity = { last: new Map(), files: new Map() };
 	const [notes, uploads] = await Promise.all([
-		dbMultiSelect(["hex", `GREATEST(${ACTIVITY_KINDS.map(kind => `IFNULL((SELECT MAX(e.created_at) FROM events e WHERE e.pubkey = registered.hex AND e.kind = ${kind} AND e.created_at <= ${now}), 0)`).join(", ")}) AS last`], "registered", "active = '1'", [], false),
+		readLastActivity(ACTIVITY_KINDS, now),
 		dbMultiSelect(["pubkey", "COUNT(*) AS files", "UNIX_TIMESTAMP(MAX(date)) AS last"], "mediafiles", "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' GROUP BY pubkey", [], false),
 	]);
-	for (const row of notes) if (Number(row.last) > 0) fresh.last.set(String(row.hex), Number(row.last));
+	const fresh: DirectoryActivity = { last: notes, files: new Map() };
 	for (const row of uploads) {
 		const hex = String(row.pubkey);
 		fresh.files.set(hex, Number(row.files));
@@ -902,23 +893,22 @@ const getDirectoryPage = async (req: Request) => {
 
 	const rows = await dbMultiSelect(
 		["id", "username", "domain", "hex", "UNIX_TIMESTAMP(date) AS since",
-		 "EXISTS(SELECT 1 FROM lightning l WHERE l.pubkey = registered.hex AND l.active = 1) AS redirects",
-		 "(SELECT e.content FROM events e WHERE e.pubkey = registered.hex AND e.kind = 0 AND e.active = 1 ORDER BY e.created_at DESC LIMIT 1) AS profile"],
+		 "EXISTS(SELECT 1 FROM lightning l WHERE l.pubkey = registered.hex AND l.active = 1) AS redirects"],
 		"registered",
 		order, sort == "active" ? [] : params, false);
 	if (sort == "active") rows.sort((a: any, b: any) => shown.indexOf(Number(a.id)) - shown.indexOf(Number(b.id)));
 
-	// Only what the card shows, cleaned: text stays text, the picture has to be
-	// a plain http(s) URL.
+	const profiles = await profilesFor(rows.map((row: any) => String(row.hex || "")));
 	const users = rows.map((row: any) => {
-		const card = profileCard(row.profile);
+		const profile = profiles.get(String(row.hex));
+		const card = profile || profileCard("");
 		return {
 			username: String(row.username || ""),
 			domain: String(row.domain || ""),
 			hex: String(row.hex || ""),
 			...card,
 			zaps: card.zaps || Number(row.redirects) == 1,
-			hasProfile: !!row.profile,
+			hasProfile: !!profile,
 			since: Number(row.since) || 0,
 			last: active?.last.get(String(row.hex)) || 0,
 			files: active?.files.get(String(row.hex)) || 0,
@@ -1170,7 +1160,7 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
  * deletions, etc.) and caps the time window so we don't drag in months of history.
  * Used by both the SSR relay page and the load-more API endpoint.
  *
- * @param before   Cursor: only return events with `id < before`. Pass null for the first page.
+ * @param before   Cursor: the `id` of the last event of the page before. Pass null for the first page.
  * @param limit    Max rows to return (clamped to [1,100]).
  * @param daysBack How far back to look in days (default 30).
  */
@@ -1189,22 +1179,13 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
  * the per-visitor polling interval each navigator still sees a fresh number.
  */
 // Notes and the rest by the hour, the last 24, oldest first. The current hour is the last one.
-const relayHours = (): Promise<number[]> => homeFeedCache("relay:hours", 300, async () => {
-    const until = Math.floor(Date.now() / 1000);
-    const rows = await dbMultiSelect(["FLOOR((? - created_at) / 3600) AS ago", "COUNT(*) AS events"], "events", "created_at > ? AND created_at <= ? GROUP BY ago", [until, until - 86400, until], false);
-    const hours = new Array(24).fill(0);
-    for (const row of rows) if (Number(row.ago) < 24) hours[23 - Number(row.ago)] = Number(row.events);
-    return hours;
-});
+const relayHours = (): Promise<number[]> => homeFeedCache("relay:hours", 300, () => countEventHours(Math.floor(Date.now() / 1000)));
 
 const fetchRelayStats = async (hostname: string): Promise<{total: number, recent: number}> => {
     return homeFeedCache(`relay:stats:${hostname}`, 10, async () => {
         const oneHourAgo = Math.floor(Date.now() / 1000) - 3600;
-        const [total, recentRaw] = await Promise.all([
-            getActiveEventsTotal(),
-            dbSelect("SELECT COUNT(*) AS c FROM events WHERE created_at >= ?", "c", [oneHourAgo.toString()]),
-        ]);
-        return { total, recent: Number(recentRaw || 0) };
+        const [total, recent] = await Promise.all([getActiveEventsTotal(), countEventsSince(oneHourAgo)]);
+        return { total, recent };
     });
 };
 
@@ -1223,30 +1204,21 @@ const visibleNotes = (rows: any[], host: string): any[] => {
 };
 
 const NOTES_MAX_ROUNDS = 5;
-const fetchRelayNotes = async (host: string, before: number | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
+const fetchRelayNotes = async (host: string, before: string | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
     const sinceTimestamp = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
     // Public-facing kinds with visual content: kind 1 (short notes) + kind 30023 (long-form
     // articles) by default. Caller can narrow the set (e.g. the home page uses only kind 1
     // for the snippet preview).
     const safeKinds = (kinds && kinds.length > 0 ? kinds : [1]).map(n => Number(n)).filter(n => Number.isFinite(n));
-    const kindsClause = safeKinds.map(() => "?").join(",");
-    const banned = getBannedWhere();
-    const where = `active = ? AND kind IN (${kindsClause}) AND created_at >= ?${banned.where}`;
-    const params: (string | number)[] = ["1", ...safeKinds.map(k => String(k)), sinceTimestamp, ...banned.params];
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
-    // Tags live in a separate `eventtags` table. Bringing them inline as a JSON string
-    // lets the event modal render metadata chips (hashtags, mentions, client, reply
-    // context, title for kind 30023, etc.) without an extra round-trip per click.
-    const tagsField = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
     // What is hidden leaves gaps: read on until the page is full, an empty one would look like the end.
     const notes: any[] = [];
-    let from = before != null && Number.isFinite(before) && before > 0 ? before : null;
+    let from = before;
     for (let round = 0; round < NOTES_MAX_ROUNDS && notes.length < safeLimit; round++) {
-        const rows = await dbMultiSelect(["id","event_id","pubkey","created_at","content","kind", tagsField], "events",
-            where + (from != null ? " AND id < ?" : ""), from != null ? [...params, from] : params, false, `ORDER BY id DESC LIMIT ${safeLimit}`);
-        notes.push(...visibleNotes(rows, host));
-        if (rows.length < safeLimit) break;
-        from = Number(rows[rows.length - 1].id);
+        const page = await readNotes(safeKinds, sinceTimestamp, from, safeLimit, getRelayBans(), getBannedWhere());
+        notes.push(...visibleNotes(page.rows, host));
+        if (page.next == null) break;
+        from = page.next;
     }
     return notes.slice(0, safeLimit);
 };
@@ -1277,7 +1249,7 @@ const getRelayNotesAPI = async (req: Request, res: Response): Promise<Response> 
         return res.status(403).send({status: "error", message: "Module is not enabled"});
     }
 
-    const before = req.query.before ? Number(req.query.before) : null;
+    const before = typeof req.query.before == "string" && req.query.before != "" ? req.query.before : null;
     const limit = req.query.limit ? Number(req.query.limit) : 30;
     const notes = await fetchRelayNotes(req.hostname, before, limit, 30);
     return res.status(200).send({status: "success", notes});
@@ -1595,14 +1567,10 @@ const loadRobots = async (req: Request, res: Response): Promise<void> => {
 
 // A word nobody wrote means reading every note: two at once, two seconds at most.
 const noteSearchSlots = createSlots(2);
-const NOTE_SEARCH_SECONDS = 2;
-const searchNotes = async (like: string): Promise<any[]> => {
+const searchNotes = async (text: string): Promise<any[]> => {
     if (!await noteSearchSlots.acquire(1500)) return [];
     try {
-        const banned = getBannedWhere();
-        const pool = await connect("searchNotes", "relay");
-        const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events e WHERE active = 1 AND kind = '1' AND content LIKE ?${banned.where} AND NOT EXISTS (SELECT 1 FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'expiration' AND CAST(t.tag_value AS UNSIGNED) < UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT 5`, [like, ...banned.params]);
-        return rows as any[];
+        return await findNotes(text, 5, getRelayBans(), getBannedWhere());
     } catch (error) {
         logger.debug(`searchNotes - ${error}`);
         return [];
@@ -1639,7 +1607,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),
-            relayEnabled ? searchNotes(like) : Promise.resolve([]),
+            relayEnabled ? searchNotes(q) : Promise.resolve([]),
         ]);
         const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
         return { users, media: mediaWithUrl, events };

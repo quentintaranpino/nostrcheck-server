@@ -1,5 +1,5 @@
-import { dbMultiSelect } from "../database/core.js";
 import { getConfig } from "../config/core.js";
+import { readProfiles } from "../relay/webevents.js";
 
 // What the top bar and the phone tab bar show for the signed-in key: its own
 // picture when this server hosts it, otherwise the first letter of its name.
@@ -35,8 +35,8 @@ const getNavAvatar = async (pubkey: string, host: string): Promise<NavAvatar | n
 
 	let value: NavAvatar | null = null;
 	try {
-		const rows = await dbMultiSelect(["content"], "events", "pubkey = ? AND kind = 0 AND active = 1 ORDER BY created_at DESC", [pubkey], true);
-		const profile = rows.length ? JSON.parse(String(rows[0].content || "{}")) : null;
+		const content = (await readProfiles([pubkey])).get(pubkey);
+		const profile = content != undefined ? JSON.parse(content || "{}") : null;
 		if (profile && typeof profile == "object") {
 			const name = String(profile.display_name || profile.name || "").replace(/\s+/g, " ").trim().slice(0, 64);
 			const picture = typeof profile.picture == "string" && /^https?:\/\/[^\s"'<>]+$/i.test(profile.picture) && ownHost(profile.picture, host) ? profile.picture : "";

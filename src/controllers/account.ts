@@ -11,6 +11,7 @@ import { getFileUrl, getMimeType } from "../lib/media.js";
 import { formatAccountNumber, getSpendableBalance, getUnpaidInvoices } from "../lib/payments/core.js";
 import { areDepositsOpen, createDeposit, maxBalance } from "../lib/payments/deposit.js";
 import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
+import { countKeyEvents } from "../lib/relay/webevents.js";
 import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
 import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
@@ -111,9 +112,9 @@ const eventsCache = new Map<string, { at: number; value: NonNullable<AccountStat
 const accountEvents = async (pubkey: string): Promise<NonNullable<AccountStats["events"]>> => {
 	const hit = eventsCache.get(pubkey);
 	if (hit && Date.now() - hit.at < EVENTS_CACHE_MS) return hit.value;
-	const rows = await dbMultiSelect(["kind", "COUNT(*) AS total"], "events", "pubkey = ? AND active = '1' GROUP BY kind", [pubkey], false);
-	const of = (...kinds: number[]): number => rows.filter(row => kinds.includes(Number(row.kind))).reduce((sum, row) => sum + Number(row.total), 0);
-	const total = rows.reduce((sum, row) => sum + Number(row.total), 0);
+	const rows = await countKeyEvents(pubkey);
+	const of = (...kinds: number[]): number => rows.filter(row => kinds.includes(row.kind)).reduce((sum, row) => sum + row.total, 0);
+	const total = rows.reduce((sum, row) => sum + row.total, 0);
 	const [notes, reactions, reposts] = [of(1), of(7), of(6, 16)];
 	const value = { notes, reactions, reposts, other: total - notes - reactions - reposts, total };
 	if (eventsCache.size > 1000) eventsCache.clear();

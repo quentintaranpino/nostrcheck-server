@@ -10,7 +10,7 @@ import { robotNode } from '../lib/dom.js';
 import { waiting } from '../lib/skeleton.js';
 import { fillProfiles } from './profile-fill.js';
 
-interface RelayNote { id: number; event_id: string; pubkey: string; created_at: number; content: string; kind: number; tags: string | string[][] }
+interface RelayNote { id: number | string; event_id: string; pubkey: string; created_at: number; content: string; kind: number; tags: string | string[][] }
 
 const PAGE = 30;
 const POLL_MS = 15000;
