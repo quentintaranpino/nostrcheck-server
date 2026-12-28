@@ -9,6 +9,7 @@ const fmtSize = (n: number): string => {
 	const units = ['B', 'KB', 'MB', 'GB'];
 	let i = 0, v = n;
 	while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+	if (v >= 1023.5 && i < units.length - 1) { v /= 1024; i++; }
 	return `${v.toFixed(v >= 100 || i == 0 ? 0 : 1)} ${units[i]}`;
 };
 
@@ -78,4 +79,4 @@ const BlobHasher = () => {
 	);
 };
 
-export { BlobHasher };
+export { BlobHasher, fmtSize };
