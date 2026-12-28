@@ -1,5 +1,6 @@
-// One-off import of the relay events from MySQL into the LMDB store (relay.lmdb.path).
-// Run it from the server folder after a build, with the relay up in shadow mode or stopped:
+// Import of the relay events from MySQL into the LMDB store (relay.lmdb.path). The server
+// runs it by itself with relay.storage = "lmdb" (src/lib/relay/store/autoimport.ts). By hand,
+// from the server folder after a build, with the relay up in shadow mode or stopped:
 //
 //   node scripts/relay-lmdb-import.mjs [--batch 5000] [--pause 200] [--restart] [--lost]
 //
@@ -8,6 +9,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+
+// Started by the server: it ends with it, and the next start goes on from there.
+if (process.send) process.on('disconnect', () => process.exit(1));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);

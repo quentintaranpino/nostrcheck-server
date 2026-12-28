@@ -31,6 +31,7 @@ import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
 import { getIsolatedTenants, initRelayStore, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
+import { startAutoImport } from "../lib/relay/store/autoimport.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isOwnHost, isModuleEnabled, toConfigList } from "../lib/config/core.js";
@@ -46,6 +47,8 @@ const redisCore = await initRedis(0, false);
 initRelayStore(hasEventsReceivedDB);
 await recoverFromStore(restoreTarget, vanishPubkeyDB);
 await initEvents();
+// Events from before the store, brought in by themselves once the load has ended.
+if (isModuleEnabled("relay", "")) startAutoImport(() => eventStore.relayEventsLoaded);
 // Old tag rows get their created_at in the background, once the store has loaded.
 startTagBackfill();
 // NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).

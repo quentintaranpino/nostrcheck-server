@@ -7,7 +7,7 @@
 // import is done, and an event gets its OK when the store has it. MySQL keeps receiving
 // everything, and answers when the store can't.
 //
-// With relay.storage = "mysql" (the default) every function here returns at once.
+// With relay.storage = "mysql" every function here returns at once.
 
 import fs from "fs";
 import path from "path";
@@ -86,7 +86,7 @@ const markStoreGap = (reason: string): void => {
 	try {
 		if (getStoreMark(store, GAP_MARK) != null) return;
 		setStoreGap(store, reason);
-		logger.error(`markStoreGap - The LMDB store is out of date (${reason}), it is not served. Import again: node scripts/relay-lmdb-import.mjs`);
+		logger.error(`markStoreGap - The LMDB store is out of date (${reason}), it is not served until everything is imported again`);
 	} catch (error) {
 		logger.error(`markStoreGap - Error marking the LMDB store as out of date: ${error}`);
 		leaveBehind(reason);
@@ -99,6 +99,7 @@ type ReceivedBetween = (from: number, to: number) => Promise<boolean | null>;
 // Until this is true nothing is served from the store: MySQL may have moved on without it
 // (an older version, a period with relay.storage = "mysql").
 let followChecked = false;
+const isFollowChecked = (): boolean => followChecked;
 const checkFollowed = async (receivedBetween: ReceivedBetween, startedAt: number): Promise<void> => {
 	if (store == null) return;
 	try {
@@ -663,4 +664,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { isFollowChecked, recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

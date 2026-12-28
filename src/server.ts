@@ -70,6 +70,8 @@ const startServer = async () => {
             const { drainRelay } = await import("./lib/relay/workers.js");
             const left = await drainRelay();
             if (left > 0) console.error(`stop - ${left} relay events could not be stored`);
+            const { stopAutoImport } = await import("./lib/relay/store/autoimport.js");
+            await stopAutoImport();
             const { closeRelayStore } = await import("./lib/relay/store/shadow.js");
             await closeRelayStore();
             await flushDownloads();

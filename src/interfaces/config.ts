@@ -353,9 +353,10 @@ const defaultConfig = {
 		"announcedVersion": "",
 		// NIP-04 DMs accepted per author and day (0 = no limit).
 		"dmMaxPerDay": 1000,
-		// Where relay events live: "mysql" (memory chunks + MySQL), "shadow" (the same, with
-		// LMDB written and compared next to it), "lmdb" or "lmdb-only".
-		"storage": "mysql",
+		// Where the relay reads its events: "lmdb" (what MySQL already had is imported by
+		// itself), "shadow" (memory chunks + MySQL, with LMDB written and compared next to
+		// it) or "mysql" (memory chunks + MySQL alone).
+		"storage": "lmdb",
 		"lmdb": {
 			"path": "data/relay-lmdb",
 			// Only used when the store is created.

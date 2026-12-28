@@ -11,7 +11,7 @@
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
 - `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
-- The relay reads its events from LMDB. After the update run `node scripts/relay-lmdb-import.mjs` once from the server folder, to bring in the ones you have. Until it ends the relay answers from the database, as before.
+- The relay reads its events from LMDB, on a local disk. The ones you have are brought in by themselves after the update, and meanwhile the relay answers from the database, as before. The overview of the dashboard shows how it goes. It needs some free space, up to 60% of what the event tables take, and waits if there is not enough.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
 ### Frontend
@@ -83,7 +83,7 @@
 
 - Events are no longer lost when the server restarts.
 - New storage engine for events, LMDB (`relay.storage`). The database keeps a copy, and answers when LMDB can't.
-- Import what the relay already had with `node scripts/relay-lmdb-import.mjs`. It can be stopped and run again.
+- What the relay already had is imported in the background, and goes on where it was after a restart.
 - `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
 - `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
 - Bans apply at once and reach the web feed and the search.

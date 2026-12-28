@@ -453,6 +453,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 			label: "Relay", module: "relay", metrics: [
 				{ key: "events", label: "Events", section: "relay", on: "Relay and payments", source: count("relay", "synced", 3, "countSynced", "both", "in memory") },
 				{ key: "relay-quiet", label: "Last event", also: ["relay"], unit: "min ago", source: insight("lastEvent") },
+				{ key: "relay-store", label: "Reads from", on: "Relay and payments", source: insight("relayStore") },
 				{ key: "connections", label: "Connections", section: "connections", on: "Relay and payments", source: { from: "relay", field: "websocketConnections" } },
 				{ key: "pending", label: "Pending writes", also: ["relay"], on: "Relay and payments", source: { from: "relay", field: "pendingEvents" } },
 				{ key: "pending-delete", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
@@ -461,7 +462,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 				{ key: "queue-heavy", label: "Queue, heavy", also: ["connections"], source: { from: "relay", field: "heavyTasksLength" } },
 				{ key: "queue-light", label: "Queue, light", also: ["connections"], source: { from: "relay", field: "lightTasksLength" } },
 				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
-				// not the whole relay. To be replaced by the LMDB store size / events once relay.storage switches.
+				// not the whole relay.
 				{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["connections"], source: { from: "relay", field: "usedMemory" } },
 			],
 		},

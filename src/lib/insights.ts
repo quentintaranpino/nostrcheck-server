@@ -4,6 +4,8 @@ import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
 import { readOpenReports } from "./reports.js";
+import { getImportState } from "./relay/store/autoimport.js";
+import { isServingFromStore } from "./relay/store/shadow.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -167,9 +169,23 @@ const relayInsights = async (): Promise<Insights> => {
 	return { lastEvent: { value: minutes, sub: `${plural(day, "event", "events")} in the last 24 h`, state: day >= BUSY_RELAY && minutes >= QUIET_MIN ? "bad" : undefined, href: "/dashboard/relay" } };
 };
 
+// Where the relay reads its events, and how bringing the older ones into LMDB goes.
+const storeInsights = (): Insights => {
+	if (!isModuleEnabled("relay", "")) return {};
+	if (isServingFromStore()) return { relayStore: { value: "LMDB", sub: "with a copy in the database" } };
+	const { phase, percent, needed, free } = getImportState();
+	const gb = (mb: number): string => `${round(mb / 1024).toLocaleString("en")} GB`;
+	const database = "Database";
+	if (phase == "running") return { relayStore: { value: `${percent} %`, sub: "moving older events to LMDB" } };
+	if (phase == "waiting") return { relayStore: { value: database, sub: "moves to LMDB when the relay has loaded" } };
+	if (phase == "space") return { relayStore: { value: database, sub: `LMDB needs ${gb(needed)} free, there are ${gb(free)}`, state: "bad" } };
+	if (phase == "failed") return { relayStore: { value: database, sub: "the move to LMDB failed, it will try again", state: "bad", href: "/dashboard/logs" } };
+	return { relayStore: { value: database } };
+};
+
 const readInsights = async (): Promise<Insights> => {
 	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights()]);
-	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
+	return Object.assign({}, ...parts, inspectorInsights(), storeInsights(), serverInsights());
 };
 
 /**
