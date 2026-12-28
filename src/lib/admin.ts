@@ -2,6 +2,7 @@ import { mediaModerationFacetKeys, mediaModerationFacets, mediaModerationFilters
 import { dbMultiSelect, dbSelect, dbSimpleSelect } from "./database/core.js";
 import { logger } from "./logger.js";
 import { initRedis } from "./redis/client.js";
+import { Bucket, countReceivedBy, getEventsTotal, listEvents } from "./relay/webevents.js";
 import { escape } from "mysql2/promise";
 
 const redisCore = await initRedis(0, false);
@@ -112,6 +113,9 @@ const dbCountTableRows = async (module: string): Promise<{ count: number; approx
 	const table = ModuleDataTables[module];
 	if (!table) return { count: 0, approximate: false };
 
+	const events = module == "relay" ? getEventsTotal() : null;
+	if (events != null) return { count: events, approximate: false };
+
 	// Every card and doughnut asked for this on each beat, and for media that
 	// was a COUNT(*) over the whole table every time.
 	const cached = await countCacheRefreshed(`admincount:v2:rows:global:${module}`, async () => {
@@ -170,11 +174,9 @@ const dbCountMonthModuleData = async (module: string, field: string): Promise<ob
 	return dbCountBucketModuleData(module, field, "month");
 };
 
-type CountBucket = "day" | "week" | "month" | "year";
-
 // How each one is written, and how far back it is counted (0 for everything). The charts show no
 // more (BUCKET_SIZES in client/lib/dash-format.ts).
-const countBuckets: Record<CountBucket, { format: string; days: number }> = {
+const countBuckets: Record<Bucket, { format: string; days: number }> = {
 	day: { format: "%Y-%m-%d", days: 32 },
 	week: { format: "%x-%v", days: 27 * 7 },
 	month: { format: "%Y-%m", days: 25 * 31 },
@@ -198,7 +200,7 @@ const chartDates: Record<string, "unix" | "date"> = {
  * @param bucket - What to group by.
  * @returns { bucket, count } rows, the newest first.
  */
-const dbCountBucketModuleData = async (module: string, field: string, bucket: CountBucket = "month"): Promise<object> => {
+const dbCountBucketModuleData = async (module: string, field: string, bucket: Bucket = "month"): Promise<object> => {
 
 	const visits = module == "visits";
 	const table = visits ? "pagevisits" : ModuleDataTables[module];
@@ -217,13 +219,14 @@ const dbCountBucketModuleData = async (module: string, field: string, bucket: Co
 	if (days > 0 && kind == "unix") where.push(`${field} >= UNIX_TIMESTAMP(CURDATE() - INTERVAL ${days} DAY)`);
 
 	const counted = await countCacheRefreshed(`admincount:v2:bucket:global:${module}:${field}:${bucket}`, async () => {
-		const rows = await dbMultiSelect(
+		const fromDB = () => dbMultiSelect(
 			[`${visits ? "SUM(visits)" : "COUNT(*)"} as 'count'`, `DATE_FORMAT(${date}, '${format}') as bucket`],
 			table,
 			`${where.join(" AND ")} GROUP BY bucket ORDER BY bucket DESC LIMIT 100`,
 			[],
 			false
 		);
+		const rows = await (module == "relay" && field == "received_at" ? countReceivedBy(bucket, days, fromDB) : fromDB());
 		// An empty result is also what a failed query returns, so it is never kept: a chart
 		// frozen empty reads as "no activity".
 		return rows && rows.length > 0 ? JSON.stringify(rows) : null;
@@ -262,7 +265,14 @@ const moduleDataColumns = (module: string): Set<string> => {
 	return new Set([...columns].filter(column => /^[A-Za-z_][A-Za-z0-9_.]*$/.test(column)));
 };
 
-async function dbSelectModuleData(module:string, offset:number, limit:number, order:string = "DESC", sort:string, search:string, filter: any): Promise<{ total: number; totalNotFiltered: number; rows: string | never[]; }>{
+type ModulePage = { total: number; totalNotFiltered: number; rows: any; searched?: number };
+
+const dbSelectModuleData = async (module: string, offset: number, limit: number, order: string = "DESC", sort: string, search: string, filter: any): Promise<ModulePage> => {
+	const fromDB = () => selectModuleData(module, offset, limit, order, sort, search, filter);
+	return module == "relay" ? listEvents({ offset, limit, order: String(order || ""), sort: sort || "", search: search || "", filtered: filter?.length > 0 }, fromDB) : fromDB();
+};
+
+async function selectModuleData(module:string, offset:number, limit:number, order:string = "DESC", sort:string, search:string, filter: any): Promise<ModulePage>{
 
 	const table = ModuleDataTables[module];
 	if (!table) {return {total: 0, totalNotFiltered: 0, rows: []}}

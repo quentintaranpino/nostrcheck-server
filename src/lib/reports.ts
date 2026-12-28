@@ -1,4 +1,5 @@
 import { dbMultiSelect, dbUpdate } from "./database/core.js";
+import { applyEventsChecked, readReports } from "./relay/webevents.js";
 
 // Reports of files (BUD-09, kind 1984 with x tags). One is still to handle while a file it
 // names is on this server, is not banned, and nobody dismissed the report. Banning the file is
@@ -106,11 +107,8 @@ const forgetReports = (): void => { cached = null; };
  */
 const readOpenReports = async (fresh: boolean = false): Promise<OpenReports> => {
 	if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.data;
-	const rows = await dbMultiSelect(
-		["events.id", "events.content", "events.created_at", "eventtags.tag_value", "eventtags.extra_values"],
-		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
-		"events.kind = 1984 AND events.active = 1 AND events.checked = 0 ORDER BY events.created_at DESC", [], false);
-	const named = rows.map(row => ({ report: Number(row.id), hash: String(row.tag_value || "").toLowerCase(), type: typeOf(row.extra_values), text: String(row.content || "").trim().slice(0, 300), at: Number(row.created_at) || 0 }));
+	const rows = (await readReports()).filter(row => row.active == 1 && row.checked == 0);
+	const named = rows.map(row => ({ report: row.id, hash: String(row.blob_hash || "").toLowerCase(), type: typeOf(row.report_type_extra), text: String(row.content || "").trim().slice(0, 300), at: Number(row.created_at) || 0 }));
 	const hosted = await filesByHash(named.map(row => row.hash));
 	const data = matchReports(named, hosted);
 	cached = { at: Date.now(), data };
@@ -133,6 +131,7 @@ const dismissFileReports = async (files: number[]): Promise<{ dismissed: number[
 		if (![...waiting].every(id => chosen.has(id))) { left++; continue; }
 		if (await dbUpdate("events", { "checked": 1 }, ["id"], [String(report)])) dismissed.push(report);
 	}
+	await applyEventsChecked(dismissed, true);
 	forgetReports();
 	return { dismissed, left };
 };

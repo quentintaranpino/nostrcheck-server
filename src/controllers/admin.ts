@@ -7,7 +7,7 @@ import { getLogGroups, logger } from "../lib/logger.js";
 import { format, getCPUUsage, getNewDate } from "../lib/utils.js";
 import { ResultMessagev2, ServerStatusMessage, ServerUpdateMessage } from "../interfaces/server.js";
 import { generatePassword } from "../lib/authorization.js";
-import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbSimpleSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
+import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
@@ -43,6 +43,7 @@ import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/serve
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
 import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
+import { applyEventsChecked, readReports } from "../lib/relay/webevents.js";
 import { configStore, getConfig, getTenants, isModuleEnabled, removeTenantOverride, setConfig } from "../lib/config/core.js";
 import { acceptedSettigsFiles } from "../interfaces/appearance.js";
 import { removeSiteImage, saveSiteImage } from "../lib/frontend/site-images.js";
@@ -389,6 +390,7 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
         }
 
         if (table === "events" && req.body.field === "active") await applyEventsActive([Number(req.body.id)], Number(req.body.value) == 1);
+        if (table === "events" && req.body.field === "checked") await applyEventsChecked([Number(req.body.id)], Number(req.body.value) == 1);
 
         // The domains answered for change now, not at the next start.
         if (table === "domains") await loadTenants();
@@ -1139,60 +1141,38 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         // BUD-09 reports are stored as kind 1984 nostr events. Each `x` tag in
         // the event spawns one row in the admin view, joined to mediafiles by
         // hash so the admin can see which blob each row refers to.
-        // dbSimpleSelect doesn't take params arrays, so search and sort have
-        // to be sanitised in-place (same approach dbSelectModuleData uses).
-        // The report and the hash break ties, or a row could show up in two pages.
-        const sortable: { [field: string]: string } = { id: "events.id", created_at: "events.created_at", reporter: "events.pubkey", content: "events.content", blob_hash: "eventtags.tag_value", report_type_extra: "eventtags.extra_values", event_id: "events.event_id" };
-        const sortColumn = sortable[sort] || "events.created_at";
-        const sortOrder = order && /^(ASC|DESC)$/i.test(order) ? order : "DESC";
-        const safeSearch = (search || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64);
-        const searchClause = safeSearch.length > 0 ? `AND (events.pubkey LIKE '%${safeSearch}%' OR events.content LIKE '%${safeSearch}%' OR eventtags.tag_value LIKE '%${safeSearch}%')` : "";
+        const all = await readReports();
+        const text = (search || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 64).toLowerCase();
+        let matching = text == "" ? all : all.filter(row => [row.reporter, row.content, row.blob_hash].some(value => String(value || "").toLowerCase().includes(text)));
 
-        // Custom filter handling. The frontend toolbar uses {checked: "!1"} to
-        // mean "show only pending reports". We honour it here to scope the
-        // SQL; same convention dbSelectModuleData uses for the other tables.
-        let extraFilterClause = "";
+        // The frontend toolbar uses {checked: "!1"} to mean "show only pending
+        // reports", the same convention dbSelectModuleData uses for the other tables.
         let waiting: number | undefined;
         if (Array.isArray(filterObject)) {
             for (const item of filterObject as { field: string, value: string }[]) {
                 if (item.field === "todo" && item.value === "1") {
                     const open = await readOpenReports(true);
                     waiting = open.files.size;
-                    // Ids and hashes read from the database, and hex only: safe to write in.
-                    const hashes = [...open.hashes].filter(hash => /^[a-f0-9]{64}$/.test(hash));
-                    extraFilterClause += open.reports.size > 0 ? ` AND events.id IN (${[...open.reports.keys()].map(Number).join(",")}) AND eventtags.tag_value IN (${hashes.map(hash => `'${hash}'`).join(",")})` : " AND 1 = 0";
+                    matching = matching.filter(row => open.reports.has(row.id) && open.hashes.has(String(row.blob_hash || "").toLowerCase()));
                 }
-                if (item.field === "checked" && typeof item.value === "string") {
-                    if (item.value.startsWith("!")) {
-                        const v = item.value.split("!")[1];
-                        if (v === "0" || v === "1") extraFilterClause += ` AND events.checked != '${v}'`;
-                    } else if (item.value === "0" || item.value === "1") {
-                        extraFilterClause += ` AND events.checked = '${item.value}'`;
-                    }
-                }
+                const flag = item.field === "checked" ? /^(!?)([01])$/.exec(String(item.value)) : null;
+                if (flag) matching = matching.filter(row => (row.checked == Number(flag[2])) != (flag[1] == "!"));
             }
         }
 
-        const baseFrom = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x' ${searchClause} ${extraFilterClause}`;
-        const baseFromUnfiltered = `FROM events INNER JOIN eventtags ON eventtags.event_id = events.event_id WHERE events.kind = 1984 AND eventtags.tag_name = 'x'`;
-
-        const totalRow = await dbSimpleSelect("events", `SELECT COUNT(*) as total ${baseFrom}`);
-        const totalNotFilteredRow = await dbSimpleSelect("events", `SELECT COUNT(*) as total ${baseFromUnfiltered}`);
-
-        const rows = await dbSimpleSelect("events",
-            `SELECT events.id, events.event_id, events.checked, events.pubkey AS reporter, events.content, events.created_at,
-                    eventtags.tag_value AS blob_hash, eventtags.extra_values AS report_type_extra
-             ${baseFrom}
-             ORDER BY ${sortColumn} ${sortOrder}, events.id DESC, eventtags.tag_value ASC
-             LIMIT ${Number(offset) || 0}, ${Number(limit) || 50}`
-        );
+        // The report and the hash break ties, or a row could show up in two pages.
+        const sortable = ["id", "created_at", "reporter", "content", "blob_hash", "report_type_extra", "event_id"] as const;
+        const sortField = sortable.find(field => field == sort) || "created_at";
+        const direction = /^asc$/i.test(order || "") ? 1 : -1;
+        const compare = (a: string | number | null, b: string | number | null): number => typeof a == "number" && typeof b == "number" ? a - b : String(a ?? "").localeCompare(String(b ?? ""), "en", { sensitivity: "base" });
+        matching = [...matching].sort((a, b) => direction * compare(a[sortField], b[sortField]) || b.id - a.id || compare(a.blob_hash, b.blob_hash));
 
         // What became of each one, and when.
-        const reportRows: any[] = Array.isArray(rows) ? rows : [];
+        const reportRows: any[] = matching.slice(Number(offset) || 0, (Number(offset) || 0) + (Number(limit) || 50));
         // The files, looked up apart by their indexes: joined to each row they took minutes.
-        const eventIds = [...new Set(reportRows.map(row => String(row.event_id)))];
-        const namedRows = eventIds.length == 0 ? [] : await dbMultiSelect(["event_id", "tag_value"], "eventtags", `tag_name = 'x' AND event_id IN (${eventIds.map(() => "?").join(",")})`, eventIds, false);
-        const hosted = await filesByHash(namedRows.map(row => String(row.tag_value || "").toLowerCase()));
+        const eventIds = new Set(reportRows.map(row => row.event_id));
+        const namedRows = all.filter(row => eventIds.has(row.event_id));
+        const hosted = await filesByHash(namedRows.map(row => String(row.blob_hash || "").toLowerCase()));
         const copiesOf = (hash: string) => hosted.filter(file => file.hash == hash || file.original_hash == hash);
         for (const row of reportRows) {
             const copies = copiesOf(String(row.blob_hash || "").toLowerCase());
@@ -1205,7 +1185,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
             row.blob_banned = banned ? 1 : 0;
             row.blob_nsfw = copies.some(file => file.nsfw) ? 1 : 0;
             // Files of the report that are here and still up keep it open.
-            row.blobs_open = new Set(namedRows.filter(named => named.event_id == row.event_id).map(named => String(named.tag_value).toLowerCase())
+            row.blobs_open = new Set(namedRows.filter(named => named.event_id == row.event_id).map(named => String(named.blob_hash).toLowerCase())
                 .filter(hash => { const all = copiesOf(hash); return all.length > 0 && !all.some(file => file.banned); })).size;
         }
         const closedIds = reportRows.filter(row => Number(row.checked) == 1).map(row => String(row.id));
@@ -1223,9 +1203,9 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         }
 
         data = {
-            total: totalRow ? JSON.parse(JSON.stringify(totalRow[0])).total : 0,
-            totalNotFiltered: totalNotFilteredRow ? JSON.parse(JSON.stringify(totalNotFilteredRow[0])).total : 0,
-            rows: rows || [],
+            total: matching.length,
+            totalNotFiltered: all.length,
+            rows: reportRows,
             waiting
         };
     }
@@ -1238,6 +1218,7 @@ const getModuleData = async (req: Request, res: Response): Promise<Response> => 
         total: data.total,
         totalNotFiltered: data.totalNotFiltered,
         rows: data.rows,
+        ...("searched" in data ? { searched: data.searched } : {}),
         ...("waiting" in data && data.waiting !== undefined ? { waiting: data.waiting } : {}) }
 
     logger.info(`getModuleData - Data retrieved succesfully`, "|", reqInfo.ip);
@@ -2143,6 +2124,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         // One UPDATE and one audit INSERT for the batch, not a pair per row.
         const updated = new Set(await dbUpdateByIds(table, { [field]: value }, ids));
         if (table === "events" && field === "active") await applyEventsActive([...updated], Number(value) == 1);
+        if (table === "events" && field === "checked") await applyEventsChecked([...updated], Number(value) == 1);
         const events : AuditEvent[] = [];
 
         for (const id of ids) {

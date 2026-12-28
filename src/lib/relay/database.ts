@@ -16,7 +16,7 @@ import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, 
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
 import { registerGauge } from "../diagnostics.js";
 import { hideRelayEvents, unhideRelayEvents } from "./bans.js";
-import { shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
+import { shadowCheckEvents, shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
 
 // Length of eventtags.tag_value; longer values go whole to eventtags.full_value.
 const TAG_VALUE_MAX = 512;
@@ -1111,8 +1111,8 @@ const applyEventsActive = async (rowIds: number[], active: boolean): Promise<voi
   if (rowIds.length === 0) return;
   try {
     const pool = await connect("applyEventsActive", "relay");
-    const [rows] = await pool.query("SELECT event_id FROM events WHERE id IN (?)", [rowIds]);
-    const ids = (rows as { event_id: string }[]).map(row => row.event_id);
+    const [rows] = await pool.query("SELECT event_id, checked FROM events WHERE id IN (?)", [rowIds]);
+    const ids = (rows as { event_id: string, checked: number }[]).map(row => row.event_id);
     if (!active) {
       hideRelayEvents(ids);
       shadowDeleteEvents(ids);
@@ -1120,6 +1120,7 @@ const applyEventsActive = async (rowIds: number[], active: boolean): Promise<voi
     }
     unhideRelayEvents(ids);
     for (let i = 0; i < ids.length; i += ARCHIVE_MAX_VALUES) await shadowPutEvents(await getEventsByIdDB(ids.slice(i, i + ARCHIVE_MAX_VALUES)), undefined, true);
+    await shadowCheckEvents((rows as { event_id: string, checked: number }[]).filter(row => Number(row.checked) == 1).map(row => row.event_id), true);
   } catch (error) {
     logger.error(`applyEventsActive - Error following ${rowIds.length} events: ${error}`);
   }

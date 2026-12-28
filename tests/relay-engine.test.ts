@@ -105,7 +105,7 @@ describe("hidden events", () => {
 
 	it("follow the active flag of the dashboard", async () => {
 		const event = makeEvent({ pubkey: pk });
-		db.answer = sql => sql.startsWith("SELECT event_id FROM events WHERE id IN") ? [{ event_id: event.id }] : [];
+		db.answer = sql => sql.startsWith("SELECT event_id, checked FROM events WHERE id IN") ? [{ event_id: event.id }] : [];
 		await applyEventsActive([7], false);
 		expect(isRelayHidden(event)).toBe(true);
 		// Sent again by its author: an admin made it inactive, it stays so.

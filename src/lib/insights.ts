@@ -7,6 +7,7 @@ import { readOpenReports } from "./reports.js";
 import { lastKnown } from "./lastknown.js";
 import { getImportState } from "./relay/store/autoimport.js";
 import { isServingFromStore } from "./relay/store/shadow.js";
+import { readLastReceived } from "./relay/webevents.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -162,9 +163,8 @@ const serverInsights = (): Insights => {
 const relayInsights = async (): Promise<Insights> => {
 	if (!isModuleEnabled("relay", "")) return {};
 	const now = Math.floor(Date.now() / 1000);
-	const last = Number(await dbSelect("SELECT MAX(received_at) AS at FROM events", "at", [])) || 0;
+	const { last, recent: day } = await readLastReceived(now - 86400);
 	if (last == 0) return {};
-	const day = Number(await dbSelect("SELECT COUNT(*) AS n FROM events WHERE received_at >= ?", "n", [String(now - 86400)])) || 0;
 	const minutes = Math.max(0, Math.floor((now - last) / 60));
 	return { lastEvent: { value: minutes, sub: `${plural(day, "event", "events")} in the last 24 h`, state: day >= BUSY_RELAY && minutes >= QUIET_MIN ? "bad" : undefined, href: "/dashboard/relay" } };
 };

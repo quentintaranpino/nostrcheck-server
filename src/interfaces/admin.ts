@@ -70,6 +70,8 @@ interface moduleDataReturnMessage {
     total: number;
     totalNotFiltered: number;
     rows: any;
+    // Rows a search looked at when it did not reach the oldest one.
+    searched?: number;
 }
 
 // Moderation gallery (dense thumbnail grid on the dashboard). It needs the

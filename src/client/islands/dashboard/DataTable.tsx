@@ -23,7 +23,7 @@ import { FileViewer } from './FileViewer.js';
 // outside: the value of a filter that is chosen somewhere else on the page.
 type DataTableProps = { table: DashTable; categories: Category[]; outside?: { field: string; value: string; name: string; clear: () => void } };
 // waiting: how many reported files are still to handle, with the reports.
-type Page = { rows: Row[]; total: number; totalNotFiltered: number; waiting?: number };
+type Page = { rows: Row[]; total: number; totalNotFiltered: number; waiting?: number; searched?: number };
 type Notice = { ok: boolean; message: string };
 type Open =
 	| { kind: 'ask'; action: ActionSpec; rows: Row[]; ask: Ask }
@@ -146,7 +146,7 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 			const data = await getJson<Page>(moduleDataUrl(table.module, live.current.query));
 			if (typeof data.waiting == 'number') setNavCount(table.slug, data.waiting);
 			if (mine != request.current) return;
-			const next = { rows: Array.isArray(data.rows) ? data.rows : [], total: Number(data.total) || 0, totalNotFiltered: Number(data.totalNotFiltered) || 0 };
+			const next = { rows: Array.isArray(data.rows) ? data.rows : [], total: Number(data.total) || 0, totalNotFiltered: Number(data.totalNotFiltered) || 0, searched: Number(data.searched) || 0 };
 			// Past the end, by a link or because the last rows were deleted: the page that is last now.
 			if (next.rows.length == 0 && next.total > 0 && live.current.query.offset > 0) {
 				setQuery(now => ({ ...now, offset: lastOffset(next.total, now.limit) }));
@@ -595,6 +595,7 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 				<p class="nc-dt-range">
 					{page == null ? (failure == '' ? <span class="nc-skel" style={{ width: '14ch' }}>&nbsp;</span> : '') : page.total == 0 ? countOf(0, table.object) : `${first.toLocaleString('en')}–${last.toLocaleString('en')} of ${countOf(page.total, table.object)}`}
 					{page != null && page.totalNotFiltered > page.total && <span> · {page.totalNotFiltered.toLocaleString('en')} without filters</span>}
+					{page != null && Number(page.searched) > 0 && <span> · searched in the newest {Number(page.searched).toLocaleString('en')}</span>}
 				</p>
 				<label class="nc-dt-size">Rows
 					<select class="nc-input nc-select" value={String(query.limit)} onChange={e => setQuery(now => ({ ...now, offset: 0, limit: Number(e.currentTarget.value) }))}>
