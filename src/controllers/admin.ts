@@ -1295,8 +1295,8 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     if (action == "bucketCount") {
         const bucketParam = (req.query.bucket || "month").toString();
         const bucket = (["day", "week", "month", "year"] as const).find(option => option == bucketParam) || "month";
-        const count = await dbCountBucketModuleData(module, field, bucket);
-        return res.status(200).send({data: count, bucket, today: dayKey(new Date())});
+        const { rows, before } = await dbCountBucketModuleData(module, field, bucket);
+        return res.status(200).send({data: rows, before, bucket, today: dayKey(new Date())});
     }
 
     if (field != "" && field != undefined && field != 'undefined') {

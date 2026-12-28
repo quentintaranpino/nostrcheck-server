@@ -3,10 +3,11 @@ import { getJson } from '../../lib/dash-api.js';
 import type { DashMetricGroup, DashTrend } from '../../../lib/frontend/dashboard.js';
 import { FigureRows, useFigures } from './Figures.js';
 import type { Figure } from './Figures.js';
+import { hide, isHidden, readHidden, showAll } from '../../lib/hidden-notices.js';
 import { Activity } from './Activity.js';
 
 type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
-type Todo = { key: string; what: string; detail: string; href: string; warning: boolean; percent?: number };
+type Todo = { key: string; what: string; detail: string; href: string; warning: boolean; percent?: number; main: string };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
 const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean; detail?: string }[] = [
@@ -32,7 +33,7 @@ const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key
 	const oldest = key == 'review-pending' && /[1-9]/.test(figures['review-oldest']?.main || '') ? `, the oldest from ${figures['review-oldest'].main} days ago` : '';
 	// A figure that is a percentage of something under way has a bar.
 	const percent = key == 'relay-store' && !figure.bad ? parseInt(figure.main, 10) : undefined;
-	return [{ key, percent, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true }];
+	return [{ key, percent, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true, main: figure.main }];
 });
 
 type Update = { latest: string; url: string };
@@ -65,7 +66,12 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 		setUpdate(null);
 	};
 
-	const todos = todosOf(figures);
+	const [hidden, setHidden] = useState(readHidden);
+	const all = todosOf(figures);
+	// What is work to do stays until it is done.
+	const canHide = (todo: Todo): boolean => todo.warning && !ASKS.some(ask => ask.key == todo.key && ask.always);
+	const todos = all.filter(todo => !canHide(todo) || !isHidden(hidden, todo));
+	const away = all.length - todos.length;
 
 	return (
 		<div class="nc-ov" ref={root}>
@@ -88,12 +94,14 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 							<li key={todo.key} data-tone={todo.warning ? 'warning' : undefined}>
 								{todo.href != '' ? <a href={todo.href}>{todo.what}</a> : <span>{todo.what}</span>}
 								{todo.detail != '' && <span>{todo.detail}</span>}
+								{canHide(todo) && <button type="button" class="nc-linkbutton" aria-label={`Dismiss: ${todo.what}`} onClick={() => setHidden(hide(todo))}>Dismiss</button>}
 								{todo.percent != undefined && <div class="nc-ov-progress" role="progressbar" aria-label={todo.what} aria-valuemin={0} aria-valuemax={100} aria-valuenow={todo.percent}><i style={{ width: `${todo.percent}%` }} /></div>}
 							</li>
 						))}
 					</ul>
 				)}
 				{todos.length == 0 && <p>{reading.at == '' ? <span class="nc-skel" style={{ width: '24ch' }}>&nbsp;</span> : 'Nothing right now.'}</p>}
+				{away > 0 && <p class="nc-ov-away">{away} dismissed for a day. <button type="button" class="nc-linkbutton" onClick={() => setHidden(showAll())}>Show</button></p>}
 			</section>
 
 			{trends.length > 0 && <Activity trends={trends} />}

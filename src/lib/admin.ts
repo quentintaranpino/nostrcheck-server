@@ -2,7 +2,9 @@ import { mediaModerationFacetKeys, mediaModerationFacets, mediaModerationFilters
 import { dbMultiSelect, dbSelect, dbSimpleSelect } from "./database/core.js";
 import { logger } from "./logger.js";
 import { initRedis } from "./redis/client.js";
-import { Bucket, countReceivedBy, getEventsTotal, listEvents } from "./relay/webevents.js";
+import { Bucket, countReceivedBetween, countReceivedBy, getEventsTotal, listEvents, periodBefore } from "./relay/webevents.js";
+import { readVisits, visitorsUntil } from "./visits.js";
+import { dayKey } from "./frontend/account.js";
 import { escape } from "mysql2/promise";
 
 const redisCore = await initRedis(0, false);
@@ -171,7 +173,7 @@ const dbCountModuleData = async (module: string, field = ""): Promise<number> =>
 
 
 const dbCountMonthModuleData = async (module: string, field: string): Promise<object> => {
-	return dbCountBucketModuleData(module, field, "month");
+	return (await dbCountBucketModuleData(module, field, "month")).rows;
 };
 
 // How each one is written, and how far back it is counted (0 for everything). The charts show no
@@ -198,14 +200,15 @@ const chartDates: Record<string, "unix" | "date"> = {
  * @param module - Module of the data, or "visits" for the visitors of the site.
  * @param field - The date to group by: a datetime column or a unix timestamp (s or ms).
  * @param bucket - What to group by.
- * @returns { bucket, count } rows, the newest first.
+ * @returns { bucket, count } rows, the newest first, and how many the period before this one had
+ * at this same moment of it, null when it can't be known.
  */
-const dbCountBucketModuleData = async (module: string, field: string, bucket: Bucket = "month"): Promise<object> => {
+const dbCountBucketModuleData = async (module: string, field: string, bucket: Bucket = "month"): Promise<{ rows: object, before: number | null }> => {
 
 	const visits = module == "visits";
 	const table = visits ? "pagevisits" : ModuleDataTables[module];
 	const kind = chartDates[`${module}.${field}`];
-	if (!table || (visits && !kind)) return {};
+	if (!table || (visits && !kind)) return { rows: {}, before: null };
 
 	const { format, days } = countBuckets[bucket] || countBuckets.month;
 
@@ -218,7 +221,19 @@ const dbCountBucketModuleData = async (module: string, field: string, bucket: Bu
 	if (days > 0 && kind == "date") where.push(`${field} >= CURDATE() - INTERVAL ${days} DAY`);
 	if (days > 0 && kind == "unix") where.push(`${field} >= UNIX_TIMESTAMP(CURDATE() - INTERVAL ${days} DAY)`);
 
-	const counted = await countCacheRefreshed(`admincount:v2:bucket:global:${module}:${field}:${bucket}`, async () => {
+	const countBefore = async (): Promise<number | null> => {
+		const { from, until } = periodBefore(bucket, new Date());
+		if (visits) return visitorsUntil(await readVisits(dayKey(from)), from, until);
+		const [start, end] = [from, until].map(moment => Math.floor(moment.getTime() / 1000));
+		const between = kind == "unix" ? `${field} >= ? AND ${field} < ?` : `${date} >= FROM_UNIXTIME(?) AND ${date} < FROM_UNIXTIME(?)`;
+		const fromDB = async () => {
+			const [row] = await dbMultiSelect(["COUNT(*) AS n"], table, between, [start, end], true);
+			return row ? Number(row.n) : null;
+		};
+		return module == "relay" && field == "received_at" ? countReceivedBetween(start, end, fromDB) : fromDB();
+	};
+
+	const counted = await countCacheRefreshed(`admincount:v3:bucket:global:${module}:${field}:${bucket}`, async () => {
 		const fromDB = () => dbMultiSelect(
 			[`${visits ? "SUM(visits)" : "COUNT(*)"} as 'count'`, `DATE_FORMAT(${date}, '${format}') as bucket`],
 			table,
@@ -229,9 +244,9 @@ const dbCountBucketModuleData = async (module: string, field: string, bucket: Bu
 		const rows = await (module == "relay" && field == "received_at" ? countReceivedBy(bucket, days, fromDB) : fromDB());
 		// An empty result is also what a failed query returns, so it is never kept: a chart
 		// frozen empty reads as "no activity".
-		return rows && rows.length > 0 ? JSON.stringify(rows) : null;
+		return rows && rows.length > 0 ? JSON.stringify({ rows, before: await countBefore() }) : null;
 	});
-	return counted ? JSON.parse(counted) : [];
+	return counted ? JSON.parse(counted) : { rows: [], before: null };
 };
 
 // Splits a select list on its top-level commas (not the ones inside functions or quotes).

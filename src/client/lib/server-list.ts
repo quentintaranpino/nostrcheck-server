@@ -31,7 +31,9 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 		return;
 	}
 	let shown = current.events.get(10063)?.id;
-	let urls = serverUrls(current.events.get(10063));
+	// Whoever has no list starts with this server.
+	const fresh = !current.events.has(10063) && !!ours?.dataset.slOurs;
+	let urls = fresh ? [ours!.dataset.slOurs!] : serverUrls(current.events.get(10063));
 
 	const render = (): void => {
 		list.replaceChildren(...urls.map((url, i) => {
@@ -51,7 +53,7 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 			return li;
 		}));
 		if (ours) ours.hidden = urls.some(url => hostKey(url) == hostKey(ours.dataset.slOurs || ''));
-		state.textContent = urls.length ? '' : 'No media servers on your list. Add one and publish it, and your apps will upload there.';
+		state.textContent = urls.length ? (fresh && !shown ? 'You have no media servers yet. This is a good start, publish it and your apps will upload here.' : '') : 'No media servers on your list. Add one and publish it, and your apps will upload there.';
 	};
 	render();
 	edit.hidden = false;
@@ -88,6 +90,7 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 			const done = await publishNext(options.pubkey, { kind: 10063, ...setServers(before, urls) }, latest, nsec);
 			if (!done) throw new Error('No relay accepted the list. Nothing changed.');
 			shown = done.id;
+			state.textContent = '';
 			saveState.textContent = 'Media servers published.';
 		} catch (error) {
 			saveState.textContent = error instanceof Error ? error.message : 'Could not publish the list.';

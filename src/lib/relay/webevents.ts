@@ -124,6 +124,22 @@ const bucketStarts = (bucket: Bucket, days: number, now: Date): { bucket: string
 	return starts;
 };
 
+/** The day, week, month or year before this one, from its start to this same moment of it. */
+const periodBefore = (bucket: Bucket, now: Date): { from: Date, until: Date } => {
+	const [year, month, date] = [now.getFullYear(), now.getMonth(), now.getDate()];
+	const at = (y: number, m: number, d: number): Date => new Date(y, m, d, now.getHours(), now.getMinutes(), now.getSeconds());
+	const last = (y: number, m: number): number => new Date(y, m + 1, 0).getDate();
+	if (bucket == "day") return { from: new Date(year, month, date - 1), until: at(year, month, date - 1) };
+	if (bucket == "week") return { from: new Date(year, month, date - (now.getDay() + 6) % 7 - 7), until: at(year, month, date - 7) };
+	// The 31st is compared with the end of a shorter month.
+	if (bucket == "month") return { from: new Date(year, month - 1, 1), until: at(year, month - 1, Math.min(date, last(year, month - 1))) };
+	return { from: new Date(year - 1, 0, 1), until: at(year - 1, month, Math.min(date, last(year - 1, month))) };
+};
+
+/** Events that arrived between two moments. */
+const countReceivedBetween = (from: number, until: number, fromDB: () => Promise<number | null>): Promise<number | null> => read(
+	async () => (await readRelayStore("countReceived", [[from, until]]))?.[0] ?? null, fromDB);
+
 /** Events by the day, week, month or year they arrived, newest first, without the empty ones. */
 const countReceivedBy = (bucket: Bucket, days: number, fromDB: () => Promise<{ bucket: string, count: number }[]>): Promise<{ bucket: string, count: number }[]> => read(
 	async () => {
@@ -301,5 +317,5 @@ const readReports = (): Promise<ReportRow[]> => read(
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 ORDER BY events.created_at DESC", [], false)).map(row => ({ ...row, id: Number(row.id), active: Number(row.active), checked: Number(row.checked), created_at: Number(row.created_at) }) as ReportRow));
 
-export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBy, findNotes, getEventsTotal, listEvents, readLastActivity, readLastReceived, readNotes, readProfiles, readReports };
+export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readProfiles, readReports };
 export type { Bucket, ReportRow };

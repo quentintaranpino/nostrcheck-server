@@ -36,6 +36,10 @@
 .nc-ov-todo a:hover { text-decoration-color: currentColor; }
 .nc-ov-todo span + span, .nc-ov-todo a + span, .nc-ov-todo p { font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-ov-todo p { margin: 0; }
+.nc-ov-todo li .nc-linkbutton { margin-left: auto; }
+.nc-ov-todo .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-ov-todo .nc-linkbutton:hover { color: var(--ink); }
+.nc-ov-todo .nc-ov-away { margin-top: var(--space-2); }
 .nc-ov-progress { flex: 1 0 100%; height: 6px; margin: var(--space-2) 0 var(--space-1); overflow: hidden; border-radius: 3px; background: var(--border-subtle); }
 .nc-ov-progress i { position: relative; display: block; min-width: 6px; height: 100%; overflow: hidden; border-radius: inherit; background: var(--accent); transition: width 600ms var(--ease-out); }
 .nc-ov-progress i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--bg) 45%, transparent), transparent); animation: nc-ov-progress 2s linear infinite; }

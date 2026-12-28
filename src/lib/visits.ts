@@ -7,8 +7,8 @@ import { getClientInfo } from "./security/ips.js";
 
 /**
  * Visits to the pages, counted here and not in the browser: no cookies, no
- * scripts, no third parties. The database gets numbers per day and nothing
- * about who. To count somebody once a day a scrambled code lives in memory; the
+ * scripts, no third parties. The database gets numbers per day, and new
+ * visitors per hour, and nothing about who. To count somebody once a day a scrambled code lives in memory; the
  * key that makes it is random, never written, and changes every day.
  */
 
@@ -20,7 +20,8 @@ const MAX_VISITORS = 200000;
 const MAX_SITES = 200;
 const OTHER_SITES = "other";
 
-type VisitKind = "visitors" | "page" | "from";
+// "hour" is the visitors again, by the hour of the day they first came: "00" to "23".
+type VisitKind = "visitors" | "page" | "from" | "hour";
 type VisitRow = { day: string; kind: VisitKind; name: string; visits: number };
 
 // First part of the address => how the dashboard calls it. Anything else is not counted.
@@ -81,6 +82,7 @@ const noteVisit = (page: string, site: string, who: string, now: Date = new Date
 	if (!today.seen.has(code) && today.seen.size < MAX_VISITORS) {
 		today.seen.add(code);
 		add(day, "visitors", "");
+		add(day, "hour", String(now.getHours()).padStart(2, "0"));
 	}
 
 	if (site != "") {
@@ -156,6 +158,23 @@ const visitsSince = async (): Promise<string> => {
 	return String(rows?.[0]?.date || "");
 };
 
+/**
+ * Visitors from the start of a day to a moment of a later one (or of the same).
+ * The hour under way counts by its minutes. Null when that last day has no hours kept.
+ */
+const visitorsUntil = (rows: VisitRow[], from: Date, until: Date): number | null => {
+	const [first, last] = [dayKey(from), dayKey(until)];
+	const sum = (list: VisitRow[]): number => list.reduce((total, row) => total + row.visits, 0);
+	const before = sum(rows.filter(row => row.kind == "visitors" && row.day >= first && row.day < last));
+	const hours = rows.filter(row => row.kind == "hour" && row.day == last);
+	const all = sum(rows.filter(row => row.kind == "visitors" && row.day == last));
+	// The day the hours began to be kept has some of them only.
+	if (sum(hours) < all) return null;
+	const now = until.getHours();
+	const part = sum(hours.filter(row => Number(row.name) == now)) * until.getMinutes() / 60;
+	return Math.round(before + sum(hours.filter(row => Number(row.name) < now)) + part);
+};
+
 /** Adds up a kind by name, the biggest first. */
 const topVisits = (rows: VisitRow[], kind: VisitKind, size: number): { name: string; visits: number }[] => {
 	const totals = new Map<string, number>();
@@ -163,5 +182,5 @@ const topVisits = (rows: VisitRow[], kind: VisitKind, size: number): { name: str
 	return [...totals].map(([name, visits]) => ({ name, visits })).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name)).slice(0, size);
 };
 
-export { countVisits, flushVisits, isVisit, noteVisit, pageOf, readVisits, siteOf, startVisits, topVisits, visitsSince };
+export { countVisits, flushVisits, isVisit, noteVisit, pageOf, readVisits, siteOf, startVisits, topVisits, visitorsUntil, visitsSince };
 export type { VisitRow };

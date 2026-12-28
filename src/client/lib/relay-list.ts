@@ -88,8 +88,12 @@ const mountRelayList = async (root: HTMLElement, options: RelayListOptions): Pro
 			return;
 		}
 		if (owner) {
-			relays = STARTER_RELAYS.map(url => ({ ...blank(url), read: true, write: true }));
-			state.textContent = 'No relay list published yet. These defaults are a start: edit them and publish to make them yours.';
+			const own = root.querySelector<HTMLElement>('[data-rl-ours]')?.dataset.rlOurs;
+			relays = [
+				...(own ? [{ ...blank(normRelay(own)), read: true, write: true, inbox: true }] : []),
+				...STARTER_RELAYS.map(url => ({ ...blank(url), read: true, write: true })),
+			];
+			state.textContent = 'You have no relay list yet. This is a good start, publish it to make it yours.';
 		} else state.textContent = 'This account has not published a relay list.';
 	} else state.textContent = '';
 	options.onCount?.(fromUser ? relays.length : 0);

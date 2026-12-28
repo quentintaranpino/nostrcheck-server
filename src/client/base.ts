@@ -33,6 +33,9 @@ if (document.querySelector('[data-upload-open]')) import('./behaviors/upload-pop
 if (document.querySelector('[data-profile]')) import('./behaviors/profile.js').then(m => m.initProfile()).catch(e => console.error('profile page script failed', e));
 if (document.querySelector('[data-account]')) import('./behaviors/account.js').then(m => m.initAccount()).catch(e => console.error('account page script failed', e));
 if (document.querySelector('[data-account-files]')) import('./behaviors/account-files.js').then(m => m.initAccountFiles()).catch(e => console.error('files page script failed', e));
+// The rest of the account pages mount it themselves.
+const keyBox = document.querySelector('[data-own-key]') && document.querySelector<HTMLElement>('main[data-pubkey]:not([data-account])');
+if (keyBox) import('./lib/account-key.js').then(m => m.mountAccountKey(document, keyBox.dataset.pubkey || '', '')).catch(e => console.error('account key script failed', e));
 if (document.querySelector('[data-auth]')) import('./behaviors/auth.js').then(m => m.initAuth()).catch(e => console.error('auth page script failed', e));
 if (document.querySelector('[data-adm-side]')) import('./behaviors/admin.js').then(m => m.initAdmin()).catch(e => console.error('admin shell script failed', e));
 if (document.querySelector('[data-settings]')) import('./behaviors/settings.js').then(m => m.initSettings()).catch(e => console.error('settings page script failed', e));

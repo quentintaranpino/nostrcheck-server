@@ -20,9 +20,9 @@
 	<%- include('./side-menu', { label: 'Your account', items: locals.accountNav, attrs: '' }); -%>
 	<%- include('../components/account-plan'); %>
 	<%# Only for a new account whose key is in this browser (client/lib/account-key.ts). %>
-	<div class="nc-acs-key" data-own-key="side" hidden>
-		<p><strong>Your key is in this browser</strong> until you sign out. <a href="/account#your-key">Save a copy</a></p>
-		<p><strong>Next, an extension.</strong> It signs for you on every Nostr site. <a href="https://getalby.com/alby-extension" target="_blank" rel="noopener noreferrer">Get Alby</a> or <a href="https://chromewebstore.google.com/detail/nos2x/kpgefcfmnafjgpblomihpgmejjdanjjp" target="_blank" rel="noopener noreferrer" data-key-for="chrome">nos2x</a><a href="https://addons.mozilla.org/en-US/firefox/addon/nos2x-fox/" target="_blank" rel="noopener noreferrer" data-key-for="firefox" hidden>nos2x-fox</a></p>
-	</div>
+	<a class="nc-acs-key" href="/account#your-key" data-own-key="side" hidden>
+		<span class="nc-acs-key-mark"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#key"/></svg></span>
+		<span><b>Save your key or get an extension</b><small>It stays here until you sign out</small></span>
+	</a>
 	</div></div>
 	<main id="main" class="nc-acs-main nc-acct<%= locals.cls ? ' ' + locals.cls : '' %>"<% for (const name of Object.keys(mainAttrs)) { %> <%= name %>="<%= mainAttrs[name] %>"<% } %>>

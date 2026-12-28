@@ -6,7 +6,7 @@ vi.mock("../src/lib/database/core.js", () => db);
 const store = vi.hoisted(() => ({ getRelayStore: vi.fn(() => null), isServingFromStore: vi.fn(() => true), queryRelayStore: vi.fn(), readRelayStore: vi.fn(), shadowCheckEvents: vi.fn(async () => true) }));
 vi.mock("../src/lib/relay/store/shadow.js", () => store);
 
-import { bucketStarts, countEventsSince, countReceivedBy, listEvents, readNotes, readProfiles } from "../src/lib/relay/webevents.js";
+import { bucketStarts, countEventsSince, countReceivedBy, listEvents, periodBefore, readNotes, readProfiles } from "../src/lib/relay/webevents.js";
 import { bucketSeries } from "../src/client/lib/dash-format.js";
 import { makeEvent } from "./relay-store-helpers.js";
 
@@ -53,6 +53,15 @@ describe("the periods of a chart", () => {
 		}
 		expect(bucketStarts("week", 189, now).slice(-2).map(start => start.bucket)).toEqual(["2026-53", "2027-01"]);
 		expect(bucketStarts("day", 32, now)[0]).toEqual({ bucket: "2026-12-04", from: new Date(2026, 11, 4).getTime() / 1000 });
+	});
+
+	it("go up to this same moment of the one before", () => {
+		const at = (bucket: Parameters<typeof periodBefore>[0], date: Date) => { const { from, until } = periodBefore(bucket, date); return [from, until]; };
+		const mar31 = new Date(2027, 2, 31, 10, 20);
+		expect(at("day", new Date(2027, 0, 1, 10, 20))).toEqual([new Date(2026, 11, 31), new Date(2026, 11, 31, 10, 20)]);
+		expect(at("week", mar31)).toEqual([new Date(2027, 2, 22), new Date(2027, 2, 24, 10, 20)]);
+		expect(at("month", mar31)).toEqual([new Date(2027, 1, 1), new Date(2027, 1, 28, 10, 20)]);
+		expect(at("year", new Date(2028, 1, 29, 10, 20))).toEqual([new Date(2027, 0, 1), new Date(2027, 1, 28, 10, 20)]);
 	});
 
 	it("come newest first and without the empty ones", async () => {

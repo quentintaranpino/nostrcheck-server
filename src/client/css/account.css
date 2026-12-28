@@ -669,12 +669,17 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-key-links { display: flex; gap: var(--space-4); margin-top: var(--space-1); }
 .nc-key a { color: var(--ink); text-underline-offset: 3px; }
 @container acct (max-width: 700px) { .nc-key { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); } }
-.nc-acs-key { margin-top: var(--space-5); padding: var(--space-4) var(--space-3) 0; border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--ink-muted); }
-.nc-acs-key p { margin: 0 0 var(--space-3); }
-.nc-acs-key strong { color: var(--ink); font-weight: 600; }
-.nc-acs-key a { color: var(--ink); text-underline-offset: 3px; }
-/* The account home has it in full. */
-@media (max-width: 920px) { .nc-acs-key { margin: 0; padding: var(--space-3) var(--space-4) 0; border: 0; } .nc-acs-key p + p { display: none; } }
+.nc-acs-key { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-3); border-radius: var(--radius-md); background: color-mix(in oklab, var(--accent) 9%, var(--bg)); color: var(--ink); font-size: var(--text-sm); line-height: 1.35; text-decoration: none; }
+.nc-acs-key:hover { background: color-mix(in oklab, var(--accent) 15%, var(--bg)); }
+.nc-acs-key-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in oklab, var(--accent) 18%, var(--bg)); color: var(--accent); font-size: 1rem; }
+.nc-acs-key b { display: block; font-weight: 600; text-wrap: balance; }
+.nc-acs-key small { display: block; margin-top: var(--space-1); font-size: 0.75rem; color: var(--ink-muted); }
+#your-key { scroll-margin-top: 90px; }
+/* The account home already has it in full. */
+@media (max-width: 920px) {
+	.nc-acs-key { margin: var(--space-3) var(--space-4) 0; }
+	.nc-acs-plan[data-home] ~ .nc-acs-key { display: none; }
+}
 
 /* Another name: one card per domain, in its own colour. */
 .nc-offers-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--space-5); align-items: end; margin-bottom: var(--space-5); }

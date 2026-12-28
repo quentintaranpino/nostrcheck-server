@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isVisit, pageOf, siteOf, topVisits } from "../src/lib/visits.js";
+import { isVisit, pageOf, siteOf, topVisits, visitorsUntil } from "../src/lib/visits.js";
 
 const browser = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0" };
 
@@ -35,5 +35,17 @@ describe("what counts as a visit", () => {
 		const rows = [["page", "Home", 2], ["page", "Gallery", 5], ["page", "Home", 4], ["visitors", "", 9]].map(([kind, name, visits]) => ({ day: "2026-12-27", kind, name, visits })) as Parameters<typeof topVisits>[0];
 		expect(topVisits(rows, "page", 5)).toEqual([{ name: "Home", visits: 6 }, { name: "Gallery", visits: 5 }]);
 		expect(topVisits(rows, "page", 1).length).toBe(1);
+	});
+});
+
+describe("visitors of a day by a moment of it", () => {
+	const row = (day: string, kind: string, name: string, visits: number) => ({ day, kind, name, visits }) as Parameters<typeof visitorsUntil>[0][number];
+	const rows = [row("2026-12-26", "visitors", "", 40), row("2026-12-27", "visitors", "", 30), row("2026-12-27", "hour", "09", 10), row("2026-12-27", "hour", "10", 8), row("2026-12-27", "hour", "20", 12)];
+	it("adds the days before and the hours so far", () => {
+		expect(visitorsUntil(rows, new Date(2026, 11, 27), new Date(2026, 11, 27, 10, 30))).toBe(14);
+		expect(visitorsUntil(rows, new Date(2026, 11, 26), new Date(2026, 11, 27, 10, 30))).toBe(54);
+	});
+	it("doesn't guess a day without all its hours", () => {
+		expect(visitorsUntil(rows.slice(0, 3), new Date(2026, 11, 27), new Date(2026, 11, 27, 10, 30))).toBeNull();
 	});
 });

@@ -32,6 +32,7 @@
 - One-time codes last 15 minutes and can be sent again. The page says which account they come from and which relays took them.
 - Registering leaves you signed in, and no longer makes up a password nobody asked for.
 - The relay and the file hosting of the server are on the lists of an account created there from the start.
+- Accounts without a relay list or a media server list are offered one that starts with this server.
 - A key created while registering stays in that browser, encrypted, until you sign out. The account shows it to copy or save, signs with it, and says how to move it to an app or an extension.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
@@ -41,6 +42,7 @@
 - Settings say what a number means, and the largest image is written in megapixels.
 - The words in brackets of the page texts are listed, and each text shows how it ends up. Only `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}` are replaced now.
 - Leaving with something unsaved asks first, with the look of the site.
+- The overview compares today with yesterday by this same time, and so with weeks, months and years. Its notices can be dismissed for a day.
 - Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who.
 
 ### Your account

@@ -15,6 +15,8 @@ const mountAccountKey = async (root: Document, pubkey: string, name: string): Pr
 	setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) });
 	const parts = [...root.querySelectorAll<HTMLElement>('[data-own-key]')];
 	for (const part of parts) part.hidden = false;
+	// The link of the side menu points at something that was hidden when the page opened.
+	if (location.hash == '#your-key') document.getElementById('your-key')?.scrollIntoView();
 
 	const panel = root.querySelector<HTMLElement>('[data-own-key="panel"]');
 	if (!panel) return true;

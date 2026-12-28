@@ -31,7 +31,8 @@ const useBucket = (): [Bucket, (bucket: Bucket) => void] => {
 };
 
 type Source = { module: string; field: string };
-type Series = { points: Point[] | null; failure: string };
+// `before` is what the period before this one had by this time, null when it isn't known.
+type Series = { points: Point[] | null; before: number | null; failure: string };
 
 /**
  * How many rows came in per day, week, month or year, for one or more sources.
@@ -44,13 +45,13 @@ const useSeries = (sources: Source[], bucket: Bucket): Record<string, Series> =>
 	useEffect(() => {
 		let stale = false;
 		const ask = ({ module, field }: Source): void => {
-			getJson<{ data?: { bucket?: unknown; count?: unknown }[]; today?: string }>(`${COUNT_URL}?module=${encodeURIComponent(module)}&action=bucketCount&field=${encodeURIComponent(field)}&bucket=${bucket}`)
+			getJson<{ data?: { bucket?: unknown; count?: unknown }[]; before?: unknown; today?: string }>(`${COUNT_URL}?module=${encodeURIComponent(module)}&action=bucketCount&field=${encodeURIComponent(field)}&bucket=${bucket}`)
 				.then((answer): Series => {
 					// The days are the ones of the server.
 					const today = /^\d{4}-\d\d-\d\d$/.test(answer.today || '') ? new Date(`${answer.today}T12:00:00`) : new Date();
-					return { points: bucketSeries(bucket, Array.isArray(answer.data) ? answer.data : [], today), failure: '' };
+					return { points: bucketSeries(bucket, Array.isArray(answer.data) ? answer.data : [], today), before: typeof answer.before == 'number' ? answer.before : null, failure: '' };
 				})
-				.catch((e): Series => ({ points: null, failure: e instanceof Error ? e.message : 'No answer from the server' }))
+				.catch((e): Series => ({ points: null, before: null, failure: e instanceof Error ? e.message : 'No answer from the server' }))
 				.then(series => { if (!stale) setRead(all => ({ ...all, [bucket]: { ...all[bucket], [module]: series } })); });
 		};
 		sources.forEach(ask);
