@@ -33,6 +33,9 @@ function getNwc(): NWCClient | null {
     return nwc;
 }
 
+// An hour to pay: some wallets give a day when nobody says how long.
+const INVOICE_SECONDS = 3600;
+
 const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<Invoice> => {
 
     if (LNAddress == "" || amount == 0) return emptyInvoice;
@@ -50,7 +53,7 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
             const response = await execWithTimeout(
-                nwcClient.makeInvoice({ amount: amount * 1000, description: "" }),
+                nwcClient.makeInvoice({ amount: amount * 1000, description: "", expiry: INVOICE_SECONDS }),
                 TIMEOUT_MS,
             );
 
@@ -68,7 +71,7 @@ const generateNwcInvoice = async (LNAddress: string, amount:number) : Promise<In
                     preimage: "",
                     createdDate: response.created_at ? new Date(response.created_at * 1000) : new Date(),
                     // Without a date from the wallet, the hour a Lightning invoice lasts by default.
-                    expiryDate: new Date((response.expires_at || (response.created_at || Date.now() / 1000) + 3600) * 1000),
+                    expiryDate: new Date((response.expires_at || (response.created_at || Date.now() / 1000) + INVOICE_SECONDS) * 1000),
                     paidDate: "",
                     description: response.description,
                     transactionid: 0,
