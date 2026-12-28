@@ -187,6 +187,7 @@ const initRegister = (root: HTMLElement): void => {
 	const useOwn = (key: OwnKey | null): void => {
 		if (own && own != key) own.wipe();
 		own = key;
+		find('[data-reg-fresh]')?.remove();
 		const ways = find('[data-reg-ways]'), mine = find('[data-reg-mine]'), npub = find('[data-reg-mine-npub]');
 		if (ways) ways.hidden = !!key;
 		if (mine) mine.hidden = !key;
@@ -214,6 +215,12 @@ const initRegister = (root: HTMLElement): void => {
 		useOwn(makeKey());
 		toSave();
 	}));
+	find('[data-reg-has]')?.addEventListener('click', () => {
+		find('[data-reg-fresh]')?.remove();
+		const ways = find('[data-reg-ways]');
+		if (ways) ways.hidden = false;
+		all('[data-reg-ways] [data-reg-way]').find(button => !button.hidden)?.focus();
+	});
 	find('[data-reg-forget]')?.addEventListener('click', () => { useOwn(null); pubkey = ''; });
 	showButton?.addEventListener('click', () => reveal(showButton.getAttribute('aria-pressed') != 'true'));
 	for (const button of all<HTMLButtonElement>('[data-reg-copykey]')) button.addEventListener('click', async () => {
@@ -461,6 +468,7 @@ const initRegister = (root: HTMLElement): void => {
 	screen('start')?.addEventListener('submit', event => {
 		event.preventDefault();
 		if (own) { toSave(); return; }
+		if (find('[data-reg-fresh]')) { if (nameReady()) create?.click(); return; }
 		// Enter on the name goes on to the question.
 		if (nameReady()) all('[data-reg-ways] [data-reg-way]').find(button => !button.hidden)?.focus();
 	});

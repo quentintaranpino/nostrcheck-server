@@ -62,7 +62,13 @@
 						<p class="nc-field-hint">This domain is by invitation. <a href="/directory" data-reg-invite-who>Anyone with an address on it</a> can give you a code.</p>
 					</div>
 
-					<fieldset class="nc-reg-ways" data-reg-ways>
+					<%# Sent here to make an account: that question is answered. -%>
+					<% const fresh = !!(locals.request && locals.request.query.new) && !locals.sessionKey; if (fresh) { %><div data-reg-fresh>
+						<p class="nc-reg-note">We make you a key, which is your account in every Nostr app. It starts from zero, with no followers and no notes.</p>
+						<button type="submit" class="nc-button nc-button-primary nc-auth-go">Create my key</button>
+						<button type="button" class="nc-linkbutton nc-reg-back" data-reg-has>I already have a key</button>
+					</div>
+					<% } %><fieldset class="nc-reg-ways" data-reg-ways<% if (fresh) { %> hidden<% } %>>
 						<% if (locals.sessionKey) { %><legend>Whose address is it?</legend>
 						<button type="button" class="nc-reg-way" data-reg-way="session" data-main><b>Mine, for the account I'm signed in with</b><small>Same key, one more address. No code needed.</small></button>
 						<% } else { %><legend>Do you already use Nostr?</legend><% } %>

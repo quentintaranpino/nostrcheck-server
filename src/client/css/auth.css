@@ -76,6 +76,9 @@
 .nc-auth-own form { display: grid; gap: var(--space-4); padding-top: var(--space-3); }
 .nc-auth-remember { margin-top: var(--space-5); }
 .nc-auth-foot { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-auth-new h2 { margin: 0; font-size: var(--text-base, 1rem); color: var(--ink); }
+.nc-auth-new p { margin: var(--space-1) 0 var(--space-3); }
+.nc-auth-new p:last-child { margin: var(--space-3) 0 0; }
 .nc-auth-terms { margin: 0; font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-auth-terms:empty { display: none; }
 .nc-reg-adds { margin: 0; padding: 0; list-style: none; }

@@ -78,7 +78,12 @@
 
 				<label class="nc-check nc-auth-remember"><input type="checkbox" data-auth-remember> Stay signed in on this device</label>
 
-				<p class="nc-auth-foot">New here? <a href="/register">Get a Nostr address</a>.</p>
+				<% if ((locals.activeModules || []).some(mod => mod.name == 'register')) { %><div class="nc-auth-foot nc-auth-new">
+					<h2>New to Nostr?</h2>
+					<p>We make you a key and an address. It takes a minute.</p>
+					<a class="nc-button nc-auth-go" href="/register?new=1">Create my account</a>
+					<p><a href="/register">I have a key, I only want an address</a></p>
+				</div><% } %>
 			</section>
 		</main>
 		<%- include('./layout/foot'); %>
