@@ -6,6 +6,7 @@ import { spriteUrl } from '../../lib/dom.js';
 import { checkEvent } from '../../lib/event-check.js';
 import { fileSize } from '../../lib/file-facts.js';
 import { hashFile } from '../../lib/hash-file.js';
+import { giveKey } from '../../lib/key-handoff.js';
 import { detectAndConvert } from '../../lib/keyconvert.js';
 import { kindName } from '../../lib/event-kinds.js';
 import { isAddress, keyOfAddress } from '../../lib/nip05.js';
@@ -101,7 +102,8 @@ const KeyResult = ({ raw, relay, onOpen }: { raw: string; relay: string; onOpen:
  * The tools page: one box for everything on the left, what comes out of it on the
  * right. Relays are only asked with a button.
  */
-const Workbench = ({ relay }: { relay: string }) => {
+const Workbench = ({ relay, register }: { relay: string; register: boolean }) => {
+	const [blocked, setBlocked] = useState(false);
 	const [raw, setRaw] = useState('');
 	const [pair, setPair] = useState<Pair | null>(null);
 	const [picked, setPicked] = useState<Picked | null>(null);
@@ -177,6 +179,12 @@ const Workbench = ({ relay }: { relay: string }) => {
 							<CopyRow label="Secret key, only for you" value={pair.nsec} tone="danger" />
 							<CopyRow label="Public key, to share" value={pair.npub} />
 						</ol>
+						{register && (
+							<>
+								<button type="button" class="nc-button nc-button-primary nc-tool-register" onClick={() => setBlocked(!giveKey(pair.nsec))}>Register an address with this key</button>
+								<p class="nc-tool-text">{blocked ? 'The browser did not open the page. Allow new tabs for this site and try again.' : 'It opens in another tab, and the key goes there without leaving your browser.'}</p>
+							</>
+						)}
 					</Result>
 				)}
 				{picked && (

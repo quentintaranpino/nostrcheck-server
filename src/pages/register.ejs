@@ -4,8 +4,9 @@
 <%
 	// Register a Nostr address. behaviors/auth.ts does the work, against the
 	// same endpoints as before: GET /api/v2/domains, GET /api/v2/register/available
-	// (availability and price), POST /api/v2/register (NIP-98 signed when the
-	// extension is used), POST /api/v2/register/validate (one-time code) and
+	// (availability and price), POST /api/v2/register (NIP-98 signed with the
+	// extension or with a key made here, which never leaves the browser),
+	// POST /api/v2/register/validate (one-time code) and
 	// GET /api/v2/payments/invoices/:payreq (paid domains).
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
 	const icons = asset('icons.svg');
@@ -39,73 +40,124 @@
 				</dl>
 			</section>
 
-			<form class="nc-auth-panel" aria-label="Register" data-reg-form novalidate>
+			<%# One screen at a time ([data-reg-screen]): the name first, then a single question. %>
+			<section class="nc-auth-panel nc-reg-flow" aria-label="Register" data-reg-flow>
 				<p class="nc-form-msg" data-auth-msg role="alert"></p>
 
-				<div class="nc-field">
-					<span class="nc-field-label" id="reg-name-label">Address</span>
-					<div class="nc-input-group" role="group" aria-labelledby="reg-name-label">
-						<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
-						<span class="nc-input-addon">@</span>
-						<select id="reg-domain" class="nc-select nc-input" aria-label="Domain"><option value="<%= locals.serverHost %>"><%= locals.serverHost %></option></select>
+				<form data-reg-screen="start" novalidate>
+					<div class="nc-field">
+						<span class="nc-field-label" id="reg-name-label">Address</span>
+						<div class="nc-input-group" role="group" aria-labelledby="reg-name-label">
+							<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
+							<span class="nc-input-addon">@</span>
+							<select id="reg-domain" class="nc-select nc-input" aria-label="Domain"><option value="<%= locals.serverHost %>"><%= locals.serverHost %></option></select>
+						</div>
+						<p class="nc-field-hint" id="reg-name-hint" data-reg-hint aria-live="polite">Letters, numbers, dashes and underscores.</p>
+						<p class="nc-auth-terms" data-reg-terms></p>
 					</div>
-					<p class="nc-field-hint" id="reg-name-hint" data-reg-hint>Letters, numbers, dashes and underscores.</p>
-					<p class="nc-auth-terms" data-reg-terms></p>
-				</div>
 
-				<div class="nc-field" data-reg-invite hidden>
-					<label for="reg-invite">Invitation code</label>
-					<input id="reg-invite" class="nc-input nc-mono" type="text" autocomplete="off" spellcheck="false">
-					<p class="nc-field-hint">This domain is by invitation. <a href="/directory" data-reg-invite-who>Anyone with an address on it</a> can give you a code.</p>
-				</div>
-
-				<div class="nc-field">
-					<label for="reg-key">Your public key</label>
-					<div class="nc-input-group">
-						<input id="reg-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" spellcheck="false">
-						<button type="button" class="nc-button nc-input-addon nc-auth-fromext" data-reg-fromext>Use extension</button>
+					<div class="nc-field" data-reg-invite hidden>
+						<label for="reg-invite">Invitation code</label>
+						<input id="reg-invite" class="nc-input nc-mono" type="text" autocomplete="off" spellcheck="false">
+						<p class="nc-field-hint">This domain is by invitation. <a href="/directory" data-reg-invite-who>Anyone with an address on it</a> can give you a code.</p>
 					</div>
-					<p class="nc-field-hint">The key this address will point at.</p>
-				</div>
 
-				<div class="nc-field">
-					<label for="reg-pass">Password <span class="nc-field-opt">optional</span></label>
-					<input id="reg-pass" class="nc-input" type="password" autocomplete="new-password">
-					<p class="nc-field-hint">Lets you sign in without an extension. You can skip it.</p>
-				</div>
+					<fieldset class="nc-reg-ways" data-reg-ways>
+						<legend>Do you already use Nostr?</legend>
+						<button type="button" class="nc-reg-way" data-reg-way="ext" data-main hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
+						<button type="button" class="nc-reg-way" data-reg-way="key"><b>Yes, I have a key in an app</b><small>We send a code to your Nostr messages.</small></button>
+						<button type="button" class="nc-reg-way" data-reg-way="new"><b>No, I'm new</b><small>Create your key here. It takes a minute.</small></button>
+					</fieldset>
 
-				<% if (locals.relayUrl || locals.blossomUrl) { -%>
-				<fieldset class="nc-reg-lists">
-					<legend>Add to my Nostr lists</legend>
-					<% if (locals.relayUrl) { %><label class="nc-check"><input type="checkbox" checked data-reg-list="relay" aria-describedby="reg-lists-hint"><span>Our relay<small>Your notes can be searched there, and private messages are only handed to the people in them.</small></span></label><% } %>
-					<% if (locals.blossomUrl) { %><label class="nc-check"><input type="checkbox" checked data-reg-list="blossom" aria-describedby="reg-lists-hint"><span>Our file hosting<small>A place for your pictures and videos, as the main one or as a backup.</small></span></label><% } %>
-					<p class="nc-field-hint" id="reg-lists-hint">We show you each list at the end. Nothing changes until you sign it.</p>
-				</fieldset>
-				<% } -%>
-
-				<div class="nc-auth-actions">
-					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-submit="nip07">Register with extension</button>
-					<button type="submit" class="nc-button nc-auth-go" data-reg-submit="otc">Register with a one-time code</button>
-				</div>
-				<p class="nc-auth-foot">By registering you agree to the <a href="/tos">terms of service</a>. Already registered? <a href="/login">Sign in</a>.</p>
-			</form>
-
-			<section class="nc-auth-panel nc-auth-next" data-reg-next hidden aria-live="polite">
-				<p class="nc-auth-kicker">Almost there</p>
-				<h2 class="nc-auth-address nc-mono" data-reg-address tabindex="-1"></h2>
-				<p class="nc-form-msg" data-reg-msg role="alert"></p>
-
-				<form class="nc-auth-step" data-reg-otc hidden novalidate>
-					<h3>Confirm it's your key</h3>
-					<p>We sent a one-time code to your Nostr inbox. Open any <a href="https://nostr.net/" target="_blank" rel="noopener noreferrer">Nostr client</a>, copy it and paste it here.</p>
-					<div class="nc-input-group">
-						<input id="reg-otc" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="One-time code">
-						<button type="submit" class="nc-button nc-button-primary" data-reg-otc-submit>Confirm</button>
+					<div data-reg-mine hidden>
+						<div class="nc-field">
+							<span class="nc-field-label">Using the key you just made</span>
+							<code class="nc-reg-secret" data-reg-mine-npub></code>
+							<p class="nc-field-hint">It is only in this tab. Nothing was sent to us.</p>
+						</div>
+						<button type="submit" class="nc-button nc-button-primary nc-auth-go">Continue with this key</button>
+						<button type="button" class="nc-linkbutton nc-reg-back" data-reg-forget>Use another key</button>
 					</div>
+					<p class="nc-auth-foot">By registering you agree to the <a href="/tos">terms of service</a>. Already registered? <a href="/login">Sign in</a>.</p>
 				</form>
 
-				<div class="nc-auth-step" data-reg-pay hidden>
-					<h3>Pay <span data-reg-sats></span> sats</h3>
+				<form data-reg-screen="key" hidden novalidate>
+					<h2 tabindex="-1">Which key is yours?</h2>
+					<div class="nc-field">
+						<label for="reg-key">Your public key</label>
+						<input id="reg-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="reg-key-hint">
+						<p class="nc-field-hint" id="reg-key-hint">It starts with npub and is on your profile in your app. Never paste the one that starts with nsec.</p>
+					</div>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-send>Send me a code</button>
+					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="start">Back</button>
+				</form>
+
+				<div data-reg-screen="new" hidden>
+					<h2 tabindex="-1">This makes a new Nostr account</h2>
+					<p>It starts from zero, with no followers and no notes.</p>
+					<p class="nc-reg-note"><strong>Already on Nostr?</strong> Don't create another one. Use the key you have in your app.</p>
+					<p>The key is made in your browser. We never see the private part, so we can't recover it for you. <a href="https://nostr.how/en/what-is-nostr" target="_blank" rel="noopener noreferrer">What is Nostr?</a></p>
+					<div class="nc-auth-actions nc-reg-stack">
+						<button type="button" class="nc-button nc-button-primary" data-reg-create>I'm new, create my key</button>
+						<button type="button" class="nc-button" data-reg-to="start">I already have one</button>
+					</div>
+				</div>
+
+				<form data-reg-screen="save" hidden novalidate>
+					<h2 tabindex="-1">Save your private key</h2>
+					<p>It is your account and your password in one. Whoever has it can post as you, and nobody can give you another. <strong>Don't share it with anyone, not even with us.</strong></p>
+					<code class="nc-reg-secret" data-reg-secret data-hidden></code>
+					<button type="button" class="nc-linkbutton" data-reg-show aria-pressed="false">Show it</button>
+					<div class="nc-auth-actions nc-reg-keep">
+						<button type="button" class="nc-button" data-reg-copykey>Copy the key</button>
+						<button type="button" class="nc-button" data-reg-file aria-expanded="false" aria-controls="reg-filebox">Protected file</button>
+					</div>
+					<div class="nc-field" id="reg-filebox" hidden>
+						<label for="reg-filepass">Password for the file</label>
+						<div class="nc-input-group">
+							<input id="reg-filepass" class="nc-input" type="password" autocomplete="off" minlength="10" aria-describedby="reg-filepass-hint">
+							<button type="button" class="nc-button nc-input-addon nc-auth-fromext" data-reg-savefile>Save the file</button>
+						</div>
+						<p class="nc-field-hint" id="reg-filepass-hint">10 characters or more, only for this file. Without it the file is useless, also for you.</p>
+					</div>
+					<p class="nc-field-hint" data-reg-kept role="status"></p>
+					<label class="nc-check nc-reg-tick"><input type="checkbox" data-reg-saved><span>I saved it somewhere safe, like a password manager</span></label>
+					<details class="nc-reg-more">
+						<summary>What we publish for your new account</summary>
+						<p>Your name and address on a profile, a list of relays, and a list for private messages, so apps can find you and codes can reach you. Your key signs all of it here, in your browser.</p>
+						<label class="nc-check nc-reg-tick"><input type="checkbox" checked data-reg-publish><span>Publish them for me</span></label>
+					</details>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-finish disabled>Register</button>
+					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="start">Back</button>
+				</form>
+
+				<form data-reg-screen="code" hidden novalidate>
+					<h2 tabindex="-1">Confirm it's your key</h2>
+					<p>We sent a code to your Nostr messages. It comes from this account. Look in message requests too.</p>
+					<p class="nc-reg-from"><strong><%= locals.siteName || locals.serverHost %></strong><code data-reg-from></code></p>
+					<div class="nc-field">
+						<label for="reg-otc">Code</label>
+						<input id="reg-otc" class="nc-input nc-mono" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="reg-otc-hint">
+						<p class="nc-field-hint" id="reg-otc-hint">It works for 15 minutes.</p>
+					</div>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-otc-submit>Confirm</button>
+					<details class="nc-reg-more" data-reg-relays hidden>
+						<summary data-reg-relays-sum></summary>
+						<ul class="nc-reg-relays" data-reg-relays-list></ul>
+					</details>
+					<details class="nc-reg-more">
+						<summary>No code yet?</summary>
+						<p>A code can only arrive if your key is open in a Nostr app. If you made the key a moment ago and never opened it in one, do that first, then ask for the code again.</p>
+						<p>Messages from accounts you don't follow are often kept apart, under message requests.</p>
+						<button type="button" class="nc-linkbutton" data-reg-way="ext" hidden>Use my extension instead</button>
+					</details>
+					<button type="button" class="nc-button nc-auth-go" data-reg-resend disabled>Send it again</button>
+					<p class="nc-field-hint" data-reg-resent role="status"></p>
+				</form>
+
+				<div data-reg-screen="pay" hidden>
+					<p class="nc-auth-kicker">Almost there, <span data-reg-address></span></p>
+					<h2 tabindex="-1">Pay <span data-reg-sats></span> sats</h2>
 					<p data-reg-invoice>Scan with any Lightning wallet. This page moves on by itself once the payment arrives. You pay once, and it can't be refunded.</p>
 					<div class="nc-auth-qr" data-reg-qr data-reg-invoice></div>
 					<p class="nc-field-hint" data-reg-wait role="status"></p>
@@ -114,29 +166,40 @@
 						<a class="nc-button nc-button-primary" data-reg-wallet href="#">Open in wallet</a>
 						<%- include('./components/copy', { value: '', label: 'Copy the invoice', size: 'large', attrs: 'data-reg-copy' }) %>
 					</div>
+					<p class="nc-field-hint">The name is held for you for a day. If this page closes, register the same name again and the invoice comes back.</p>
 				</div>
 
-				<div class="nc-auth-step nc-auth-done" data-reg-done hidden>
-					<h3>It's yours.</h3>
-					<p>Add the address to your Nostr profile (the "NIP-05" or "Nostr address" field) and clients will show it next to your name.</p>
-					<div class="nc-auth-actions">
-						<a class="nc-button nc-button-primary" href="/login">Sign in</a>
-						<%- include('./components/copy', { value: '', label: 'Copy your address', size: 'large', attrs: 'data-reg-copy-address' }) %>
+				<div class="nc-auth-done" data-reg-screen="done" hidden>
+					<p class="nc-auth-kicker">It's yours</p>
+					<h2 class="nc-auth-address" data-reg-address tabindex="-1"></h2>
+					<p data-reg-outcome role="status"></p>
+
+					<div data-reg-newkey hidden>
+						<h3>Now open it in an app</h3>
+						<p>Pick one, choose to sign in with a key and paste yours.</p>
+						<ul class="nc-reg-relays">
+							<li><span>iPhone</span><span>Damus, Primal</span></li>
+							<li><span>Android</span><span>Amethyst, Primal</span></li>
+							<li><span>Computer</span><span>A browser extension like Alby or nos2x</span></li>
+						</ul>
+						<p class="nc-reg-note">Your key is still in this tab. It goes away when you leave.</p>
+						<button type="button" class="nc-button nc-auth-go" data-reg-copykey>Copy the key again</button>
 					</div>
+
+					<div data-reg-lists hidden>
+						<h3>Add to your Nostr profile and lists</h3>
+						<p data-reg-sign>What you already have on them stays. Your extension asks you before each one.</p>
+						<p data-reg-byhand hidden>This browser can't sign for you. Copy each one and add it in your Nostr app.</p>
+						<ul class="nc-reg-adds">
+							<li><span>Your address</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="address" data-value="" aria-label="Add your address to Nostr">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code data-reg-address></code><%- include('./components/copy', { value: '', label: 'Copy your address', attrs: 'data-reg-copy-address' }) %></span></li>
+							<% if (locals.relayUrl) { %><li><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="relay" data-value="<%= locals.relayUrl %>" aria-label="Add our relay to Nostr">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.relayUrl %></code><%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the address of our relay' }) %></span></li><% } %>
+							<% if (locals.blossomUrl) { %><li><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>" aria-label="Add our file hosting to Nostr">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.blossomUrl %></code><%- include('./components/copy', { value: locals.blossomUrl, label: 'Copy the address of our file hosting' }) %></span></li><% } %>
+						</ul>
+					</div>
+					<a class="nc-button nc-button-primary nc-auth-go" data-reg-enter href="/login">Sign in</a>
 				</div>
-				<% if (locals.relayUrl || locals.blossomUrl) { -%>
-				<div class="nc-auth-step" data-reg-lists hidden>
-					<h3>Add to your Nostr lists</h3>
-					<p data-reg-sign>What you already have on them stays.</p>
-					<p data-reg-byhand hidden>This browser can't sign for you. Copy each address and add it in your Nostr app, under relays or media servers.</p>
-					<ul class="nc-reg-adds">
-						<% if (locals.relayUrl) { %><li data-reg-add="relay"><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.relayUrl %></code><%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the address' }) %></span></li><% } %>
-						<% if (locals.blossomUrl) { %><li data-reg-add="blossom"><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>">Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.blossomUrl %></code><%- include('./components/copy', { value: locals.blossomUrl, label: 'Copy the address' }) %></span></li><% } %>
-					</ul>
-				</div>
-				<%- include('./components/account-add') %>
-				<% } -%>
 			</section>
+			<%- include('./components/account-add') %>
 		</main>
 		<%- include('./layout/foot'); %>
 	</body>

@@ -3,7 +3,7 @@ import validator from "validator";
 import { logger } from "../lib/logger.js";
 import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
 import { generateOTC, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
-import { npubToHex, validatePubkey } from "../lib/nostr/NIP19.js";
+import { hextoNpub, npubToHex, validatePubkey } from "../lib/nostr/NIP19.js";
 import { registerFormResult } from "../interfaces/register.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { validateInviteCode } from "../lib/invitations.js";
@@ -41,6 +41,11 @@ const chargeRegistration = async (id: number, username: string, domain: string, 
 	// Paid already (from the balance, or in a previous try), or free.
 	await activateRegistration(id);
 	return { paymentRequest: "", satoshi: 0, active: true, failed: false };
+};
+
+// An address waiting for its payment is held for a day, and so is who registered it.
+const rememberKey = (req: Request, key: string): void => {
+	if (req.session) req.session.registering = { key, until: Date.now() + 24 * 60 * 60 * 1000 };
 };
 
 const NO_INVOICE = "The Lightning wallet of this server is not answering, so there is no invoice yet";
@@ -97,6 +102,8 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		needOTC = true;
 	}
 	
+	const provenKey = !needOTC;
+
 	const username = req.body.username || "";
 	if (username == null || username == "" || username == undefined) {
 		logger.info(`registerUsername - 400 Bad request - Username not provided`, "|", reqInfo.ip);
@@ -231,11 +238,13 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	if (paymentRequest != "") {
 		message = message + ", please pay the required amount to activate your account";
 	}
+	if (provenKey) rememberKey(req, hex);
 	const result : registerFormResult = {
 		status: "success",
 		message: message,
 		otc: needOTC,
 		otc_relays: codeRelays,
+		otc_from: needOTC ? await hextoNpub(getConfig(domain, ["server", "pubkey"])) : undefined,
 		payment_request: paymentRequest,
 		satoshi: satoshi
 	};
@@ -289,6 +298,7 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 		return res.status(401).send({status: "error", message: "Invalid OTC"});
 	}
 
+	rememberKey(req, validOTC);
 	const confirmed = await confirmRegistration(validOTC, req.body.domain);
 	if (confirmed == "taken") {
 		logger.debug(`validateRegisterOTC - The username was registered by another key meanwhile`, "|", reqInfo.ip);

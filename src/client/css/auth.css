@@ -72,34 +72,57 @@
 .nc-auth-foot { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-auth-terms { margin: 0; font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-auth-terms:empty { display: none; }
-.nc-reg-lists { margin: 0 0 var(--space-4); padding: 0; border: 0; }
-.nc-reg-lists legend { padding: 0; font-weight: 600; }
-.nc-reg-lists .nc-check { display: flex; align-items: flex-start; padding-block: var(--space-2); font-size: inherit; }
-.nc-reg-lists .nc-check input { flex: none; margin-top: 3px; }
-.nc-reg-lists small { display: block; font-size: var(--text-xs); color: var(--ink-muted); line-height: var(--leading-normal); }
-.nc-reg-lists .nc-field-hint { margin: 0; }
 .nc-reg-adds { margin: 0; padding: 0; list-style: none; }
 .nc-reg-adds li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
-.nc-reg-adds li[hidden], [data-reg-next] [hidden] { display: none; }
+.nc-reg-flow [hidden][hidden] { display: none; }
 .nc-reg-byhand { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .nc-reg-byhand code { overflow-wrap: anywhere; font-size: 0.8125rem; }
 .nc-auth-fromext { cursor: pointer; color: var(--ink); }
 .nc-auth-fromext:hover { color: var(--accent); }
 .nc-auth-actions { display: flex; gap: var(--space-2); }
 .nc-auth-actions .nc-button { flex: 1; justify-content: center; }
-/* One under the other: side by side their names broke in two. */
-[data-reg-form] .nc-auth-actions { flex-direction: column; }
-
-/* After submitting: the address, then whatever the server still needs. */
-.nc-auth-next { grid-column: 1 / -1; max-width: 36rem; justify-self: center; width: 100%; }
+/* One screen at a time: the name, whose key, and whatever is left. */
+.nc-reg-flow h2 { margin: 0 0 var(--space-3); font-size: var(--text-xl); text-wrap: balance; }
+.nc-reg-flow h2:focus { outline: none; }
+.nc-reg-flow h3 { margin: var(--space-5) 0 var(--space-1); font-size: var(--text-base); }
+.nc-reg-flow p:not([class]) { margin: 0 0 var(--space-4); color: var(--ink-muted); line-height: var(--leading-normal); }
+.nc-reg-flow p strong { color: var(--ink); font-weight: 600; }
+.nc-reg-ways { display: grid; gap: var(--space-2); margin: var(--space-5) 0 0; padding: 0; border: 0; min-width: 0; }
+.nc-reg-ways legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; }
+.nc-reg-way:not(.nc-linkbutton) { display: grid; gap: 2px; width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.nc-reg-way b { font-weight: 600; }
+.nc-reg-way small { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-reg-way:hover { border-color: var(--accent); }
+.nc-reg-way[data-main] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.nc-reg-way:disabled { opacity: 0.6; cursor: default; }
+.nc-reg-stack { flex-direction: column; }
+.nc-reg-back { display: block; margin: var(--space-4) auto 0; }
+.nc-reg-note { margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink); line-height: var(--leading-normal); }
+.nc-reg-secret { display: block; padding: var(--space-3); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg); font-size: 0.8125rem; line-height: 1.6; overflow-wrap: anywhere; }
+.nc-reg-secret[data-hidden] { color: var(--ink-muted); letter-spacing: 0.1em; }
+.nc-reg-secret + .nc-linkbutton { margin: var(--space-2) 0 var(--space-3); }
+.nc-reg-keep { margin-bottom: var(--space-4); }
+.nc-reg-tick { display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-3) 0 var(--space-4); font-size: inherit; }
+.nc-reg-tick input { flex: none; margin-top: 3px; }
+.nc-reg-more { margin: 0 0 var(--space-4); border-top: 1px solid var(--border-subtle); padding-top: var(--space-3); }
+.nc-reg-more summary { cursor: pointer; font-size: var(--text-sm); }
+.nc-reg-more[open] summary { margin-bottom: var(--space-3); }
+.nc-reg-more p { font-size: var(--text-sm); }
+.nc-auth-go + .nc-reg-more { margin-top: var(--space-4); }
+.nc-reg-from { display: grid; gap: 2px; margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--bg); }
+.nc-reg-from code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--ink-muted); }
+.nc-reg-relays { margin: 0 0 var(--space-4); padding: 0; list-style: none; font-size: var(--text-sm); }
+.nc-reg-relays li { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border-subtle); }
+.nc-reg-relays li > :first-child { overflow-wrap: anywhere; }
+.nc-reg-relays li > :last-child { flex: none; max-width: 65%; color: var(--ink-muted); text-align: right; }
+.nc-reg-adds { margin-bottom: var(--space-5); }
+[data-reg-screen="pay"] .nc-auth-actions { margin: var(--space-3) 0 var(--space-4); }
+.nc-reg-flow [data-reg-newkey] { margin-bottom: var(--space-3); }
 .nc-auth-kicker { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-auth-address { margin: var(--space-1) 0 var(--space-5); font-size: clamp(1.4rem, 3vw, 2rem); overflow-wrap: anywhere; }
-.nc-auth-step { padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); margin-top: var(--space-4); }
-.nc-auth-step h3 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
-.nc-auth-step p { margin: 0 0 var(--space-4); color: var(--ink-muted); line-height: var(--leading-normal); }
 .nc-auth-qr { width: min(100%, 15rem); margin: 0 auto var(--space-4); padding: var(--space-2); background: #fff; border-radius: var(--radius-sm); }
 .nc-auth-qr svg { display: block; width: 100%; height: auto; }
-.nc-auth-done h3 { font-family: var(--font-display); font-size: var(--text-2xl); color: var(--accent); }
+.nc-auth-done .nc-auth-address { font-family: var(--font-display); color: var(--accent); }
 
 @media (max-width: 860px) {
 	.nc-auth { grid-template-columns: 1fr; gap: var(--space-6); padding-bottom: var(--space-5); }

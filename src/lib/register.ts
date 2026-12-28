@@ -59,7 +59,7 @@ const lockAddress = (username: string, domain: string): Promise<() => void> => a
  * @returns {Promise<number>} A promise that resolves to the id of the user, or 0 if an error occurs.
  */
 
-const addNewUsername = async (username: string, pubkey: string, password:string, domain: string, comments:string = "", active = false, inviteCode = "", checkInvite : boolean = true, sendDM : boolean = true, allowed : boolean = false): Promise<number> => {
+const addNewUsername = async (username: string, pubkey: string, password:string, domain: string, comments:string = "", active = false, inviteCode = "", checkInvite : boolean = true, sendDM : boolean = false, allowed : boolean = false): Promise<number> => {
 
     if (username == "" || username == undefined) {return 0}
     if (pubkey == "" || pubkey == undefined) {return 0}
@@ -68,12 +68,8 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
 
     pubkey = pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey;
 
-    // If the password is not provided, we will generate a random one ONLY for DB insertion.
-    let regeneratePassword = false;
-    if (password == "" || password == undefined) {
-        regeneratePassword = true;
-		password = await generatePassword(domain, pubkey, false, false, true, false);
-	}
+    // Without a password the column stays empty, and nobody signs in with one until they set it.
+    const hashedPassword = password ? await hashString(password, 'password') : "";
 
     const unlock = await lockAddress(username, domain);
     try {
@@ -91,7 +87,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
         pubkey: await hextoNpub(pubkey),
         hex: pubkey,
         username: username,
-        password: await hashString(password, 'password'),
+        password: hashedPassword,
         domain: domain,
         active: active ? 1 : 0,
         pendingotc: active ? 0 : 1,
@@ -116,9 +112,9 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
         await dbUpdate("registered", {"transactionid": null}, ["id"], [createUsername]);
     }
     
-    if (regeneratePassword) {
-        // Generate definitive password for the user and send it to the user via nostr DM.
-        const newPassword = await generatePassword(domain, pubkey, true, sendDM, false, false, createUsername);
+    if (!password && sendDM) {
+        // The account of the first run: its password goes to the owner by message.
+        const newPassword = await generatePassword(domain, pubkey, true, true, false, false, createUsername);
         if (!newPassword) {return 0}
     }
 

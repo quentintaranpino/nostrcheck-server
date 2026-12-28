@@ -1383,6 +1383,13 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         canLogin = loginPubkey != "";
         if (canLogin) {req.body.pubkey = loginPubkey} else {loginMessage = "Invalid username or password"}
     }
+    // Whoever has just registered: the key proved itself then, in this same session.
+    if (req.body.registered === true && !canLogin){
+        const registering = req.session.registering;
+        const known = registering && registering.until > Date.now() ? registering.key : "";
+        canLogin = known != "" && await isPubkeyValid(known, false);
+        if (canLogin) {req.body.pubkey = known; delete req.session.registering} else {loginMessage = "Sign in to go on"}
+    }
     if (req.body.otc != undefined){
         loginMessage = "Invalid one-time code";
         const result = await verifyOTC(req.body.otc, req.body.otcKey, reqInfo.ip);

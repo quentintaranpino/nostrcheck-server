@@ -232,6 +232,10 @@ html[data-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transfor
 @media (max-width: 480px) {
 	.nc-nav-inner { padding-inline: var(--space-4); gap: var(--space-3); }
 }
+/* 360 px phones: a logo with a long name pushed the menu out. */
+@media (max-width: 400px) {
+	.nc-nav-logo { max-width: 128px; }
+}
 /* No room for the logo, the menu and Register: it stays in the menu. */
 @media (max-width: 340px) {
 	.nc-nav-cta { display: none; }

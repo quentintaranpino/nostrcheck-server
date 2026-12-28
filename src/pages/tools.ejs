@@ -9,7 +9,7 @@
 				<p class="nc-tools-lede">Paste an npub, an nsec or a hex key and get it in every form. Your keys never leave this browser.</p>
 			</header>
 
-			<div data-island="tools" data-props='<%- JSON.stringify({ relay: locals.relayUrl || "" }).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>'>
+			<div data-island="tools" data-props='<%- JSON.stringify({ relay: locals.relayUrl || "", register: (locals.activeModules || []).some(mod => mod.name == "register") }).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>'>
 				<noscript><p class="nc-tool-muted">These tools run in your browser and need JavaScript.</p></noscript>
 			</div>
 		</main>

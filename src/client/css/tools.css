@@ -110,3 +110,4 @@
 	.nc-tool-box textarea { padding-inline: var(--space-4); }
 	.nc-tool-box textarea::placeholder { font-size: var(--text-base); }
 }
+.nc-tool-register { margin: var(--space-5) 0 var(--space-2); }

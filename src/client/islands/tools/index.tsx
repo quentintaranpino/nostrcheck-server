@@ -7,7 +7,7 @@ import { Workbench } from './Workbench.js';
  * @param el - The `<div data-island="tools">` element.
  */
 const mount: Mount = (el, props) => {
-	render(<Workbench relay={String(props.relay || '')} />, el);
+	render(<Workbench relay={String(props.relay || '')} register={props.register == true} />, el);
 };
 
 export { mount };

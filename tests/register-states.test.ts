@@ -2,10 +2,10 @@ import { getPublicKey } from "nostr-tools/pure";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 
-const state = vi.hoisted(() => ({ db: null as any, release: "gone" as string }));
+const state = vi.hoisted(() => ({ db: null as any, release: "gone" as string, generated: 0, stored: [] as string[] }));
 
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
-vi.mock("../src/lib/authorization.js", () => ({ generatePassword: async () => "x" }));
+vi.mock("../src/lib/authorization.js", () => ({ generatePassword: async () => { state.generated++; return "x"; } }));
 vi.mock("../src/lib/payments/core.js", () => ({ releaseTransaction: async () => state.release, calculateSatoshi: () => 100 }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => 100, isModuleEnabled: (_name: string, domain: string) => domain == "paid.test" }));
 vi.mock("../src/lib/database/core.js", () => ({
@@ -18,7 +18,8 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbDelete: async (table: string, where: string[], values: any[]) =>
 		(await state.db.execute(`DELETE FROM ${table} WHERE ${where.map(key => `${key} = ?`).join(" AND ")}`, values))[0].affectedRows > 0,
 	dbUpsert: async (table: string, row: any) => {
-		const { pubkey: _pubkey, password: _password, allowed: _allowed, ...rest } = row;
+		const { pubkey: _pubkey, password, allowed: _allowed, ...rest } = row;
+		state.stored.push(password);
 		await new Promise(resolve => setTimeout(resolve, 5));
 		return (await state.db.execute(`INSERT INTO ${table} (${Object.keys(rest).join(", ")}) VALUES (${Object.keys(rest).map(() => "?").join(", ")})`, Object.values(rest)))[0].insertId;
 	},
@@ -36,7 +37,7 @@ const ago = (minutes: number): Date => new Date(Date.now() - minutes * 60000);
 
 describe.skipIf(!hasSqlite)("registration states", () => {
 
-	beforeEach(() => { state.db = createPaymentsDb(); state.release = "gone"; });
+	beforeEach(() => { state.db = createPaymentsDb(); state.release = "gone"; state.generated = 0; state.stored = []; });
 
 	it("the code alone doesn't activate an address that costs money", async () => {
 		invoice(5, 0);
@@ -64,6 +65,14 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 		add({ id: 1, comments: "spam" });
 		expect(await confirmRegistration("a", "paid.test")).toBe("none");
 		expect(user(1).active).toBe(0);
+	});
+
+	it("without a password none is made up, stored or sent", async () => {
+		const key = getPublicKey(new Uint8Array(32).fill(9));
+		expect(await addNewUsername("eva", key, "", "free.test", "", true, "", false)).toBeGreaterThan(0);
+		expect([state.generated, ...state.stored]).toEqual([0, ""]);
+		expect(await addNewUsername("eve", getPublicKey(new Uint8Array(32).fill(8)), "a long password", "free.test", "", true, "", false)).toBeGreaterThan(0);
+		expect(state.stored[1].length).toBeGreaterThan(20);
 	});
 
 	it("gives a name to one key only", async () => {

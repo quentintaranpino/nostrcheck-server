@@ -12,6 +12,8 @@ declare module 'express-session' {
         identifier: string;
         metadata: localUserMetadata;
         allowed: boolean;
+        // The key that proved itself while registering: it signs in with that once its address is active.
+        registering?: { key: string; until: number };
         // Until when the settings are open, and for which key (lib/settings-lock.ts).
         settingsOpen?: { key: string; until: number; at?: number };
     }
