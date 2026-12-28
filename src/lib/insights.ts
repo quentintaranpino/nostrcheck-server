@@ -4,6 +4,7 @@ import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
 import { readOpenReports } from "./reports.js";
+import { lastKnown } from "./lastknown.js";
 import { getImportState } from "./relay/store/autoimport.js";
 import { isServingFromStore } from "./relay/store/shadow.js";
 
@@ -33,7 +34,6 @@ interface Insight {
 type Insights = Record<string, Insight>;
 
 let cached: { at: number; data: Insights } | null = null;
-let reading: Promise<Insights> | null = null;
 
 const banned = "EXISTS (SELECT 1 FROM banned WHERE banned.originid = CAST(mediafiles.id AS CHAR) AND banned.origintable = 'mediafiles' AND banned.active = '1')";
 
@@ -194,12 +194,12 @@ const readInsights = async (): Promise<Insights> => {
 const getInsights = async (): Promise<Insights> => {
 	// The move to LMDB is in memory and somebody may be watching it: always the last one.
 	if (cached && Date.now() - cached.at < CACHE_MS) return { ...cached.data, ...storeInsights() };
-	if (!reading) {
-		reading = readInsights()
-			.then(data => { cached = { at: Date.now(), data }; return data; })
-			.finally(() => { reading = null; });
-	}
-	return { ...await reading, ...storeInsights() };
+	const data = await lastKnown("insights", async () => {
+		const now = await readInsights();
+		cached = { at: Date.now(), data: now };
+		return now;
+	});
+	return { ...data, ...storeInsights() };
 };
 
 export { getInsights, recordBoot, Insight, Insights };

@@ -25,6 +25,9 @@ import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
+import { lastKnown } from "../lib/lastknown.js";
+import { getStoreCount } from "../lib/relay/store/env.js";
+import { getRelayStore, isServingFromStore } from "../lib/relay/store/shadow.js";
 import { isSettingsOpen, openSettings } from "../lib/settings-lock.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -79,16 +82,19 @@ const homeFeedCache = async <T>(key: string, ttl: number, loader: () => Promise<
 	return homeFeedRefresh(key, ttl, loader, staleFactor);
 };
 
-// Exact COUNT over the events table takes up to a minute in production. Shared by
-// every tenant and refreshed at most every 10 min.
-const getActiveEventsTotal = (): Promise<number> =>
-	homeFeedCache("relay:events:total", 600, async () => {
+// The LMDB store knows how many it has. Without it, the exact COUNT over the events table
+// reads all of it, a minute of disk on a large relay: once an hour, shared by every tenant.
+const getActiveEventsTotal = async (): Promise<number> => {
+	const store = isServingFromStore() ? getRelayStore() : null;
+	if (store) return getStoreCount(store);
+	return homeFeedCache("relay:events:total", 3600, async () => {
 		// dbSelect returns "" on error: don't cache that as 0 events. It also returns ""
 		// for a numeric 0, so the count comes back as text or an empty relay never loads.
 		const total = await dbSelect("SELECT CAST(COUNT(*) AS CHAR) AS c FROM events WHERE active = 1", "c", []);
 		if (total === "" || !Number.isFinite(Number(total))) throw new Error("events count failed");
 		return Number(total);
 	});
+};
 
 // Whether who is signed in is an admin, for the pages. Nothing is written for a visitor:
 // a session with something in it is a cookie, and visitors get none.
@@ -174,8 +180,8 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     // What waits in each place: the reported files, and the ones nobody has reviewed.
     const media = modules.includes("media");
     const [reported, unreviewed] = await Promise.all([
-        media ? readOpenReports().then(open => open.files.size) : 0,
-        media ? dbCountPendingOverview().then(pending => pending.total) : 0,
+        media ? lastKnown("open reports", () => readOpenReports().then(open => open.files.size)) : 0,
+        media ? lastKnown("pending files", () => dbCountPendingOverview().then(pending => pending.total)) : 0,
     ]);
     res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: unreviewed });
     res.locals.noindex = true;
