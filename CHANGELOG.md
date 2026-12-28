@@ -68,6 +68,7 @@
 - Balance over Lightning, off by default (`payments.satoshi.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
 - Registering with a one-time code asks for the payment after the code, not before.
 - Many files can be paid with one invoice. An invoice is credited once, and a file is never charged twice.
+- The log keeps who asked for an invoice and who was refused by the storage limit.
 - Unpaid files stay locked until they are paid.
 
 ### Admin

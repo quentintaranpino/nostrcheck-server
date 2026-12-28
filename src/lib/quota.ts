@@ -1,5 +1,5 @@
 import { hasAccount } from "./accounts.js";
-import { logger } from "./logger.js";
+import { logger, logRepeated } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { formatAccountNumber, getKeyBalance, payFromBalance } from "./payments/core.js";
@@ -170,7 +170,7 @@ const checkUploadQuota = async (pubkey: string, incoming: number, host: string):
 	if (!quota || quota.used + (reserved.get(pubkey) || 0) + incoming <= quota.limit) return null;
 
 	const settings = quotaSettings();
-	logger.info(`checkUploadQuota - Refused: ${quota.used} used + ${incoming} incoming > ${quota.limit} | ${pubkey}`);
+	logRepeated("warn", `quota:${pubkey}`, `checkUploadQuota - Refused: ${formatSize(quota.used)} used + ${formatSize(incoming)} incoming, limit ${formatSize(quota.limit)}, ${quota.registered ? "with" : "without"} an address | ${pubkey}`);
 	if (!quota.registered) {
 		return `Storage full: ${formatSize(quota.used)} of ${formatSize(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;
 	}

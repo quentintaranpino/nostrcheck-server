@@ -61,7 +61,7 @@ const createDeposit = async (tenant: string, pubkey: string, amount: number, cov
 
 	if (!invoice) {
 		if (open.length >= MAX_OPEN || balance + waiting + missing > maxBalance() * 2) return refuse(429, "You have several invoices waiting. Pay one of them or try again later");
-		const issued = await requestInvoice(missing);
+		const issued = await requestInvoice(missing, `deposit account: ${accountid} | ${pubkey}`);
 		if (!issued) return refuse(503, "The Lightning wallet of this server is not answering, try again later");
 		const transactionid = await dbTransaction(`deposit to ${accountid}`, conn => addDeposit(conn, accountid, missing, issued));
 		if (!transactionid) return refuse(500, "The invoice could not be saved, try again");

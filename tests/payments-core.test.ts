@@ -40,6 +40,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 }));
 
 import { addBalance, calculateSatoshi, checkTransaction, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction } from "../src/lib/payments/core.js";
+import { logger, logMeasure } from "../src/lib/logger.js";
 import { createDeposit } from "../src/lib/payments/deposit.js";
 import { emptyTransaction } from "../src/interfaces/payments.js";
 
@@ -65,6 +66,15 @@ describe.skipIf(!hasSqlite)("checkTransaction", () => {
 		// Even when the caller doesn't know it.
 		expect((await check()).transactionid).toBe(first.transactionid);
 		expect(state.issued).toBe(1);
+	});
+
+	it("writes who asked for an invoice, made or not", async () => {
+		state.wallet = "down";
+		await check();
+		expect(logger.warn).toHaveBeenCalledWith("requestInvoice - No invoice of 100 sats for mediafiles:1 account: 1100000001 | a");
+		state.wallet = "unpaid";
+		await check();
+		expect(logMeasure).toHaveBeenLastCalledWith("requestInvoice - Invoice of 100 sats for mediafiles:1 account: 1100000001 | a");
 	});
 
 	it("settles an expired invoice that was paid instead of replacing it", async () => {

@@ -11,6 +11,7 @@ vi.mock("../lib/config/core.js", () => ({
 	isModuleEnabled: vi.fn(),
 }));
 
+import { logRepeated } from "../lib/logger.js";
 import { checkUploadQuota, computeQuota, GB, QuotaSettings, reserveUploadQuota } from "../lib/quota.js";
 
 const settings: QuotaSettings = { enabled: true, anonymousGB: 1, registeredGB: 5, pricePerGbMonth: 500, maxPaidGB: 50 };
@@ -103,6 +104,8 @@ describe("Uploads sent at once", () => {
 		results[0].release();
 		expect(await checkUploadQuota("k", 0.5 * GB, "")).toBeNull();
 		expect(await checkUploadQuota("k", 0.6 * GB, "")).toContain("Storage full");
+		// Who was refused stays in the log, once an hour for each key.
+		expect(logRepeated).toHaveBeenLastCalledWith("warn", "quota:k", expect.stringMatching(/Refused.*without an address \| k$/));
 	});
 
 	test("each key has its own", async () => {

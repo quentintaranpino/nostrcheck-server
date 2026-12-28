@@ -1,6 +1,6 @@
 import { accounts, emptyInvoice, emptyTransaction, Invoice, InvoiceStatus, tableCalculateMode, Transaction } from "../../interfaces/payments.js";
 import { dbMultiSelect, dbSelect, dbTransaction, dbUpdate, dbUpdateByIds } from "../database/core.js"
-import { logger } from "../logger.js";
+import { logger, logMeasure } from "../logger.js";
 import { sendMessage } from "../nostr/NIP04.js";
 import { addCredit, addInvoice, claimInvoice, deleteUnpaid, DEPOSIT, formatRegisteredId, PaymentSource, replaceInvoice, LedgerConnection, settleTransaction, SPENDABLE_QUERY, spendFromAccounts } from "./ledger.js";
 import { generateNwcInvoice, isInvoicePaidNwc } from "../nostr/NIP47.js";
@@ -94,7 +94,7 @@ const checkTransaction = async (tenant: string, transactionid : string, originId
 
     // A new invoice, or a new one in the place of the expired one.
     const accountid = await _originAccount(originTable, originId, pubkey);
-    const invoiceId = await generateInvoice(accountid, satoshi, originTable, originId, transaction);
+    const invoiceId = await generateInvoice(accountid, satoshi, originTable, originId, transaction, pubkey);
     if (invoiceId == 0) return transaction.transactionid != 0 ? transaction : {...emptyTransaction, satoshi};
 
     transaction = await _getTransaction(invoiceId.toString());
@@ -144,7 +144,7 @@ const quoteTransaction = async (tenant: string, transactionid: string, reference
         if (transaction.transactionid != 0 && (transaction.isPaid || !isExpired(transaction))) return transaction;
     }
 
-    const invoiceId = await generateInvoice(accountid, satoshi, originTable, "", {...emptyTransaction}, reference);
+    const invoiceId = await generateInvoice(accountid, satoshi, originTable, "", {...emptyTransaction}, pubkey, reference);
     return invoiceId == 0 ? {...emptyTransaction, satoshi} : await _getTransaction(invoiceId.toString());
 }
 
@@ -242,8 +242,11 @@ const _payFromUserBalance = async (transaction: Transaction): Promise<boolean> =
     return paid;
 }
 
-/** Asks the wallet for an invoice. Null when there is none. */
-const requestInvoice = async (satoshi: number): Promise<Invoice | null> => {
+/**
+ * Asks the wallet for an invoice. Null when there is none.
+ * @param purpose - What it is for and who asked, for the log.
+ */
+const requestInvoice = async (satoshi: number, purpose: string): Promise<Invoice | null> => {
 
     const LNAddress = getConfig(null, ["payments", "LNAddress"]);
     if (!LNAddress) {
@@ -256,7 +259,13 @@ const requestInvoice = async (satoshi: number): Promise<Invoice | null> => {
     const lnurl = `https://${LNAddress.split("@")[1]}/.well-known/lnurlp/${LNAddress.split("@")[0]}`
     const lnbits = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits';
     const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, "") : generateNwcInvoice(lnurl, satoshi), answer => !answer.paymentRequest, {...emptyInvoice});
-    return invoice.paymentRequest && invoice.paymentHash ? invoice : null;
+    if (!invoice.paymentRequest || !invoice.paymentHash) {
+        logger.warn(`requestInvoice - No invoice of ${satoshi} sats for ${purpose}`);
+        return null;
+    }
+    // Unpaid ones are deleted later: this is what stays of them.
+    logMeasure(`requestInvoice - Invoice of ${satoshi} sats for ${purpose}`);
+    return invoice;
 }
 
 /**
@@ -264,9 +273,9 @@ const requestInvoice = async (satoshi: number): Promise<Invoice | null> => {
  * one of `current` when it has a transaction already.
  * @returns The id of the transaction, 0 if there is no invoice.
  */
-const generateInvoice = async (accountid: number, satoshi: number, originTable : string, originId : string, current: Transaction, reference: string = "") : Promise<number> => {
+const generateInvoice = async (accountid: number, satoshi: number, originTable : string, originId : string, current: Transaction, pubkey: string, reference: string = "") : Promise<number> => {
 
-    const invoice = await requestInvoice(satoshi);
+    const invoice = await requestInvoice(satoshi, `${originTable}:${originId || "quote"} account: ${accountid} | ${pubkey}`);
     if (!invoice) return 0;
 
     if (current.transactionid != 0) {
