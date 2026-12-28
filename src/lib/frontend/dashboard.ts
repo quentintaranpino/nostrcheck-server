@@ -470,7 +470,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 			label: "Payments", module: "payments", metrics: [
 				{ key: "transactions", label: "Transactions", section: "payments", source: count("payments", "paid", 12, "count", "both", "paid") },
 				{ key: "unpaid", label: "Unpaid", unit: "sats", also: ["payments"], source: count("payments", "", 12, "unpaidTransactions", "total") },
-				{ key: "balance", label: "Server balance", unit: "sats", also: ["payments"], on: "Relay and payments", source: count("payments", "", 12, "serverBalance", "total") },
+				{ key: "balance", label: "Received", unit: "sats", also: ["payments"], on: "Relay and payments", source: count("payments", "", 12, "serverBalance", "total") },
 			],
 		},
 		{

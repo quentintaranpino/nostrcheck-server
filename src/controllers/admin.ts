@@ -1287,7 +1287,8 @@ const getModuleCountData = async (req: Request, res: Response): Promise<Response
     }
 
     if (module == "payments" && action == "serverBalance") {
-        const data =  await getBalance(req.hostname, 1000);
+        // An asset: what comes in is written as debit, the opposite of a person's balance.
+        const data = 0 - await getBalance(req.hostname, 1000);
         return res.status(200).send({total: data, field: data});
     }
     if (module == "payments" && action == "unpaidTransactions") {
