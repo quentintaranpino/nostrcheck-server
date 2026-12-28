@@ -3,7 +3,7 @@
  */
 
 import { busy, postJson, signer } from '../lib/auth-form.js';
-import { keptKey, keptKeys } from '../lib/kept-key.js';
+import { forgetKey, keepKey, keptKey, keptKeys } from '../lib/kept-key.js';
 import { isAddress, keyOfAddress } from '../lib/nip05.js';
 import { wireTabs } from '../lib/tabs.js';
 import { initRegister } from './register.js';
@@ -55,17 +55,56 @@ const initLogin = (root: HTMLElement): void => {
 		content: '',
 	});
 
-	// The key made here, when the session ended before they signed out.
+	// The keys kept here, when the session ended before they signed out.
 	const keptButton = root.querySelector<HTMLButtonElement>('[data-auth-kept]');
-	keptKeys().then(keys => {
+	keptKeys().then(async keys => {
 		if (!keptButton || !keys.length) return;
-		keptButton.hidden = false;
-		keptButton.addEventListener('click', () => busy(keptButton, 'Signing in…', async () => {
-			const key = await keptKey(keys[keys.length - 1]);
-			if (!key) { say('That key could not be read. Use the copy you saved.'); return; }
-			const data = await postJson(endpoint, key.sign(request()));
-			if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
-		}));
+		const { npubEncode } = await import('nostr-tools/nip19');
+		for (const pubkey of keys) {
+			const button = keptButton.cloneNode(true) as HTMLButtonElement;
+			if (keys.length > 1) button.textContent = `Sign in as ${npubEncode(pubkey).slice(0, 12)}…${npubEncode(pubkey).slice(-4)}`;
+			button.hidden = false;
+			const remove = document.createElement('button');
+			remove.type = 'button';
+			remove.className = 'nc-linkbutton nc-auth-forget';
+			remove.textContent = 'Remove it from this browser';
+			remove.setAttribute('aria-label', `${remove.textContent}, ${npubEncode(pubkey).slice(0, 12)}`);
+			remove.addEventListener('click', async () => {
+				const { askBeforeSignOut } = await import('../lib/sign-out.js');
+				// One that can't be read asks nothing, and goes all the same.
+				if (await askBeforeSignOut(pubkey, true) && await forgetKey(pubkey)) { button.remove(); remove.remove(); say('The key is no longer in this browser.', 'ok'); }
+			});
+			keptButton.before(button, remove);
+			button.addEventListener('click', () => busy(button, 'Signing in…', async () => {
+				const key = await keptKey(pubkey);
+				if (!key) { say('That key could not be read. Use the copy you saved.'); return; }
+				const data = await postJson(endpoint, key.sign(request()));
+				key.wipe();
+				if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
+			}));
+		}
+	});
+
+	// A private key typed here. It signs and is wiped, unless they ask to keep it.
+	const ownForm = root.querySelector<HTMLFormElement>('[data-auth-own]');
+	ownForm?.addEventListener('submit', event => {
+		event.preventDefault();
+		busy(ownForm.querySelector<HTMLButtonElement>('button[type="submit"]'), 'Signing in…', async () => {
+			const input = root.querySelector<HTMLInputElement>('#own-key');
+			const typed = (input?.value || '').trim();
+			if (!typed) { say('Paste your private key. It starts with nsec1.'); input?.focus(); return; }
+			const key = (await import('../lib/new-key.js')).keyFromNsec(typed);
+			if (!key) { say('That is not a private key. It starts with nsec1.'); return; }
+			try {
+				const keep = !!root.querySelector<HTMLInputElement>('[data-auth-own-keep]')?.checked;
+				const here = (await keptKeys()).includes(key.pubkey);
+				if (keep && !await keepKey(key)) { say("This browser can't keep your key. Untick the box to sign in without keeping it."); return; }
+				const data = await postJson(endpoint, key.sign(request()));
+				if (data.status != 'success') { if (keep && !here) await forgetKey(key.pubkey); say(String(data.message || 'Sign-in failed.')); return; }
+				if (input) input.value = '';
+				done();
+			} finally { key.wipe(); }
+		});
 	});
 
 	// Extension.
@@ -107,7 +146,7 @@ const initLogin = (root: HTMLElement): void => {
 				// A private key never leaves the browser: it would travel in the URL.
 				if (/^nsec1/i.test(key)) {
 					if (keyInput) keyInput.value = '';
-					say('That is your private key (nsec). Never paste it into a website. Use your public key (npub) here.');
+					say('That is your private key (nsec). It doesn\'t go here. Use your public key (npub), or sign in with it under "Use your private key".');
 					return;
 				}
 				otcKey = isAddress(key) ? await keyOfAddress(key) : key;

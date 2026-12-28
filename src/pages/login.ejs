@@ -62,6 +62,20 @@
 					<button type="submit" class="nc-button nc-button-primary nc-auth-go">Sign in</button>
 				</form>
 
+				<%# Signs here, like the key kept in this browser: the server only gets the signed event. %>
+				<details class="nc-auth-own">
+					<summary>Use your private key</summary>
+					<form data-auth-own novalidate autocomplete="off">
+						<div class="nc-field">
+							<label for="own-key">Private key (nsec)</label>
+							<input id="own-key" class="nc-input nc-mono" type="password" placeholder="nsec1…" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="own-key-hint">
+							<p class="nc-field-hint" id="own-key-hint">It signs in this browser and is never sent to us. An extension is safer, as no site gets to see your key.</p>
+						</div>
+						<label class="nc-check"><input type="checkbox" data-auth-own-keep> <span>Keep it in this browser until I sign out. Not on a shared computer</span></label>
+						<button type="submit" class="nc-button nc-auth-go">Sign in with this key</button>
+					</form>
+				</details>
+
 				<label class="nc-check nc-auth-remember"><input type="checkbox" data-auth-remember> Stay signed in on this device</label>
 
 				<p class="nc-auth-foot">New here? <a href="/register">Get a Nostr address</a>.</p>

@@ -1,8 +1,10 @@
-import { Application } from "express";
+import { Application, Request } from "express";
 import express from "express";
 
 import { limiter } from "../lib/security/core.js";
 import { getConfig, getModuleInfo } from "../lib/config/core.js";
+import { isAlreadyTheirs } from "../lib/register.js";
+import { npubToHex } from "../lib/nostr/NIP19.js";
 import { validateRegisterOTC, registerUsername, checkUsernameAvailable } from "../controllers/register.js";
 
 export const loadRegisterEndpoint = async (app: Application, version: string): Promise<void> => {
@@ -11,13 +13,20 @@ export const loadRegisterEndpoint = async (app: Application, version: string): P
     const dayMessage = { status: "error", message: "Too many registrations from your connection today. Try again tomorrow." };
     const triesMessage = { status: "error", message: "Too many attempts. Try again in an hour." };
 
+    // A new invoice, or asking again after a lost answer, isn't one more address.
+    const again = async (req: Request): Promise<boolean> => {
+        const { pubkey, username, domain } = req.body ?? {};
+        if ([pubkey, username, domain].some(field => typeof field != "string" || !field)) return false;
+        return isAlreadyTheirs(pubkey.startsWith("npub") ? await npubToHex(pubkey) : pubkey, domain, username);
+    };
+
 	const base = `/api/${version}${getModuleInfo("register", "")?.path}`;
 
     // Register endpoint: so many addresses a day, and more tries, for a name that was taken or a mistake.
     app.post(`${base}`,
         express.json(), 
         limiter(20, triesMessage, HOUR),
-        limiter(getConfig(null, ["security", "register", "maxRegisterDay"]), dayMessage, 24 * HOUR, true),
+        limiter(getConfig(null, ["security", "register", "maxRegisterDay"]), dayMessage, 24 * HOUR, true, again),
         registerUsername
     );
 

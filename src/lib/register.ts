@@ -47,7 +47,9 @@ const isPubkeyOnDomainAvailable = async (pubkey: string, domain: string): Promis
 }
 
 // One at a time per address: two keys asking at once both found it free.
+// And per key, taken before the address: its registration could change between reading and confirming it.
 const lockAddress = (username: string, domain: string): Promise<() => void> => acquireLock(`address:${username}@${domain}`.toLowerCase());
+const lockKey = (hex: string, domain: string): Promise<() => void> => acquireLock(`registering:${hex}@${domain}`.toLowerCase());
 
 /**
  * 
@@ -71,6 +73,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     // Without a password the column stays empty, and nobody signs in with one until they set it.
     const hashedPassword = password ? await hashString(password, 'password') : "";
 
+    const unlockKey = await lockKey(pubkey, domain);
     const unlock = await lockAddress(username, domain);
     try {
     if (await isUsernameAvailable(username, domain, pubkey) == false) {return 0}
@@ -121,7 +124,7 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     if (createUsername == 0) {return 0}
 
     return createUsername;
-    } finally { unlock(); }
+    } finally { unlock(); unlockKey(); }
 }
 
 /**
@@ -163,18 +166,29 @@ const getUnpaidRegistration = async (hex: string, domain: string, username: stri
     toPendingRegistration((await dbMultiSelect(pendingFields, "registered", "hex = ? and domain = ? and (? = '' or username = ?) and pendingotc = 0 and active = 0 and comments = ?", [hex, domain, username, username, PENDING_PAYMENT], true))[0]);
 
 /**
+ * If that key already has that name, active or waiting only for its payment:
+ * asking again (a new invoice, an answer that got lost) isn't another registration.
+ */
+const isAlreadyTheirs = async (hex: string, domain: string, username: string, onlyActive: boolean = false): Promise<boolean> =>
+    (await dbMultiSelect(["id"], "registered", `hex = ? and domain = ? and username = ? and pendingotc = 0 and (active = 1${onlyActive ? "" : " or comments = ?"})`, [hex, domain, username, ...(onlyActive ? [] : [PENDING_PAYMENT])], true)).length > 0;
+
+/**
  * The key proved it is theirs with the one-time code: the registration becomes
  * active, or stays waiting for its payment.
  *
  * @returns active, payment (still to be paid), taken (another key got the name
- * meanwhile) or none (nothing was waiting for a code).
+ * meanwhile), changed (somebody asked for another name with this key meanwhile,
+ * anyone can before the code) or none (nothing was waiting for a code).
  */
-const confirmRegistration = async (hex: string, domain: string): Promise<"active" | "payment" | "taken" | "none"> => {
+const confirmRegistration = async (hex: string, domain: string, username: string = ""): Promise<"active" | "payment" | "taken" | "changed" | "none"> => {
 
+    const unlockKey = await lockKey(hex, domain);
+    let unlock = (): void => undefined;
+    try {
     const registration = await getPendingRegistration(hex, domain);
     if (!registration) return "none";
-    const unlock = await lockAddress(registration.username, domain);
-    try {
+    if (username && username.toLowerCase() != registration.username.toLowerCase()) return "changed";
+    unlock = await lockAddress(registration.username, domain);
     if (!await isUsernameAvailable(registration.username, domain, hex)) return "taken";
 
     // Without an invoice yet (the wallet can take a while) the price says whether there will be one.
@@ -190,7 +204,7 @@ const confirmRegistration = async (hex: string, domain: string): Promise<"active
     if (Number(transaction?.paid) != 1) return "payment";
     await activateRegistration(registration.id);
     return "active";
-    } finally { unlock(); }
+    } finally { unlock(); unlockKey(); }
 };
 
 /**
@@ -260,4 +274,4 @@ const cleanPendingUsers = async (): Promise<void> => {
 */
 setInterval(cleanPendingUsers, 10 * 60 * 1000) // 10 minutes
 
-export { isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, confirmRegistration, activateRegistration, deleteRegistration, cleanPendingUsers };
+export { isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, confirmRegistration, isAlreadyTheirs, activateRegistration, deleteRegistration, cleanPendingUsers };

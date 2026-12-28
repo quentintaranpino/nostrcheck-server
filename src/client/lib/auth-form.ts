@@ -11,13 +11,14 @@ const sha256Hex = async (text: string): Promise<string> => {
 	return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 };
 
-const postJson = async (url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status?: string; message?: string; [key: string]: unknown }> => {
+/** `lost`: there was no answer, so what was asked may be done. */
+const postJson = async (url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status?: string; message?: string; lost?: boolean; [key: string]: unknown }> => {
 	let response: Response;
 	try {
 		response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body == 'string' ? body : JSON.stringify(body) });
-	} catch { return { status: 'error', message: 'Could not reach the server. Check your connection and try again.' }; }
+	} catch { return { status: 'error', lost: true, message: 'Could not reach the server. Check your connection and try again.' }; }
 	try { return await response.json(); } catch {
-		return { status: 'error', message: response.status == 429 ? 'Too many attempts. Wait a minute and try again.' : `The server had a problem (${response.status}). Try again in a moment.` };
+		return { status: 'error', lost: response.status != 429, message: response.status == 429 ? 'Too many attempts. Wait a minute and try again.' : `The server had a problem (${response.status}). Try again in a moment.` };
 	}
 };
 

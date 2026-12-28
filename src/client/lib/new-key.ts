@@ -28,6 +28,13 @@ const keyFromNsec = (nsec: string): OwnKey | null => {
 	try { const read = decode(nsec); return read.type == 'nsec' ? fromSecret(read.data) : null; } catch { return null; }
 };
 
+/** A profile they already have, with its address and nothing else changed. */
+const withAddress = (profile: NostrEvent, address: string): Template => {
+	let content: object = {};
+	try { content = JSON.parse(profile.content); } catch { /* not a profile */ }
+	return { kind: 0, tags: profile.tags, content: JSON.stringify({ ...content, nip05: address }), created_at: Math.max(Math.floor(Date.now() / 1000), profile.created_at + 1) };
+};
+
 /** The first profile of an account. Its address only once it works: apps look it up. */
 const firstProfile = (name: string, address: string): Template => ({ kind: 0, tags: [], content: JSON.stringify({ name, ...(address ? { nip05: address } : {}) }) });
 
@@ -45,4 +52,4 @@ const firstLists = (ours: string, files: string): Template[] => {
 };
 
 export type { OwnKey };
-export { firstLists, firstProfile, keyFromNsec, makeKey };
+export { firstLists, firstProfile, keyFromNsec, makeKey, withAddress };

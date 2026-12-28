@@ -25,7 +25,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 	},
 }));
 
-import { addNewUsername, cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isUsernameAvailable } from "../src/lib/register.js";
+import { addNewUsername, cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isAlreadyTheirs, isUsernameAvailable } from "../src/lib/register.js";
 
 const add = (row: any): void => {
 	const all = { hex: "a", username: "bob", domain: "paid.test", active: 0, pendingotc: 0, comments: "", transactionid: null, balance: 0, date: new Date(), ...row };
@@ -73,6 +73,30 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 		expect([state.generated, ...state.stored]).toEqual([0, ""]);
 		expect(await addNewUsername("eve", getPublicKey(new Uint8Array(32).fill(8)), "a long password", "free.test", "", true, "", false)).toBeGreaterThan(0);
 		expect(state.stored[1].length).toBeGreaterThan(20);
+	});
+
+	it("a code confirms the name it was asked for, not one written over it", async () => {
+		add({ id: 1, pendingotc: 1, username: "other", domain: "free.test" });
+		expect(await confirmRegistration("a", "free.test", "bob")).toBe("changed");
+		expect(user(1)).toMatchObject({ active: 0, pendingotc: 1 });
+		expect(await confirmRegistration("a", "free.test", "Other")).toBe("active");
+	});
+
+	it("knows a registration asked for again", async () => {
+		add({ id: 1, active: 1 });
+		add({ id: 2, hex: "b", username: "eva", comments: "Pending payment" });
+		add({ id: 3, hex: "c", username: "ana", pendingotc: 1 });
+		add({ id: 4, hex: "d", username: "off", comments: "spam" });
+		expect(await isAlreadyTheirs("a", "paid.test", "bob", true)).toBe(true);
+		expect(await isAlreadyTheirs("b", "paid.test", "bob")).toBe(false);
+		expect([await isAlreadyTheirs("b", "paid.test", "eva"), await isAlreadyTheirs("b", "paid.test", "eva", true)]).toEqual([true, false]);
+		expect([await isAlreadyTheirs("c", "paid.test", "ana"), await isAlreadyTheirs("d", "paid.test", "off")]).toEqual([false, false]);
+	});
+
+	it("one key asking for two names at once gets one", async () => {
+		const key = getPublicKey(new Uint8Array(32).fill(5));
+		const ids = await Promise.all(["one", "two"].map(name => addNewUsername(name, key, "", "free.test", "", true, "", false)));
+		expect(ids.filter(id => id > 0).length).toBe(1);
 	});
 
 	it("gives a name to one key only", async () => {

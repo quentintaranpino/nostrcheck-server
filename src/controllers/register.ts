@@ -1,8 +1,9 @@
 import { Request, Response } from "express";
 import validator from "validator";
 import { logger } from "../lib/logger.js";
-import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
+import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isAlreadyTheirs, isPubkeyOnDomainAvailable, isUsernameAvailable } from "../lib/register.js";
 import { generateOTC, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
+import { signatureProblem } from "../lib/nostr/NIP98.js";
 import { hextoNpub, npubToHex, validatePubkey } from "../lib/nostr/NIP19.js";
 import { registerFormResult } from "../interfaces/register.js";
 import { dbUpdate } from "../lib/database/core.js";
@@ -74,12 +75,17 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	if (eventHeader.status != "success") {
 		activateUser = false;
 		needOTC = true;
+		// A signature that fails is not a request for a code: a key made a moment ago is in no app to read it.
+		if (req.headers.authorization) {
+			logger.info(`registerUsername - 401 Unauthorized - ${eventHeader.message}`, "|", reqInfo.ip);
+			return res.status(401).send({status: "error", message: signatureProblem(eventHeader.message)});
+		}
 	}
 	setAuthCookie(res, eventHeader.authkey);
 
 	logger.info(`registerUsername - Request from:`, reqInfo.ip);
 
-	if ([req.body.pubkey, req.body.username, req.body.domain, req.body.password, req.body.inviteCode].some(field => field != null && typeof field != "string")) {
+	if ([req.body.pubkey, req.body.username, req.body.domain, req.body.inviteCode].some(field => field != null && typeof field != "string")) {
 		logger.info(`registerUsername - 400 Bad request - Invalid parameters`, "|", reqInfo.ip);
 		return res.status(400).send({status: "error", message: "Invalid parameters"});
 	}
@@ -141,6 +147,12 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	// Someone who left before paying comes back to the same registration and its invoice.
 	const unpaid = await getUnpaidRegistration(hex, domain, username);
 
+	// Registered a moment ago, and the answer never arrived.
+	if (!unpaid && provenKey && await isAlreadyTheirs(hex, domain, username, true)) {
+		rememberKey(req, hex);
+		return res.status(200).send({status: "success", message: "User registered successfully", otc: false, payment_request: "", satoshi: 0});
+	}
+
 	if (!unpaid && !await isUsernameAvailable(username, domain, hex)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Username already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Username already registered"});
@@ -149,12 +161,6 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	if (!unpaid && !await isPubkeyOnDomainAvailable(pubkey, domain)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Pubkey already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Pubkey already registered"});
-	}
-
-	const password = req.body.password || "";
-	if (password != null && password != "" && password != undefined && password.length < getConfig(domain, ["register","minPasswordLength"])) {
-		logger.info(`registerUsername - 422 Unprocessable Entity - Password too short`, "|", reqInfo.ip);
-		return res.status(422).send({status: "error", message: "Password too short"});
 	}
 
 	const inviteCode = String(req.body.inviteCode || "").trim();
@@ -193,7 +199,8 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 
 	const comments = needOTC ? "Pending OTC verification" : !activateUser ? PENDING_PAYMENT : "";
 
-	const addUsername = unpaid ? unpaid.id : await addNewUsername(username, pubkey, password, domain, comments, activateUser, inviteCode);
+	// Never with a password from here: whoever asks may not have the key. It is set in the account.
+	const addUsername = unpaid ? unpaid.id : await addNewUsername(username, pubkey, "", domain, comments, activateUser, inviteCode);
 	if (addUsername == 0) {
 		logger.error(`registerUsername - Failed to add new username to the database`, "|", reqInfo.ip);
 		return res.status(500).send({status: "error", message: "Failed to add new username to the database"});
@@ -304,7 +311,11 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 	}
 
 	rememberKey(req, validOTC);
-	const confirmed = await confirmRegistration(validOTC, req.body.domain);
+	const confirmed = await confirmRegistration(validOTC, req.body.domain, typeof req.body.username == "string" ? req.body.username : "");
+	if (confirmed == "changed") {
+		logger.warn(`validateRegisterOTC - Another name was asked for with this key meanwhile`, "|", reqInfo.ip);
+		return res.status(409).send({status: "error", message: "Another name was asked for with this key meanwhile. Register yours again"});
+	}
 	if (confirmed == "taken") {
 		logger.debug(`validateRegisterOTC - The username was registered by another key meanwhile`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Username already registered"});

@@ -8,7 +8,7 @@ import { busy, postJson, sha256Hex, signer } from '../lib/auth-form.js';
 import { el, robotNode } from '../lib/dom.js';
 import { setOwnSigner } from '../lib/nostr.js';
 import { isPublicHost } from '../lib/nostr-lists.js';
-import { keepKey } from '../lib/kept-key.js';
+import { forgetKey, keepKey, keptKeys } from '../lib/kept-key.js';
 import { drawInvoice } from '../lib/qr.js';
 import { copyKey, saveKeyFile } from '../lib/save-key.js';
 import type { OwnKey } from '../lib/new-key.js';
@@ -247,10 +247,12 @@ const initRegister = (root: HTMLElement): void => {
 	const publishFirst = async (active: boolean, lists: boolean): Promise<boolean> => {
 		const key = own;
 		if (!key) return false;
-		const [{ firstLists, firstProfile }, { DEFAULT_RELAYS, publish }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js')]);
+		const [{ firstLists, firstProfile, withAddress }, { DEFAULT_RELAYS, newest, publish }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js')]);
 		const relays = [...new Set([...(ourRelay ? [ourRelay] : []), ...DEFAULT_RELAYS])];
 		const name = address.split('@')[0];
-		const events = [firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
+		// Published before paying: they may have filled it in an app since.
+		const before = lists ? null : await newest(relays, 0, key.pubkey);
+		const events = [before ? withAddress(before, address) : firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
 		return (await Promise.all(events.map(event => publish(relays, key.sign(event)))))[0];
 	};
 	let listsOut: Promise<boolean> | null = null;
@@ -273,7 +275,7 @@ const initRegister = (root: HTMLElement): void => {
 		if (lists) lists.hidden = isNew;
 		if (!isNew) await offerLists();
 		const [signedIn, published] = await Promise.all([
-			postJson('/login', { registered: true }).then(data => data.status == 'success'),
+			postJson('/login', { registered: true, key: pubkey }).then(data => data.status == 'success'),
 			!wantsPublish() ? null : (async () => { await listsOut; return publishFirst(true, !listsOut); })(),
 		]);
 		if (enter && signedIn) { enter.href = '/account'; enter.textContent = 'Go to your account'; }
@@ -377,7 +379,7 @@ const initRegister = (root: HTMLElement): void => {
 		const otc = (input?.value || '').trim();
 		if (!otc) { say('Paste the code from your Nostr messages.'); input?.focus(); return; }
 		say('');
-		const data = await postJson('/api/v2/register/validate', { otc, domain: domain(), pubkey });
+		const data = await postJson('/api/v2/register/validate', { otc, domain: domain(), pubkey, username: address.split('@')[0] });
 		if (data.status != 'success') { say(data.message == 'Invalid OTC' ? 'That code did not work. It may be an old one.' : String(data.message || 'That code did not work.')); input?.select(); return; }
 		if (data.payment_request) await showPayment(String(data.payment_request), Number(data.satoshi) || 0);
 		// Something to pay, and no invoice yet.
@@ -389,7 +391,7 @@ const initRegister = (root: HTMLElement): void => {
 	const submit = async (): Promise<void> => {
 		say('');
 		const username = clean(nameInput?.value || ''), dom = domain();
-		const body = JSON.stringify({ pubkey, username, domain: dom, password: '', inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
+		const body = JSON.stringify({ pubkey, username, domain: dom, inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
 		const headers: Record<string, string> = {};
 		if (way == 'ext' || way == 'new') {
 			const request = {
@@ -404,12 +406,14 @@ const initRegister = (root: HTMLElement): void => {
 				headers.Authorization = 'Nostr ' + btoa(unescape(encodeURIComponent(JSON.stringify(signed))));
 			} catch { say('The extension did not sign the request.'); return; }
 		}
+		// Kept before asking: with the answer lost, the account could exist and its key not.
+		const here = !!own && (await keptKeys()).includes(own.pubkey);
+		if (own && find<HTMLInputElement>('[data-reg-keep]')?.checked) kept = await keepKey(own);
 		const data = await postJson('/api/v2/register', body, headers);
+		if (own && kept && data.status != 'success' && !data.lost && !here) { await forgetKey(own.pubkey); kept = false; }
 		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
 
 		address = `${username}@${dom}`;
-		// From here on the account exists: closing the page must not lose its key.
-		if (own && find<HTMLInputElement>('[data-reg-keep]')?.checked) kept = await keepKey(own);
 		for (const label of all('[data-reg-address]')) label.textContent = address;
 		if (data.otc == true) {
 			const from = find('[data-reg-from]');

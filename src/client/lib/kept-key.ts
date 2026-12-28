@@ -36,6 +36,8 @@ const keepKey = async (key: OwnKey): Promise<boolean> => {
 		const iv = crypto.getRandomValues(new Uint8Array(12));
 		const box = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, lock, new TextEncoder().encode(key.nsec()));
 		await run('readwrite', store => store.put({ pubkey: key.pubkey, lock, iv, box } satisfies Kept));
+		// Safari and Chrome may empty what a site stores. Firefox would ask them about it, and doesn't.
+		if (!/firefox/i.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => undefined);
 		return true;
 	} catch { return false; }
 };

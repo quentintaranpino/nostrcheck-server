@@ -1,7 +1,7 @@
 import { verifyEvent } from "nostr-tools/pure";
 import { decrypt } from "nostr-tools/nip49";
 import { describe, expect, it } from "vitest";
-import { firstLists, firstProfile, keyFromNsec, makeKey } from "../src/client/lib/new-key.js";
+import { firstLists, firstProfile, keyFromNsec, makeKey, withAddress } from "../src/client/lib/new-key.js";
 
 describe("a key made while registering", () => {
 	it("signs with itself, and comes back from its nsec", () => {
@@ -15,6 +15,15 @@ describe("a key made while registering", () => {
 
 	it("keeps the address out of the profile until it works", () => {
 		expect(JSON.parse(firstProfile("marta", "").content)).toEqual({ name: "marta" });
+	});
+
+	it("adds the address to a profile that changed since, and only that", () => {
+		const key = makeKey();
+		const later = Math.floor(Date.now() / 1000) + 50;
+		const edited = key.sign({ kind: 0, tags: [["i", "x"]], content: JSON.stringify({ name: "Marta", about: "hi" }), created_at: later });
+		const next = withAddress(edited, "marta@nc.test");
+		expect(JSON.parse(next.content)).toEqual({ name: "Marta", about: "hi", nip05: "marta@nc.test" });
+		expect([next.tags, next.created_at]).toEqual([[["i", "x"]], later + 1]);
 	});
 
 	it("reads nothing but a private key", () => {

@@ -22,7 +22,7 @@ import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
-import { isNIP98Valid } from "../lib/nostr/NIP98.js";
+import { isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
 import { sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
@@ -1325,8 +1325,9 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     let canLogin = false;
     let loginMessage = "Invalid credentials";
     if (req.body.pubkey != undefined){
-        canLogin = ((await isNIP98Valid(req.body, req, false, false, true)).status === "success")
-        if (!canLogin) loginMessage = "NIP98 event verification failed";
+        const signed = await isNIP98Valid(req.body, req, false, false, true);
+        canLogin = signed.status === "success";
+        if (!canLogin) loginMessage = signatureProblem(signed.message);
         // A key without an address signs in to look after its files.
         else if (!await hasAccount(req.body.pubkey) && !await hasFiles(req.body.pubkey, req.hostname)) {
             canLogin = false;
@@ -1341,7 +1342,8 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     // Whoever has just registered: the key proved itself then, in this same session.
     if (req.body.registered === true && !canLogin){
         const registering = req.session.registering;
-        const known = registering && registering.until > Date.now() ? registering.key : "";
+        // The page says which key it registered: this session may remember another from before.
+        const known = registering && registering.until > Date.now() && (req.body.key === undefined || req.body.key === registering.key) ? registering.key : "";
         canLogin = known != "" && await isPubkeyValid(known, false);
         if (canLogin) {req.body.pubkey = known; delete req.session.registering} else {loginMessage = "Sign in to go on"}
     }

@@ -183,4 +183,9 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
 	return { status: "success", message: "Auth header event is valid", authkey: "", pubkey: authevent.pubkey, kind: +authevent.kind};
 };
 
-export { isNIP98Valid };
+/** Why a signature was refused, for the person who signed it. */
+const signatureProblem = (message: string): string => /created_at|timestamp/i.test(message)
+	? "The date and time of your device are not right, so the signature was refused. Set them to automatic and try again."
+	: "Your signature was not accepted. Try again.";
+
+export { isNIP98Valid, signatureProblem };

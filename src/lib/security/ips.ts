@@ -137,6 +137,14 @@ const firstForwarded = (val: string | string[] | undefined): string | undefined 
 const stripIpv6Prefix = (ip: string): string =>
 ip.startsWith("::ffff:") ? ip.slice(7) : ip === "::1" ? "127.0.0.1" : ip;
   
+// What the limits count: a home gets a whole /64 of IPv6, so its addresses are one.
+const limitedBy = (ip: string): string => {
+    if (!net.isIPv6(ip)) return ip;
+    const [head, tail] = ip.split("%")[0].split("::").map(part => part.split(":").filter(Boolean));
+    const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+    return `${groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(":")}::/64`;
+};
+
 const normalizeIp = (raw: string): string => stripIpv6Prefix(raw);
 
 // Forwarding headers are only believed from a proxy in front of us: loopback,
@@ -565,4 +573,4 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("ips.batch", () => ipUpdateBatch.size);
 
-export { getClientInfo, getCountry, isIpAllowed, addIpInfraction, getIpRowId };
+export { getClientInfo, limitedBy, getCountry, isIpAllowed, addIpInfraction, getIpRowId };

@@ -70,6 +70,10 @@
 .nc-auth-help { margin: 0 0 var(--space-4); color: var(--ink-muted); font-size: var(--text-sm); line-height: var(--leading-normal); }
 .nc-auth-go { width: 100%; min-height: 46px; }
 .nc-auth-kept { margin-bottom: var(--space-4); }
+.nc-auth-forget { display: block; margin: var(--space-2) 0 var(--space-4); font-size: var(--text-sm); }
+.nc-auth-own { margin-top: var(--space-4); }
+.nc-auth-own summary { width: fit-content; padding-block: var(--space-2); color: var(--ink-muted); font-size: var(--text-sm); cursor: pointer; }
+.nc-auth-own form { display: grid; gap: var(--space-4); padding-top: var(--space-3); }
 .nc-auth-remember { margin-top: var(--space-5); }
 .nc-auth-foot { margin: var(--space-5) 0 0; padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-auth-terms { margin: 0; font-size: var(--text-xs); color: var(--ink-muted); }
