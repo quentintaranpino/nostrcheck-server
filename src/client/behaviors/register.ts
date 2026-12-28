@@ -285,6 +285,8 @@ const initRegister = (root: HTMLElement): void => {
 			!wantsPublish() ? null : (async () => { await listsOut; return publishFirst(true, !listsOut); })(),
 		]);
 		if (enter && signedIn) { enter.href = '/account'; enter.textContent = 'Go to your account'; }
+		const password = find('[data-reg-password]');
+		if (password) password.hidden = !signedIn;
 		if (outcome) outcome.textContent = ['Your address is active', signedIn ? ' and you are signed in.' : '.',
 			published ? ' Your new account is on Nostr, with this name and address on its profile.' : '',
 			published === false ? ' No relay took your profile, so add the address to it in your app.' : '',

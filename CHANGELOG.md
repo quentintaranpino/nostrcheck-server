@@ -28,6 +28,9 @@
 - Public profiles with followers and notes in columns, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
 - Register shows how your address will look while you type it.
+- Register asks for the name first, then whose key it is for. Who is new to Nostr can create a key there, made in the browser and never sent to the server, and save it or a file protected with a password (NIP-49). Also from Tools, with the key made there.
+- One-time codes last 15 minutes and can be sent again. The page says which account they come from and which relays took them.
+- Registering leaves you signed in, and no longer makes up a password nobody asked for.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - Pages only run the server's own scripts.
