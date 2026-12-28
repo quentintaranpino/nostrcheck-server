@@ -10,7 +10,7 @@ import { Filter, matchFilter } from "nostr-tools";
 
 import { ExtendedWebSocket, MetadataEvent, eventStore } from "../interfaces/relay.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
-import { socketSafeSend } from "../lib/relay/core.js";
+import { chargeWSConnection, socketSafeSend } from "../lib/relay/core.js";
 import { validateFilter } from "../lib/relay/utils.js";
 import { getArchivedIdsDB, isArchiveFilterSelective } from "../lib/relay/database.js";
 import { getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
@@ -33,10 +33,20 @@ const NEG_YIELD_EVERY = 50000;
 const PRIVATE_KINDS = new Set([4, 14, 1059]);
 const TAG_FILTER_UNTIL = 2 ** 32;
 
+// Answering reads every record of the sync, on the main thread: past what a message costs by
+// itself, each of these is a token more of the rate limit of the client.
+const NEG_COST_MS = 25;
+const NEG_OPEN_TOKENS = 10;
+const chargeAnswer = (socket: ExtendedWebSocket, started: number, paid: number): void => {
+	const tokens = Math.floor((performance.now() - started) / NEG_COST_MS) - paid;
+	if (tokens > 0) chargeWSConnection(socket.reqInfo.ip, tokens);
+};
+
 // Building a record set walks the memory index: two at a time, relay-wide.
 const buildSlots = createSlots(2);
 
-type NegSession = { responder: NegentropyResponder, timer: NodeJS.Timeout };
+// Without a responder while its records are being collected.
+type NegSession = { responder?: NegentropyResponder, timer?: NodeJS.Timeout };
 const negSessions = new WeakMap<ExtendedWebSocket, Map<string, NegSession>>();
 
 type Records = { id: string, created_at: number, pubkey: string }[];
@@ -211,8 +221,22 @@ const handleNegOpen = async (socket: ExtendedWebSocket, args: unknown[]): Promis
 		return;
 	}
 
+	// The place is taken before the wait: several at once all found it free.
+	const session: NegSession = {};
+	sessions.set(subId, session);
+	const isCurrent = (): boolean => negSessions.get(socket)?.get(subId) === session;
+	const refuse = async (reason: string): Promise<void> => {
+		if (!isCurrent()) return;
+		closeSession(socket, subId);
+		await sendNegError(socket, subId, reason);
+	};
+
 	if (!await buildSlots.acquire(NEG_BUILD_WAIT_MS)) {
-		await sendNegError(socket, subId, "blocked: the relay is busy, try again later");
+		await refuse("blocked: the relay is busy, try again later");
+		return;
+	}
+	if (!isCurrent()) {
+		buildSlots.release();
 		return;
 	}
 	let collected: Collected;
@@ -227,23 +251,32 @@ const handleNegOpen = async (socket: ExtendedWebSocket, args: unknown[]): Promis
 	}
 	if ("error" in collected) {
 		logger.debug(`handleNegOpen - ${collected.error} | ${JSON.stringify(filter)} |`, socket.reqInfo.ip);
-		await sendNegError(socket, subId, collected.error);
+		await refuse(collected.error);
 		return;
 	}
+	// Closed or opened again while the records were read.
+	if (!isCurrent()) return;
 
 	let responder: NegentropyResponder;
 	let reply: string;
+	const answering = performance.now();
 	try {
 		responder = new NegentropyResponder(collected.records, NEG_FRAME_SIZE_LIMIT);
 		reply = responder.reconcile(message);
 	} catch (error) {
-		await sendNegError(socket, subId, `invalid: ${error instanceof Error ? error.message : "bad negentropy message"}`);
+		await refuse(`invalid: ${error instanceof Error ? error.message : "bad negentropy message"}`);
 		return;
+	} finally {
+		chargeAnswer(socket, answering, NEG_OPEN_TOKENS);
 	}
 	logger.debug(`handleNegOpen - ${subId}: ${responder.size} records in ${Date.now() - started} ms |`, socket.reqInfo.ip);
 
-	if (socket.readyState != WebSocket.OPEN) return;
-	sessions.set(subId, { responder, timer: armTimer(socket, subId) });
+	if (socket.readyState != WebSocket.OPEN) {
+		closeSession(socket, subId);
+		return;
+	}
+	session.responder = responder;
+	session.timer = armTimer(socket, subId);
 	await socketSafeSend(socket, ["NEG-MSG", subId, reply]);
 };
 
@@ -254,13 +287,15 @@ const handleNegMsg = async (socket: ExtendedWebSocket, args: unknown[]): Promise
 		return;
 	}
 	const session = negSessions.get(socket)?.get(subId);
-	if (!session) {
+	if (!session?.responder) {
 		await sendNegError(socket, subId, "closed: no open sync with this id");
 		return;
 	}
 	clearTimeout(session.timer);
+	const answering = performance.now();
 	try {
 		const reply = session.responder.reconcile(message);
+		chargeAnswer(socket, answering, 1);
 		session.timer = armTimer(socket, subId);
 		await socketSafeSend(socket, ["NEG-MSG", subId, reply]);
 	} catch (error) {

@@ -104,28 +104,90 @@ const removeAllSubscriptions = (socket: ExtendedWebSocket, closeCode = 1000): vo
   }
 };
 
+// A client that takes nothing of what waits for it in this time is hung up on. A slow one
+// that keeps reading has all the time it needs.
+const SEND_STALL_MS = 20 * 1000;
+// Unsent bytes after which a client is considered gone.
+const LIVE_BUFFER_MAX = 8 * 1024 * 1024;
+
 /**
- * Safely send a message to a WebSocket, ensuring the socket is open and not overloaded.
+ * Safely send a message to a WebSocket, ensuring the socket is open and not overloaded. It
+ * waits for the client, so it is for answers that go at the pace of whoever reads them: an
+ * event being published is answered with socketReply.
  * @param ws The WebSocket to send the message to.
  * @param payload The message payload to send.
+ * @param isWanted Whether the client still wants it. Once it doesn't, there is no more waiting.
  * @param highWaterMark The maximum buffered amount before pausing sends (default: 1MB).
  * @returns A promise that resolves to true if the message was sent successfully, false otherwise.
  */
-const socketSafeSend = async (ws: ExtendedWebSocket, payload: any, highWaterMark = 1 << 20): Promise<boolean> => {
+const socketSafeSend = async (ws: ExtendedWebSocket, payload: any, isWanted: () => boolean = () => true, highWaterMark = 1 << 20): Promise<boolean> => {
 
   const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 
   if (ws.readyState !== WebSocket.OPEN) return false;
 
+  let waiting = ws.bufferedAmount;
+  let readAt = Date.now();
+  const isStalled = (): boolean => {
+    if (ws.bufferedAmount < waiting) readAt = Date.now();
+    waiting = ws.bufferedAmount;
+    if (Date.now() - readAt < SEND_STALL_MS) return false;
+    logger.debug(`socketSafeSend - Client not reading, closing connection | IP: ${ws.reqInfo?.ip}`);
+    ws.terminate();
+    return true;
+  };
+
   while (ws.bufferedAmount > highWaterMark) {
-    if (ws.readyState !== WebSocket.OPEN) return false;
+    if (ws.readyState !== WebSocket.OPEN || !isWanted() || isStalled()) return false;
     await sleep(8);
   }
 
   const data = typeof payload === "string" ? payload : JSON.stringify(payload);
 
   return new Promise<boolean>(resolve => {
-    ws.send(data, (err?: Error) => resolve(!err));
+    let timer: NodeJS.Timeout | undefined;
+    const end = (sent: boolean): void => { clearTimeout(timer); resolve(sent); };
+    const check = (): void => {
+      if (ws.readyState !== WebSocket.OPEN || !isWanted() || isStalled()) return end(false);
+      timer = setTimeout(check, 1000);
+    };
+    ws.send(data, (err?: Error) => end(!err));
+    waiting = ws.bufferedAmount;
+    timer = setTimeout(check, 1000);
+  });
+}
+
+/**
+ * Send the short answer to something a client published, without waiting for it to be read:
+ * these go out from the queue everybody's events share.
+ * @returns False when the client is not there any more, or reads nothing and was hung up on.
+ */
+const socketReply = (ws: ExtendedWebSocket, payload: unknown[]): boolean => {
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  if (ws.bufferedAmount > LIVE_BUFFER_MAX) {
+    logger.debug(`socketReply - Client not reading, closing connection | IP: ${ws.reqInfo?.ip}`);
+    ws.terminate();
+    return false;
+  }
+  ws.send(JSON.stringify(payload), () => {});
+  return true;
+}
+
+/**
+ * Tell every open subscription about an event. One that fails does not keep it from the rest.
+ * @param event The event, as it was accepted.
+ * @param tenantid Only the clients of this tenant (isolated mode).
+ */
+const tellSubscribers = (event: MetadataEvent, tenantid?: number): void => {
+  subscriptions.forEach((clientSubscriptions, ws) => {
+    if (tenantid !== undefined && ws.reqInfo.domainId !== tenantid) return;
+    clientSubscriptions.forEach((listener, subId) => {
+      try {
+        listener(event);
+      } catch (error) {
+        logger.error(`tellSubscribers - Subscription ${subId} failed with event ${event.id}: ${error}`);
+      }
+    });
   });
 }
 
@@ -172,4 +234,4 @@ registerGauge("relay.socketsClosed", () => { let n = 0; for (const socket of sub
 registerGauge("relay.subs", () => { let n = 0; for (const subs of subscriptions.values()) n += subs.size; return n; });
 registerGauge("relay.rateBuckets", () => buckets.size);
 
-export {subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate, chargeWSConnection};
+export {LIVE_BUFFER_MAX, socketReply, tellSubscribers, subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate, chargeWSConnection};

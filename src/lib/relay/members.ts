@@ -94,7 +94,8 @@ const redeemClaim = async (code: string, hex: string): Promise<boolean> => {
 	if (!code || code.length > 32) return false;
 	const invite = await dbMultiSelect(["id"], "invitations", "code = ? AND active = 1 AND inviteeid IS NULL AND (domain IS NULL OR domain = '')", [code], true);
 	if (invite.length == 0) return false;
-	const spent = await dbUpdate("invitations", { active: 0, inviteedate: getNewDate(), comments: `relay member ${hex}` }, ["id"], [invite[0].id]);
+	// Still active: two people with the same code may get here at once.
+	const spent = await dbUpdate("invitations", { active: 0, inviteedate: getNewDate(), comments: `relay member ${hex}` }, ["id", "active"], [invite[0].id, 1]);
 	if (!spent) return false;
 	return await setRelayMember(hex, true, "nip43 claim");
 };
@@ -126,7 +127,7 @@ const getMembershipList = async (domain: string): Promise<Event | null> => {
 	if (!secretKey) return null;
 
 	try {
-		const registered = await dbMultiSelect(["DISTINCT r.hex AS hex"], "registered r LEFT JOIN pubkeys p ON p.hex = r.hex", "(p.relaymember IS NULL OR p.relaymember = 1)", [], false);
+		const registered = await dbMultiSelect(["DISTINCT r.hex AS hex"], `(SELECT hex FROM registered WHERE NOT ${PENDING_ROW}) r LEFT JOIN pubkeys p ON p.hex = r.hex`, "(p.relaymember IS NULL OR p.relaymember = 1)", [], false);
 		const allowed = await dbMultiSelect(["hex"], "pubkeys", "relaymember = 1", [], false);
 		const members = [...new Set([...registered, ...allowed].map(row => row.hex))].filter(hex => /^[a-f0-9]{64}$/.test(hex) && !isRelayPubkeyBanned(hex)).sort();
 

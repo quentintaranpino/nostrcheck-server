@@ -1,5 +1,5 @@
 import { eventStore, MetadataEvent } from "../../interfaces/relay.js";
-import { getDeletionTargets, getEventAddress } from "../nostr/NIP09.js";
+import { getDeletionTargets, getEventAddress, getGiftWrapRecipients } from "../nostr/NIP09.js";
 import { registerGauge } from "../diagnostics.js";
 
 // NIP-09 deletions accepted but maybe not in the DB yet (the flush runs every minute), keyed
@@ -47,7 +47,8 @@ const rememberDeletion = (event: MetadataEvent, now: number = Date.now()) => {
 
 /**
  * Whether a kind 5 still waiting for the flush deletes this event: one from the same pubkey
- * with its id, or with its address and a created_at not older than the event's.
+ * (or from whoever a gift wrap is for) with its id, or with its address and a created_at not
+ * older than the event's.
  * @param event - The incoming event.
  * @param tenantid - Only deletions received on this tenant count (isolated mode).
  */
@@ -55,7 +56,7 @@ const isDeletedRecently = (event: MetadataEvent, tenantid?: number, now: number 
   if (recentDeletions.size === 0) return false;
   pruneRecentDeletions(now);
   const sameTenant = (d: RecentDeletion) => tenantid === undefined || d.tenantid === tenantid;
-  if (recentDeletions.get(`${event.pubkey}:${event.id}`)?.some(sameTenant)) return true;
+  if ([event.pubkey, ...getGiftWrapRecipients(event)].some(author => recentDeletions.get(`${author}:${event.id}`)?.some(sameTenant))) return true;
   const address = getEventAddress(event);
   if (address === null) return false;
   return recentDeletions.get(`${event.pubkey}:${address}`)?.some(d => sameTenant(d) && d.created_at >= event.created_at) ?? false;

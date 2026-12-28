@@ -1158,6 +1158,15 @@ const visibleNotes = (rows: any[], host: string): any[] => {
     });
 };
 
+// Whose notes a domain shows to anyone who comes by, null when its relay is for members only.
+const getPublicNotes = (host: string): { tenantid?: number, excludeTenants?: number[] } | null => {
+    if (getConfig(host, ["relay", "limitation", "auth_required"]) === true) return null;
+    const isolated = getTenants().filter(tenant => getConfig(tenant.domain, ["relay", "isolated"]) === true);
+    if (getConfig(host, ["relay", "isolated"]) !== true) return { excludeTenants: isolated.map(tenant => Number(tenant.id)) };
+    // A host that is no tenant is the first one, for the relay too.
+    return { tenantid: Number(isolated.find(tenant => tenant.domain == host)?.id) || 1 };
+};
+
 const NOTES_MAX_ROUNDS = 5;
 const fetchRelayNotes = async (host: string, before: string | null = null, limit: number = 30, daysBack: number = 30, kinds: number[] = [1, 30023]): Promise<any[]> => {
     const sinceTimestamp = Math.floor(Date.now() / 1000) - (daysBack * 24 * 60 * 60);
@@ -1166,11 +1175,13 @@ const fetchRelayNotes = async (host: string, before: string | null = null, limit
     // for the snippet preview).
     const safeKinds = (kinds && kinds.length > 0 ? kinds : [1]).map(n => Number(n)).filter(n => Number.isFinite(n));
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 30));
+    const shown = getPublicNotes(host);
+    if (shown == null) return [];
     // What is hidden leaves gaps: read on until the page is full, an empty one would look like the end.
     const notes: any[] = [];
     let from = before;
     for (let round = 0; round < NOTES_MAX_ROUNDS && notes.length < safeLimit; round++) {
-        const page = await readNotes(safeKinds, sinceTimestamp, from, safeLimit, getRelayBans(), getBannedWhere());
+        const page = await readNotes(safeKinds, sinceTimestamp, from, safeLimit, { ...getRelayBans(), ...shown }, getBannedWhere());
         notes.push(...visibleNotes(page.rows, host));
         if (page.next == null) break;
         from = page.next;
@@ -1531,10 +1542,12 @@ const loadRobots = async (req: Request, res: Response): Promise<void> => {
 
 // A word nobody wrote means reading every note: two at once, two seconds at most.
 const noteSearchSlots = createSlots(2);
-const searchNotes = async (text: string): Promise<any[]> => {
+const searchNotes = async (text: string, host: string): Promise<any[]> => {
+    const shown = getPublicNotes(host);
+    if (shown == null) return [];
     if (!await noteSearchSlots.acquire(1500)) return [];
     try {
-        return await findNotes(text, 5, getRelayBans(), getBannedWhere());
+        return await findNotes(text, 5, { ...getRelayBans(), ...shown }, getBannedWhere());
     } catch (error) {
         logger.debug(`searchNotes - ${error}`);
         return [];
@@ -1571,7 +1584,7 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
                     "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
                     [like], false)
                 : Promise.resolve([]),
-            relayEnabled ? searchNotes(q) : Promise.resolve([]),
+            relayEnabled ? searchNotes(q, req.hostname) : Promise.resolve([]),
         ]);
         const mediaWithUrl = (media as any[]).map(m => ({ ...m, url: getFileUrl(m.filename, "", req.hostname) }));
         return { users, media: mediaWithUrl, events };

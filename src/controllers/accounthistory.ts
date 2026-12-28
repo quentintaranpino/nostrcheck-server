@@ -62,7 +62,7 @@ const downloadAccountEvents = async (req: Request, res: Response): Promise<Respo
 		const now = Math.floor(Date.now() / 1000);
 		const own: Event[] = [];
 		for (const waiting of [relay.eventStore.pending, relay.eventStore.pendingArchive]) for (const event of waiting.values()) {
-			if (event.pubkey == pubkey && (tenantid == undefined || event.tenantid == tenantid)) own.push({ ...event, content: relay.expandContent(event.content) });
+			if (event.pubkey == pubkey && (tenantid == undefined || event.tenantid == tenantid)) own.push(relay.expandEvent(event));
 		}
 		let kinds: number[] | null = null;
 

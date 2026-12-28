@@ -8,13 +8,12 @@ import { Event } from "nostr-tools";
 
 import { MetadataEvent } from "../../../interfaces/relay.js";
 import { StoreEnv, StorePutOptions, StoreWriteResult } from "../../../interfaces/relaystore.js";
-import { getDeletionTargets, getEventAddress } from "../../nostr/NIP09.js";
+import { getDeletionTargets, getEventAddress, getGiftWrapRecipients } from "../../nostr/NIP09.js";
 import { META_COUNT, META_SEQ, addStoreScope, readCounter, setVanishPending, writeCounter } from "./env.js";
 import { SEQ_MAX, adKey, caKey, delKey, exKey, idKey, isAddressableKind, isEphemeralKind, isHex64, isReplaceableKind, isU16, isU32, kcKey, pkcKey, pkcPrefix, readTsSeq, seqKey, tgKey, tgPrefix, u32Value, vanKey } from "./keys.js";
 import { FLAG_CHECKED, FLAG_EXPIRES, FLAG_SCOPED, decodeIv, decodeRecordHeader, encodeIv, encodeRecord, encodeSummary, getExpiration, getIndexedTags, getRecordJson } from "./record.js";
 
 const PURGE_BATCH = 1000;
-const VANISH_GIFT_WRAP_RECIPIENTS = 10;
 
 const writeResult = (status: "success" | "error", message: string, stored: boolean = false, seq: number = 0, replaced: number = 0, deleted: number = 0): StoreWriteResult =>
 	({ status, message, stored, seq, replaced, deleted });
@@ -75,9 +74,7 @@ const removeBySeq = (store: StoreEnv, seq: number): boolean => {
  * recipient when it is a gift wrap.
  */
 const isVanished = (store: StoreEnv, event: MetadataEvent, scope: number): boolean => {
-	const subjects = event.kind == 1059
-		? event.tags.filter(tag => tag[0] == "p" && isHex64(tag[1])).map(tag => tag[1]).slice(0, VANISH_GIFT_WRAP_RECIPIENTS)
-		: [event.pubkey];
+	const subjects = event.kind == 1059 ? getGiftWrapRecipients(event) : [event.pubkey];
 	for (const subject of subjects) {
 		const until = store.van.get(vanKey(scope, subject));
 		if (until != undefined && event.created_at <= until.readUInt32BE(0)) return true;
@@ -87,10 +84,10 @@ const isVanished = (store: StoreEnv, event: MetadataEvent, scope: number): boole
 
 /**
  * NIP-09: whether the author already deleted this event, by id or by address with a
- * deletion at least as new as the event.
+ * deletion at least as new as the event. A gift wrap, also by whoever it is for.
  */
 const isTombstoned = (store: StoreEnv, event: MetadataEvent, scope: number): boolean => {
-	if (store.del.get(delKey(scope, "e", event.pubkey, event.id)) != undefined) return true;
+	if ([event.pubkey, ...getGiftWrapRecipients(event)].some(author => store.del.get(delKey(scope, "e", author, event.id)) != undefined)) return true;
 	const address = getEventAddress(event);
 	if (address == null) return false;
 	const deletedAt = store.del.get(delKey(scope, "a", event.pubkey, address));

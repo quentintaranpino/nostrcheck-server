@@ -5,7 +5,7 @@
 
 import { Event } from "nostr-tools";
 
-import { StoreDB, StoreEnv, StoreListItem, StoreListQuery, StoreListResult, StoreRecordHeader, StoreReportRow, StoreWebEvent } from "../../../interfaces/relaystore.js";
+import { StoreDB, StoreEnv, StoreListItem, StoreListQuery, StoreListResult, StoreQueryOptions, StoreRecordHeader, StoreReportRow, StoreWebEvent } from "../../../interfaces/relaystore.js";
 import { META_SEQ, getStoreCount, readCounter } from "./env.js";
 import { caKey, idKey, isHex64, kcKey, pkcKey, pkcPrefix, readTsSeq, reverseRange, seqKey } from "./keys.js";
 import { queryEvents } from "./query.js";
@@ -319,8 +319,8 @@ const listReports = (store: StoreEnv, deadline: number, skip: string[]): StoreRe
 };
 
 /** The notes that have a text, among the newest ones there is time to read. */
-const findNotes = (store: StoreEnv, deadline: number, text: string, limit: number, hiddenPubkeys: string[], hiddenIds: string[]): Event[] =>
-	queryEvents(store, [{ kinds: [1], search: text, limit }], limit, { hiddenPubkeys, hiddenIds, budgetMs: deadline - Date.now(), searchMaxScanned: Infinity }).events;
+const findNotes = (store: StoreEnv, deadline: number, text: string, limit: number, hidden: StoreQueryOptions): Event[] =>
+	queryEvents(store, [{ kinds: [1], search: text, limit }], limit, { ...hidden, budgetMs: deadline - Date.now(), searchMaxScanned: Infinity }).events;
 
 const pageReads = { countKinds, newestOf, countHours, countSince, countReceived, lastReceived, listEvents, listReports, findNotes };
 

@@ -18,9 +18,17 @@ const NOTE_SEARCH_SECONDS = 2;
 // Read behind the page every half an hour, for every registered key.
 const NEWEST_BUDGET_MS = 30 * 1000;
 
-interface Hidden { hiddenPubkeys: string[]; hiddenIds: string[] }
+// The bans of the relay and, for a public page, whose events it shows: only one tenant's when
+// it is isolated, everybody's but the isolated ones otherwise.
+interface Hidden { hiddenPubkeys: string[]; hiddenIds: string[]; tenantid?: number; excludeTenants?: number[] }
 
 const marks = (list: unknown[]): string => list.map(() => "?").join(",");
+
+const tenantWhere = (hidden: Hidden): { where: string, params: number[] } => {
+	if (hidden.tenantid != undefined) return { where: " AND tenantid = ?", params: [hidden.tenantid] };
+	const others = hidden.excludeTenants ?? [];
+	return others.length > 0 ? { where: ` AND tenantid NOT IN (${marks(others)})`, params: others } : { where: "", params: [] };
+};
 
 const read = async <T>(fromStore: () => Promise<T | null>, fromDB: () => Promise<T>): Promise<T> => {
 	if (isServingFromStore()) {
@@ -165,13 +173,14 @@ const readCursor = (cursor: string | null): { ts: number, id: string } | null =>
 const readNotes = async (kinds: number[], since: number, cursor: string | null, limit: number, hidden: Hidden, bannedWhere: { where: string, params: string[] }): Promise<NotesPage> => {
 	const from = readCursor(cursor);
 	const row = Number(cursor) > 0 ? Number(cursor) : 0;
+	const tenants = tenantWhere(hidden);
 	const fromDB = async (): Promise<NotesPage> => {
 		// Tags live in a separate table. Bringing them inline as a JSON string lets the event
 		// modal draw its chips without another request per click.
 		const tags = "COALESCE((SELECT JSON_ARRAYAGG(JSON_ARRAY(tag_name, COALESCE(full_value, tag_value, ''), COALESCE(extra_values, ''))) FROM eventtags WHERE event_id = events.event_id), '[]') AS tags";
 		const rows = await dbMultiSelect(["id", "event_id", "pubkey", "created_at", "content", "kind", tags], "events",
-			`active = ? AND kind IN (${marks(kinds)}) AND created_at >= ?${bannedWhere.where}${row > 0 ? " AND id < ?" : ""}${from ? " AND created_at < ?" : ""}`,
-			["1", ...kinds.map(String), since, ...bannedWhere.params, ...(row > 0 ? [row] : []), ...(from ? [from.ts] : [])], false, `ORDER BY id DESC LIMIT ${limit}`);
+			`active = ? AND kind IN (${marks(kinds)}) AND created_at >= ?${bannedWhere.where}${tenants.where}${row > 0 ? " AND id < ?" : ""}${from ? " AND created_at < ?" : ""}`,
+			["1", ...kinds.map(String), since, ...bannedWhere.params, ...tenants.params, ...(row > 0 ? [row] : []), ...(from ? [from.ts] : [])], false, `ORDER BY id DESC LIMIT ${limit}`);
 		return { rows, next: rows.length < limit ? null : String(rows[rows.length - 1].id) };
 	};
 	// A page the database started goes on there.
@@ -195,15 +204,16 @@ const readNotes = async (kinds: number[], since: number, cursor: string | null, 
 /** The newest notes with a text. In a couple of seconds at most, so an old one may not show up. */
 const findNotes = (text: string, limit: number, hidden: Hidden, bannedWhere: { where: string, params: string[] }): Promise<Record<string, unknown>[]> => read<Record<string, unknown>[]>(
 	async () => {
-		const events = await readRelayStore("findNotes", [text, limit, hidden.hiddenPubkeys, hidden.hiddenIds], NOTE_SEARCH_SECONDS * 1000);
+		const events = await readRelayStore("findNotes", [text, limit, hidden], NOTE_SEARCH_SECONDS * 1000);
 		// "language:en" and the like are an order for the relay, not a text.
 		return events && events.filter(event => event.content.toLowerCase().includes(text.toLowerCase())).sort((a, b) => b.created_at - a.created_at)
 			.map(event => ({ event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: event.content }));
 	},
 	async () => {
 		const pool = await connect("findNotes", "relay");
-		const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events e WHERE active = 1 AND kind = '1' AND content LIKE ?${bannedWhere.where} AND NOT EXISTS (SELECT 1 FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'expiration' AND CAST(t.tag_value AS UNSIGNED) < UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT ${Number(limit)}`,
-			[`%${text.replace(/[%_]/g, c => "\\" + c)}%`, ...bannedWhere.params]);
+		const tenants = tenantWhere(hidden);
+		const [rows] = await pool.execute(`SET STATEMENT max_statement_time = ${NOTE_SEARCH_SECONDS} FOR SELECT event_id, pubkey, created_at, content FROM events e WHERE active = 1 AND kind = '1' AND content LIKE ?${bannedWhere.where}${tenants.where} AND NOT EXISTS (SELECT 1 FROM eventtags t WHERE t.event_id = e.event_id AND t.tag_name = 'expiration' AND CAST(t.tag_value AS UNSIGNED) < UNIX_TIMESTAMP()) ORDER BY id DESC LIMIT ${Number(limit)}`,
+			[`%${text.replace(/[%_]/g, c => "\\" + c)}%`, ...bannedWhere.params, ...tenants.params]);
 		return rows as Record<string, unknown>[];
 	});
 

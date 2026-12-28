@@ -9,7 +9,7 @@ import { decompressEvent, encodeChunk } from "./utils.js";
 import { createSlots, safeJSONParse, Slots } from "../utils.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
 import { isAddressable, isReplaceable } from "../nostr/NIP01.js";
-import { EventAddress, getEventAddress } from "../nostr/NIP09.js";
+import { EventAddress, getEventAddress, getGiftWrapRecipients } from "../nostr/NIP09.js";
 import { cacheDeleted, isDeletedCached, isDeletedRecently } from "./deletions.js";
 import { cacheVanishLookup, getCachedVanish, getLocalVanish } from "./vanish.js";
 import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, archiveUntil, buildArchiveWhere, buildTagCandidatesQuery, buildTagIdsQuery, getArchiveHint, isHex64, isTagKey, isTagWalkDone, isU32, pickDrivingTag, tagWalkLimit } from "./archivequery.js";
@@ -667,13 +667,18 @@ const hasEventsReceivedDB = async (from: number, to: number): Promise<boolean | 
 
 /**
  * Newest created_at stored for a replaceable pubkey + kind, or null if there is none.
+ * @param excludeTenants - Isolated tenants, whose versions are not for the rest.
  */
-const getNewestReplaceableDB = async (pubkey: string, kind: number, tenantid?: number): Promise<number | null> => {
+const getNewestReplaceableDB = async (pubkey: string, kind: number, tenantid?: number, excludeTenants: number[] = []): Promise<number | null> => {
   const params: (string | number)[] = [pubkey, kind];
   let query = "SELECT MAX(created_at) AS newest FROM events WHERE pubkey = ? AND kind = ? AND active = 1";
   if (tenantid !== undefined) {
     query += " AND tenantid = ?";
     params.push(tenantid);
+  }
+  if (excludeTenants.length > 0) {
+    query += ` AND tenantid NOT IN (${excludeTenants.map(() => "?").join(",")})`;
+    params.push(...excludeTenants);
   }
   const result: unknown = await dbSimpleSelect("events", query, "", params);
   const newest = Array.isArray(result) && result[0] ? Number((result[0] as { newest: unknown }).newest) : NaN;
@@ -683,7 +688,7 @@ const getNewestReplaceableDB = async (pubkey: string, kind: number, tenantid?: n
 /**
  * Deactivates the stored versions of a replaceable event older than the one just accepted.
  */
-const deactivateSupersededDB = async (event: MetadataEvent, tenantid?: number): Promise<number> => {
+const deactivateSupersededDB = async (event: MetadataEvent, tenantid?: number, excludeTenants: number[] = []): Promise<number> => {
   try {
     const pool = await connect("deactivateSupersededDB", "relay");
     let query = "UPDATE events SET active = 0, comments = 'superseded' WHERE pubkey = ? AND kind = ? AND active = 1 AND created_at < ? AND event_id <> ?";
@@ -691,6 +696,10 @@ const deactivateSupersededDB = async (event: MetadataEvent, tenantid?: number): 
     if (tenantid !== undefined) {
       query += " AND tenantid = ?";
       params.push(tenantid);
+    }
+    if (excludeTenants.length > 0) {
+      query += ` AND tenantid NOT IN (${excludeTenants.map(() => "?").join(",")})`;
+      params.push(...excludeTenants);
     }
     const [result] = await pool.execute(query, params);
     return (result as ResultSetHeader).affectedRows || 0;
@@ -721,11 +730,13 @@ const isEventDeletedDB = async (event: MetadataEvent, tenantid?: number): Promis
   const tenantWhere = tenantid !== undefined ? " AND e.tenantid = ?" : "";
   const tenantParams = tenantid !== undefined ? [tenantid] : [];
   const address = getEventAddress(event);
+  // A gift wrap is signed by a throwaway key: the one who may delete it is its recipient.
+  const authors = [event.pubkey, ...getGiftWrapRecipients(event)];
 
   let query = `SET STATEMENT max_statement_time = ${DELETION_STATEMENT_SECONDS} FOR
     SELECT t.tag_name, t.tag_value FROM eventtags t JOIN events e ON e.event_id = t.event_id
-    WHERE t.tag_name = 'e' AND t.tag_value = ? AND e.kind = 5 AND e.pubkey = ?${tenantWhere}`;
-  const params: (string | number)[] = [event.id, event.pubkey, ...tenantParams];
+    WHERE t.tag_name = 'e' AND t.tag_value = ? AND e.kind = 5 AND e.pubkey IN (${authors.map(() => "?").join(",")})${tenantWhere}`;
+  const params: (string | number)[] = [event.id, ...authors, ...tenantParams];
   if (address !== null) {
     query += `
     UNION ALL
@@ -997,7 +1008,8 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
     eventsToStore.forEach(e => {
       if (e.tags && e.tags.length > 0) {
         e.tags.forEach((tag: string[], index: number) => {
-          const tagName = tag[0];
+          // [] is a valid tag. Without a name of its own the whole statement was refused.
+          const tagName = tag[0] ?? "";
           const tagValue = tag[1] || "";
           const extraValues = tag.length > 2 ? JSON.stringify(tag.slice(2)) : null;
           // tag_value is varchar(TAG_VALUE_MAX) and MySQL cut longer values silently. The column

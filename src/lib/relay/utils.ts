@@ -7,51 +7,40 @@ import { EventIndex, MetadataEvent, RelayEvents, SharedChunk } from "../../inter
 import crypto from "crypto";
 
 /**
- * Compress an event using LZString
+ * Compress the content of an event kept in memory. The mark goes in `compressed`, outside the
+ * content: a client can write anything there, so nothing in it tells what the relay did.
  * @param e Event to compress
  * @returns Compressed event or original if compression is not beneficial
  */
 const compressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
     try {
-        // Already compressed: a chunk rebuild decodes events with their lz: content
+        // Already compressed: a chunk rebuild decodes events with their compressed content
         // and used to compress all of it again, only to throw the result away.
-        if (!e.content || e.content.startsWith("lz:")) return e;
+        if (!e.content || e.compressed) return e;
         const compressed = LZString.compressToBase64(e.content);
         if (!compressed || e.content.length <= compressed.length) return e;
-        return { ...e, content: `lz:${compressed}` };
-    } catch (error: any) {
+        return { ...e, content: compressed, compressed: true };
+    } catch {
         return e;
     }
 };
 
 /**
- * Decompress an event using LZString
+ * An event as its client sent it, whether the relay keeps it compressed or not.
  * @param e Event to decompress
- * @returns Decompressed event
+ * @returns The same event when it was not compressed
  */
-const decompressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => {
+const expandEvent = <T extends MetadataEvent>(e: T): T => {
+    if (!e.compressed) return e;
+    const { compressed: _compressed, ...event } = e;
     try {
-        if (!e.content || !e.content.startsWith('lz:')) return e;
-        const decompressed = LZString.decompressFromBase64(e.content.substring(3)) ?? e.content;
-        return { ...e, content: decompressed };
-    } catch (error: any) {
-        return e;
+        return { ...event, content: LZString.decompressFromBase64(e.content) ?? e.content } as T;
+    } catch {
+        return event as T;
     }
 };
 
-/**
- * Content of a stored event as the client sent it (stored content may be lz: compressed).
- * @param content Stored content
- * @returns The original content
- */
-const expandContent = (content: string): string => {
-    try {
-        if (!content || !content.startsWith('lz:')) return content;
-        return LZString.decompressFromBase64(content.substring(3)) ?? content;
-    } catch (error: any) {
-        return content;
-    }
-};
+const decompressEvent = async (e: MetadataEvent): Promise<MetadataEvent> => expandEvent(e);
 
 /**
  * Parse a relay message using NIP01_event schema
@@ -83,16 +72,14 @@ const validateFilter = (filter: unknown): boolean => {
       return false;
     }
 
+    // matchFilter reads every key that starts with #, whatever its length: all of them have to
+    // be lists of strings, or it throws in the middle of a broadcast.
     for (const key in result.data) {
-      if (key.startsWith('#') && key.length === 2) {
-        const tagValues = result.data[key];
-        if (Array.isArray(tagValues)) {
-          if ((key === '#e' || key === '#p') && 
-              !tagValues.every(v => /^[a-f0-9]{64}$/.test(v))) {
-            return false;
-          }
-        }
-      }
+      if (!key.startsWith('#')) continue;
+      const tagValues: unknown = result.data[key];
+      if (tagValues === undefined) continue;
+      if (!Array.isArray(tagValues) || !tagValues.every(v => typeof v === 'string')) return false;
+      if ((key === '#e' || key === '#p') && !tagValues.every(v => /^[a-f0-9]{64}$/.test(v))) return false;
     }
 
     return true;
@@ -150,7 +137,7 @@ const fillEventMetadata = async (event: MetadataEvent): Promise<MetadataEvent> =
  *
  * Event layout:
  * 1. created_at    : 4 bytes
- * 2. index         : 4 bytes (not used)
+ * 2. flags         : 4 bytes (1: the content is compressed)
  * 3. contentSize   : 4 bytes
  * 4. kind          : 4 bytes
  * 5. pubkey        : 32 bytes
@@ -163,8 +150,9 @@ const fillEventMetadata = async (event: MetadataEvent): Promise<MetadataEvent> =
  * 12. metadataSize : 4 bytes
  * 13. metadata     : metadataSize bytes (variable, JSON)
  *
- * If the content starts with "lz:", it will be decompressed.
+ * A content marked as compressed is decompressed, unless `raw` is set.
  */
+const CHUNK_COMPRESSED = 1;
 const hexTable = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 const textDecoder = new TextDecoder();
 
@@ -176,7 +164,7 @@ const decodeEvent = async (
 ): Promise<{ event: MetadataEvent; newOffset: number }> => {
   const { header, offset: offsetAfterHeader } = decodeEventHeaders(sharedDB, view, offset);
   offset = offsetAfterHeader;
-  const { created_at, id, kind, pubkey, sig, contentSize } = header;
+  const { created_at, id, kind, pubkey, sig, contentSize, compressed } = header;
 
   // 8. tagsSize (4 bytes)
   const tagsSize = view.getUint32(offset, true);
@@ -194,7 +182,7 @@ const decodeEvent = async (
 
   // 10. content (variable)
   const contentBytes = new Uint8Array(sharedDB, offset, contentSize);
-  let content = textDecoder.decode(contentBytes);
+  const content = textDecoder.decode(contentBytes);
   offset += contentSize;
 
   // 11. tenantCode (1 byte)
@@ -219,10 +207,8 @@ const decodeEvent = async (
   }
 
   let event: MetadataEvent = { created_at, id, kind, pubkey, sig, tags, content, metadata, tenantid };
-
-  if (!raw && content.startsWith('lz:')) {
-    event = await decompressEvent(event);
-  }
+  if (compressed) event.compressed = true;
+  if (!raw) event = expandEvent(event);
 
   return { event, newOffset: offset };
 };
@@ -249,7 +235,8 @@ const decodeEventHeaders = (sharedDB: SharedArrayBuffer, view: DataView, offset:
   const created_at = view.getInt32(offset, true);
   offset += 4;
 
-  // 2. index (4 bytes, not used)
+  // 2. flags (4 bytes)
+  const compressed = (view.getUint32(offset, true) & CHUNK_COMPRESSED) !== 0;
   offset += 4;
 
   // 3. contentSize (4 bytes)
@@ -269,7 +256,7 @@ const decodeEventHeaders = (sharedDB: SharedArrayBuffer, view: DataView, offset:
   // 7. id (32 bytes)
   const id = readHexString(32);
   
-  return { header: { created_at, kind, pubkey, id, sig, contentSize }, offset };
+  return { header: { created_at, kind, pubkey, id, sig, contentSize, compressed }, offset };
 };
 
 /**
@@ -279,7 +266,7 @@ const decodeEventHeaders = (sharedDB: SharedArrayBuffer, view: DataView, offset:
  *
  * Event layout:
  * 1. created_at    : 4 bytes
- * 2. index         : 4 bytes (provided as a parameter)
+ * 2. flags         : 4 bytes (1: the content is compressed)
  * 3. contentSize   : 4 bytes
  * 4. kind          : 4 bytes
  * 5. pubkey        : 32 bytes
@@ -298,8 +285,7 @@ export const encodeEvent = async (
   event: MetadataEvent,
   view: DataView,
   buffer: SharedArrayBuffer,
-  offset: number,
-  index: number
+  offset: number
 ): Promise<number> => {
   // Encode content and tags as UTF-8/JSON.
   const encodedContent = new TextEncoder().encode(event.content);
@@ -317,8 +303,8 @@ export const encodeEvent = async (
   view.setInt32(offset, event.created_at, true);
   offset += 4;
 
-  // 2. index (4 bytes)
-  view.setUint32(offset, index, true);
+  // 2. flags (4 bytes)
+  view.setUint32(offset, event.compressed ? CHUNK_COMPRESSED : 0, true);
   offset += 4;
 
   // 3. contentSize (4 bytes)
@@ -410,7 +396,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
       slice = Date.now();
     }
 
-    if (compress && event.content.length > 64 && !event.content.startsWith("lz:")) {
+    if (compress && event.content.length > 64 && !event.compressed) {
       event = await compressEvent(event);
     }
 
@@ -434,7 +420,7 @@ const encodeEvents = async (events: MetadataEvent[], yieldToLoop: boolean = fals
     }
 
     indexMap[i] = offset;
-    offset = await encodeEvent(event, view, buffer, offset, i);
+    offset = await encodeEvent(event, view, buffer, offset);
   }
 
   if (offset < buffer.byteLength * 0.8) { 
@@ -491,7 +477,7 @@ const encodeChunk = async (events: MetadataEvent[], yieldToLoop: boolean = false
  * @param chunk - The shared memory chunk to decode.
  * @returns A Promise that resolves to an array of decoded MetadataEvent objects.
  */
-// raw keeps compressed content as stored (lz:...). The main thread only decodes
+// raw keeps compressed content as stored. The main thread only decodes
 // whole chunks to rebuild them or to read ids, and decompressing 20000 events to
 // compress them straight back held it at 100% CPU every flush.
 const decodeChunk = async (chunk: SharedChunk, raw: boolean = false): Promise<MetadataEvent[]> => {
@@ -790,7 +776,7 @@ const dynamicTimeout = (filters: Filter[], isHeavy: boolean, lightQueueLength: n
     return timeout;
 }
 
-export {  expandContent,
+export {  expandEvent,
           compressEvent, 
           decompressEvent, 
           parseRelayMessage, 

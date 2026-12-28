@@ -410,8 +410,11 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
   const maxRowsPerChunk = Math.floor(1000 / Math.max(1, placeholdersPerRow));
   let totalInserted = 0;
 
-  for (let i = 0; i < valuesArray.length; i += maxRowsPerChunk) {
-    const chunk = valuesArray.slice(i, i + maxRowsPerChunk);
+  const pending: any[][][] = [];
+  for (let i = 0; i < valuesArray.length; i += maxRowsPerChunk) pending.push(valuesArray.slice(i, i + maxRowsPerChunk));
+
+  while (pending.length > 0) {
+    const chunk = pending.shift() as any[][];
 
     const placeholders = chunk
       .map(() => "(" + Array(placeholdersPerRow).fill("?").join(", ") + ")")
@@ -425,7 +428,15 @@ const dbBulkInsert = async (table: string, columns: string[], valuesArray: any[]
       totalInserted += result.affectedRows;
       logger.debug(`bulkInsert - Inserted ${result.affectedRows} records into ${table}`);
     } catch (error) {
-      logger.error(`dbBulkInsert - Error inserting records into ${table} with error: ${error}`);
+      // One row the database refuses takes the others with it: they go again without it, half
+      // of them at a time. With the database gone there is nothing to look for.
+      const isRefused = error instanceof TypeError || String((error as { code?: unknown })?.code ?? "").startsWith("ER_");
+      if (isRefused && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        pending.unshift(chunk.slice(0, half), chunk.slice(half));
+        continue;
+      }
+      logger.error(`dbBulkInsert - Error inserting ${chunk.length} records into ${table} with error: ${error}`);
     }
   }
 

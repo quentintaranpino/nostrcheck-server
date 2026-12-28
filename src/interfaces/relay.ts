@@ -125,6 +125,8 @@ const allowedTags = [
 interface MetadataEvent extends Event {
   tenantid: number;
   metadata?: { [key: string]: string | string[] };
+  // The content is compressed by the relay. Only for the events it keeps in memory.
+  compressed?: boolean;
 }
 
 interface RelayJob {

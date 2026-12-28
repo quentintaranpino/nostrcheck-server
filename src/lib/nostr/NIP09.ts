@@ -35,6 +35,15 @@ const getEventAddress = (event: { kind: number, pubkey: string, tags: string[][]
 	return null;
 };
 
+const GIFT_WRAP_RECIPIENTS_MAX = 10;
+
+/**
+ * Who a gift wrap is for: its author is a throwaway key, so they are the ones who can delete
+ * it (NIP-59). Empty for any other kind.
+ */
+const getGiftWrapRecipients = (event: { kind: number, tags: string[][] }): string[] => event.kind !== 1059 ? []
+	: event.tags.filter(tag => tag[0] === "p" && /^[a-f0-9]{64}$/.test(tag[1] ?? "")).map(tag => tag[1]).slice(0, GIFT_WRAP_RECIPIENTS_MAX);
+
 /**
  * What a kind 5 asks to delete: event ids (`e` tags) and addresses (`a` tags). Addresses of
  * another author are dropped, a deletion only reaches its own author's events.
@@ -59,4 +68,4 @@ const getDeletionTargets = (event: { pubkey: string, tags: string[][] }): { ids:
 	return { ids: Array.from(ids), addresses: Array.from(addresses.values()), hasTargets };
 };
 
-export { EventAddress, parseAddress, getEventAddress, getDeletionTargets };
+export { EventAddress, parseAddress, getEventAddress, getDeletionTargets, getGiftWrapRecipients };
