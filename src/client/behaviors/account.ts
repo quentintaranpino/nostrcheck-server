@@ -6,8 +6,8 @@
  *   - the name and picture from the key's Nostr profile (kind 0);
  *   - the password of the site (lib/account-password.ts);
  *   - Lightning forwarding, saved on the server (PUT / DELETE /api/v2/lightningaddress);
- *   - what lives on Nostr: the profile, relay and media server editors, signed with the browser
- *     extension or an nsec typed in the page, and "Add to Nostr" on the home (lib/add-to-nostr.ts);
+ *   - what lives on Nostr: the profile, relay and file server editors, signed with the browser
+ *     extension or an nsec typed in the page, and "Your identity" on the home (lib/identity.ts, lib/add-to-nostr.ts);
  *   - bringing notes and files here from elsewhere (lib/bring-notes.ts, lib/bring-files.ts).
  */
 import { swapAccountSide } from '../lib/account-side.js';
@@ -310,6 +310,50 @@ const mountInvites = (section: HTMLElement): void => {
 	});
 };
 
+// ── Your identity: what the key says of itself on Nostr ───────────────
+const IDENTITY = { address: 0, relay: 10002, blossom: 10063 } as const;
+
+const mountIdentity = async (section: HTMLElement, root: HTMLElement, { pubkey, addresses, readRelays, kept }: { pubkey: string, addresses: string[], readRelays: () => string[], kept: Promise<boolean> }): Promise<void> => {
+	const put = (node: HTMLElement | null, text: string): void => { if (node) { node.textContent = text; node.classList.remove('nc-wait'); } };
+	// Extensions inject window.nostr a moment after load.
+	window.setTimeout(async () => {
+		await kept;
+		const [now, note] = hasOwnSigner() ? ['Kept in this browser', 'Until you sign out. Save it before that.']
+			: signer() ? ['In your browser extension', 'It asks you before signing.']
+				: ['No extension in this browser', 'You can still type your key when you edit.'];
+		put(section.querySelector('[data-id-signer]'), now);
+		put(section.querySelector('[data-id-signer-note]'), note);
+	}, 600);
+
+	const [{ describe }, { readLatest }, { keyOfAddress }, { mountAddToNostr }] = await Promise.all([import('../lib/identity.js'), import('../lib/replaceable.js'), import('../lib/nip05.js'), import('../lib/add-to-nostr.js')]);
+	let turn = 0;
+	const paint = async (): Promise<void> => {
+		const mine = ++turn;
+		const { events, sure } = await readLatest(pubkey, Object.values(IDENTITY), readRelays());
+		if (mine != turn) return;
+		for (const row of Object.keys(IDENTITY) as (keyof typeof IDENTITY)[]) {
+			const node = section.querySelector<HTMLElement>(`[data-id-row="${row}"]`);
+			if (!node) continue;
+			const line = describe(row, events.get(IDENTITY[row]), sure, node.dataset.ours || '');
+			const value = node.querySelector<HTMLElement>('[data-id-value]'), note = node.querySelector<HTMLElement>('[data-id-note]');
+			const add = node.querySelector<HTMLElement>('[data-nostr-add]');
+			put(value, line.value);
+			put(note, line.note);
+			if (add) add.hidden = line.ours;
+			if (row != 'address' || !line.value.includes('@') || !note) continue;
+			// Any of theirs here is known already. For the rest its own domain is asked.
+			const here = addresses.some(address => address.toLowerCase() == line.value.toLowerCase());
+			const key = here ? pubkey : await keyOfAddress(line.value);
+			if (mine != turn) return;
+			const says = key == pubkey ? 'Points to this key' : key ? 'Points to another key' : 'Its domain does not know this key, or did not answer';
+			note.textContent = [says, line.note].filter(Boolean).join('. ');
+			node.toggleAttribute('data-warn', !!key && key != pubkey);
+		}
+	};
+	mountAddToNostr(root, { pubkey, readRelays, onAdded: () => { paint(); } });
+	await paint();
+};
+
 const initAccount = (): void => {
 	for (const section of document.querySelectorAll<HTMLElement>('[data-invites]')) mountInvites(section);
 
@@ -426,7 +470,7 @@ const initAccount = (): void => {
 	const plan = $('[data-acct-plan]');
 	if (plan) mountPlan(plan);
 
-	// ── What lives on Nostr: profile, relays, media servers ──────────────────────────
+	// ── What lives on Nostr: profile, relays, file servers ──────────────────────────
 	const kept = import('../lib/account-key.js').then(m => m.mountAccountKey(document, pubkey, addresses[0]?.split('@')[0] || '')).catch(() => false);
 	const nsecRow = $('[data-acct-nsec-row]');
 	const nsecInput = $<HTMLInputElement>('#acct-nsec');
@@ -440,7 +484,7 @@ const initAccount = (): void => {
 			if (!signerState) return;
 			if (hasOwnSigner()) signerState.textContent = 'Signing with the key this browser keeps for you.';
 			else if (signer()) signerState.textContent = 'Signing with your browser extension.';
-			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (Alby, nos2x).'; if (nsecRow) nsecRow.hidden = false; }
+			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (nos2x, Alby).'; if (nsecRow) nsecRow.hidden = false; }
 		}, 600);
 		const form = $<HTMLFormElement>('[data-pf-form]');
 		if (form) {
@@ -460,22 +504,8 @@ const initAccount = (): void => {
 		if (files) (await import('../lib/bring-files.js')).mountBringFiles(files, { pubkey, ours: files.dataset.ours || '', readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
-	// Asked once: after a no it doesn't come back in this browser, and what they add leaves it.
-	const offer = $('[data-offer]');
-	const refused = `offerNo:${pubkey}`;
-	const showOffer = (what: string, show: boolean): void => {
-		const item = offer?.querySelector<HTMLElement>(`[data-offer-item="${what}"]`);
-		if (!offer || !item) return;
-		item.hidden = !show;
-		offer.hidden = !offer.querySelector('[data-offer-item]:not([hidden])');
-	};
-	const saidNo = (): boolean => { try { return !!localStorage.getItem(refused); } catch { return false; } };
-	$('[data-offer-no]')?.addEventListener('click', () => { if (offer) offer.hidden = true; try { localStorage.setItem(refused, '1'); } catch { /* blocked */ } });
-	if ($('[data-nostr-add]')) import('../lib/add-to-nostr.js').then(m => m.mountAddToNostr(root, {
-		pubkey, readRelays, lookFirst: true,
-		onMissing: what => { if (!saidNo()) showOffer(what, true); },
-		onAdded: what => showOffer(what, false),
-	}));
+	const identity = $('[data-identity]');
+	if (identity) mountIdentity(identity, root, { pubkey, addresses, readRelays, kept });
 	// Where the profile used to be.
 	if ($('[data-acct-avatar]') && location.hash == '#nostr') location.replace('/account/profile');
 };

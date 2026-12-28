@@ -20,7 +20,7 @@ const isPublicHost = (host: string): boolean => {
 const serverUrls = (event?: NostrEvent | null): string[] => (event?.tags || []).filter(t => t[0] == 'server' && /^https?:\/\//i.test(t[1] || '')).map(t => t[1]);
 const relayUrls = (event?: NostrEvent | null): string[] => (event?.tags || []).filter(t => t[0] == 'r' && /^wss?:\/\//i.test(t[1] || '')).map(t => t[1]);
 
-/** The media server list (BUD-03) with these servers, in this order. What each one had is kept, and so are the entries that aren't an address. */
+/** The file server list (BUD-03) with these servers, in this order. What each one had is kept, and so are the entries that aren't an address. */
 const setServers = (event: NostrEvent | null | undefined, urls: string[]): Next => ({
 	tags: [...urls.map(url => event?.tags.find(t => t[0] == 'server' && t[1] == url) || ['server', url]), ...(event?.tags || []).filter(t => t[0] != 'server' || !serverUrls(event).includes(t[1]))],
 	content: event?.content || '',

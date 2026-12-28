@@ -58,7 +58,7 @@
 .nc-acct-first { padding-bottom: var(--space-6); }
 /* Room to spare: blocks go side by side instead of growing long lines. */
 @container acct (min-width: 62rem) {
-	.nc-acct-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--space-5); margin-bottom: var(--space-6); }
+	.nc-acct-intro { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-5); margin-bottom: var(--space-6); }
 	.nc-acct-intro > * { margin-bottom: 0; }
 	.nc-acct-intro > :only-child { grid-column: 1 / -1; }
 	.nc-acs-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-7); align-items: start; }
@@ -72,24 +72,30 @@
 /* ── What to paste in a Nostr app ──────────────────────────── */
 /* The last 30 days, in three figures and the file most asked for. */
 /* Two panels like the one above them. */
-.nc-acct-month, .nc-acct-connect { display: flex; flex-direction: column; min-width: 0; margin-bottom: var(--space-5); padding: var(--space-5) var(--space-5) 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); }
+.nc-acct-month, .nc-id { display: flex; flex-direction: column; min-width: 0; margin-bottom: var(--space-5); padding: var(--space-5) var(--space-5) 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); }
 .nc-acct-intro h2 { margin: 0; font-size: var(--text-lg); }
 .nc-acct-month .nc-acct-head { margin-bottom: var(--space-4); }
-.nc-acct-month .nc-bars { --bar: var(--line-media); height: 64px; }
+.nc-acct-month .nc-bars { --bar: var(--line-media); flex: 1 0 64px; max-height: 13rem; }
 .nc-acct-bars-note { display: flex; justify-content: space-between; margin: var(--space-1) 0 var(--space-4); font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-acct-month dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: auto calc(-1 * var(--space-5)) 0; border-top: 1px solid var(--border-subtle); }
 .nc-acct-month dl > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); padding: var(--space-3) var(--space-5); }
 .nc-acct-month dl > div + div { border-left: 1px solid var(--border-subtle); }
 .nc-acct-month dt { order: 1; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-acct-month dd { margin: 0; font-size: var(--text-lg); font-weight: 650; font-variant-numeric: tabular-nums; }
-.nc-acct-connect dl { flex: 1; display: grid; margin: var(--space-3) calc(-1 * var(--space-5)) 0; }
-.nc-acct-connect dl > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); }
-.nc-acct-connect dt { font-weight: 600; line-height: var(--leading-tight); }
-.nc-acct-connect dt span { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); }
-.nc-acct-connect dd { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; min-width: 0; }
-.nc-acct-connect dd > .nc-button { flex: none; }
-.nc-acct-connect code { flex: 1; min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; user-select: all; }
-@media (max-width: 760px) { .nc-acct-connect dl > div { grid-template-columns: minmax(0, 1fr); } }
+.nc-id-lede { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-id dl { flex: 1; display: grid; margin: var(--space-3) calc(-1 * var(--space-5)) 0; }
+.nc-id dl > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-4); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); }
+.nc-id dt { font-weight: 600; line-height: var(--leading-tight); }
+.nc-id dt span, .nc-id p > span { display: block; font-weight: 400; font-size: var(--text-sm); color: var(--ink-muted); overflow-wrap: anywhere; }
+.nc-id dd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin: 0; min-width: 0; }
+.nc-id dd p { flex: 1 1 13rem; min-width: 0; margin: 0; }
+.nc-id strong { font-weight: 600; overflow-wrap: anywhere; }
+.nc-id [data-warn] p > span { color: var(--danger); }
+.nc-id-acts { flex: none; display: flex; align-items: center; gap: var(--space-2); }
+@media (max-width: 760px) {
+	.nc-id dl > div { grid-template-columns: minmax(0, 1fr); }
+	.nc-id dd p { flex-basis: 100%; }
+}
 
 /* ── The files of the band, by type ────────────────────────── */
 .nc-acct-kinds { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
@@ -289,18 +295,6 @@
 	.nc-acct-notice > .nc-icon { align-self: start; margin-top: 3px; }
 	.nc-acct-notice .nc-acct-actions { grid-column: 3; margin-top: 0; justify-content: flex-end; }
 }
-
-/* This server's relay and file hosting, offered once. */
-.nc-acct-offer { margin-bottom: var(--space-5); padding: var(--space-4) var(--space-5) 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--surface); }
-.nc-acct-offer[hidden] { display: none; }
-.nc-acct-offer h2 { margin: 0; font-size: var(--text-lg); }
-.nc-acct-offer .nc-button { flex: none; white-space: nowrap; }
-.nc-acct-offer ul { margin: var(--space-3) calc(-1 * var(--space-5)) 0; padding: 0; list-style: none; }
-.nc-acct-offer li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border-subtle); }
-.nc-acct-offer li[hidden] { display: none; }
-.nc-acct-offer li > .nc-icon { font-size: 1.25rem; color: var(--accent); }
-.nc-acct-offer li p { margin: 0; font-size: var(--text-sm); color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
-.nc-acct-offer li strong { display: block; color: var(--ink); font-size: var(--text-base, 1rem); font-weight: 600; }
 
 /* ── Storage ───────────────────────────────────────────────── */
 .nc-acct-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-4); }
@@ -666,7 +660,7 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-key-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nc-key form { margin-top: var(--space-4); }
 .nc-key-next ol { display: grid; gap: var(--space-3); margin: 0; padding-left: 1.2em; color: var(--ink-muted); line-height: var(--leading-normal); }
-.nc-key-links { display: flex; gap: var(--space-4); margin-top: var(--space-1); }
+.nc-key-links { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-1); }
 .nc-key a { color: var(--ink); text-underline-offset: 3px; }
 @container acct (max-width: 700px) { .nc-key { grid-template-columns: minmax(0, 1fr); padding: var(--space-4); } }
 .nc-acs-key { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-3); border-radius: var(--radius-md); background: color-mix(in oklab, var(--accent) 9%, var(--bg)); color: var(--ink); font-size: var(--text-sm); line-height: 1.35; text-decoration: none; }

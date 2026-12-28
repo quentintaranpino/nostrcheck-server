@@ -12,7 +12,7 @@
 <% if (endpoints.relay || endpoints.blossom) {
 	const rows = [
 		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Your relay list', add: 'relay' },
-		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Your media servers', add: 'blossom' },
+		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Your file servers', add: 'blossom' },
 	].filter(Boolean);
 -%>
 <section class="nc-home-section nc-connect" aria-labelledby="connect-title" data-connect="<%= loggedIn ? request.session.identifier : '' %>" data-relay="<%= endpoints.relay || '' %>">

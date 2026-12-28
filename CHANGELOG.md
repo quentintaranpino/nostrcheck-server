@@ -25,6 +25,7 @@
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
+- Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
 - Public profiles with followers and notes in columns, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
 - Sign in with your private key, which signs in the browser and is never sent. It stays there until you sign out only if you ask.

@@ -1,5 +1,5 @@
 /**
- * Your media servers (kind 10063, BUD-03) on /account/servers: the first is
+ * Your file servers (kind 10063, BUD-03) on /account/servers: the first is
  * where apps upload, the rest keep copies. Nothing is published until the
  * button is pressed.
  *
@@ -53,7 +53,7 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 			return li;
 		}));
 		if (ours) ours.hidden = urls.some(url => hostKey(url) == hostKey(ours.dataset.slOurs || ''));
-		state.textContent = urls.length ? (fresh && !shown ? 'You have no media servers yet. This is a good start, publish it and your apps will upload here.' : '') : 'No media servers on your list. Add one and publish it, and your apps will upload there.';
+		state.textContent = urls.length ? (fresh && !shown ? 'You have no file servers yet. This is a good start, publish it and your apps will upload here.' : '') : 'No file servers on your list. Add one and publish it, and your apps will upload there.';
 	};
 	render();
 	edit.hidden = false;
@@ -91,7 +91,7 @@ const mountServerList = async (root: HTMLElement, options: { pubkey: string, rea
 			if (!done) throw new Error('No relay accepted the list. Nothing changed.');
 			shown = done.id;
 			state.textContent = '';
-			saveState.textContent = 'Media servers published.';
+			saveState.textContent = 'File servers published.';
 		} catch (error) {
 			saveState.textContent = error instanceof Error ? error.message : 'Could not publish the list.';
 		} finally { save.disabled = false; }

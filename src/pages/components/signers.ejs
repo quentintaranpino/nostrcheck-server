@@ -1,0 +1,9 @@
+<%# Browser extensions that keep a Nostr key. The ones for the other browser are hidden by lib/account-key.ts. -%>
+<span class="nc-key-links"><% for (const [name, url, only] of [
+	['nos2x', 'https://chromewebstore.google.com/detail/nos2x/kpgefcfmnafjgpblomihpgmejjdanjjp', 'chrome'],
+	['nos2x-fox', 'https://addons.mozilla.org/firefox/addon/nos2x-fox/', 'firefox'],
+	['Alby', 'https://getalby.com/alby-extension'],
+	['Sidecar', 'https://chromewebstore.google.com/detail/sidecar-a-classy-nostr-si/moimlikilhheabdafocpmneehpblhiln', 'chrome'],
+	['Sidecar', 'https://addons.mozilla.org/firefox/addon/sidecar-a-classy-nostr-signer/', 'firefox'],
+	['Nostrame', 'https://chromewebstore.google.com/detail/nostrame/phfdiknibomfgpefcicfckkklimoniej', 'chrome'],
+]) { %><a href="<%= url %>" target="_blank" rel="noopener noreferrer"<% if (only) { %> data-key-for="<%= only %>"<% } if (only == 'firefox') { %> hidden<% } %>><%= name %></a><% } %></span>

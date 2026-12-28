@@ -1,6 +1,6 @@
 /**
  * "Add to Nostr", on the account home and on the public one: puts this server
- * on the person's media server list (kind 10063) or relay list (10002), or its
+ * on the person's file server list (kind 10063) or relay list (10002), or its
  * address on their profile (kind 0). The dialog shows the result before
  * anything is signed.
  *
@@ -17,7 +17,7 @@ type What = 'blossom' | 'relay' | 'address';
 
 const KINDS: Record<What, number> = { blossom: 10063, relay: 10002, address: 0 };
 const TEXTS: Record<What, { title: string, page: string, intro: (event?: NostrEvent) => string }> = {
-	blossom: { title: 'Add to your media servers', page: '/account/servers', intro: event => serverUrls(event).length ? 'Your list will look like this. Apps upload to the first and look for your files on the rest.' : 'You have no media server list yet. This starts it.' },
+	blossom: { title: 'Add to your file servers', page: '/account/servers', intro: event => serverUrls(event).length ? 'Your list will look like this. Apps upload to the first and look for your files on the rest.' : 'You have no file server list yet. This starts it.' },
 	relay: { title: 'Add to your relays', page: '/account/relays', intro: event => relayUrls(event).length ? 'Your list will look like this. Your apps will read from and write to this relay too.' : 'You have no relay list yet. This starts it with the usual relays and ours, so people keep finding you.' },
 	address: { title: 'Use this address on your profile', page: '/account/profile', intro: event => !event ? 'You have no Nostr profile yet. This creates one with only your address.' : readAddress(event) ? 'It replaces the address you have now. The rest of your profile stays as it is.' : 'It is added to your profile. The rest stays as it is.' },
 };
@@ -30,10 +30,6 @@ interface AddOptions {
 	// The key of whoever is signed in. Without it, the browser extension is asked for one on the first click.
 	pubkey: string;
 	readRelays: () => string[];
-	// Look at once whether the server is already there. Otherwise nobody's relays are read until a click.
-	lookFirst?: boolean;
-	// With lookFirst: this is on none of the lists we read, and we read enough of them to say so.
-	onMissing?: (what: What) => void;
 	onAdded?: (what: What) => void;
 }
 
@@ -55,13 +51,6 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 		for (const button of buttons) if (whatOf(button) == what) { button.textContent = 'Added'; button.disabled = true; }
 		options.onAdded?.(what);
 	};
-
-	if (options.lookFirst && pubkey) read([...new Set(buttons.map(button => KINDS[whatOf(button)]))]).then(({ events, sure }) => {
-		for (const what of new Set(buttons.map(whatOf))) {
-			const value = buttons.find(button => whatOf(button) == what)?.dataset.value || '';
-			if (has(what, events.get(KINDS[what]), value)) markDone(what); else if (sure) options.onMissing?.(what);
-		}
-	});
 
 	let from: HTMLButtonElement | null = null;
 	let current: Current | null = null;
@@ -101,7 +90,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 		if (!options.pubkey) {
 			const extension = signer();
 			const signIn = `/login?next=${encodeURIComponent(TEXTS[what].page)}`;
-			if (!extension) { intro.textContent = ''; go.hidden = true; say('This browser has no Nostr extension (Alby or nos2x, for example), and your lists can only change with your signature. You can also sign in and do it from your account.', signIn, 'Sign in'); return; }
+			if (!extension) { intro.textContent = ''; go.hidden = true; say('This browser has no Nostr extension (nos2x or Alby, for example), and your lists can only change with your signature. You can also sign in and do it from your account.', signIn, 'Sign in'); return; }
 			// Asked on every click: extensions hold several keys.
 			pubkey = '';
 			try { pubkey = String(await extension.getPublicKey()).toLowerCase(); } catch { /* refused, or closed */ }

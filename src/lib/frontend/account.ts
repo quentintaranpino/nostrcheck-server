@@ -14,7 +14,7 @@ const ACCOUNT_VIEWS = [
 	{ key: "invites", label: "Invites", href: "/account/invites", icon: "users", title: "Your invites", module: "invites", group: "" },
 	{ key: "profile", label: "Profile", href: "/account/profile", icon: "user", title: "Your Nostr profile", module: "", group: "On Nostr" },
 	{ key: "relays", label: "Relays", href: "/account/relays", icon: "relay", title: "Your relays", module: "", group: "On Nostr" },
-	{ key: "servers", label: "Media servers", href: "/account/servers", icon: "server", title: "Your media servers", module: "", group: "On Nostr" },
+	{ key: "servers", label: "File servers", href: "/account/servers", icon: "server", title: "Your file servers", module: "", group: "On Nostr" },
 ] as const;
 
 type AccountView = typeof ACCOUNT_VIEWS[number]["key"];

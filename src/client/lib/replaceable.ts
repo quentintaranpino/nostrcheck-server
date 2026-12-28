@@ -1,6 +1,6 @@
 /**
  * Changing what a key holds once on Nostr: the profile (kind 0), who it follows
- * (3), its relays (10002, 10050) and its media servers (10063). Each is one
+ * (3), its relays (10002, 10050) and its file servers (10063). Each is one
  * event that replaces the one before, so a change made on an old or missing
  * copy would drop the rest. Hence: the newest copy with a valid signature is
  * read from the key's own relays before a change, and `sure` tells whether
