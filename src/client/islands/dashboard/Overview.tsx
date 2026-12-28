@@ -9,12 +9,13 @@ type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
 type Todo = { key: string; what: string; detail: string; href: string; warning: boolean };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
-const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean }[] = [
+const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean; detail?: string }[] = [
 	{ key: 'reports', say: figure => `${figure.main} reported ${figure.main == '1' ? 'file' : 'files'} to handle`, always: true },
 	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
 	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main}`, href: '/settings/storage' },
 	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'different errors'} in the log` },
 	{ key: 'relay-quiet', say: figure => `No events for ${figure.main} minutes` },
+	{ key: 'relay-store', say: figure => figure.bad ? 'The relay is not reading from LMDB' : `Moving the relay to LMDB, ${figure.main}`, always: true, detail: 'it works as always meanwhile' },
 	{ key: 'restarts', say: figure => `${figure.main} restarts in 24 h` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },
 	{ key: 'top-uploader', say: figure => `One key uploaded ${figure.main} files` },
@@ -25,11 +26,11 @@ const ASKS: { key: string; say: (figure: Figure) => string; href?: string; alway
 
 const COLUMNS = ['Server', 'People and files', 'Relay and payments'];
 
-const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always }) => {
+const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always, detail }) => {
 	const figure = figures[key];
 	if (!figure || figure.failed || !(figure.bad || (always && /[1-9]/.test(figure.main)))) return [];
 	const oldest = key == 'review-pending' && /[1-9]/.test(figures['review-oldest']?.main || '') ? `, the oldest from ${figures['review-oldest'].main} days ago` : '';
-	return [{ key, what: say(figure), detail: figure.sub + oldest, href: figure.href || href || '', warning: figure.bad == true }];
+	return [{ key, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true }];
 });
 
 type Update = { latest: string; url: string };

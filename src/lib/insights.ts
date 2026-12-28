@@ -176,7 +176,7 @@ const storeInsights = (): Insights => {
 	const { phase, percent, needed, free } = getImportState();
 	const gb = (mb: number): string => `${round(mb / 1024).toLocaleString("en")} GB`;
 	const database = "Database";
-	if (phase == "running") return { relayStore: { value: `${percent} %`, sub: "moving older events to LMDB" } };
+	if (phase == "running") return { relayStore: { value: `${percent} %`, sub: "moved to LMDB, the database meanwhile" } };
 	if (phase == "waiting") return { relayStore: { value: database, sub: "moves to LMDB when the relay has loaded" } };
 	if (phase == "space") return { relayStore: { value: database, sub: `LMDB needs ${gb(needed)} free, there are ${gb(free)}`, state: "bad" } };
 	if (phase == "failed") return { relayStore: { value: database, sub: "the move to LMDB failed, it will try again", state: "bad", href: "/dashboard/logs" } };

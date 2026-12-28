@@ -42,7 +42,7 @@ interface ImportState {
 }
 
 // How big what MySQL has is. rows and bytes are estimates.
-interface SourceSize { rows: number; bytes: number; lastId: number }
+interface SourceSize { rows: number; bytes: number; firstId: number; lastId: number }
 
 const state: ImportState = { phase: "none", percent: 0, needed: 0, free: 0 };
 let timer: NodeJS.Timeout | null = null;
@@ -59,11 +59,12 @@ const readSourceSize = async (): Promise<SourceSize | null> => {
 	try {
 		const pool = await connect("readSourceSize", "relay");
 		const [tables] = await pool.query<RowDataPacket[]>("SELECT TABLE_NAME AS name, TABLE_ROWS AS n, DATA_LENGTH + INDEX_LENGTH AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('events', 'eventtags', 'eventmetadata')");
-		const [last] = await pool.query<RowDataPacket[]>("SELECT MAX(id) AS id FROM events");
+		const [ids] = await pool.query<RowDataPacket[]>("SELECT MIN(id) AS first, MAX(id) AS last FROM events");
 		return {
 			rows: Number(tables.find(table => table.name == "events")?.n) || 0,
 			bytes: tables.reduce((sum, table) => sum + (Number(table.bytes) || 0), 0),
-			lastId: Number(last[0]?.id) || 0,
+			firstId: Number(ids[0]?.first) || 0,
+			lastId: Number(ids[0]?.last) || 0,
 		};
 	} catch (error) {
 		logger.error(`readSourceSize - Error reading the size of the event tables: ${error}`);
@@ -86,11 +87,12 @@ const fitsOnDisk = (bytes: number, stored: number, free: number, reserve: number
 
 /**
  * Share of the import already done: the events pass goes by id, and the two before it are short.
+ * From the first id there is: a server that deletes old events starts far from 1.
  */
-const importPercent = (cursor: string | null, lastId: number): number => {
+const importPercent = (cursor: string | null, firstId: number, lastId: number): number => {
 	if (cursor == "done") return 99;
 	if (!cursor || lastId <= 0) return 0;
-	return Math.max(0, Math.min(99, Math.floor((Number(cursor) || 0) / lastId * 100)));
+	return Math.max(0, Math.min(99, Math.floor(((Number(cursor) || 0) - firstId + 1) / (lastId - firstId + 1) * 100)));
 };
 
 const getReserve = (): number => (Number(getConfig(null, ["relay", "lmdb", "minFreeMB"])) || 0) * MB;
@@ -150,7 +152,7 @@ const runImport = (store: StoreEnv, size: SourceSize): void => {
 	let ended = false;
 	const watch = setInterval(() => {
 		try {
-			state.percent = importPercent(getStoreMark(store, `${IMPORT_CURSOR_PREFIX}events`), size.lastId);
+			state.percent = importPercent(getStoreMark(store, `${IMPORT_CURSOR_PREFIX}events`), size.firstId, size.lastId);
 			const { free } = readDisk(store);
 			if (free < getReserve()) { outOfRoom = free; running.kill(); }
 		} catch { /* the store is being closed */ }
@@ -201,7 +203,7 @@ const checkImport = async (): Promise<void> => {
 		return result.status == "success" ? finished(store) : failed(result.message);
 	}
 
-	state.percent = importPercent(getStoreMark(store, `${IMPORT_CURSOR_PREFIX}events`), size.lastId);
+	state.percent = importPercent(getStoreMark(store, `${IMPORT_CURSOR_PREFIX}events`), size.firstId, size.lastId);
 	const { free, stored } = readDisk(store);
 	const room = fitsOnDisk(size.bytes, stored, free, getReserve());
 	if (!room.fits) return noRoom(room.needed, free);

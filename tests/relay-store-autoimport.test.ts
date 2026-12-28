@@ -23,7 +23,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 		query: async (sql: string) => {
 			if (database.down) throw new Error("no database");
 			if (sql.includes("information_schema")) return [[{ name: "events", n: database.rows, bytes: database.bytes }]];
-			if (sql.includes("MAX(id)")) return [[{ id: database.lastId || null }]];
+			if (sql.includes("MAX(id)")) return [[{ first: database.lastId ? 1 : null, last: database.lastId || null }]];
 			return [[]];
 		},
 	})),
@@ -169,10 +169,14 @@ describe("automatic import of the relay events", () => {
 		expect(fitsOnDisk(50 * GB, 0, 20 * GB, 2 * GB).fits).toBe(false);
 		// Half way, what is written counts.
 		expect(fitsOnDisk(50 * GB, 20 * GB, 20 * GB, 2 * GB).fits).toBe(true);
-		expect(importPercent(null, 100)).toBe(0);
-		expect(importPercent("43", 100)).toBe(43);
-		expect(importPercent("100", 100)).toBe(99);
-		expect(importPercent("done", 100)).toBe(99);
+		expect(importPercent(null, 1, 100)).toBe(0);
+		expect(importPercent("43", 1, 100)).toBe(43);
+		expect(importPercent("100", 1, 100)).toBe(99);
+		expect(importPercent("done", 1, 100)).toBe(99);
+		// Old events deleted: the ids start far from 1.
+		expect(importPercent("12757404", 12757404, 13007403)).toBe(0);
+		expect(importPercent("12882403", 12757404, 13007403)).toBe(50);
+		expect(importPercent("7", 7, 7)).toBe(99);
 		expect(IMPORT_CURSOR_PREFIX).toBe("import:cursor:");
 	});
 });
