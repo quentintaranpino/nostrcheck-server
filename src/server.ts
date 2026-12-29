@@ -68,7 +68,9 @@ const startServer = async () => {
             const { wss } = await import("./routes/relay.route.js");
             wss?.clients.forEach(client => client.close(1012, "relay restarting"));
             const { drainRelay } = await import("./lib/relay/workers.js");
-            const left = await drainRelay();
+            const { drainMedia } = await import("./lib/media.js");
+            const [left, uploads] = await Promise.all([drainRelay(), drainMedia(5000)]);
+            if (uploads > 0) console.error(`stop - ${uploads} uploads were not finished`);
             if (left > 0) console.error(`stop - ${left} relay events could not be stored`);
             const { stopAutoImport } = await import("./lib/relay/store/autoimport.js");
             await stopAutoImport();

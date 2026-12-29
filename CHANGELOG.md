@@ -53,7 +53,8 @@
 
 - New account pages: files, notes, relays and media servers, storage and balance.
 - Get another name for the same key on the other domains of the server, with its price, in Addresses. Signed in it needs no code.
-- Set, change or remove your sign-in password from the account, in Addresses. It asks to confirm it's you.
+- Set, change or remove your sign-in password from the account, in Addresses. It asks to confirm it's you, and signs out your other browsers. There is a button to do only that.
+- "Stay signed in on this device" lasts 30 days, also when the server restarts.
 - Private tags, search, filters and bulk actions for your files, with a right button menu.
 - Statistics: downloads per day and most downloaded files.
 - Download your notes, or bring them from other relays.
@@ -81,7 +82,8 @@
 - Logs: repeated messages in one row with how many times, and only what an admin can do something about is a warning or an error.
 - Errors can be sent by DM, the same one once an hour at most. Warnings are not sent anymore.
 - The local classifier no longer stops in the middle of a file, and a video it could not look at waits for review instead of being marked unsafe.
-- Banned people are no longer listed in the directory, the home page and the search.
+- Banned people are no longer listed in the directory, the home page and the search, and their address and Lightning stop answering.
+- Hiding or showing a file does the same with the copies other people uploaded.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
 - Settings: the modules as tiles, all in sight.
@@ -113,11 +115,14 @@
 - Images no longer wait behind videos.
 - GPS data is removed from converted videos.
 - Hidden and banned files can't be uploaded again, and a banned file gets the same answer on every URL.
+- Banning somebody no longer takes away the same files of other people, except for the most serious reasons.
+- A restart waits for the uploads it was finishing.
 - Failed conversions say so instead of processing for ever.
 - A limit on how many files a reporter can hide per day.
 
 ### Security
 
+- IPv6 addresses are banned by network.
 - Limits for searches, video conversions, one-time codes and registrations.
 - Tenants keep their own settings and module switches, and secrets don't travel between them.
 - No known high or critical advisories in the dependencies the server runs.
@@ -136,6 +141,7 @@
 - Six plugins come with the server: country filter, address in use, web of trust, note filter, upload rules and notify (webhook or ntfy). They replace ipCountry, activeNIP05 and the three pubkey ones.
 - Your own plugins go in `plugins/` and updates leave them alone, also with Docker. `plugins/README.md` says how to write one, with an example and types. Plugins of the old format still run.
 - The country filter can use IP2Location.io. Thanks to IP2Location for the contribution.
+- The installer asks for your public key (`--admin`): you are the administrator from the start and the site is not open to everyone meanwhile.
 - The installer removes the build tools when it finishes.
 
 ## 0.7.1

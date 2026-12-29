@@ -120,7 +120,8 @@ const addNewUsername = async (username: string, pubkey: string, password:string,
     if (!password && sendDM) {
         // The account of the first run: its password goes to the owner by message.
         const newPassword = await generatePassword(domain, pubkey, true, true, false, false, createUsername);
-        if (!newPassword) {return 0}
+        // Nobody took the message. The account is there, and another password can be asked for later.
+        if (!newPassword) logger.warn(`addNewUsername - The password of ${username} could not be sent`);
     }
 
     if (createUsername == 0) {return 0}

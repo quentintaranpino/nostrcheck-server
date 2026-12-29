@@ -35,6 +35,7 @@ const defaultConfig = {
 		"listenHost": "",
 		"pubkey": "",
 		"secretKey": "",
+		"firstAdmin": "",
 		"tosFilePath" : "resources/tos.md",
 		"privacyFilePath" : "resources/privacy.md",
 		"legalFilePath" : "resources/legal.md",

@@ -71,6 +71,18 @@ const storeQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 4);
 const imageQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 2);
 const videoQueue: queueAsPromised<MediaJob> = fastq.promise(prepareFile, 1);
 
+/**
+ * Waits for the uploads already accepted, before the server stops. Not for videos: they take minutes.
+ * @param ms - The longest it waits.
+ * @returns How many were left.
+ */
+const drainMedia = async (ms: number): Promise<number> => {
+	const left = (): number => [storeQueue, imageQueue].reduce((sum, queue) => sum + queue.length() + queue.running(), 0);
+	const until = Date.now() + ms;
+	while (left() > 0 && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 100));
+	return left();
+};
+
 const getMediaQueue = (filedata: FileData): queueAsPromised<MediaJob> => {
 	if (filedata.no_transform == true) return storeQueue;
 	return filedata.originalmime.startsWith("image") ? imageQueue : videoQueue;
@@ -893,6 +905,7 @@ const getFileUrl = (filename: string, pubkey : string = "", domain: string): str
 export {processFile, 
 		isMediaQueueFull,
 		getMediaQueue, 
+		drainMedia,
 		getUploadType, 
 		getFileMimeType, plainMime, 
 		getMediaDimensions, 

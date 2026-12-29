@@ -777,6 +777,23 @@ const initDatabase = async (): Promise<void> => {
 		}
 	}
 
+	// The owner, as the installer was told (--admin). Once, and then the setting is emptied.
+	const firstAdmin = getConfig(null, ["server", "firstAdmin"]);
+	if (firstAdmin) {
+		const { addNewUsername } = await import("../register.js");
+		const { normalizePubkey } = await import("../nostr/NIP19.js");
+		const { setConfig } = await import("../config/core.js");
+		const { dbUpdate, dbMultiSelect: find } = await import("./core.js");
+		const hex = await normalizePubkey(firstAdmin);
+		const known = hex != "" && (await find(["id"], "registered", "hex = ?", [hex], true)).length > 0;
+		const done = known ? await dbUpdate("registered", { allowed: 1, active: 1 }, ["hex"], [hex])
+			: hex != "" && await addNewUsername("admin", hex, "", serverHost, "administrator given to the installer", true, "", false, false, true) > 0;
+		if (done) {
+			logger.info(`initDatabase - Administrator added: ${hex}`);
+			await setConfig("", ["server", "firstAdmin"], "");
+		} else logger.error(`initDatabase - The administrator of server.firstAdmin could not be added: ${firstAdmin}`);
+	}
+
 	// Check if standard accounts exist on accounts table and create it if not.
 	const checkAccounts = await dbSelect("SELECT accountid FROM accounts ", "accountid", [], false) as string[]
     const { accounts } = await import("../../interfaces/payments.js");

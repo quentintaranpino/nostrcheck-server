@@ -79,12 +79,12 @@ For Debian 12/13 and Ubuntu 22.04/24.04. Run it as root or as a user with sudo. 
 curl -fsSLO https://raw.githubusercontent.com/quentintaranpino/nostrcheck-server/main/scripts/install.sh && bash install.sh
 ```
 
-It asks for the hostname and sets up Node.js, MariaDB, Redis, nginx (for `example.com`, `cdn.example.com` and `relay.example.com`), the local moderation engine, a systemd service called `nostrcheck` and, if you want, Let's Encrypt certificates. Point the three DNS names to the machine first if you want the certificates.
+It asks for the hostname and your public key, and sets up Node.js, MariaDB, Redis, nginx (for `example.com`, `cdn.example.com` and `relay.example.com`), the local moderation engine, a systemd service called `nostrcheck` and, if you want, Let's Encrypt certificates. Point the three DNS names to the machine first if you want the certificates.
 
 For an unattended install pass everything as flags (`bash install.sh --help` lists them all):
 
 ```bash
-bash install.sh -y --host example.com --email you@example.com
+bash install.sh -y --host example.com --email you@example.com --admin npub1...
 ```
 
 The server never runs as root. Run as a normal user, the installer puts it in `./nostrcheck-server` and the service runs as that user. Run as root, it creates a system user `nostrcheck` and installs into `/opt/nostrcheck-server`. The app listens on `127.0.0.1` only (`server.listenHost` in `config/local.json`) and nginx is the only way in.
@@ -138,7 +138,9 @@ git pull && sudo docker compose pull && sudo docker compose up -d
 
 ## First steps
 
-A new server starts open, so that you can set it up: **Auto-login** is on and everyone who opens the site is an administrator. Do this before you tell anyone the address.
+If you gave the installer your public key, you are the administrator already and the site is closed to the rest. Sign in with your key, skip steps 3 and 4 and do the others.
+
+Without it (and with Docker) a new server starts open, so that you can set it up: **Auto-login** is on and everyone who opens the site is an administrator. Do this before you tell anyone the address.
 
 1. Set up HTTPS, if the installer didn't do it.
 2. Open the site and go to Settings > Server. The server made its own Nostr key pair on the first start: keep a copy of `config/local.json`, where both keys are.

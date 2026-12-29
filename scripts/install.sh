@@ -51,6 +51,9 @@ Re-running it is safe: an existing install is found and kept where it is.
 Options:
   --host <hostname>      Public hostname, e.g. example.com. Asked if missing.
   -y, --non-interactive  Never prompt. Needs --host.
+  --admin <npub>         Your public key, npub or hex: that key is the administrator
+                         and the site starts closed. Without it whoever opens the
+                         site is an administrator until you turn off Auto-login.
   --email <address>      Let's Encrypt account email. Lets certbot run unattended.
   --no-ssl               Don't request TLS certificates.
   --cloudflare           The server sits behind Cloudflare: nginx takes the client
@@ -254,7 +257,7 @@ ask() {
 }
 
 main() {
-    local host="${NOSTRCHECK_HOST:-}" email="${NOSTRCHECK_EMAIL:-}"
+    local host="${NOSTRCHECK_HOST:-}" email="${NOSTRCHECK_EMAIL:-}" admin="${NOSTRCHECK_ADMIN:-}"
     local db="${NOSTRCHECK_DB:-nostrcheck}" db_user="${NOSTRCHECK_USER:-nostrcheck}" db_pass=""
     local media_path="${NOSTRCHECK_MEDIAPATH:-files/}"
     local pubkey="${NOSTRCHECK_PUBKEY:-}" secretkey="${NOSTRCHECK_SECRETKEY:-}"
@@ -265,6 +268,7 @@ main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --host)               host="${2:-}"; shift 2 ;;
+            --admin)              admin="${2:-}"; shift 2 ;;
             --email)              email="${2:-}"; shift 2 ;;
             --dir)                dir="${2:-}"; explicit_dir="yes"; shift 2 ;;
             --branch)             branch="${2:-}"; shift 2 ;;
@@ -428,6 +432,19 @@ main() {
         [[ "${pubkey}" =~ ^[0-9a-fA-F]{64}$ ]] || die "--pubkey must be 64 hex characters."
         [[ "${secretkey}" =~ ^[0-9a-fA-F]{64}$ ]] || die "--secret must be 64 hex characters, and is required with --pubkey."
     fi
+    if [ -z "${admin}" ] && [ "${INTERACTIVE}" = "yes" ] && [ "${reuse_config}" != "yes" ]; then
+        printf '  The administrator of the site signs in with a Nostr key. Give the public one, never\n'
+        printf '  the nsec. Left empty, everyone who opens the site is an administrator at first.\n'
+        admin=$(ask "Your public key (npub or hex, empty to do it later):")
+        printf '\n'
+    fi
+    admin="${admin//[[:space:]]/}"
+    [[ "${admin}" != nsec1* ]] || die "That is a secret key. Nobody else should have it, this installer included: give the public one, the npub."
+    [ -z "${admin}" ] || [[ "${admin}" =~ ^(npub1[02-9ac-hj-np-z]{58}|[0-9a-fA-F]{64})$ ]] || die "--admin must be an npub or 64 hex characters."
+    if [ -n "${admin}" ] && [ "${reuse_config}" = "yes" ]; then
+        warn "--admin is only for new installs: this one keeps its config and its administrators"
+        admin=""
+    fi
     if [ "${ssl}" = "yes" ] && [ "${INTERACTIVE}" != "yes" ] && [ -z "${email}" ]; then
         ssl="no"
         local ssl_skipped="no --email given"
@@ -446,6 +463,7 @@ main() {
     else
         printf '  Database    %s (user %s, password generated)\n' "${db}" "${db_user}"
     fi
+    [ "${reuse_config}" = "yes" ] || printf '  Admin       %s\n' "${admin:-nobody yet, the site starts open to everyone}"
     printf '  Moderation  %s\n' "$([ "${moderation}" = "yes" ] && echo "local engine (Python, torch)" || echo "skipped")"
     printf '  Service     %s\n' "$([ "${systemd}" = "yes" ] && [ "${HAS_SYSTEMD}" = "yes" ] && echo "systemd unit ${SERVICE}" || echo "none")"
     printf '  TLS         %s\n' "$([ "${ssl}" = "yes" ] && echo "Let's Encrypt via certbot" || echo "skipped${ssl_skipped:+ (${ssl_skipped})}")"
@@ -674,13 +692,15 @@ SQL
             --arg host "${host}" --arg pubkey "${pubkey}" --arg secretkey "${secretkey}" \
             --arg db "${db}" --arg dbuser "${db_user}" --arg dbpass "${db_pass}" \
             --arg media "${media_path}" --arg secret "${session_secret}" \
+            --arg admin "${admin}" \
             '{
-                server:   { host: $host, port: 3000, listenHost: "127.0.0.1", pubkey: $pubkey, secretKey: $secretkey, tosFilePath: "resources/tos.md" },
+                server:   { host: $host, port: 3000, listenHost: "127.0.0.1", pubkey: $pubkey, secretKey: $secretkey, firstAdmin: $admin, tosFilePath: "resources/tos.md" },
                 database: { host: "127.0.0.1", database: $db, user: $dbuser, password: $dbpass },
                 storage:  { local: { mediaPath: $media } },
                 session:  { secret: $secret }
-            }' | as_user tee config/local.json >/dev/null
+            } + (if $admin == "" then {} else { autoLogin: false } end)' | as_user tee config/local.json >/dev/null
         info "config/local.json written (readable by ${RUN_USER} only)"
+        [ -n "${admin}" ] || warn "no --admin given: until you turn off Auto-login everyone who opens the site is an administrator"
         [ -n "${pubkey}" ] || note "no server keys given: a keypair is generated on first start"
     fi
 
@@ -1002,7 +1022,12 @@ EOF
     fi
     printf '  Update      %s%s/scripts/update.sh\n' "$([ "$(id -un)" = "${RUN_USER}" ] || echo "sudo ")" "${dir}"
     printf '  Install log %s\n\n' "${LOG_FILE}"
-    if [ "${reuse_config}" != "yes" ]; then
+    if [ "${reuse_config}" != "yes" ] && [ -n "${admin}" ]; then
+        printf '  First steps: open the site and sign in with your key, with a browser extension.\n'
+        printf '  You are its administrator. In Settings > Server, once it is reachable over\n'
+        printf '  HTTPS, change Environment to Production and restart.\n'
+        printf '  Keep a copy of the config: the keys of the server are in it.\n\n'
+    elif [ "${reuse_config}" != "yes" ]; then
         printf '  First steps: until you turn off Auto-login everyone who opens the site is an\n'
         printf '  administrator. Do this now:\n'
         printf '    1. Open the site. In Dashboard > Users add yourself, with your public key.\n'
