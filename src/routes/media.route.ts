@@ -1,26 +1,14 @@
-import { Application, NextFunction, Request, RequestHandler, Response } from "express";
+import { Application, Request, Response } from "express";
 import express from "express";
 import { uploadBlossom, uploadNip96, getMedia, deleteMedia, updateMediaVisibility, headMedia, headUpload, getMediaList, reportBlob, getUploadJob } from "../controllers/media.js";
 import { NIP96Data } from "../controllers/nostr.js";
 import { limiter } from "../lib/security/core.js";
 import { getConfig, getModuleInfo } from "../lib/config/core.js";
+import { parseBody } from "../lib/middleware/body.js";
 import { ipGateMiddleware, multipartUploadMiddleware, rawUploadMiddleware } from "../lib/middleware/upload.js";
 import { loadCdnPage } from "../controllers/frontend.js";
 import { logger } from "../lib/logger.js";
 import { getClientInfo } from "../lib/security/ips.js";
-
-// Body parser errors (malformed JSON, body too large) answer here with an X-Reason
-// instead of reaching Express's HTML error page.
-const parseBody = (parser: RequestHandler): RequestHandler => (req: Request, res: Response, next: NextFunction) => {
-	parser(req, res, (err?: any) => {
-		if (!err) return next();
-		const status = Number(err.status) >= 400 && Number(err.status) < 500 ? Number(err.status) : 400;
-		const reason = status == 413 ? "Request body too large" : "Malformed request body";
-		logger.debug(`parseBody - ${reason}: ${err.message} | ${getClientInfo(req).ip}`);
-		res.setHeader("X-Reason", reason);
-		res.status(status).send({status: "error", message: reason});
-	});
-};
 
 // A controller that throws must still answer: without this the request hangs until the client gives up.
 const handle = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) => {

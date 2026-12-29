@@ -1,4 +1,4 @@
-import { Application, RequestHandler } from "express";
+import { Application } from "express";
 import express from "express";
 
 import { 	loadDashboardPage,
@@ -23,6 +23,7 @@ import { confirmPassword, confirmSettings, signOutOthers, updatePassword } from 
 import { getAccountOffers, createAccountInvite, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
 import { downloadAccountEvents, importAccountEvents, missingAccountFiles } from "../controllers/accounthistory.js";
 import { logger } from "../lib/logger.js";
+import { parseBody } from "../lib/middleware/body.js";
 import { isPubkeyValid } from "../lib/authorization.js";
 import { limiter } from "../lib/security/core.js";
 import { getSiteManifest, isAutoLoginEnabled } from "../lib/frontend.js";
@@ -32,15 +33,6 @@ import { NIP11Data } from "../controllers/nostr.js";
 import { isModuleEnabled } from "../lib/config/core.js";
 import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
 import { getNavAvatar } from "../lib/frontend/avatar.js";
-
-// A body that can't be read answers in JSON, as the rest of the API does.
-const parseBody = (parser: RequestHandler): RequestHandler => (req, res, next) => {
-	parser(req, res, (err?: any) => {
-		if (!err) return next();
-		const status = err.status == 413 ? 413 : 400;
-		res.status(status).send({ status: "error", message: status == 413 ? "Too much at once" : "The request could not be read" });
-	});
-};
 
 export const loadFrontendEndpoint = async (app: Application, version: string): Promise<void> => {
 
