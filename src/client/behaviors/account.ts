@@ -10,6 +10,7 @@
  *     extension or an nsec typed in the page, and "Your identity" on the home (lib/identity.ts, lib/add-to-nostr.ts);
  *   - bringing notes and files here from elsewhere (lib/bring-notes.ts, lib/bring-files.ts).
  */
+import { confirmAction } from '../lib/confirm.js';
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
 import { paintProfile } from '../lib/profile-head.js';
@@ -443,6 +444,7 @@ const initAccount = (): void => {
 		});
 		input?.addEventListener('input', () => input.removeAttribute('aria-invalid'));
 		removeButton?.addEventListener('click', async () => {
+			if (!await confirmAction('Stop forwarding?', 'Payments to your address here will have nowhere to go until you set a Lightning address again.', 'Stop forwarding')) return;
 			removeButton.disabled = true;
 			say('Stopping…');
 			try {

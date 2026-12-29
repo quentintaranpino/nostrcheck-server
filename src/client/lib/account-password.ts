@@ -4,6 +4,7 @@
  * before it saves (lib/settings-confirm.ts).
  */
 import { passwordProblem } from '../../lib/password.js';
+import { confirmAction } from './confirm.js';
 import { postJson } from './dash-api.js';
 import { initReveal } from './reveal.js';
 import { settingsFetch } from './settings-confirm.js';
@@ -69,6 +70,7 @@ const mountPassword = (section: HTMLElement): void => {
 	input.addEventListener('input', () => { if (input.hasAttribute('aria-invalid')) { input.removeAttribute('aria-invalid'); say(''); } });
 
 	remove.addEventListener('click', async () => {
+		if (!await confirmAction('Remove the password?', 'You will sign in with your key or a one-time code, and your other browsers are signed out.', 'Remove password')) return;
 		if (!await send({ remove: true }, 'Removing…')) return;
 		show(false);
 		say('Password removed, and your other browsers are signed out. Sign in with your key or a one-time code.', 'ok');
