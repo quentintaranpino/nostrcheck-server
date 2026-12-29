@@ -9,6 +9,7 @@
 	const { bytes, size, sats } = locals.fmt;
 	const showStorage = (locals.activeModules || []).some(mod => mod.name == 'media');
 	const canDeposit = !!acct.payments && !!(acct.capabilities || {}).deposit;
+	const canBuy = !!acct.payments && !!(acct.capabilities || {}).payWithBalance && !!storage.quota && storage.quota.offers.length > 0;
 	const home = (locals.accountNav || []).some(item => item.current && item.key == 'overview');
 -%>
 <% if (showStorage || acct.payments) { -%>
@@ -24,6 +25,7 @@
 			</div>
 			<% if (meter.over) { %><a href="/account"><%= bytes(meter.used - meter.limit) %> over, uploads paused</a><% } %>
 		</dd>
+		<% if (canBuy) { %><dd class="nc-acs-add nc-acs-space"><a href="/account#space">Get more space</a></dd><% } %>
 		<% } -%>
 	</div>
 	<% } if (acct.payments) { -%>

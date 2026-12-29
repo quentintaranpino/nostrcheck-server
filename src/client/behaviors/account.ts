@@ -271,11 +271,13 @@ const mountPlan = (plan: HTMLElement): void => {
 			setAmount(Number(button.dataset.flowPreset));
 		}
 	});
-	// "Add funds" in the side menu, from any page of the account.
+	// "Add funds" and "Get more space" in the side menu, from any page of the account.
 	const fromHash = (): void => {
-		if (location.hash != '#funds') return;
+		const asked = location.hash;
+		if (asked != '#funds' && asked != '#space') return;
 		history.replaceState(history.state, '', location.pathname + location.search);
-		if (flow?.hidden) openFlow(); else title?.focus();
+		if (asked == '#space') toggleSpace(true);
+		else if (flow?.hidden) openFlow(); else title?.focus();
 	};
 	window.addEventListener('hashchange', fromHash);
 	fromHash();

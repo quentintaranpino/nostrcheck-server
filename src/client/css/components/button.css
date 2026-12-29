@@ -46,6 +46,9 @@
 .nc-button:disabled { opacity: 0.5; cursor: not-allowed; }
 .nc-button-primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .nc-button-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+/* Stands out from the plain ones without taking the place of the main one. */
+.nc-button-tint { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); border-color: var(--accent); color: var(--accent); }
+.nc-button-tint:hover { background: color-mix(in oklab, var(--accent) 18%, var(--bg)); }
 .nc-button-small { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); }
 
 /* Copy: only the icon (components/copy.ejs). */

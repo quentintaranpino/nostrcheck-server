@@ -25,6 +25,7 @@
 .nc-acs-plan .nc-acs-use { grid-column: 1 / -1; display: grid; gap: var(--space-2); text-align: left; font-weight: 400; }
 .nc-acs-plan .nc-acs-add { grid-column: 1 / -1; font-weight: 400; }
 .nc-acs-plan a { color: var(--ink); text-underline-offset: 3px; }
+.nc-acs-plan .nc-acs-space a { color: var(--accent); font-weight: 600; }
 .nc-acs-plan .nc-acs-use a { color: var(--danger); }
 .nc-acs-main { container: acct / inline-size; min-width: 0; padding: var(--space-6) var(--space-6) var(--space-8); }
 /* On a phone the menu is a sheet (components/section-menu.css). */

@@ -113,10 +113,11 @@
 					<% if (!storage.files) { -%>
 					<p class="nc-acct-note">Nothing uploaded with this key yet. Files you upload here, or from a Nostr client using this server, show up here.</p>
 					<% } -%>
+					<% const full = offers.length > 0 && !!plan && plan.tone != 'ok'; -%>
 					<div class="nc-acct-actions">
-						<% if (storage.files) { %><a class="nc-button nc-button-primary" href="/account/files">Manage files</a><% } %>
+						<% if (storage.files) { %><a class="nc-button<% if (!full) { %> nc-button-primary<% } %>" href="/account/files">Manage files</a><% } %>
 						<a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media" data-upload-open>Upload</a>
-						<% if (offers.length) { %><button type="button" class="nc-button" data-space-open aria-controls="acct-space" aria-expanded="false">Get more space</button><% } %>
+						<% if (offers.length) { %><button type="button" class="nc-button <%= full ? 'nc-button-primary' : 'nc-button-tint' %>" data-space-open aria-controls="acct-space" aria-expanded="false">Get more space</button><% } %>
 					</div>
 				</div>
 				<% } -%>
