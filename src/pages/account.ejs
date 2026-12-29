@@ -84,7 +84,7 @@
 						<% } -%>
 						<div class="nc-acct-actions">
 							<% if (plan.canPay) { %><button type="button" class="nc-button nc-button-small nc-button-primary" data-plan-pay>Pay <%= sats(quota.due) %> with balance</button><% } %>
-							<% if (plan.short && canDeposit) { %><button type="button" class="nc-button nc-button-small nc-button-primary" data-plan-open aria-controls="acct-flow" aria-expanded="false">Add funds</button><% } %>
+							<% if (plan.short && canDeposit) { %><button type="button" class="nc-button nc-button-small nc-button-primary" data-plan-open aria-controls="acct-flow" aria-expanded="false"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#bolt"/></svg>Add funds</button><% } %>
 							<a class="nc-button nc-button-small" href="/account/files?sort=size">Free up space</a>
 						</div>
 					</div>
@@ -117,7 +117,7 @@
 					<div class="nc-acct-actions">
 						<% if (storage.files) { %><a class="nc-button<% if (!full) { %> nc-button-primary<% } %>" href="/account/files">Manage files</a><% } %>
 						<a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media" data-upload-open>Upload</a>
-						<% if (offers.length) { %><button type="button" class="nc-button <%= full ? 'nc-button-primary' : 'nc-button-tint' %>" data-space-open aria-controls="acct-space" aria-expanded="false">Get more space</button><% } %>
+						<% if (offers.length) { %><button type="button" class="nc-button <%= full ? 'nc-button-primary' : 'nc-button-tint' %>" data-space-open aria-controls="acct-space" aria-expanded="false"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#storage-plus"/></svg>Get more space</button><% } %>
 					</div>
 				</div>
 				<% } -%>
@@ -127,7 +127,7 @@
 					<div class="nc-acct-head"><h2 id="acct-balance">Balance</h2></div>
 					<p class="nc-acct-usage"><span class="nc-acct-usage-num" data-acct-balance="<%= Number(acct.balance || 0) %>"><%= sats(acct.balance) %></span></p>
 					<p class="nc-acct-note">Pays for your uploads, and for extra storage when you press Pay.</p>
-					<% if (canDeposit) { %><div class="nc-acct-actions"><button type="button" class="nc-button" data-plan-open aria-controls="acct-flow" aria-expanded="false">Add funds</button></div><% } %>
+					<% if (canDeposit) { %><div class="nc-acct-actions"><button type="button" class="nc-button" data-plan-open aria-controls="acct-flow" aria-expanded="false"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#bolt"/></svg>Add funds</button></div><% } %>
 				</div>
 				<% } -%>
 

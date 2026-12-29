@@ -9,6 +9,7 @@
 	const { bytes, size, sats } = locals.fmt;
 	const showStorage = (locals.activeModules || []).some(mod => mod.name == 'media');
 	const canDeposit = !!acct.payments && !!(acct.capabilities || {}).deposit;
+	const icons = asset('icons.svg');
 	const canBuy = !!acct.payments && !!(acct.capabilities || {}).payWithBalance && !!storage.quota && storage.quota.offers.length > 0;
 	const home = (locals.accountNav || []).some(item => item.current && item.key == 'overview');
 -%>
@@ -25,14 +26,14 @@
 			</div>
 			<% if (meter.over) { %><a href="/account"><%= bytes(meter.used - meter.limit) %> over, uploads paused</a><% } %>
 		</dd>
-		<% if (canBuy) { %><dd class="nc-acs-add nc-acs-space"><a href="/account#space">Get more space</a></dd><% } %>
+		<% if (canBuy) { %><dd class="nc-acs-add nc-acs-space"><a href="/account#space"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#storage-plus"/></svg>Get more space</a></dd><% } %>
 		<% } -%>
 	</div>
 	<% } if (acct.payments) { -%>
 	<div class="nc-acs-balance">
 		<dt>Balance</dt>
 		<dd><%= sats(acct.balance) %></dd>
-		<% if (canDeposit) { %><dd class="nc-acs-add"><a href="/account#funds">Add funds</a></dd><% } %>
+		<% if (canDeposit) { %><dd class="nc-acs-add"><a href="/account#funds"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#bolt"/></svg>Add funds</a></dd><% } %>
 	</div>
 	<% } -%>
 </dl>
