@@ -11,7 +11,7 @@ import { bucketStarts, countEventsSince, countReceivedBy, listEvents, periodBefo
 import { bucketSeries } from "../src/client/lib/dash-format.js";
 import { makeEvent } from "./relay-store-helpers.js";
 
-beforeEach(() => { vi.clearAllMocks(); store.isServingFromStore.mockReturnValue(true); });
+beforeEach(() => { vi.clearAllMocks(); store.isServingFromStore.mockReturnValue(true); store.isStoreOnly.mockReturnValue(false); });
 
 describe("where the web reads events", () => {
 	it("is the store while it serves, and the database when it doesn't or can't answer", async () => {
@@ -27,6 +27,13 @@ describe("where the web reads events", () => {
 		store.isServingFromStore.mockReturnValue(false);
 		expect(await countEventsSince(1)).toBe(9);
 		expect(store.readRelayStore).not.toHaveBeenCalled();
+	});
+
+	it("asks the store again when it is on its own", async () => {
+		store.isStoreOnly.mockReturnValue(true);
+		store.readRelayStore.mockResolvedValueOnce(null).mockResolvedValueOnce(7);
+		expect(await countEventsSince(1)).toBe(7);
+		expect(db.dbSelect).not.toHaveBeenCalled();
 	});
 
 	it("keeps a zero of the store as an answer", async () => {
@@ -118,7 +125,7 @@ describe("the events table", () => {
 
 	it("names by its own id an event without a row when the store is on its own", async () => {
 		const event = makeEvent();
-		store.isStoreOnly.mockReturnValueOnce(true).mockReturnValueOnce(true);
+		store.isStoreOnly.mockReturnValue(true);
 		store.readRelayStore.mockResolvedValue({ rows: [{ event_id: event.id, pubkey: event.pubkey, kind: 1, created_at: 5, received_at: 6, content: "hi", tags: [], checked: false }], total: 1, all: 1, searched: 0 });
 		db.dbMultiSelect.mockResolvedValue([]);
 		const page = await listEvents({ ...query, sort: "content" }, async () => null);

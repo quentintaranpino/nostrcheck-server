@@ -35,12 +35,13 @@ const tenantWhere = (hidden: Hidden): { where: string, params: number[] } => {
 };
 
 const read = async <T>(fromStore: () => Promise<T | null>, fromDB: () => Promise<T>): Promise<T> => {
-	if (isServingFromStore()) {
+	// Busy for a moment: on its own there is nobody else to ask.
+	for (let tries = isServingFromStore() ? isStoreOnly() ? 2 : 1 : 0; tries > 0; tries--) {
 		try {
 			const answer = await fromStore();
 			if (answer != null) return answer;
 		} catch (error) {
-			logger.error(`webEvents - Error reading from the LMDB store, trying the database: ${error}`);
+			logger.error(`webEvents - Error reading from the LMDB store${isStoreOnly() ? "" : ", trying the database"}: ${error}`);
 		}
 	}
 	return fromDB();

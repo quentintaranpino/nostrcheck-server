@@ -109,6 +109,7 @@
 - Events are no longer lost when the server restarts.
 - New storage engine for events, LMDB (`relay.storage`). The database keeps a copy, and answers when LMDB can't.
 - What the relay already had is imported in the background, and goes on where it was after a restart.
+- `node scripts/relay-lmdb-copy.mjs <folder>` makes a copy of the store without its empty pages, also with the relay up.
 - `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
 - `lmdb-only` keeps no copy in the database: less disk, less memory, and nothing to load at start. There is no way back from it.
 - `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
