@@ -6,7 +6,8 @@ import net from "net";
 import { connect, dbUpdate, dbMultiSelect, dbUpsert, dbDelete, dbInsert } from "../database/core.js";
 import { logger } from "../logger.js";
 
-import { banEntity, isEntityBanned } from "./banned.js";
+import { banEntity, isAnyEntityBanned } from "./banned.js";
+import { limitedBy } from "./net.js";
 
 import { IpInfo } from "../../interfaces/security.js";
 import { getDomainId } from "./domain.js";
@@ -137,14 +138,6 @@ const firstForwarded = (val: string | string[] | undefined): string | undefined 
 const stripIpv6Prefix = (ip: string): string =>
 ip.startsWith("::ffff:") ? ip.slice(7) : ip === "::1" ? "127.0.0.1" : ip;
   
-// What the limits count: a home gets a whole /64 of IPv6, so its addresses are one.
-const limitedBy = (ip: string): string => {
-    if (!net.isIPv6(ip)) return ip;
-    const [head, tail] = ip.split("%")[0].split("::").map(part => part.split(":").filter(Boolean));
-    const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
-    return `${groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(":")}::/64`;
-};
-
 const normalizeIp = (raw: string): string => stripIpv6Prefix(raw);
 
 // Forwarding headers are only believed from a proxy in front of us: loopback,
@@ -281,7 +274,7 @@ const isIpAllowed = async (req: Request | IncomingMessage | string, maxRequestMi
         return { ip: ip, reqcount: Number(reqcount), banned: true, domainId: clientDomain, domain: host, comments: "inactive ip" };
     }
 
-    const banned = await isEntityBanned(dbid, "ips");
+    const banned = await isAnyEntityBanned([{ id: dbid, table: "ips" }, { id: limitedBy(ip), table: "ips" }]);
     if (banned) return { ip: ip, reqcount: Number(reqcount), banned: true, domainId: clientDomain, domain: host, comments: "banned ip" };
 
     // Abuse prevention. Only the initial-burst check (high rate during the first
@@ -573,4 +566,4 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("ips.batch", () => ipUpdateBatch.size);
 
-export { getClientInfo, limitedBy, getCountry, isIpAllowed, addIpInfraction, getIpRowId };
+export { getClientInfo, getCountry, isIpAllowed, addIpInfraction, getIpRowId };

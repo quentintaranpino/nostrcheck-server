@@ -10,6 +10,7 @@ import { PoolConnection} from "mysql2/promise";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
+import { LISTED_ROW } from "../lib/accounts.js";
 import { clearLightningCache, isLightningAddress, lightningCacheKey } from "../lib/lightning.js";
 
 const redisCore = await initRedis(0, false);
@@ -89,7 +90,7 @@ const redirectlightningddress = async (req: Request, res: Response): Promise<Res
 
 		//If not cached, query the database
 		const lightningAddress = 
-			await dbSelect("SELECT lightningaddress FROM lightning INNER JOIN registered ON lightning.pubkey = registered.hex WHERE registered.username = ? and registered.domain = ? and registered.active = 1 and lightning.active = 1", 
+			await dbSelect(`SELECT lightningaddress FROM lightning INNER JOIN registered ON lightning.pubkey = registered.hex WHERE registered.id IN (SELECT id FROM registered WHERE username = ? and domain = ? and ${LISTED_ROW}) and lightning.active = 1`, 
 			"lightningaddress", 
 			[name, servername]) as string;
 

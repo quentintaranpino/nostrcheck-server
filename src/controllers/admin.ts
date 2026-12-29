@@ -26,6 +26,7 @@ import { startBanCascadeBackfill } from "../lib/security/cascadebackfill.js";
 // in, so it doesn't compete with the relay load at startup.
 setTimeout(startBanCascadeBackfill, 10 * 60 * 1000).unref();
 import { clearLightningCache } from "../lib/lightning.js";
+import { followCopies } from "../lib/moderation/copies.js";
 import { loadTenants } from "../lib/config/tenant.js";
 import { settingProblem, settingValue } from "../lib/config/validate.js";
 import { findSetting } from "../lib/frontend/settings/index.js";
@@ -75,6 +76,31 @@ const followContagion = async (ids: number[], field: string, value: unknown, ten
     if (field === "checked" && String(value) === "1") return { released: await releaseContagion(ids, tenant), held: [] };
     if (field === "checked" || ((field === "nsfw" || field === "banned") && String(value) === "1")) return { released: [], held: await reholdContagion(ids, tenant) };
     return { released: [], held: [] };
+};
+
+// The same file uploaded by others goes with the one hidden or shown.
+const changeCopies = async (ids: number[], field: string, value: string | number, actor: string, tenant: string, ip: string, reason: string = ""): Promise<number[]> => {
+    if (field !== "active") return [];
+    const active = Number(value) == 1;
+    const copies = await followCopies(ids, active);
+    if (copies.length == 0) return [];
+    await recordModerationEvents(copies.map(copy => ({
+        eventtype: moderationEventType(field, value),
+        origintable: "mediafiles",
+        originid: String(copy.id),
+        actor,
+        source: "admin",
+        tenant,
+        pubkey: copy.pubkey,
+        ip,
+        filehash: copy.original_hash,
+        previous_value: active ? "0" : "1",
+        new_value: active ? "1" : "0",
+        action: "same file as one changed by a moderator",
+        reason,
+    })));
+    void purgeUnservableByIds(copies.map(copy => copy.id));
+    return copies.map(copy => copy.id);
 };
 
 let hits = 0;
@@ -413,6 +439,8 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
 
         if (table === "mediafiles" && singleEventType !== "") await followContagion([Number(req.body.id)], req.body.field, req.body.value, req.hostname);
 
+        const copies = table === "mediafiles" ? await changeCopies([Number(req.body.id)], req.body.field, req.body.value, eventHeader.pubkey, req.hostname, reqInfo.ip) : [];
+
         // Create redis key if necessary
         if (redisTableIndex && req.body.field === redisTableIndex) {
             await redisCore.set(`${table}:${req.body.value}`, req.body.id.toString());
@@ -430,9 +458,10 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             });
         }
 
-        const result : ResultMessagev2 = {
+        const result : ResultMessagev2 & { copies: number[] } = {
             status: "success",
             message: req.body.value,
+            copies,
             };
         logger.info(`updateDBRecord - Record updated successfully: ${req.body.field} set to ${req.body.value}`, "|", reqInfo.ip);
         return res.status(200).send(result);
@@ -2201,6 +2230,10 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
                     ? await followContagion(ids.filter(id => !failed.includes(id)), field, value, req.hostname)
                     : { released: [], held: [] };
 
+    const copies = table === "mediafiles" && processed > 0
+                    ? await changeCopies(ids.filter(id => !failed.includes(id)), field, value, eventHeader.pubkey, req.hostname, reqInfo.ip, req.body.reason || "")
+                    : [];
+
     if (processed === 0) {
         logger.error(`bulkModerateRecords - Failed to apply ${field} to ${ids.length} records`, "|", reqInfo.ip);
         return res.status(500).send({"status": "error", "message": `Failed to update ${ids.length} records`, "processed": 0, "failed": failed});
@@ -2214,6 +2247,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         failed,
         released: follow.released,
         held: follow.held,
+        copies,
     });
 
 }

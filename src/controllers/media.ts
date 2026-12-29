@@ -40,6 +40,7 @@ import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { logAuditEvent } from "../lib/audit/core.js";
 import { moderateFile } from "../lib/moderation/core.js";
+import { QUARANTINED } from "../lib/moderation/copies.js";
 import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { asSentence, headerText } from "../lib/plugins/manifest.js";
 import { setAuthCookie } from "../lib/frontend.js";
@@ -82,8 +83,8 @@ const isRowUnpaid = async (row: any, tenant: string): Promise<boolean> => {
 
 /**
  * Resolves a Blossom request for a hash against every row of the blob, not only the
- * newest. One banned row (by id, by hash or by its uploader) bans the blob for
- * everyone; otherwise the first row that can be served (active, not held for review,
+ * newest. A ban of the file is for everyone, one of an uploader takes away only
+ * their rows (isFileBanned); of the rest the first row that can be served (active, not held for review,
  * not waiting for payment) answers, so a held Tor re-upload or an unpaid copy can't
  * hide a good public one. Without such a row, the best match answers and its state
  * gives the refusal. Used by GET and HEAD.
@@ -106,7 +107,12 @@ const resolveBlob = async (hash: string, fields: string[], tenant: string, name:
 	}
 	if (rows.length == 0) return null;
 
-	const banned = await areRowsBanned(rows, hash);
+	let banned = await areRowsBanned(rows, hash);
+	if (banned && !await isFileBanned(rows, hash)) {
+		const allowed = await withoutBanned(rows);
+		banned = allowed.length == 0;
+		if (!banned) rows = allowed;
+	}
 
 	let servable = rows;
 	if (/^[a-f0-9]{64}\.[co]\.[a-z0-9]+$/i.test(name)) {
@@ -134,11 +140,17 @@ const MIRROR_DEADLINE_MS = 120000;
 
 /**
  * Whether moderation hid a file with these bytes, uploaded or served, whoever uploaded it.
- * A failed upload is inactive too, but nobody hid it.
+ * A failed upload is inactive too, but nobody hid it. Nor the files that went with the ban of
+ * their uploader: those are looked at one by one, and other people have the same ones.
  */
 const isBlobHidden = async (hash: string): Promise<boolean> => {
-	const rows = await dbMultiSelect(["id"], "mediafiles", "(original_hash = ? OR hash = ?) AND active = '0' AND status NOT IN ('error', 'failed')", [hash, hash], true);
-	return rows.length > 0;
+	const rows = await dbMultiSelect(["id", "pubkey"], "mediafiles", "(original_hash = ? OR hash = ?) AND active = '0' AND status NOT IN ('error', 'failed')", [hash, hash], false);
+	for (const row of rows) {
+		if (!row.pubkey || !await isEntityBanned(String(row.pubkey), "registered")) return true;
+		const last = await dbMultiSelect(["action"], "auditlog", "origintable = 'mediafiles' AND originid = ? AND eventtype = 'deactivated' ORDER BY id DESC", [row.id], true);
+		if (last[0]?.action != QUARANTINED) return true;
+	}
+	return false;
 };
 
 // X-Reason of a file hidden by moderation, on upload and delete.
@@ -168,8 +180,7 @@ const getServeState = async (row: any): Promise<ServeState> => {
 	let banned = await areRowsBanned([row]);
 	// The same bytes banned through somebody else's upload: refused by hash, so by this URL too.
 	if (!banned && row.hash) {
-		const sameBytes = await dbMultiSelect(["id", "original_hash"], "mediafiles", "hash = ?", [row.hash], false, `LIMIT ${BLOB_ROWS_LIMIT}`);
-		banned = await isAnyEntityBanned(sameBytes.flatMap(same => [{ id: same.id, table: "mediafiles" }, { id: same.original_hash, table: "mediafiles" }]));
+		banned = await isFileBanned(await dbMultiSelect(["id", "pubkey", "original_hash"], "mediafiles", "hash = ?", [row.hash], false, `LIMIT ${BLOB_ROWS_LIMIT}`));
 	}
 	return { banned, held: row.held == "1" && row.checked != "1", inactive: row.active != "1" };
 };
@@ -234,6 +245,15 @@ const areRowsBanned = async (rows: any[], hash: string = ""): Promise<boolean> =
 	}
 	return await isAnyEntityBanned(entities);
 };
+
+/**
+ * Whether these bytes are banned for everybody: the file itself, or an uploader banned for
+ * something that reaches the files they had (banned:uploads, see lib/security/banned.ts).
+ */
+const isFileBanned = async (rows: any[], hash: string = ""): Promise<boolean> => await isAnyEntityBanned([
+	{ id: hash, table: "mediafiles" },
+	...rows.flatMap(row => [{ id: row.id, table: "mediafiles" }, { id: row.original_hash, table: "mediafiles" }, { id: row.hash, table: "mediafiles" }, { id: row.pubkey, table: "uploads" }]),
+]);
 
 const uploadMedia = async (req: Request, res: Response, version: string, mode: UploadMode): Promise<Response> => {
 	// Locks taken on the way: let go before the file is processed, and on every early exit.
@@ -689,10 +709,10 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		}
 		if (!dbFile && candidates.length > 0) dbFile = candidates[0];
 
-		// Any banned row bans the bytes, as GET does (resolveBlob). Bans go by upload hash: the
+		// A banned file is banned for everybody, as in GET (resolveBlob). Bans go by upload hash: the
 		// converted bytes of a banned file, uploaded as a blob of their own, would otherwise come
 		// back attached to the banned file.
-		if (await areRowsBanned(sameFiles)) {
+		if (await isFileBanned(sameFiles)) {
 			logger.debug(`uploadMedia - 403 Forbidden - Same bytes as a banned file: ${filedata.originalhash}`, "|", reqInfo.ip);
 			if(version != "v2"){return res.status(403).send({"result": false, "description" : "SHA-256 hash banned"});}
 			res.setHeader("X-Reason", "SHA-256 hash banned");
@@ -2682,7 +2702,7 @@ const headUpload = async (req: Request, res: Response): Promise<Response> => {
 
 	// Check if the file hash is banned
 	const sameFiles = await dbMultiSelect(["id", "pubkey", "hash", "original_hash"], "mediafiles", "(original_hash = ? OR hash = ?)", [hash, hash], false, `LIMIT ${BLOB_ROWS_LIMIT}`);
-	const isHashBanned = await areRowsBanned(sameFiles, hash);
+	const isHashBanned = await isFileBanned(sameFiles, hash);
 	if (isHashBanned) {
 		logger.debug(`headUpload - 403 Forbidden - SHA-256 hash banned: ${hash}`, "|", reqInfo.ip);
 		res.header("X-Reason", "SHA-256 hash banned");

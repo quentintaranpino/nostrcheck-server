@@ -22,7 +22,7 @@ type Facets = { mimetypes?: { mimetype?: unknown; count?: unknown }[]; pubkeys?:
 type PageAnswer = { status?: string; message?: string; total?: unknown; rows?: Record<string, unknown>[]; facets?: Facets };
 // `batch`: what several files held before the last action, to take it back whole.
 type Notice = { ok: boolean; message: string; batch?: Map<number, ModPrevious> };
-type Written = { processed: number; failed: Set<number>; error: string; released: number[]; held: number[] };
+type Written = { processed: number; failed: Set<number>; error: string; released: number[]; held: number[]; copies: number[] };
 type Question = { ask: Ask; run: (given: Given) => Promise<string> };
 
 const API = '/api/v2/admin';
@@ -237,6 +237,7 @@ const Queue = ({ categories }: QueueProps) => {
 		const failed = new Set<number>();
 		const released: number[] = [];
 		const held: number[] = [];
+		const copies: number[] = [];
 		let processed = 0;
 		let error = '';
 		for (let i = 0; i < ids.length; i += BATCH) {
@@ -251,8 +252,9 @@ const Queue = ({ categories }: QueueProps) => {
 			for (const id of (answer.data.failed as unknown[] || [])) failed.add(Number(id));
 			released.push(...(answer.data.released as unknown[] || []).map(Number));
 			held.push(...(answer.data.held as unknown[] || []).map(Number));
+			copies.push(...(answer.data.copies as unknown[] || []).map(Number));
 		}
-		return { processed, failed, error, released, held };
+		return { processed, failed, error, released, held, copies };
 	};
 
 	// What a write leaves on the grid: the row, the counters, and the tile greyed when it left the filter.
@@ -275,7 +277,18 @@ const Queue = ({ categories }: QueueProps) => {
 
 	// Files of the same uploader that went along on the server: approving the flagged
 	// ones releases the uploads held by them, taking that back holds them again.
-	const follow = ({ released, held }: Written): string => {
+	const follow = ({ released, held, copies }: Written, field: ModField, value: number): string => {
+		// The same file uploaded by other people, hidden or shown with this one.
+		for (const id of copies) {
+			const row = data.rows.get(id);
+			if (!row) continue;
+			const after = applyField(row, field, value);
+			if (!data.spent.has(id) || !matchesFilters(after, live.current.filters)) { settle(id, field, value, previousOf(row, field)); continue; }
+			data.rows.set(id, after);
+			setPending(now => trackPending(now, row, after)); trackReports(row, after);
+			data.spent.delete(id);
+			setTotal(now => now != null ? now + 1 : now);
+		}
 		for (const id of released) {
 			const row = data.rows.get(id);
 			if (row && !data.spent.has(id)) settle(id, 'checked', 1, { checked: row.checked }, 'approved with the flagged one');
@@ -288,12 +301,13 @@ const Queue = ({ categories }: QueueProps) => {
 			data.spent.delete(id);
 			setTotal(now => now != null ? now + 1 : now);
 		}
-		if (released.length + held.length == 0) return '';
+		if (released.length + held.length + copies.length == 0) return '';
 		// Most of them are not on the grid: the counters are read again.
 		data.needFacets = true;
 		loadMeta(data.run);
 		return [
 			released.length > 0 ? `${countOf(released.length, 'held file')} of the same uploader approved too` : '',
+			copies.length > 0 ? `${countOf(copies.length, 'copy')} from other people too` : '',
 			held.length > 0 ? `${countOf(held.length, 'file')} of the same uploader back to pending` : '',
 		].filter(text => text != '').join('. ');
 	};
@@ -310,7 +324,7 @@ const Queue = ({ categories }: QueueProps) => {
 			settle(id, field, value, before.get(id) || {});
 			if (field == 'banned' && value == 1) data.rows.set(id, { ...(data.rows.get(id) as ModRow), bancategory: category });
 		}
-		const along = follow(written);
+		const along = follow(written, field, value);
 		setBusy(ids, false);
 		videos.reconcile();
 		const problem = failed.size > 0 ? `${countOf(failed.size, 'file')} could not be updated${error != '' ? `: ${error}` : ''}` : '';
@@ -363,7 +377,7 @@ const Queue = ({ categories }: QueueProps) => {
 				setPending(now => trackPending(now, before, after)); trackReports(before, after);
 			}
 			if (written.error != '') problem = written.error;
-			const along = follow(written);
+			const along = follow(written, field, value);
 			if (along != '') told.push(along);
 		}
 		for (const id of ids) {

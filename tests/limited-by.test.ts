@@ -5,7 +5,7 @@ vi.mock("../src/lib/database/core.js", () => ({}));
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({}) }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => 100, isModuleEnabled: () => true }));
 
-import { limitedBy } from "../src/lib/security/ips.js";
+import { limitedBy } from "../src/lib/security/net.js";
 
 describe("what the limits count", () => {
 	it("an IPv4 as it is", () => { expect(limitedBy("203.0.113.7")).toBe("203.0.113.7"); });

@@ -2,7 +2,8 @@ import { Request } from "express";
 import rateLimit from "express-rate-limit";
 import { ResultMessagev2 } from "../../interfaces/server.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
-import { getClientInfo, limitedBy } from "./ips.js";
+import { getClientInfo } from "./ips.js";
+import { limitedBy } from "./net.js";
 
 /**
  * Creates a rate limiter middleware for express applications.

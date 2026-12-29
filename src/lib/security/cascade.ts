@@ -9,6 +9,7 @@ import { getPubkeyRowId, setRelayMember } from "../relay/members.js";
 import { setRelayPubkeyBan } from "../relay/bans.js";
 import { isTorExit, startTorExitList } from "./tor.js";
 import { purgeServedFiles } from "../servecache.js";
+import { QUARANTINED } from "../moderation/copies.js";
 
 startTorExitList();
 
@@ -171,7 +172,7 @@ const cascadeMediaBan = async (mediaId: number, category: string, reason: string
 					filehash: file.hash,
 					previous_value: 1,
 					new_value: 0,
-					action: "quarantined by ban cascade",
+					action: QUARANTINED,
 					reason: cascadeReason,
 					details: { cascadeFrom: mediaId, category },
 				});

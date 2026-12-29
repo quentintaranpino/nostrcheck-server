@@ -8,6 +8,7 @@ import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { addressCacheKey } from "../lib/addresscache.js";
+import { LISTED_ROW } from "../lib/accounts.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -50,7 +51,7 @@ const getNostraddress = async (req: Request, res: Response): Promise<Response> =
 
 	// registered.username is latin1: a name outside it can't be registered, and
 	// comparing it there is a collation error rather than a miss.
-	const pubkey = /[^\x20-\xFF]/.test(name) ? undefined : (await dbMultiSelect(["hex"],"registered", "username = ?  and domain = ? and active = 1", [name, servername]))[0]?.hex?.toLowerCase();
+	const pubkey = /[^\x20-\xFF]/.test(name) ? undefined : (await dbMultiSelect(["hex"],"registered", `username = ? and domain = ? and ${LISTED_ROW}`, [name, servername]))[0]?.hex?.toLowerCase();
 	if (pubkey == undefined) {
 		logger.info(`getNostraddress - ${name} is not found on ${servername}`, reqInfo.ip);
 		const result: ResultMessagev2 = {

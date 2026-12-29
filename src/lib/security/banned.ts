@@ -10,6 +10,9 @@ import { cloudflareBanIp, cloudflareUnbanIp } from "./cloudflare.js";
 import { getPurgeDomains } from "./cfpurge.js";
 import { purgeServedFiles } from "../servecache.js";
 import { setRelayEventBan, setRelayPubkeyBan } from "../relay/bans.js";
+import { limitedBy } from "./net.js";
+import { clearAddressCache } from "../addresscache.js";
+import { clearLightningCache } from "../lightning.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -18,6 +21,23 @@ const redisCore = await initRedis(0, false);
 // expired or rotated entries can't pile up. The periodic reload from DB
 // re-populates them when needed.
 const BAN_KEY_TTL = 7 * 24 * 60 * 60; // 7 days
+
+// Whoever is banned for one of these takes their files away from everybody who has the same ones.
+// For anything else only their own copies go. Kept apart under banned:uploads:<hex>.
+const FILES_TOO = ["CSAM", "ILLEGAL"];
+
+// The address changes by itself inside its /64: the ban goes for all of it.
+const ipKeys = (ip: string): string[] => [...new Set([ip, limitedBy(ip)])];
+
+// The addresses of a banned key stop answering at once, and come back with it.
+const forgetAddresses = async (hex: string): Promise<void> => {
+    try {
+        await clearAddressCache(await dbMultiSelect(["username", "domain"], "registered", "hex = ?", [hex], false));
+        await clearLightningCache(hex);
+    } catch (error) {
+        logger.error(`forgetAddresses - ${hex}: ${error}`);
+    }
+};
 
 // purgeLater: filenames of banned files the caller purges itself (purgeServedFiles), in
 // one pass for a whole batch (one SCAN per file made a 200 file ban stall every request).
@@ -131,11 +151,17 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     // Unregistered pubkeys share the registered key: every pubkey check reads it.
                     const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.set(redisKeyHex, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    if (FILES_TOO.includes(category || "")) await redisCore.set(`banned:uploads:${result[0].hex}`, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    await forgetAddresses(result[0].hex);
                     // Their files stop being served too (areRowsBanned looks at the uploader),
                     // so they leave the CDN. Not the Redis scan: one per file of a big uploader
                     // would stall, and the second purge pass comes after the serve flag expires.
                     if (getPurgeDomains().length > 0) {
-                        const ownFiles = await dbMultiSelect(["filename", "hash", "original_hash", "pubkey", "mimetype"], "mediafiles", "pubkey = ? AND active = '1'", [result[0].hex], false);
+                        const fields = ["filename", "hash", "original_hash", "pubkey", "mimetype"];
+                        // With the copies other people have, when those go too.
+                        const ownFiles = FILES_TOO.includes(category || "")
+                            ? await dbMultiSelect(fields.map(field => `o.${field}`), "mediafiles o", "o.active = '1' AND o.original_hash IN (SELECT original_hash FROM mediafiles WHERE pubkey = ?)", [result[0].hex], false)
+                            : await dbMultiSelect(fields, "mediafiles", "pubkey = ? AND active = '1'", [result[0].hex], false);
                         await purgeServedFiles(ownFiles, { localCache: false, priority: 1 });
                     }
                     break;
@@ -158,8 +184,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "ips": {
-                    const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
-                    await redisCore.set(redisKeyIp, JSON.stringify("1"), { EX: BAN_KEY_TTL });
+                    for (const key of ipKeys(result[0].ip)) await redisCore.set(`banned:${originTable}:${key}`, JSON.stringify("1"), { EX: BAN_KEY_TTL });
                     // Blocked at the edge too when enabled; queued, so a Cloudflare failure can't stop the ban.
                     cloudflareBanIp(result[0].ip);
                     break;
@@ -181,6 +206,8 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     setRelayPubkeyBan(result[0].hex, false);
                     const redisKeyHex = `banned:registered:${result[0].hex}`;
                     await redisCore.del(redisKeyHex);
+                    await redisCore.del(`banned:uploads:${result[0].hex}`);
+                    await forgetAddresses(result[0].hex);
                     break;
                 }
                 case "mediafiles": {
@@ -196,9 +223,9 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
                     break;
                 }
                 case "ips": {
-                    const redisKeyIp = `banned:${originTable}:${result[0].ip}`;
-                    await redisCore.del(redisKeyIp);
+                    for (const key of ipKeys(result[0].ip)) await redisCore.del(`banned:${originTable}:${key}`);
                     cloudflareUnbanIp(result[0].ip);
+                    await unbanNeighbours(result[0].ip);
                     break;
                 }
                 case "events": {
@@ -268,6 +295,20 @@ const banEntity = async (originId: number, originTable: string, reason: string, 
  **/
 const unbanEntity = async (originId: number, originTable: string, actor?: string, source?: string, purgeLater?: string[]): Promise<ResultMessagev2> => {
     return manageEntity(originId, originTable, "unban", undefined, actor, source, undefined, purgeLater);
+};
+
+// The other banned addresses of the same /64: with any of them left, this one would still be banned.
+const unbanNeighbours = async (ip: string): Promise<void> => {
+    const network = limitedBy(ip);
+    if (network == ip) return;
+    const banned = await dbMultiSelect(["b.originid AS id", "t.ip AS ip"], "banned b JOIN ips t ON t.id = b.originid", "b.active = 1 AND b.origintable = 'ips' AND t.ip LIKE '%:%'", [], false);
+    for (const row of banned.filter(row => limitedBy(String(row.ip)) == network)) {
+        await dbUpdate("banned", { "active": "0" }, ["originid", "origintable"], [row.id, "ips"]);
+        await redisCore.del(`banned:ips:${row.id}`);
+        await redisCore.del(`banned:ips:${row.ip}`);
+        cloudflareUnbanIp(String(row.ip));
+        logger.info(`unbanNeighbours - ${row.ip} unbanned with ${ip}, same network`);
+    }
 };
 
 /**
@@ -518,9 +559,13 @@ const loadBannedEntities = async (): Promise<void> => {
     for (const lookup of bannedLookups) {
         // Rows without the field (pre-hash files) are banned by id only: an empty
         // value would write banned:<table>:null and match any lookup with a null.
-        const rows = await dbMultiSelect([`t.${lookup.field} AS value`], `banned b JOIN ${lookup.table} t ON t.id = b.originid`,
+        const rows = await dbMultiSelect([`t.${lookup.field} AS value`, "b.category AS category"], `banned b JOIN ${lookup.table} t ON t.id = b.originid`,
             `b.active = 1 AND b.origintable = ? AND t.${lookup.field} IS NOT NULL AND t.${lookup.field} <> ''`, [lookup.table], false);
-        for (const row of rows) keys.push(`banned:${lookup.keyTable}:${lookup.field == "hex" ? String(row.value).toLowerCase() : row.value}`);
+        for (const row of rows) {
+            const value = lookup.field == "hex" ? String(row.value).toLowerCase() : String(row.value);
+            keys.push(...(lookup.table == "ips" ? ipKeys(value) : [value]).map(key => `banned:${lookup.keyTable}:${key}`));
+            if (lookup.field == "hex" && FILES_TOO.includes(String(row.category || ""))) keys.push(`banned:uploads:${value}`);
+        }
     }
 
     lastKeys = new Set(keys);
