@@ -307,6 +307,12 @@ const monthRange = (from: string, to: string): { since: string; until: string } 
 };
 
 /**
+ * Whether what is typed in the search can be sent: a pubkey, a name, or a file by its hash, name or link.
+ * Half a key is not a name.
+ */
+const isSearchable = (text: string): boolean => /[a-f0-9]{64}/i.test(text) || /^npub1[a-z0-9]{58}$/i.test(text) || !/^npub1|^[a-f0-9]{32,}$/i.test(text) && /^[^\s/\\@]{1,64}(@[^\s/\\@]+)?$/.test(text);
+
+/**
  * The query string of /admin/mediamoderation for a filter.
  * @param filters - The filter.
  * @param extra - cursor and limit of a page, or count and facets of the metadata call.
@@ -342,5 +348,5 @@ const counterParts = (preset: ModStatus | 'reported' | '', pending: number | nul
 	return parts;
 };
 
-export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, noPicture, matchesFacets, matchesFilters, hasReports, withFacet, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, queryOf, counterParts };
+export { FACETS, PRESETS, presetOf, startFilters, fileUrl, videoUrl, toRow, kindOf, noPicture, matchesFacets, matchesFilters, hasReports, withFacet, stateWords, isPending, isRetryable, applyField, previousOf, undoSteps, undoBatches, trackPending, spentLabel, monthRange, isSearchable, queryOf, counterParts };
 export type { ModStatus, ModFacet, ModFacets, ModSort, ModField, ModKind, ModRow, ModFilters, ModPrevious, ModNotification };

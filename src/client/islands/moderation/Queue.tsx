@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { countOf } from '../../lib/dash-format.js';
 import { moveNavCount, setNavCount } from '../../lib/nav-badge.js';
-import { hasReports, withFacet, applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
+import { hasReports, isSearchable, withFacet, applyField, counterParts, isPending, isRetryable, matchesFilters, monthRange, presetOf, PRESETS, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches } from '../../lib/mod-queue.js';
 import type { ModFacet, ModField, ModFilters, ModPrevious, ModRow, ModSort, ModStatus } from '../../lib/mod-queue.js';
 import { ActionBar } from '../dashboard/ActionBar.js';
+import { PeopleInput } from '../dashboard/PeopleInput.js';
 import { AskDialog } from '../dashboard/AskDialog.js';
 import type { Category } from '../dashboard/AskDialog.js';
 import type { Ask, Given } from '../dashboard/actions.js';
@@ -120,6 +121,7 @@ const Queue = ({ categories }: QueueProps) => {
 	const sentinel = useRef<HTMLDivElement>(null);
 	const root = useRef<HTMLDivElement>(null);
 	const pubkeyTimer = useRef(0);
+	const beforeSearch = useRef<ModFilters | null>(null);
 	const live = useRef({ filters });
 	live.current = { filters };
 
@@ -568,8 +570,16 @@ const Queue = ({ categories }: QueueProps) => {
 		setPubkeyError('');
 		pubkeyTimer.current = window.setTimeout(() => {
 			const pubkey = value.trim();
-			if (pubkey != '' && !/^[a-f0-9]{64}$/i.test(pubkey) && !pubkey.startsWith('npub')) { setPubkeyError('A pubkey is 64 hex characters or an npub'); return; }
-			setFilters(now => now.pubkey == pubkey ? now : { ...now, pubkey });
+			if (pubkey != '' && !isSearchable(pubkey)) { setPubkeyError('Write a name, a whole key or a whole hash'); return; }
+			setFilters(now => {
+				if (now.pubkey == pubkey) return now;
+				// What is looked for can be in any state, so all of them show. Without a search the queue is as it was.
+				if (now.pubkey == '') { beforeSearch.current = now; return { ...now, facets: { ...PRESETS.all }, mimetype: '', category: '', reported: false, pubkey }; }
+				const before = beforeSearch.current;
+				if (pubkey != '' || !before) return { ...now, pubkey };
+				beforeSearch.current = null;
+				return { ...before, sort: now.sort, since: now.since, until: now.until, pubkey };
+			});
 		}, 400);
 	};
 	const applyMonths = (from: string, to: string): void => {
@@ -643,10 +653,11 @@ const Queue = ({ categories }: QueueProps) => {
 						{(facets.pubkeys || []).map(item => <option key={String(item.pubkey)} value={String(item.pubkey || '')}>{item.username ? String(item.username) : `${String(item.pubkey || '').slice(0, 12)}…`} ({Number(item.count).toLocaleString('en')})</option>)}
 					</select>
 				</label>
-				<label>Pubkey (hex or npub)
-					<input class="nc-input" type="search" value={pubkeyText} autocomplete="off" spellcheck={false} aria-invalid={pubkeyError != ''} aria-describedby="mod-pubkey-error" onInput={e => applyPubkey(e.currentTarget.value)} />
+				<div class="nc-mod-search">
+					<label for="mod-search">Name, pubkey or file hash</label>
+					<PeopleInput id="mod-search" value={pubkeyText} invalid={pubkeyError != ''} describedBy="mod-pubkey-error" onChange={applyPubkey} />
 					<span class="nc-mod-field-error" id="mod-pubkey-error" role="status">{pubkeyError}</span>
-				</label>
+				</div>
 				<label title="One month: fill the first box. Fill the second to make it a range, both ends included.">Month
 					<input class="nc-input" type="month" value={months.from} onChange={e => applyMonths(e.currentTarget.value, months.to)} />
 				</label>

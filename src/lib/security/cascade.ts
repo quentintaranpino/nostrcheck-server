@@ -210,6 +210,24 @@ const stillTiedByIp = async (ip: string): Promise<boolean> => {
 };
 
 /**
+ * The files whose cascade still holds an uploader of this hash, although they are no longer CSAM
+ * or SERVICE_ABUSE. The one that was let go first left the ban to the others, and none of those
+ * would undo it: the ban carries the name of the first.
+ */
+const staleCascadesOf = async (hash: string): Promise<number[]> => {
+	const rows = (await Promise.all(["registered", "pubkeys"].map(table => dbMultiSelect(["b.reason AS reason"],
+		`mediafiles m JOIN ${table} r ON r.hex = m.pubkey JOIN banned b ON b.originid = CAST(r.id AS CHAR) AND b.origintable = '${table}' AND b.active = 1`,
+		"m.original_hash = ? AND m.pubkey <> ''", [hash], false)))).flat();
+	const ids = [...new Set(rows.map(row => Number(/^Cascade from banned media (\d+) \(/.exec(String(row.reason || ""))?.[1])).filter(id => id > 0))];
+	const stale: number[] = [];
+	for (const id of ids) {
+		const held = await dbMultiSelect(["id"], "banned", `originid = ? AND origintable = 'mediafiles' AND active = 1 AND category IN (${placeholders})`, [String(id), ...CASCADE_CATEGORIES], true);
+		if (held.length == 0) stale.push(id);
+	}
+	return stale;
+};
+
+/**
  * Undoes what cascadeMediaBan did for a file that no longer is CSAM or
  * SERVICE_ABUSE: lifts the pubkey and IP bans it created and reactivates the
  * files it quarantined. Run it after the category has changed, so the file
@@ -339,10 +357,13 @@ const recategorizeMediaBan = async (mediaId: number, category: string, reason: s
 
 	if (wasCascade && !isCascade) {
 		let lifted = 0, kept = 0, reactivated = 0;
-		for (const originId of new Set(bans.map(ban => Number(ban.originid)))) {
+		const undo = async (originId: number): Promise<void> => {
 			const undone = await undoCascade(originId, actor);
 			lifted += undone.lifted; kept += undone.kept; reactivated += undone.reactivated;
-		}
+		};
+		const own = [...new Set(bans.map(ban => Number(ban.originid)))];
+		for (const originId of own) await undo(originId);
+		for (const originId of await staleCascadesOf(hash)) if (!own.includes(originId)) await undo(originId);
 		message += ` Uploader bans lifted: ${lifted}${kept ? ` (${kept} kept, still tied to other CSAM/SERVICE_ABUSE files)` : ""}; files reactivated: ${reactivated}.`;
 	} else if (!wasCascade && isCascade) {
 		const cascade = await cascadeMediaBan(mediaId, category, reason, actor);

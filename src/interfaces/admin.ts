@@ -170,6 +170,8 @@ interface mediaModerationFilters extends mediaModerationFacets {
     since: string;   // "YYYY-MM-DD" or "" (inclusive, from midnight)
     until: string;   // "YYYY-MM-DD" or "" (inclusive, to 23:59:59)
     category?: string; // ban category (CSAM, ...) or "": only files with an active ban of that category
+    uploaders?: string[]; // only the files of these pubkeys, the ones a name belongs to
+    hash?: string; // only the file with this hash, as it came or as it is served
     reported?: number[]; // only these files, the ones with a report still to handle
 }
 

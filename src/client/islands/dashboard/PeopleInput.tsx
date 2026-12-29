@@ -6,6 +6,9 @@ type PeopleInputProps = {
 	value: string;
 	placeholder?: string;
 	focus?: '';
+	/** What the error under it is called. */
+	describedBy?: string;
+	invalid?: boolean;
 	onChange: (value: string) => void;
 };
 
@@ -13,7 +16,7 @@ type PeopleInputProps = {
  * A name of the server, suggested as it is typed. What is written by hand is
  * as good as what is picked: the server has the last word.
  */
-const PeopleInput = ({ id, value, placeholder, focus, onChange }: PeopleInputProps) => {
+const PeopleInput = ({ id, value, placeholder, focus, describedBy, invalid, onChange }: PeopleInputProps) => {
 	const [people, setPeople] = useState<string[]>([]);
 	const [active, setActive] = useState(-1);
 	const timer = useRef(0);
@@ -28,7 +31,8 @@ const PeopleInput = ({ id, value, placeholder, focus, onChange }: PeopleInputPro
 		onChange(text);
 		window.clearTimeout(timer.current);
 		const mine = ++turn.current;
-		if (text.trim() == '') { close(); return; }
+		// Neither a key, nor a hash, nor a link is the start of a name.
+		if (text.trim() == '' || /^npub1|[a-f0-9]{32}|\//i.test(text)) { close(); return; }
 		timer.current = window.setTimeout(() => {
 			getJson<{ people?: string[] }>(`/api/v2/admin/people?q=${encodeURIComponent(text.trim())}`)
 				.then(answer => {
@@ -53,7 +57,7 @@ const PeopleInput = ({ id, value, placeholder, focus, onChange }: PeopleInputPro
 
 	return (
 		<div class="nc-suggest">
-			<input class="nc-input" type="text" id={id} value={value} placeholder={placeholder} data-autofocus={focus} spellcheck={false} autocapitalize="none" autocomplete="off"
+			<input class="nc-input" type="text" id={id} value={value} placeholder={placeholder} data-autofocus={focus} spellcheck={false} autocapitalize="none" autocomplete="off" aria-invalid={invalid} aria-describedby={describedBy}
 				role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={`${id}-list`} aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
 				onInput={e => typed(e.currentTarget.value)} onKeyDown={onKey} onBlur={close} />
 			<ul class="nc-suggest-list" id={`${id}-list`} role="listbox" aria-label="People of this server" hidden={!open}>

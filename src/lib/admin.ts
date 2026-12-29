@@ -1,6 +1,7 @@
 import { mediaModerationFacetKeys, mediaModerationFacets, mediaModerationFilters, mediaModerationSelectFields, mediaModerationStatus, mediaModerationStatusFacets, ModuleDataTables, moduleDataSelectFields, moduleDataWhereFields } from "../interfaces/admin.js";
 import { dbMultiSelect, dbSelect, dbSimpleSelect } from "./database/core.js";
 import { logger } from "./logger.js";
+import { npubToHex } from "./nostr/NIP19.js";
 import { initRedis } from "./redis/client.js";
 import { Bucket, countReceivedBetween, countReceivedBy, getEventsTotal, listEvents, periodBefore } from "./relay/webevents.js";
 import { readVisits, visitorsUntil } from "./visits.js";
@@ -455,6 +456,16 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 		params.push(filters.pubkey);
 	}
 
+	if (filters.uploaders) {
+		clauses.push(filters.uploaders.length > 0 ? `mediafiles.pubkey IN (${filters.uploaders.map(() => "?").join(", ")})` : "1 = 0");
+		params.push(...filters.uploaders);
+	}
+
+	if (filters.hash) {
+		clauses.push("(mediafiles.hash = ? OR mediafiles.original_hash = ?)");
+		params.push(filters.hash, filters.hash);
+	}
+
 	// A category only narrows banned files; anywhere else it would silently turn
 	// "not banned" into "nothing".
 	if (filters.category && filters.banned == "1") {
@@ -487,6 +498,38 @@ const mediaModerationWhere = (filters: mediaModerationFilters): { clause: string
 	}
 
 	return { clause: clauses.length > 0 ? clauses.join(" AND ") : "1=1", params };
+};
+
+/**
+ * What was typed in the search of the moderation gallery: a pubkey, a name of this
+ * server, or a file by its hash, its name or its link.
+ *
+ * @param typed - The text as it came.
+ * @returns The part of the filter it stands for, or null when it can't be any of them.
+ */
+const findModerationTarget = async (typed: string): Promise<Pick<mediaModerationFilters, "pubkey" | "uploaders" | "hash"> | null> => {
+
+	const text = typed.trim();
+	if (text == "") return { pubkey: "" };
+
+	if (/^npub1/i.test(text)) {
+		const pubkey = await npubToHex(text.toLowerCase());
+		return pubkey != "" ? { pubkey } : null;
+	}
+
+	// A file name or a link carries the hash, and its link can carry the pubkey before it.
+	const hash = (text.match(/[a-f0-9]{64}/gi) || []).pop()?.toLowerCase();
+	if (hash) {
+		if (text.length > 64) return { pubkey: "", hash };
+		// Nothing tells a pubkey from a hash but which of them is here.
+		const file = await dbMultiSelect(["id"], "mediafiles", "hash = ? OR original_hash = ?", [hash, hash], true);
+		return file.length > 0 ? { pubkey: "", hash } : { pubkey: hash };
+	}
+
+	const [name, domain = "", ...rest] = text.split("@");
+	if (name == "" || rest.length > 0 || text.length > 200 || /[\s/\\]/.test(text)) return null;
+	const people = await dbMultiSelect(["DISTINCT hex"], "registered", `username = ?${domain != "" ? " AND domain = ?" : ""} LIMIT 50`, domain != "" ? [name, domain] : [name], false);
+	return { pubkey: "", uploaders: people.map(row => String(row.hex)) };
 };
 
 /**
@@ -738,4 +781,4 @@ const dbSelectNotificationStatusBulk = async (origintable: string, ids: number[]
 	return result;
 };
 
-export { dropPendingCount, dbCountPendingOverview, dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, parseMediaModerationFacets, mediaModerationFacetTag };
+export { dropPendingCount, dbCountPendingOverview, dbCountModuleData, dbCountTableRows, dbSelectModuleData, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, mediaModerationWhere, findModerationTarget, parseMediaModerationFacets, mediaModerationFacetTag };

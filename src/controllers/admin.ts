@@ -10,10 +10,10 @@ import { generatePassword } from "../lib/authorization.js";
 import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate, dbUpdateByIds } from "../lib/database/core.js";
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
-import { hextoNpub, normalizePubkey, npubToHex } from "../lib/nostr/NIP19.js";
+import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { clearAddressCache } from "../lib/addresscache.js";
 import { dayKey } from "../lib/frontend/account.js";
-import { dropPendingCount, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
+import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
 import { SPENDABLE_QUERY } from "../lib/payments/ledger.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
@@ -1705,7 +1705,7 @@ const dismissReports = async (req: Request, res: Response): Promise<Response> =>
 /**
  * Retrieves a page of media files for the moderation gallery.
  *
- * @param req - The request object. Query: status, mimetype, pubkey, cursor, limit (0 = metadata only), order, facets, count.
+ * @param req - The request object. Query: status, mimetype, pubkey (or a name, or a file), cursor, limit (0 = metadata only), order, facets, count.
  * @param res - The response object.
  * @returns A promise that resolves to the response object.
  */
@@ -1789,15 +1789,11 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
         return res.status(400).send({"status": "error", "message": "Invalid mimetype filter"});
     }
 
-    // Pubkey. npub is accepted for convenience, everything is stored as hex.
-    // A malformed npub decodes to an empty string, don't let that silently turn
-    // into "no filter at all".
-    let pubkey = typeof req.query.pubkey === "string" ? req.query.pubkey.trim() : "";
-    const pubkeyWasNpub = pubkey.startsWith("npub");
-    if (pubkeyWasNpub) pubkey = await npubToHex(pubkey);
-    if ((pubkeyWasNpub && pubkey == "") || (pubkey != "" && !/^[a-f0-9]{64}$/i.test(pubkey))) {
-        logger.debug(`getMediaModerationData - Invalid pubkey filter`, "|", reqInfo.ip);
-        return res.status(400).send({"status": "error", "message": "Invalid pubkey filter"});
+    // Whose files, or which file. What can't be read is an error, not "no filter at all".
+    const target = await findModerationTarget(typeof req.query.pubkey === "string" ? req.query.pubkey : "");
+    if (target === null) {
+        logger.debug(`getMediaModerationData - Invalid search`, "|", reqInfo.ip);
+        return res.status(400).send({"status": "error", "message": "Not a name, a pubkey or a file"});
     }
 
     // Upload date window. Both ends optional and inclusive; the shape is checked
@@ -1829,7 +1825,7 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
     const open = await readOpenReports(req.query.reported === "1");
     const reported = req.query.reported === "1" ? [...open.files.keys()] : undefined;
 
-    const filters : mediaModerationFilters = {...conditions, mimetype, pubkey, since, until, category, reported};
+    const filters : mediaModerationFilters = {...conditions, mimetype, ...target, since, until, category, reported};
     const cursor = Number(req.query.cursor) || 0;
     const limitRaw = Number(req.query.limit);
     // limit=0 is the metadata call: facets and count without touching a page.

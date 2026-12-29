@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { withFacet, applyField, counterParts, isRetryable, kindOf, noPicture, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
+import { withFacet, applyField, counterParts, isRetryable, isSearchable, kindOf, noPicture, matchesFacets, matchesFilters, stateWords, startFilters as firstFilters, monthRange, PRESETS, presetOf, previousOf, queryOf, spentLabel, startFilters, toRow, trackPending, undoBatches, undoSteps, videoUrl } from "../src/client/lib/mod-queue.js";
 import { mediaModerationStatusFacets } from "../src/interfaces/admin.js";
 import type { ModFilters, ModStatus } from "../src/client/lib/mod-queue.js";
 
@@ -169,6 +169,11 @@ describe("mod-queue: filters and counters", () => {
 		expect(queryOf(filters, { limit: "60" })).toBe("active=1&checked=0&nsfw=&banned=0&limit=60&mimetype=visual");
 		expect(queryOf({ ...filters, facets: PRESETS.banned, sort: "largest", mimetype: "", pubkey: "ab", since: "2026-01-01", until: "2026-01-31" }, { limit: "60", cursor: "900", cursorsize: "12" }))
 			.toBe("active=&checked=&nsfw=&banned=1&limit=60&cursor=900&cursorsize=12&sort=largest&category=CSAM&pubkey=ab&since=2026-01-01&until=2026-01-31");
+	});
+
+	it("sends what is typed only when it is whole", () => {
+		for (const text of ["subema", "subema@nostrcheck.me", "ab".repeat(32), `${"ab".repeat(32)}.webp`, `https://a.test/${"ab".repeat(32)}`, `npub1${"q".repeat(58)}`]) expect(isSearchable(text)).toBe(true);
+		for (const text of ["", "npub1qq", "ab".repeat(20), "two words", "a@b@c"]) expect(isSearchable(text)).toBe(false);
 	});
 
 	it("plays videos from the admin preview", () => {

@@ -7,6 +7,8 @@
 .nc-mod-filters label { display: grid; gap: 4px; font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-mod-filters .nc-input { width: auto; min-width: 8rem; max-width: 16rem; min-height: 36px; font-size: var(--text-sm); }
 .nc-mod-filters .nc-button { min-height: 36px; }
+.nc-mod-search { display: grid; gap: 4px; width: 16rem; }
+.nc-mod-search .nc-input { max-width: none; }
 /* What is set once in a while: folded until asked for. */
 .nc-mod-panel { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border-subtle); }
 .nc-mod-panel[hidden] { display: none; }
@@ -127,6 +129,7 @@ img.nc-mod-media[data-loaded] { opacity: 1; }
 	/* Two controls per line, so the first file is on the first screen. */
 	.nc-mod-filters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
 	.nc-mod-filters > * { grid-column: span 3; }
+	.nc-mod-filters > .nc-mod-search { grid-column: 1 / -1; width: auto; }
 	/* The order and the two buttons share the second line. */
 	.nc-mod-filters > :is(.nc-mod-order, .nc-button) { grid-column: span 2; }
 	.nc-mod-filters > .nc-button { align-self: end; padding-inline: var(--space-1); }
