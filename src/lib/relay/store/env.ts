@@ -1,4 +1,4 @@
-// The LMDB environment of the relay store: one directory, eleven sub-databases, all with
+// The LMDB environment of the relay store: one directory, thirteen sub-databases, all with
 // binary keys and values we encode ourselves (keys.ts, record.ts).
 //
 // No logger here: this module is also loaded by worker threads and scripts. Functions return
@@ -83,7 +83,7 @@ const openStore = (path: string, options: { readOnly?: boolean, pageSize?: numbe
 		store = {
 			path, readOnly, root,
 			ev: sub("ev", true), id: sub("id"), ca: sub("ca"), kc: sub("kc"), pkc: sub("pkc"), tg: sub("tg"),
-			ad: sub("ad"), ex: sub("ex"), del: sub("del"), van: sub("van"), meta: sub("meta"),
+			ad: sub("ad"), ex: sub("ex"), del: sub("del"), van: sub("van"), wd: sub("wd"), wc: sub("wc"), meta: sub("meta"),
 		};
 	} catch (error) {
 		return { status: "error", message: `can't open ${path}: ${error}`, store: null };
@@ -256,7 +256,7 @@ const clearVanishPending = async (store: StoreEnv, scope: number, pubkey: string
  */
 const wipeStore = (store: StoreEnv): void => {
 	store.root.transactionSync(() => {
-		for (const db of [store.ev, store.id, store.ca, store.kc, store.pkc, store.tg, store.ad, store.ex, store.del, store.van]) db.clearSync();
+		for (const db of [store.ev, store.id, store.ca, store.kc, store.pkc, store.tg, store.ad, store.ex, store.del, store.van, store.wd, store.wc]) db?.clearSync();
 		const names = Array.from(store.meta.getKeys({})).map(key => key.toString("utf8"));
 		for (const name of names) if (name != META_SCHEMA && name != META_SEQ && !name.startsWith(VANISH_PREFIX)) store.meta.remove(metaKey(name));
 	});

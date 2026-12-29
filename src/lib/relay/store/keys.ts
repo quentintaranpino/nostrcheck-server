@@ -1,4 +1,4 @@
-// Key codecs of the relay LMDB store. Every key is a fixed-length Buffer with big-endian
+// Key codecs of the relay LMDB store. Every key is a fixed-length Buffer (but the words, see words.ts) with big-endian
 // integers, so the byte order LMDB sorts by is the numeric order. Layouts:
 //
 //   ev    seq(6)
@@ -11,6 +11,8 @@
 //   ex    exp(4) seq(6)
 //   del   scope(2) type(1) pubkey(32) target(32 | 16)
 //   van   scope(2) pubkey(32)
+//   wd    word 0x00 ts(4) seq(6)
+//   wc    word
 //
 // Index keys end in ts + seq: a reverse range over a prefix reads newest first.
 

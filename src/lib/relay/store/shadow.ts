@@ -23,6 +23,7 @@ import { idKey } from "./keys.js";
 import type { PageArgs, PageData, PageRead } from "./pages.js";
 import { StoreReader, createReader } from "./reader.js";
 import { RestoreResult, RestoreTarget, restoreToMySQL } from "./restore.js";
+import { areWordsReady, indexWords } from "./words.js";
 import { deleteStoredEvents, purgeVanished, putEvents, setChecked, sweepExpired } from "./write.js";
 import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
@@ -38,6 +39,11 @@ const FILTER_SAMPLE_MAX_BYTES = 50 * 1024 * 1024;
 // Events MySQL has and the store could not take, waiting to be tried again.
 const MISSED_MAX = 5000;
 const DELETE_RETRY_MS = [1000, 5000, 30000];
+// The words of the events from before there was a search by words: a little at a time, so
+// nobody notices.
+const WORDS_STEP_MS = 20;
+const WORDS_PAUSE_MS = 80;
+const WORDS_CHECK_MS = 60 * 1000;
 
 let store: StoreEnv | null = null;
 let reader: StoreReader | null = null;
@@ -158,6 +164,32 @@ const isInRelayStore = (id: string): boolean => {
 };
 
 /**
+ * Indexes the words of the events that don't have them, and looks again every minute: an
+ * import that starts over leaves them all to do.
+ * @param started - When it began with the ones it is on, 0 when there were none.
+ */
+const followWordIndex = async (started: number = 0): Promise<void> => {
+	if (store == null) return;
+	let wait = WORDS_CHECK_MS;
+	try {
+		if (!areWordsReady(store) && hasFreeSpace()) {
+			if (started == 0) {
+				started = Date.now();
+				logger.info("followWordIndex - Indexing the words of the older events for the searches");
+			}
+			const done = await indexWords(store, WORDS_STEP_MS);
+			if (done == null) logger.error("followWordIndex - Error indexing the words of the older events, trying again in a minute");
+			else if (!done) wait = WORDS_PAUSE_MS;
+			else logger.info(`followWordIndex - Words indexed in ${Math.round((Date.now() - started) / 1000)} seconds`);
+			if (done) started = 0;
+		}
+	} catch (error) {
+		logger.error(`followWordIndex - Error reading the word index: ${error}`);
+	}
+	setTimeout(() => { followWordIndex(started).catch(() => {}); }, wait).unref();
+};
+
+/**
  * Opens the LMDB store for writing and starts the reader worker. With relay.storage = "mysql"
  * it only leaves a note next to a store that already exists: from here on it is out of date.
  * A store that fails to open only costs the shadow: the relay goes on as before.
@@ -209,6 +241,8 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
 		}
 	}, 60 * 1000).unref();
 	checkFollowed(receivedBetween, Math.floor(Date.now() / 1000));
+
+	followWordIndex().catch(() => {});
 
 	setInterval(logShadowStats, STATS_LOG_MS).unref();
 

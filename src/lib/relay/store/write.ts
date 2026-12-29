@@ -12,6 +12,7 @@ import { getDeletionTargets, getEventAddress, getGiftWrapRecipients } from "../.
 import { META_COUNT, META_SEQ, addStoreScope, readCounter, setVanishPending, writeCounter } from "./env.js";
 import { SEQ_MAX, adKey, caKey, delKey, exKey, idKey, isAddressableKind, isEphemeralKind, isHex64, isReplaceableKind, isU16, isU32, kcKey, pkcKey, pkcPrefix, readTsSeq, seqKey, tgKey, tgPrefix, u32Value, vanKey } from "./keys.js";
 import { FLAG_CHECKED, FLAG_EXPIRES, FLAG_SCOPED, decodeIv, decodeRecordHeader, encodeIv, encodeRecord, encodeSummary, getExpiration, getIndexedTags, getRecordJson } from "./record.js";
+import { followWords, putWords, removeWords } from "./words.js";
 
 const PURGE_BATCH = 1000;
 
@@ -56,6 +57,7 @@ const removeBySeq = (store: StoreEnv, seq: number): boolean => {
 	store.pkc.remove(pkcKey(event.pubkey, header.kind, ts, seq));
 	for (const [name, value] of getIndexedTags(event.tags)) store.tg.remove(tgKey(name, value, ts, seq));
 	if (header.expiration != 0) store.ex.remove(exKey(header.expiration, seq));
+	removeWords(store, event, ts, seq);
 
 	// `ad` only when it still points here: a newer version may have taken the address.
 	if (isReplaceableKind(header.kind) || isAddressableKind(header.kind)) {
@@ -184,6 +186,8 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 	store.pkc.put(pkcKey(event.pubkey, event.kind, ts, seq), iv);
 	for (const [name, value] of getIndexedTags(event.tags)) store.tg.put(tgKey(name, value, ts, seq), iv);
 	if (expiration != 0) store.ex.put(exKey(expiration, seq), u32Value(ts));
+	putWords(store, event, ts, seq, iv, true);
+	followWords(store, seq);
 	if (addressKey) store.ad.put(addressKey, Buffer.concat([caKey(ts, seq), idKey(event.id)]));
 	addStoreScope(store, scope);
 

@@ -4,7 +4,8 @@ import { MetadataEvent } from "../src/interfaces/relay.js";
 import { StoreEnv } from "../src/interfaces/relaystore.js";
 import { isAddressableKind, isReplaceableKind } from "../src/lib/relay/store/keys.js";
 import { collectRecords, getAuthorKinds, queryEvents } from "../src/lib/relay/store/query.js";
-import { putEvent, putEvents } from "../src/lib/relay/store/write.js";
+import { deleteStoredEvents, putEvent, putEvents } from "../src/lib/relay/store/write.js";
+import { META_WORDS, areWordsReady, indexWords } from "../src/lib/relay/store/words.js";
 import { closeTempStores, createRandom, makeEvent, openTempStore, pick, randomHex } from "./relay-store-helpers.js";
 
 afterAll(closeTempStores);
@@ -259,7 +260,7 @@ describe("relay store query semantics", () => {
 		expect(ids({ visibility: true, hiddenPubkeys: [banned], hiddenIds: [hiddenNote.id] }, 1)).toEqual([note.id]);
 	});
 
-	it("searches content as a substring, best match first, within its bounds", async () => {
+	it("searches by words, best match first, within its bounds", async () => {
 		const store = openTempStore();
 		const late = makeEvent({ pubkey: pk, created_at: 100, content: "a long note that mentions Bitcoin at the end" });
 		const early = makeEvent({ pubkey: pk, created_at: 50, content: "bitcoin first" });
@@ -289,14 +290,73 @@ describe("relay store query semantics", () => {
 		expect(ids({ search: "  ", kinds: [7] })).toEqual([reaction.id]);
 
 		const cut = queryEvents(store, [{ search: "bitcoin", limit: 1 }], 100);
-		// With a limit the walk stops at the newest matches, limit and a half, and ranks those.
-		expect(cut.events.map(event => event.id)).toEqual([profile.id]);
+		expect(cut.events.map(event => event.id)).toEqual([early.id]);
 		expect(cut.more).toBe(true);
-		expect(cut.plans).toEqual(["search(kinds)"]);
+		expect(cut.plans).toEqual(["search(words)"]);
 		// Gives up after reading so many events, and says the answer is not whole.
 		const bounded = queryEvents(store, [{ search: "bitcoin" }], 100, { searchMaxScanned: 2 });
-		expect(bounded.events.map(event => event.id)).toEqual([late.id]);
+		expect(bounded.events.map(event => event.id)).toEqual([profile.id, late.id]);
 		expect(bounded.complete).toBe(false);
+	});
+
+	it("finds notes by their words, whatever the order, the accents or the language", async () => {
+		const store = openTempStore();
+		const note = (created_at: number, content: string, fields: object = {}) => makeEvent({ created_at, content, ...fields });
+		const apart = note(100, "My wallet for Lightning payments");
+		const phrase = note(50, "the best lightning wallet");
+		const accents = note(90, "El año del ñandú");
+		const japanese = note(80, "今日はbitcoinの勉強をデータで");
+		const article = note(70, "body", { kind: 30023, tags: [["d", "a"], ["title", "Running a relay"]] });
+		const profile = note(60, JSON.stringify({ name: "Quentin", picture: "https://x.com/lightning.png" }), { kind: 0 });
+		await putEvents(store, [apart, phrase, accents, japanese, article, profile], { scope: 0, enforce: false });
+		const ids = (search: string, filter: object = {}) => queryEvents(store, [{ search, ...filter }], 100).events.map(event => event.id);
+
+		// The whole phrase first, though the other is newer.
+		expect(ids("lightning wallet")).toEqual([phrase.id, apart.id]);
+		expect(ids("wallet light")).toEqual([apart.id, phrase.id]);
+		// Only the last word may be half written.
+		expect(ids("light wallet")).toEqual([]);
+		expect(ids("lightning wallet unknown")).toEqual([]);
+		expect(ids("ano nandu")).toEqual([accents.id]);
+		expect(ids("勉強")).toEqual([japanese.id]);
+		expect(ids("データ")).toEqual([japanese.id]);
+		expect(ids("勉")).toEqual([japanese.id]);
+		expect(ids("bitcoin")).toEqual([japanese.id]);
+		expect(ids("relay")).toEqual([article.id]);
+		// Of a profile its names, not the address of its picture.
+		expect(ids("quen")).toEqual([profile.id]);
+		expect(ids("wallet", { authors: [phrase.pubkey] })).toEqual([phrase.id]);
+		expect(ids("wallet", { until: 60 })).toEqual([phrase.id]);
+
+		await deleteStoredEvents(store, [phrase.id, apart.id]);
+		expect(ids("wallet")).toEqual([]);
+		expect(Array.from(store.wd!.getKeys({})).filter(key => key.toString("utf8").startsWith("wallet")).length).toBe(0);
+		expect(store.wc!.get(Buffer.from("wallet"))).toBeUndefined();
+	});
+
+	it("reads the notes one by one until the older ones have their words", async () => {
+		const store = openTempStore();
+		const old = Array.from({ length: 300 }, (_, i) => makeEvent({ created_at: 100 + i, content: `old note number${i}` }));
+		await putEvents(store, old, { scope: 0, enforce: false });
+		// As a store from before the index, that then got one more event.
+		store.root.transactionSync(() => { store.wd!.clearSync(); store.wc!.clearSync(); store.meta.remove(Buffer.from(META_WORDS)); });
+		const late = makeEvent({ created_at: 1000, content: "late note" });
+		await putEvents(store, [late], { scope: 0, enforce: false });
+		const run = (search: string) => queryEvents(store, [{ search }], 500);
+
+		expect(areWordsReady(store)).toBe(false);
+		expect(run("old note").plans).toEqual(["search(kinds)"]);
+		expect(run("old note").events.length).toBe(300);
+
+		let steps = 0;
+		while (await indexWords(store, 0) == false) steps++;
+		expect(steps).toBeGreaterThan(100);
+		expect(areWordsReady(store)).toBe(true);
+		expect(run("note old").plans).toEqual(["search(words)"]);
+		expect(run("note old").events.length).toBe(300);
+		expect(run("late").events.map(event => event.id)).toEqual([late.id]);
+		// Each event counted once.
+		expect(store.wc!.get(Buffer.from("note"))!.readUInt32BE(0)).toBe(301);
 	});
 
 	it("walks the smallest index, whatever the filter names first", async () => {

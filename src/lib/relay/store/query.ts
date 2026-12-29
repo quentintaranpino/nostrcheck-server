@@ -12,9 +12,10 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 
 import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
-import { Search, parseSearch, searchScore } from "../../nostr/NIP50.js";
+import { Search, getSearchWords, isInLanguage, isWordKind, parseSearch, phraseScore, searchScore } from "../../nostr/NIP50.js";
 import { getStoreScopes } from "./env.js";
 import { decodeIv, decodeRecord, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
+import { areWordsReady, findWords, hasWords } from "./words.js";
 import { PRIVATE_KINDS } from "../../../interfaces/nostr.js";
 
 const DEFAULT_MAX_CURSORS = 4096;
@@ -39,9 +40,12 @@ const MORE_MAX_SCANNED = 2000;
 // Cap of the answers to several filters together, over the max_limit each one has.
 const MAX_TOTAL = 10000;
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
-// NIP-50: a search is a substring match over the events its filter walks, newest first, so
-// it is bounded by events read as well as by time.
+// NIP-50: how many events a search may read, as well as its time.
 const SEARCH_MAX_SCANNED = 50000;
+// With the words indexed, the best matches are picked among this many at least.
+const SEARCH_MIN_RANKED = 100;
+// A word in fewer events than this is walked before the authors or the tags of the filter.
+const SEARCH_RARE_WORD = 2000;
 // Without kinds a search only looks at the kinds people write text in.
 const SEARCH_DEFAULT_KINDS = [0, 1, 30023];
 
@@ -481,9 +485,12 @@ const compareRows = (a: { event: Event }, b: { event: Event }): number =>
 const getSearch = (filter: Filter): Search | null => parseSearch(filter.search);
 
 /**
- * Runs a NIP-50 filter. Same walk as any filter (with the text kinds when it names none),
- * keeping the events whose content holds the search, in the language asked for. Stops at the time budget or after SEARCH_MAX_SCANNED events, and then
- * the answer is not complete. Best matches first: the earlier the search appears, the better.
+ * Runs a NIP-50 filter, over the text kinds when it names none. Finds the events with all the
+ * words of the search (words.ts), in any order and the last one maybe half written. What has
+ * no words to look for (a link, other kinds, a store whose words are not ready) is looked for
+ * as it is written in the events the filter walks, newest first.
+ * Stops at the time budget or after SEARCH_MAX_SCANNED events, and then the answer is not
+ * complete. Best matches first: the ones with the whole text, and the earlier it appears.
  */
 const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Search): FilterRun => {
 
@@ -493,16 +500,23 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 
 	const walked: Filter = Array.isArray(filter.kinds) ? filter : { ...filter, kinds: SEARCH_DEFAULT_KINDS };
 	const maxScanned = ctx.options.searchMaxScanned ?? SEARCH_MAX_SCANNED;
+	const { store, options, now } = ctx;
+	const kindSet = new Set(uniqueKinds(walked) as number[]);
+	const asked = Array.from(kindSet).every(isWordKind) && areWordsReady(store) ? getSearchWords(search.text) : null;
+	const words = asked != null ? findWords(store, asked) : null;
+	if (words != null && words[0].count == 0) return { rows: [], more: false, complete: true, timedOut: false, bytes: 0, plan: "search(words)", scanned: 0 };
 	// Some room over the limit, so the best matches are picked among more than the newest.
-	const wanted = Math.ceil(limit * 1.5);
+	const wanted = Math.max(Math.ceil(limit * 1.5), words != null ? SEARCH_MIN_RANKED : 0);
 	// Looked for in the JSON as it is stored, and only what has it is parsed.
 	const written = JSON.stringify(search.text).slice(1, -1);
 
-	const plan = planFilter(ctx, walked, since, until);
-	const { store, options, now } = ctx;
-	const kindSet = new Set(uniqueKinds(walked) as number[]);
+	const isNarrow = Array.isArray(filter.ids) || Array.isArray(filter.authors) || Object.keys(filter).some(key => SINGLE_LETTER_TAG.test(key));
+	const byWord = words != null && (!isNarrow || words[0].count < SEARCH_RARE_WORD);
+	const plan: StorePlan = byWord ? { name: "words", cursors: words[0].prefixes.map(prefix => rangeCursor(store.wd as StoreDB, prefix, since, until)) } : planFilter(ctx, walked, since, until);
+	const others = byWord ? words.slice(1) : words;
 	const rows: { event: Event, seq: number, score: number }[] = [];
 	const seen = new Set<number>();
+	let steps = 0;
 	let scanned = 0;
 	let stopped = false;
 	let timedOut = false;
@@ -512,7 +526,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 	try {
 		while (heap.length > 0 && rows.length < wanted) {
 
-			timedOut = scanned % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline;
+			timedOut = steps++ % BUDGET_CHECK_EVERY == 0 && Date.now() > ctx.deadline;
 			if (timedOut || scanned >= maxScanned || bytes >= ctx.maxBytes) {
 				stopped = true;
 				break;
@@ -520,6 +534,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 
 			const cursor = heap[0];
 			const key = cursor.key as Buffer;
+			const ts = key.readUInt32BE(key.length - TS_SEQ_LENGTH);
 			const seq = key.readUIntBE(key.length - 6, 6);
 			const iv: StoreIv | null = cursor.value != null ? decodeIv(cursor.value) : null;
 
@@ -538,16 +553,18 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 				if (!kindSet.has(iv.kind)) continue;
 				if (isAlwaysPrivate(ctx, iv.kind)) continue;
 			}
+			if (others != null && !hasWords(store, others, ts, seq)) continue;
 			scanned++;
 
 			const stored = store.ev.get(seqKey(seq));
-			if (stored == undefined || !getRecordJson(stored).toLowerCase().includes(written)) continue;
+			if (stored == undefined || (words == null && !getRecordJson(stored).toLowerCase().includes(written))) continue;
 			const record = decodeRecord(stored);
 			if (isOtherTenant(ctx, record.tenantid)) continue;
 			if (record.expiration != 0 && record.expiration < now) continue;
 
 			const event = JSON.parse(record.json) as Event;
-			const score = searchScore(search, event.content, record.metadata);
+			if (!isInLanguage(search, record.metadata)) continue;
+			const score = words != null ? phraseScore(search, event.content) : searchScore(search, event.content, record.metadata);
 			if (score < 0) continue;
 			if (!matchFilter(walked, event)) continue;
 			if (!isVisible(ctx, event)) continue;

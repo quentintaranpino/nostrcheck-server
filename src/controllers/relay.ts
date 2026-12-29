@@ -37,7 +37,7 @@ import { startAutoImport } from "../lib/relay/store/autoimport.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isOwnHost, isModuleEnabled, toConfigList } from "../lib/config/core.js";
-import { parseSearch, searchScore } from "../lib/nostr/NIP50.js";
+import { matchesSearch, parseSearch } from "../lib/nostr/NIP50.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
 import crypto from "crypto";
@@ -1331,7 +1331,7 @@ const HELD_MAX = 1000;
 // NIP-50 on live events: matchFilter knows nothing about searches.
 const matchesLiveSearch = (filter: Filter, event: MetadataEvent): boolean => {
   const search = parseSearch(filter.search);
-  return search === null || searchScore(search, event.content, event.metadata) >= 0;
+  return search === null || matchesSearch(search, event);
 };
 // Time a REQ may spend in the LMDB store.
 const STORE_REQ_BUDGET_MS = 4000;

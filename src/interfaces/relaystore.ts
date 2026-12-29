@@ -24,7 +24,16 @@ interface StoreEnv {
 	ex: StoreDB;
 	del: StoreDB;
 	van: StoreDB;
+	// Missing when a store from before they existed is opened read-only.
+	wd?: StoreDB;
+	wc?: StoreDB;
 	meta: StoreDB;
+}
+
+// A word of a search, or the ones a half written word stands for, and how many entries they have.
+interface StoreWordGroup {
+	prefixes: Buffer[];
+	count: number;
 }
 
 interface StoreOpenResult {
@@ -193,4 +202,4 @@ interface StorePageResult<T> {
 	ms: number;
 }
 
-export { StoreWebEvent, StoreListItem, StoreListQuery, StoreListResult, StoreReportRow, StorePageResult, RelayStorage, StoreDB, StoreEnv, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
+export { StoreWebEvent, StoreListItem, StoreListQuery, StoreListResult, StoreReportRow, StorePageResult, RelayStorage, StoreDB, StoreEnv, StoreWordGroup, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
