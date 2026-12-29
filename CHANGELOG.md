@@ -33,7 +33,7 @@
 - Whoever is new to Nostr can start an account from the sign in page.
 - Sign in with your private key, which signs in the browser and is never sent. It stays there until you sign out only if you ask.
 - `POST /api/v2/register` no longer takes a password. It is set in the account.
-- Register shows how your address will look while you type it.
+- Register shows how your address will look while you type it, with a robot of its own.
 - Register asks for the name first, then whose key it is for. Who is new to Nostr can create a key there, made in the browser and never sent to the server, and save it or a file protected with a password (NIP-49). Also from Tools, with the key made there.
 - One-time codes last 15 minutes and can be sent again. The page says which account they come from and which relays took them.
 - Registering leaves you signed in, and no longer makes up a password nobody asked for.

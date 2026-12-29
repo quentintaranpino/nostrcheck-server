@@ -75,6 +75,8 @@ const initRegister = (root: HTMLElement): void => {
 	const NAME = /^[a-z0-9_-]+$/;
 	const NAME_RULE = 'Use letters, numbers, dashes and underscores only.';
 
+	// Until a key is known the robot is the one of the name.
+	let keyed = false;
 	const describeDomain = (): void => {
 		const info = domains[domain()];
 		if (invite) invite.hidden = !info?.requireinvite;
@@ -86,13 +88,18 @@ const initRegister = (root: HTMLElement): void => {
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
 		const name = clean(nameInput?.value || '');
-		if (sampleName) sampleName.textContent = NAME.test(name) ? name : 'yourname';
+		const shown = NAME.test(name) ? name : 'yourname';
+		if (sampleName && sampleName.textContent != shown) {
+			sampleName.textContent = shown;
+			if (!keyed) find('[data-reg-robot]')?.replaceChildren(robotNode(shown));
+		}
 		if (sampleDomain) sampleDomain.textContent = `@${domain()}`;
 	};
 
 	// The name plate: with the key of whoever registers, the robot and the npub are theirs.
 	const showKey = (hex: string): void => {
 		if (!hex) return;
+		keyed = true;
 		const key = find('[data-reg-sample-key]');
 		if (key) key.textContent = npubEncode(hex);
 		find('[data-reg-robot]')?.replaceChildren(robotNode(hex));
