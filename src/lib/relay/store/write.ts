@@ -186,7 +186,7 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 	store.pkc.put(pkcKey(event.pubkey, event.kind, ts, seq), iv);
 	for (const [name, value] of getIndexedTags(event.tags)) store.tg.put(tgKey(name, value, ts, seq), iv);
 	if (expiration != 0) store.ex.put(exKey(expiration, seq), u32Value(ts));
-	putWords(store, event, ts, seq, iv, true);
+	putWords(store, event, ts, seq, iv);
 	followWords(store, seq);
 	if (addressKey) store.ad.put(addressKey, Buffer.concat([caKey(ts, seq), idKey(event.id)]));
 	addStoreScope(store, scope);

@@ -20,22 +20,19 @@ const META_WORDS = "words:1";
 // How many words a half written one can stand for: the most used ones, among those read.
 const PARTIAL_MAX_READ = 5000;
 const PARTIAL_MAX_WORDS = 32;
+// Words of older events held in memory at once, some 20 MB.
+const BATCH_ENTRIES = 100000;
 
 const wordKey = (word: string): Buffer => Buffer.from(word, "utf8");
 const wordPrefix = (word: string): Buffer => Buffer.from(`${word}\0`, "utf8");
 
 const getWordCount = (store: StoreEnv, word: string): number => store.wc?.get(wordKey(word))?.readUInt32BE(0) ?? 0;
 
-/**
- * Indexes the words of an event. Must run inside a transaction.
- * @param isNew - Its seq was never used, so there is nothing of it to look for.
- */
-const putWords = (store: StoreEnv, event: Event, ts: number, seq: number, iv: Buffer, isNew: boolean): void => {
+/** Indexes the words of a new event. Must run inside a transaction. */
+const putWords = (store: StoreEnv, event: Event, ts: number, seq: number, iv: Buffer): void => {
 	if (store.wd == undefined || store.wc == undefined || !isWordKind(event.kind)) return;
 	for (const word of getEventWords(event)) {
-		const key = indexKey(wordPrefix(word), ts, seq);
-		if (!isNew && store.wd.get(key) != undefined) continue;
-		store.wd.put(key, iv);
+		store.wd.put(indexKey(wordPrefix(word), ts, seq), iv);
 		store.wc.put(wordKey(word), u32Value(getWordCount(store, word) + 1));
 	}
 };
@@ -61,28 +58,75 @@ const followWords = (store: StoreEnv, seq: number): void => {
 const areWordsReady = (store: StoreEnv): boolean =>
 	store.wd != undefined && store.wc != undefined && readCounter(store, META_WORDS) >= readCounter(store, META_SEQ);
 
+// The older events are read in batches and their words written in the order of the index, so
+// the ones that go together are written together: one by one each word is a page of its own.
+interface WordBatch { entries: { key: Buffer, iv: Buffer }[], counts: Map<string, number>, words: string[], next: number, last: number, read: boolean }
+const batches: WeakMap<StoreEnv, WordBatch> = new WeakMap();
+
+const readBatch = (store: StoreEnv, batch: WordBatch, stop: number): void => {
+	const end = readCounter(store, META_SEQ);
+	let read = end;
+	for (const { key, value } of store.ev.getRange({ start: seqKey(batch.last + 1) })) {
+		const seq = key.readUIntBE(0, 6);
+		const header = decodeRecordHeader(value);
+		if (isWordKind(header.kind)) {
+			const iv = encodeIv(header.tenantid, header.kind, header.flags);
+			const entries = getEventWords(JSON.parse(getRecordJson(value)) as Event).map(word => ({ word, key: indexKey(wordPrefix(word), header.created_at, seq) }));
+			// It has them already when it arrived with the index half made.
+			if (entries.length > 0 && store.wd?.get(entries[0].key) == undefined) {
+				for (const { word, key } of entries) {
+					batch.entries.push({ key, iv });
+					batch.counts.set(word, (batch.counts.get(word) ?? 0) + 1);
+				}
+			}
+		}
+		if (Date.now() < stop && batch.entries.length < BATCH_ENTRIES) continue;
+		read = seq;
+		break;
+	}
+	batch.last = read;
+	batch.read = read >= end || batch.entries.length >= BATCH_ENTRIES;
+	if (!batch.read) return;
+	batch.entries.sort((a, b) => a.key.compare(b.key));
+	batch.words = Array.from(batch.counts.keys()).sort();
+};
+
 /**
- * Indexes some of the events that have no words yet, in one transaction.
- * @param maxMs - How long it may hold the writer.
- * @returns Whether there are none left. Null if the transaction failed.
+ * Goes on with the words of the events that don't have them. The counts are written first: a
+ * batch cut half way is done again, and a word counted twice only makes it look more used.
+ * @param maxMs - How long it may take.
+ * @returns Whether there are none left. Null if a transaction failed.
  */
 const indexWords = async (store: StoreEnv, maxMs: number): Promise<boolean | null> => {
 	if (areWordsReady(store)) return true;
+	const batch = batches.get(store) ?? { entries: [], counts: new Map(), words: [], next: 0, last: readCounter(store, META_WORDS), read: false };
+	batches.set(store, batch);
+	const stop = Date.now() + maxMs;
 	try {
+		if (!batch.read) {
+			readBatch(store, batch, stop);
+			return false;
+		}
+		let next = batch.next;
+		const total = batch.words.length + batch.entries.length;
 		await store.root.childTransaction(() => {
-			const stop = Date.now() + maxMs;
-			let last = readCounter(store, META_SEQ);
-			for (const { key, value } of store.ev.getRange({ start: seqKey(readCounter(store, META_WORDS) + 1) })) {
-				const seq = key.readUIntBE(0, 6);
-				const header = decodeRecordHeader(value);
-				if (isWordKind(header.kind)) putWords(store, JSON.parse(getRecordJson(value)) as Event, header.created_at, seq, encodeIv(header.tenantid, header.kind, header.flags), false);
-				if (Date.now() < stop) continue;
-				last = seq;
-				break;
+			while (next < total) {
+				if (next < batch.words.length) {
+					const word = batch.words[next];
+					store.wc?.put(wordKey(word), u32Value(getWordCount(store, word) + (batch.counts.get(word) ?? 0)));
+				} else {
+					const { key, iv } = batch.entries[next - batch.words.length];
+					store.wd?.put(key, iv);
+				}
+				next++;
+				if (Date.now() >= stop) break;
 			}
-			writeCounter(store, META_WORDS, last);
+			if (next >= total) writeCounter(store, META_WORDS, batch.last);
 		});
+		batch.next = next;
+		if (next >= total) batches.delete(store);
 	} catch {
+		batches.delete(store);
 		return null;
 	}
 	return areWordsReady(store);
