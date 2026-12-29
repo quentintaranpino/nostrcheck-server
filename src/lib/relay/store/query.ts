@@ -495,6 +495,8 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 	const maxScanned = ctx.options.searchMaxScanned ?? SEARCH_MAX_SCANNED;
 	// Some room over the limit, so the best matches are picked among more than the newest.
 	const wanted = Math.ceil(limit * 1.5);
+	// Looked for in the JSON as it is stored, and only what has it is parsed.
+	const written = JSON.stringify(search.text).slice(1, -1);
 
 	const plan = planFilter(ctx, walked, since, until);
 	const { store, options, now } = ctx;
@@ -539,7 +541,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 			scanned++;
 
 			const stored = store.ev.get(seqKey(seq));
-			if (stored == undefined) continue;
+			if (stored == undefined || !getRecordJson(stored).toLowerCase().includes(written)) continue;
 			const record = decodeRecord(stored);
 			if (isOtherTenant(ctx, record.tenantid)) continue;
 			if (record.expiration != 0 && record.expiration < now) continue;

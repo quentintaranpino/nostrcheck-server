@@ -268,7 +268,8 @@ describe("relay store query semantics", () => {
 		const wrap = makeEvent({ pubkey: pk, kind: 1059, created_at: 80, content: "bitcoin", tags: [["p", pk]] });
 		const spanish = makeEvent({ pubkey: pk, created_at: 90, content: "hola", metadata: { language: "es" } });
 		const link = makeEvent({ pubkey: pk, created_at: 95, content: "see https://example.com/x" });
-		await putEvents(store, [late, early, profile, reaction, wrap, spanish, link], { scope: 0, enforce: false });
+		const quoted = makeEvent({ pubkey: pk, created_at: 96, content: "she said \"ÑANDÚ\"\nand left" });
+		await putEvents(store, [late, early, profile, reaction, wrap, spanish, link, quoted], { scope: 0, enforce: false });
 		const ids = (filter: object, options: object = {}) => queryEvents(store, [filter], 100, options).events.map(event => event.id);
 
 		// Text kinds only when the filter names none; the earlier the match, the better.
@@ -280,6 +281,9 @@ describe("relay store query semantics", () => {
 		// key:value looks at the metadata; a URL is just text.
 		expect(ids({ search: "language:es" })).toEqual([spanish.id]);
 		expect(ids({ search: "https://example" })).toEqual([link.id]);
+		// What is escaped in the stored JSON is found too, and a word of the JSON itself is not.
+		expect(ids({ search: "\"ñandú\"\nAND" })).toEqual([quoted.id]);
+		expect(ids({ search: "created_at" })).toEqual([]);
 		// Two letters are a word in some languages; blanks are no search at all.
 		expect(ids({ search: "ho" })).toEqual([spanish.id]);
 		expect(ids({ search: "  ", kinds: [7] })).toEqual([reaction.id]);

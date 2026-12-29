@@ -226,6 +226,7 @@
 - NIP-04 DMs are capped per author and day (`relay.dmMaxPerDay`, default 1000).
 - Tag values over 512 characters (zap receipts) are kept whole.
 - Message limit per IP reworked: bursts of 100, every refused message gets its answer, CLOSE always works and floods are disconnected. New installs allow 600 messages per minute; existing ones keep the value in Settings (it was 150).
+- Searching notes and profiles takes about 40 % less.
 - Cloudflare Workers share one address, so each site using them has its own message limit.
 - Closing or replacing a subscription while it is being answered no longer leaves the old one open.
 - Events the relay already has are answered before checking the signature, and with OK true as NIP-01 says.
