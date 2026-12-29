@@ -27,7 +27,7 @@
 - Sizes are written the same way everywhere, and almost one MB is 1 MB.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
-- A link to your status page at the foot of every page, if you have one (Settings > Server).
+- A link to your status page at the foot of every page and on the relay page, if you have one (Settings > Server).
 - Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
 - Public profiles with followers and notes in columns, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
