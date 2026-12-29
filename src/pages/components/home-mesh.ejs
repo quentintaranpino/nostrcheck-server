@@ -4,7 +4,7 @@
 	key by one strand per service it runs, in the fixed service colours. Nostr
 	has no centre but the user, so nothing else is drawn as one.
 	Three tiers: the network (small, flat), the servers the key reaches (ringed),
-	the key and this server (large). Colour only on the key's own lines.
+	the key and this server (large, with the icon of the site). Colour only on the key's own lines.
 	The mesh is seeded from the host name: every tenant gets its own, and the
 	same one on every load. The top-left is kept clear for the hero text.
 	A site can put its own image instead, or nothing (homeCover); the figures
@@ -59,7 +59,8 @@
 			<% for (const nd of reach) { %><text x="<%= nd.lx.toFixed(1) %>" y="<%= nd.ly.toFixed(1) %>" text-anchor="<%= nd.anchor %>"><%= nd.proto %></text><% } %>
 		</g>
 		<g class="nc-mesh-hub">
-			<circle cx="<%= hubNode.x %>" cy="<%= hubNode.y %>" r="18"/>
+			<circle cx="<%= hubNode.x %>" cy="<%= hubNode.y %>" r="23"/>
+			<image x="<%= hubNode.x - 14 %>" y="<%= hubNode.y - 14 %>" width="28" height="28" href="<%= hasIconSvg(request.hostname) ? '/favicon.svg' : '/android-chrome-192x192.png' %><%= siteImagesVersion(request.hostname) %>"/>
 			<%
 				// Name and, under it, what this server speaks. Above the node when
 				// there is room, beside it at the top edge.

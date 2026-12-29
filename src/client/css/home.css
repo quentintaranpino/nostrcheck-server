@@ -114,7 +114,7 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
 	stroke-width: 5px;
 	stroke-linejoin: round;
 }
-.nc-mesh-hub circle { fill: var(--ink); stroke: var(--bg); stroke-width: 4; }
+.nc-mesh-hub circle { fill: var(--bg); stroke: var(--ink); stroke-width: 3; }
 .nc-mesh-hub text {
 	fill: var(--ink);
 	font-size: 19px;
