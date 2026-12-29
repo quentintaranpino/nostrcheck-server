@@ -61,6 +61,14 @@
 				</div>
 			</header>
 
+			<% for (const a of addresses.filter(a => a.unpaid)) { const full = a.username + '@' + a.domain; const left = Math.ceil(a.registered + 86400 - Date.now() / 1000); -%>
+			<div class="nc-acct-notice nc-acct-owed">
+				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg>
+				<div><p><strong><%= full %> is waiting for your payment.</strong></p><p class="nc-acct-notice-sub"><% if (left > 0) { %>We keep it for you for <%= left > 7200 ? Math.floor(left / 3600) + ' more hours' : left > 3600 ? 'one more hour' : 'less than an hour' %>. <% } %>It works as soon as you pay.</p></div>
+				<div class="nc-acct-actions"><a class="nc-button nc-button-small nc-button-primary" href="/register?domain=<%= encodeURIComponent(a.domain) %>&amp;name=<%= encodeURIComponent(a.username) %>&amp;pay=1" aria-label="Pay <%= sats(a.unpaid) %> for <%= full %>">Pay <%= sats(a.unpaid) %></a></div>
+			</div>
+			<% } -%>
+
 			<%- include('./components/account-key') %>
 
 			<% if (showStorage || showBalance) { -%>

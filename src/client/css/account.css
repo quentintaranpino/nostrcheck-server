@@ -289,6 +289,8 @@
 	.nc-acct-notice > .nc-icon { align-self: start; margin-top: 3px; }
 	.nc-acct-notice .nc-acct-actions { grid-column: 3; margin-top: 0; justify-content: flex-end; }
 }
+/* A name waiting for its payment, right under who they are. */
+.nc-acct-owed { margin-bottom: var(--space-5); border: 1px solid color-mix(in oklch, var(--tone) 45%, transparent); border-radius: var(--radius-lg); }
 
 /* ── Storage ───────────────────────────────────────────────── */
 .nc-acct-usage { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-4); }
