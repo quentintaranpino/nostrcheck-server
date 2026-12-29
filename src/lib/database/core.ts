@@ -8,7 +8,6 @@ import { registerGauge } from "../diagnostics.js";
 // side has its own, and neither can starve the other.
 type PoolName = "core" | "relay";
 const pools: Record<PoolName, Pool | undefined> = { core: undefined, relay: undefined };
-let retry: number = 0;
 
 // A full queue fails at once ("Queue limit reached.") instead of keeping the
 // request waiting until the client or the watchdog gives up.
@@ -53,6 +52,37 @@ const connOptions : ConnectionOptions = {
 const POOL_CHECK_MS = 1000;
 const poolCheckedAt: Record<PoolName, number> = { core: 0, relay: 0 };
 
+// An update of the database takes it away for some seconds. Everybody waits for the same new
+// pool, and only after a minute without one the server stops.
+const RECONNECT_MS = 2 * 1000;
+const RECONNECT_LIMIT_MS = 60 * 1000;
+const opening: Record<PoolName, Promise<Pool> | undefined> = { core: undefined, relay: undefined };
+
+const openPool = async (name: PoolName, source: string): Promise<Pool> => {
+	const start = Date.now();
+	for (let failed = 0; ; failed++) {
+		// JSON always as text, whatever the driver version makes of it: the callers parse it.
+		const pool = createPool({ ...connOptions, ...poolLimits[name], jsonStrings: true });
+		try {
+			const conn = await pool.getConnection();
+			conn.release();
+			pools[name] = pool;
+			poolCheckedAt[name] = Date.now();
+			logger.info(`Created a new ${name} connection pool from ${source}`);
+			if (failed > 0) logger.warn(`openPool - The database is back for ${name}, ${Math.round((Date.now() - start) / 1000)} seconds later`);
+			return pool;
+		} catch (error) {
+			pool.end().catch(() => undefined);
+			if (failed == 0) logger.error(`Failed to connect to database, trying for ${RECONNECT_LIMIT_MS / 1000} seconds: ${error}`);
+			if (Date.now() - start >= RECONNECT_LIMIT_MS) {
+				logger.fatal(`Failed to connect to database for ${RECONNECT_LIMIT_MS / 1000} seconds. Exiting. ${error}`);
+				process.exit(1);
+			}
+			await new Promise(resolve => setTimeout(resolve, RECONNECT_MS));
+		}
+	}
+};
+
 // source is only read to log a problem: a function keeps callers from building
 // the text (JSON.stringify of the fields) on every query.
 const connect = async (source: string | (() => string), name: PoolName = "core"): Promise<Pool> => {
@@ -76,34 +106,14 @@ const connect = async (source: string | (() => string), name: PoolName = "core")
 				return current;
 			}
 			logger.warn(`Pool ${name} is not functional, recreating...`);
-			pools[name] = undefined;
+			// Another query may have replaced it already.
+			if (pools[name] == current) pools[name] = undefined;
+			current.end().catch(() => undefined);
 		}
 	}
 
-	try {
-		// JSON always as text, whatever the driver version makes of it: the callers parse it.
-		const pool = await createPool({ ...connOptions, ...poolLimits[name], jsonStrings: true });
-		pools[name] = pool;
-
-		const conn = await pool.getConnection();
-		conn.release();
-		poolCheckedAt[name] = Date.now();
-		logger.info(`Created a new ${name} connection pool from ${sourceText()}`);
-		retry = 0;
-		return pool;
-	} catch (error) {
-		logger.error(`Failed to connect to database: ${error}`);
-		retry++;
-		if (retry >= 3) {
-			logger.fatal("Failed to connect after multiple attempts. Exiting.");
-			process.exit(1);
-		}
-
-		logger.warn(`Retrying to connect... Attempt ${retry}/3`);
-		await new Promise((resolve) => setTimeout(resolve, 10000));
-		return await connect(source, name);
-	}
-
+	opening[name] ??= openPool(name, sourceText()).finally(() => { opening[name] = undefined; });
+	return opening[name] as Promise<Pool>;
 };
 
 /**

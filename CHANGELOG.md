@@ -116,6 +116,8 @@
 - Members removed from the relay are disconnected.
 - Notes with some hashtags, or marked as sensitive, can stay out of the public pages (`relay.feedHiddenTags`, `relay.feedHideSensitive`). The relay keeps serving them.
 - Up to 20 filters per request in new installs.
+- "Add to my relays" is at the top of the relay page.
+- When the database restarts the server waits for it up to a minute instead of stopping, and the relay stays connected.
 
 ### Media and Blossom
 
