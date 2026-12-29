@@ -7,25 +7,8 @@ import { getClientInfo, isIpAllowed } from "../security/ips.js";
 import getRawBody from "raw-body";
 import { Readable } from "stream";
 
-// A body cut inside a file makes the parser fail twice. multer 1.x stops listening after
-// the first time, and an error with nobody listening ends the process.
-const keepParserHeard = (req: Request): void => {
-    const pipe = req.pipe;
-    req.pipe = function (this: Request, parser: any, options?: any) {
-        req.pipe = pipe;
-        const clear = parser.removeAllListeners;
-        parser.removeAllListeners = function (...names: any[]) {
-            clear.apply(parser, names);
-            parser.on("error", () => {});
-            return parser;
-        };
-        return pipe.call(req, parser, options);
-    } as typeof req.pipe;
-};
-
 const multipartUploadMiddleware  = (): RequestHandler => {
     return (req, res, next) => {
-        keepParserHeard(req);
         const host = req.hostname;
         const maxMB = Number(getConfig(host, ["media", "maxMBfilesize"]));
         const upload = multer({
