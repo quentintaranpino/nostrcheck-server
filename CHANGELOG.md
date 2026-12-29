@@ -54,7 +54,7 @@
 ### Your account
 
 - New account pages: files, notes, relays and media servers, storage and balance.
-- Get another name for the same key on the other domains of the server, with its price, in Addresses. Signed in it needs no code.
+- Get another name for the same key on the other domains of the server, with its price, in Addresses. Signed in it needs no code. On a phone each one takes a line.
 - Set, change or remove your sign-in password from the account, in Addresses. It asks to confirm it's you, and signs out your other browsers. There is a button to do only that.
 - "Stay signed in on this device" lasts 30 days, also when the server restarts.
 - Private tags, search, filters and bulk actions for your files, with a right button menu.

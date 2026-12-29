@@ -17,7 +17,7 @@
 	</div>
 	<ul class="nc-offers-list">
 		<% for (const offer of offers) { const text = offerText(offer); -%>
-		<li class="nc-offer" data-offer-domain="<%= offer.domain %>" data-state="<%= offer.state %>" style="--offer: <%= offer.color %>">
+		<li class="nc-offer" data-offer-domain="<%= offer.domain %>" data-state="<%= offer.state %>" style="--offer: <%= offer.color || 'var(--accent)' %>">
 			<p class="nc-offer-name"><span data-offer-user><%= name %></span><span>@<%= offer.domain %></span></p>
 			<div class="nc-offer-foot">
 				<p><strong data-offer-price><%= text.price %></strong><span data-offer-note><%= text.note %></span><% if (offer.invite) { %><span>By invitation</span><% } %></p>
