@@ -30,7 +30,7 @@ import { getSiteManifest, isAutoLoginEnabled } from "../lib/frontend.js";
 import { getClientInfo } from "../lib/security/ips.js";
 import { faviconPaths } from "../interfaces/media.js";
 import { NIP11Data } from "../controllers/nostr.js";
-import { isModuleEnabled } from "../lib/config/core.js";
+import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { defaultSettingsSection, getSettingsSection } from "../lib/frontend/admin.js";
 import { getNavAvatar } from "../lib/frontend/avatar.js";
 
@@ -38,6 +38,8 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Signed-in pages show the key's avatar in the top bar and the tab bar (layout/nav, layout/tabbar).
 	app.use(async (req, res, next) => {
+		const statusPage = String(getConfig(req.hostname, ["server", "statusPage"]) ?? "").trim();
+		if (statusPage.startsWith("https://")) res.locals.statusPage = statusPage;
 		try {
 			if (req.method == "GET" && req.session?.identifier && (req.headers.accept || "").includes("text/html")) {
 				res.locals.navAvatar = await getNavAvatar(String(req.session.identifier), req.get("host") || req.hostname);

@@ -6,6 +6,7 @@
 		<% if (locals.version) { %><span class="nc-foot-ver">v<%= locals.version %></span><% } %>
 		<a href="https://github.com/quentintaranpino/nostrcheck-server/">Source code</a>
 		<span class="nc-foot-sep" aria-hidden="true">·</span>
+		<% if (locals.statusPage) { %><a href="<%= statusPage %>">Status</a><% } %>
 		<a href="/privacy">Privacy</a>
 		<a href="/legal">Legal</a>
 		<a href="/tos">Terms</a>

@@ -36,6 +36,7 @@ const defaultConfig = {
 		"pubkey": "",
 		"secretKey": "",
 		"firstAdmin": "",
+		"statusPage": "",
 		"tosFilePath" : "resources/tos.md",
 		"privacyFilePath" : "resources/privacy.md",
 		"legalFilePath" : "resources/legal.md",

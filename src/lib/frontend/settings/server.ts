@@ -22,6 +22,11 @@ const server: SettingSection = {
 				key: "server.host", type: "text", label: "Hostname", required: true, placeholder: "example.com",
 				help: "The public domain of the server, without https://.",
 			},
+			{
+				key: "server.statusPage", type: "text", label: "Status page", placeholder: "https://status.example.com",
+				help: "A page elsewhere that says whether the server is up. Linked at the foot of every page.",
+				pattern: "\\s*(https://\\S+)?\\s*", rule: "It has to start with https://",
+			},
 			{ key: "server.pubkey", type: "text", label: "Server public key", required: true, help: "In hex." },
 			{
 				key: "server.secretKey", type: "password", label: "Server secret key", required: true,
