@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({ db: null as any, release: "gone" as string, ge
 
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 vi.mock("../src/lib/authorization.js", () => ({ generatePassword: async () => { state.generated++; return "x"; } }));
-vi.mock("../src/lib/payments/core.js", () => ({ releaseTransaction: async () => state.release, calculateSatoshi: () => 100 }));
+vi.mock("../src/lib/payments/core.js", () => ({ releaseTransaction: async () => state.release, leaveTransaction: async () => state.release != "paid", calculateSatoshi: () => 100 }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => 100, isModuleEnabled: (_name: string, domain: string) => domain == "paid.test" }));
 vi.mock("../src/lib/database/core.js", () => ({
 	dbMultiSelect: async (fields: string[], from: string, where: string, params: any[], first = true) => {
@@ -25,7 +25,7 @@ vi.mock("../src/lib/database/core.js", () => ({
 	},
 }));
 
-import { addNewUsername, cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isAlreadyTheirs, isUsernameAvailable } from "../src/lib/register.js";
+import { addNewUsername, cleanPendingUsers, confirmRegistration, getUnpaidRegistration, isAlreadyTheirs, isUsernameAvailable, leaveUnpaidName } from "../src/lib/register.js";
 
 const add = (row: any): void => {
 	const all = { hex: "a", username: "bob", domain: "paid.test", active: 0, pendingotc: 0, comments: "", transactionid: null, balance: 0, date: new Date(), ...row };
@@ -45,6 +45,23 @@ describe.skipIf(!hasSqlite)("registration states", () => {
 		expect(await confirmRegistration("a", "paid.test")).toBe("payment");
 		expect(user(1)).toMatchObject({ active: 0, pendingotc: 0, comments: "Pending payment" });
 		expect(await getUnpaidRegistration("a", "paid.test", "bob")).toMatchObject({ id: 1, transactionid: 5 });
+	});
+
+	it("another name can be asked for before paying, and the first is free at once", async () => {
+		invoice(5, 0);
+		add({ id: 1, transactionid: 5, comments: "Pending payment" });
+		expect(await isUsernameAvailable("bob", "paid.test", "b")).toBe(false);
+		expect(await leaveUnpaidName((await getUnpaidRegistration("a", "paid.test"))!)).toBe(true);
+		expect(await isUsernameAvailable("bob", "paid.test", "b")).toBe(true);
+		expect(user(1)).toMatchObject({ active: 0, pendingotc: 1, transactionid: null });
+	});
+
+	it("not one that was paid meanwhile", async () => {
+		invoice(5, 0);
+		add({ id: 1, transactionid: 5, comments: "Pending payment" });
+		state.release = "paid";
+		expect(await leaveUnpaidName((await getUnpaidRegistration("a", "paid.test"))!)).toBe(false);
+		expect(user(1)).toMatchObject({ pendingotc: 0, transactionid: 5 });
 	});
 
 	it("nor before its invoice exists", async () => {

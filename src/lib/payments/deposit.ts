@@ -9,6 +9,8 @@ import { formatAccountNumber, getKeyBalance, requestInvoice } from "./core.js";
 const REUSE_MS = 5 * 60 * 1000;
 // Invoices one account can have waiting: each is asked to the wallet until it expires.
 const MAX_OPEN = 5;
+// Nothing is held for a deposit, and the ones left behind count until they end.
+const DEPOSIT_SECONDS = 60 * 60;
 
 interface DepositResult {
 	code: number;
@@ -61,7 +63,7 @@ const createDeposit = async (tenant: string, pubkey: string, amount: number, cov
 
 	if (!invoice) {
 		if (open.length >= MAX_OPEN || balance + waiting + missing > maxBalance() * 2) return refuse(429, "You have several invoices waiting. Pay one of them or try again later");
-		const issued = await requestInvoice(missing, `deposit account: ${accountid} | ${pubkey}`);
+		const issued = await requestInvoice(missing, `deposit account: ${accountid} | ${pubkey}`, DEPOSIT_SECONDS);
 		if (!issued) return refuse(503, "The Lightning wallet of this server is not answering, try again later");
 		const transactionid = await dbTransaction(`deposit to ${accountid}`, conn => addDeposit(conn, accountid, missing, issued));
 		if (!transactionid) return refuse(500, "The invoice could not be saved, try again");

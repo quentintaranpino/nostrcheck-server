@@ -1,3 +1,4 @@
+import { INVOICE_SECONDS } from "../interfaces/payments.js";
 import { dbDelete, dbMultiSelect, dbUpdate, dbUpsert } from "./database/core.js";
 import { generatePassword } from "./authorization.js";
 import { hashString } from "./hash.js";
@@ -6,7 +7,7 @@ import { validateInviteCode } from "./invitations.js";
 import { getNewDate } from "./utils.js";
 import { logger } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
-import { calculateSatoshi, releaseTransaction } from "./payments/core.js";
+import { calculateSatoshi, leaveTransaction, releaseTransaction } from "./payments/core.js";
 import { PENDING_PAYMENT } from "./payments/ledger.js";
 import { acquireLock } from "./storage/locks.js";
 
@@ -218,6 +219,15 @@ const activateRegistration = async (id: number): Promise<boolean> =>
     await dbUpdate("registered", {"active": 1, "comments": ""}, ["id", "active", "pendingotc", "comments"], [id, 0, 0, PENDING_PAYMENT]);
 
 /**
+ * Lets go of a name that waits for its payment, so its key can ask for another one.
+ * The registration stays, without a name of its own until that one is written over it.
+ * @returns False when it was paid meanwhile: the name is theirs.
+ */
+const leaveUnpaidName = async (registration: PendingRegistration): Promise<boolean> =>
+    await leaveTransaction(registration.transactionid) &&
+    await dbUpdate("registered", {"pendingotc": 1, "transactionid": null, "comments": "Pending OTC verification"}, ["id", "active", "comments"], [registration.id, 0, PENDING_PAYMENT]);
+
+/**
  * Deletes a registration that was never completed and gives its invitation back.
  */
 const deleteRegistration = async (id: number): Promise<boolean> => {
@@ -235,13 +245,13 @@ const deleteRegistration = async (id: number): Promise<boolean> => {
     return true;
 };
 
-// A code lasts 15 minutes and can be asked for again; an invoice nobody pays holds a name for a day.
+// A code lasts 15 minutes and can be asked for again; an invoice nobody pays holds a name while it lasts.
 const PENDING_OTC_MS = 60 * 60 * 1000;
-const PENDING_PAYMENT_MS = 24 * 60 * 60 * 1000;
+const PENDING_PAYMENT_MS = INVOICE_SECONDS * 1000;
 
 /**
  * Removes the registrations nobody finished: without their one-time code after an
- * hour, or without their payment after a day. One whose invoice was paid, or
+ * hour, or without their payment once the invoice ends. One whose invoice was paid, or
  * can still be paid, stays.
  */
 let cleaning = false;
@@ -277,4 +287,4 @@ const cleanPendingUsers = async (): Promise<void> => {
 */
 setInterval(cleanPendingUsers, 10 * 60 * 1000) // 10 minutes
 
-export { isReservedName, isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, confirmRegistration, isAlreadyTheirs, activateRegistration, deleteRegistration, cleanPendingUsers };
+export { isReservedName, isUsernameAvailable, addNewUsername, isPubkeyOnDomainAvailable, getUsernames, getPendingRegistration, getUnpaidRegistration, leaveUnpaidName, confirmRegistration, isAlreadyTheirs, activateRegistration, deleteRegistration, cleanPendingUsers };

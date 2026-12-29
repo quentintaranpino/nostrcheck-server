@@ -4,7 +4,7 @@ import { logger } from "../logger.js";
 import { getNewDate } from "../utils.js";
 import { getConfig } from "../config/core.js";
 
-const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Invoice> => {
+const generateLNBitsInvoice = async (amount: number, memo: string, seconds: number) : Promise<Invoice> => {
 
     if (amount == 0) return emptyInvoice
     
@@ -19,7 +19,8 @@ const generateLNBitsInvoice = async (amount: number, memo: string) : Promise<Inv
             body: JSON.stringify({
                 out: false,
                 amount: amount,
-                memo: memo
+                memo: memo,
+                expiry: seconds
             })
         });
 

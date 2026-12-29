@@ -13,6 +13,7 @@
 import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
 import { paintProfile } from '../lib/profile-head.js';
+import { untilText } from '../lib/until.js';
 import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, hasOwnSigner, newest, signer, type Kind0 } from '../lib/nostr.js';
 
 // ── Plan band: add funds and pay storage from the balance ─────────────
@@ -186,12 +187,12 @@ const mountPlan = (plan: HTMLElement): void => {
 		title?.focus({ preventScroll: true });
 		if (qr) await drawInvoice(qr, deposit.payment_request);
 
-		// Countdown to the invoice's expiry; once it lapses, a new one is a click away.
+		// Until when it can be paid; once it lapses, a new one is a click away.
 		const expires = Number(deposit.expires_at) * 1000;
 		const tick = (): void => {
 			const left = Math.max(0, Math.round((expires - Date.now()) / 1000));
 			if (left > 0) {
-				if (waitText) waitText.textContent = `Waiting for payment. Expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.`;
+				if (waitText) waitText.textContent = `Waiting for the payment. The invoice is good until ${untilText(expires)}.`;
 				return;
 			}
 			stop();

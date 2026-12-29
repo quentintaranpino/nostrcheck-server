@@ -11,6 +11,7 @@ import { isPublicHost } from '../lib/nostr-lists.js';
 import { forgetKey, keepKey, keptKeys } from '../lib/kept-key.js';
 import { drawInvoice } from '../lib/qr.js';
 import { copyKey, saveKeyFile } from '../lib/save-key.js';
+import { untilText } from '../lib/until.js';
 import type { OwnKey } from '../lib/new-key.js';
 
 interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number }
@@ -107,12 +108,15 @@ const initRegister = (root: HTMLElement): void => {
 	let pending = 0;
 	// Why this name can't be had, as far as we know.
 	let refused = '';
+	// Taken, maybe by the very key that asks: without it the page can't know.
+	let taken = false;
 	let sats = 0;
 	const check = async (): Promise<void> => {
 		const name = clean(nameInput?.value || '');
 		describeDomain();
 		const ticket = ++pending;
 		refused = '';
+		taken = false;
 		if (!name) { setHint('Letters, numbers, dashes and underscores.'); return; }
 		if (!NAME.test(name)) { setHint(NAME_RULE, 'bad'); return; }
 		setHint('Checking…');
@@ -124,6 +128,8 @@ const initRegister = (root: HTMLElement): void => {
 			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString('en')} sats` : '';
 			const free = data.available === true;
 			sats = free && price > 0 ? price : 0;
+			if (data.waiting === true) { setHint(`${name}@${domain()} waits for your payment. Taking another name lets it go.`, 'ok'); return; }
+			taken = !free && !data.reason;
 			if (!free) refused = data.reason ? String(data.reason) : `${name}@${domain()} is taken.`;
 			if (free) setHint(`${name}@${domain()} is available${cost}`, 'ok');
 			else if (data.reason) setHint(String(data.reason), 'warn');
@@ -157,15 +163,18 @@ const initRegister = (root: HTMLElement): void => {
 	};
 	const loaded = load();
 
-	/** What can be told about the name before asking the server for it. */
-	const nameReady = (): boolean => {
+	/**
+	 * What can be told about the name before asking the server for it.
+	 * @param known - The key exists already, so a taken name could be its own, waiting to be paid.
+	 */
+	const nameReady = (known = false): boolean => {
 		const name = clean(nameInput?.value || '');
 		const info = domains[domain()];
 		const code = find<HTMLInputElement>('#reg-invite');
 		const problem = !name ? 'Pick a name first.'
 			: !NAME.test(name) ? NAME_RULE
 				: info && (name.length < info.minUsernameLength || name.length > info.maxUsernameLength) ? `Names on ${domain()} are ${info.minUsernameLength} to ${info.maxUsernameLength} characters.`
-					: refused;
+					: known && taken ? '' : refused;
 		if (problem) { say(problem); nameInput?.focus(); return false; }
 		if (info?.requireinvite && !code?.value.trim()) { say('This domain needs an invitation code.'); code?.focus(); return false; }
 		return true;
@@ -342,8 +351,8 @@ const initRegister = (root: HTMLElement): void => {
 				if (ends && Date.now() > ends + 20000) {
 					window.clearInterval(polling);
 					expired(true);
-					if (wait) wait.textContent = 'This invoice expired. The name is still yours for a day.';
-				} else if (ends && wait) wait.textContent = `Waiting for the payment. The invoice is good until ${new Date(ends).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+					if (wait) wait.textContent = 'This invoice expired, and the name with it. Ask for a new one before someone else takes it.';
+				} else if (ends && wait) wait.textContent = `Waiting for the payment. The name and this invoice wait for you until ${untilText(ends)}.`;
 			} catch { /* try again next tick */ }
 		}, 5000);
 	};
@@ -443,7 +452,7 @@ const initRegister = (root: HTMLElement): void => {
 	};
 
 	const withExtension = async (button: HTMLButtonElement): Promise<void> => {
-		if (!nameReady()) return;
+		if (!nameReady(true)) return;
 		const nostr = signer();
 		if (!nostr) { say('No Nostr extension found in this browser. Use a code instead.'); return; }
 		const small = button.querySelector('small');
@@ -462,11 +471,19 @@ const initRegister = (root: HTMLElement): void => {
 	for (const button of all<HTMLButtonElement>('[data-reg-way]')) button.addEventListener('click', () => {
 		const wanted = button.dataset.regWay as Way;
 		if (wanted == 'ext') { withExtension(button); return; }
-		if (!nameReady()) return;
+		if (!nameReady(wanted != 'new')) return;
 		if (wanted == 'session') { way = 'session'; pubkey = root.dataset.session || ''; button.disabled = true; submit().finally(() => { button.disabled = false; }); return; }
 		show(wanted);
 	});
 	for (const button of all('[data-reg-to]')) button.addEventListener('click', () => show(button.dataset.regTo || 'start'));
+
+	// Too expensive, or a mistake. The first one is let go when another is taken.
+	find('[data-reg-other]')?.addEventListener('click', () => {
+		window.clearInterval(polling);
+		show('start');
+		nameInput?.select();
+		check();
+	});
 
 	screen('start')?.addEventListener('submit', event => {
 		event.preventDefault();

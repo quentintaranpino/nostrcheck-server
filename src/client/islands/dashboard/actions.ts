@@ -160,6 +160,13 @@ const ACTIONS: ActionSpec[] = [
 		run: (rows, table) => each(rows, table, 'deleted', row => postJson(`${API}/deleterecord/`, { table: table.id, id: Number(row.id) })),
 	},
 
+	{
+		key: 'removeinvoice', label: 'Delete', needs: 'some', danger: true, done: 'deleted',
+		blocked: rows => rows.some(row => Number(row.paid) == 1) ? 'What is paid stays, it is the accounts of the server' : '',
+		ask: (rows, table) => ({ title: `Delete ${named(rows, table)}`, body: 'Only invoices that expired without being paid can go. The wallet is asked first.', note: 'This cannot be undone.', confirm: 'Delete', danger: true }),
+		run: (rows, table) => each(rows, table, 'deleted', row => postJson(`${API}/deleterecord/`, { table: table.id, id: Number(row.id) })),
+	},
+
 	// A client on the relay has no record of its own: the ban goes to its address in the ips table.
 	{
 		key: 'banip', label: 'Ban IP', needs: 'some', danger: true, main: true, done: 'banned',

@@ -14,7 +14,7 @@ import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { clearAddressCache } from "../lib/nostr/NIP05.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
-import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";
+import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance, releaseTransaction } from "../lib/payments/core.js";
 import { SPENDABLE_QUERY } from "../lib/payments/ledger.js";
 import { getModerationQueueLength, moderateFile } from "../lib/moderation/core.js";
 import { addNewUsername } from "../lib/register.js";
@@ -682,6 +682,16 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
             };
         logger.debug(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
+    }
+
+    // An invoice goes with its entries, and only when it is certain that nobody paid it.
+    if (table == "transactions") {
+        const released = await releaseTransaction(req.body.id);
+        if (released != "gone") {
+            return res.status(409).send({ status: "error", message: released == "paid" ? "It is paid, so it stays" : "It can still be paid, or the wallet did not answer. Try again once it expires" });
+        }
+        logger.info(`deleteDBRecord - Unpaid invoice deleted: ${req.body.id}`, "|", reqInfo.ip);
+        return res.status(200).send({ status: "success", message: "Record deleted" });
     }
 
     // Check if the provided table name is allowed.

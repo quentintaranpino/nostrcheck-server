@@ -23,6 +23,8 @@
 - The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance).
 - Adding this server's relay and file hosting to your Nostr lists when you register, or once from the account. You see each list and sign it. Each can be turned off in Settings > Register.
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
+- Uploading opens in a popup from the menu, on any page.
+- Sizes are written the same way everywhere, and almost one MB is 1 MB.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
 - Search palette for people, files and notes (Ctrl+K).
 - Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
@@ -70,6 +72,8 @@
 - A lowest price for registering, so that long usernames aren't almost free (`payments.satoshi.registerMinSatoshi`).
 - Balance over Lightning, off by default (`payments.satoshi.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
 - Registering with a one-time code asks for the payment after the code, not before.
+- A name and its invoice wait for the payment the same time, 24 hours. Before paying another name can be chosen, and a payment that arrives for the first one goes to the balance.
+- Expired invoices nobody paid can be deleted from Transactions, and those of deleted users go by themselves in a day.
 - Many files can be paid with one invoice. An invoice is credited once, and a file is never charged twice.
 - The log keeps who asked for an invoice and who was refused by the storage limit.
 - Unpaid files stay locked until they are paid.
@@ -90,10 +94,14 @@
 - Choose how many columns the moderation gallery has, and go back to the top with one press. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain. Whose they are is suggested as you type.
 - Voice notes saved as a video play in moderation as what they are, only sound.
-- Rows are edited in a popup, and files open in the viewer.
+- Rows are edited in a popup, and files open in the viewer. The name of a user opens their public profile.
 - Settings rebuilt: a search box, one place to save changes, and wrong values are caught before saving.
 - Appearance: themes, accent color, background, fonts, corners, logos and cover, with a preview in light and dark.
 - Secrets are never shown again: an empty field keeps the saved one.
+
+### Nostr addresses
+
+- `/.well-known/nostr.json` also gives the relays of each person, from their own relay list.
 
 ### Relay
 

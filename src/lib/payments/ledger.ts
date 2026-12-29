@@ -201,6 +201,12 @@ const replaceInvoice = async (conn: LedgerConnection, transactionid: number, old
 	return true;
 };
 
+const deleteEntries = async (conn: LedgerConnection, transactionid: number): Promise<void> => {
+	for (const entry of await select(conn, "SELECT id FROM ledger WHERE transactionid = ?", [transactionid])) {
+		await conn.execute("DELETE FROM ledger WHERE id = ?", [entry.id]);
+	}
+};
+
 /**
  * Deletes an unpaid invoice and its entries.
  * @returns False when it was paid meanwhile; it stays.
@@ -209,10 +215,22 @@ const deleteUnpaid = async (conn: LedgerConnection, transactionid: number): Prom
 	const [row] = await select(conn, "SELECT paid FROM transactions WHERE id = ? FOR UPDATE", [transactionid]);
 	if (!row) return true;
 	if (Number(row.paid) == 1) return false;
-	for (const entry of await select(conn, "SELECT id FROM ledger WHERE transactionid = ?", [transactionid])) {
-		await conn.execute("DELETE FROM ledger WHERE id = ?", [entry.id]);
-	}
+	await deleteEntries(conn, transactionid);
 	await conn.execute("DELETE FROM transactions WHERE id = ?", [transactionid]);
+	return true;
+};
+
+/**
+ * An unpaid invoice nobody waits for any more, that can still be paid: its sats
+ * would go to the balance of who asked for it, like any deposit.
+ * @returns False when it was paid meanwhile; it stays as it was.
+ */
+const turnIntoDeposit = async (conn: LedgerConnection, transactionid: number): Promise<boolean> => {
+	const [row] = await select(conn, "SELECT paid, accountid FROM transactions WHERE id = ? FOR UPDATE", [transactionid]);
+	if (!row) return true;
+	if (Number(row.paid) == 1) return false;
+	await deleteEntries(conn, transactionid);
+	await conn.execute("UPDATE transactions SET type = ?, comments = ? WHERE id = ?", [DEPOSIT, "Deposit to account: " + row.accountid, transactionid]);
 	return true;
 };
 
@@ -256,4 +274,4 @@ const spendFromAccounts = async (conn: LedgerConnection, accountids: number[], a
 	return first;
 };
 
-export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, uploadReference, DEPOSIT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, addDeposit, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, addCredit, spendBalance };
+export { LedgerConnection, PaymentSource, SettleResult, PENDING_PAYMENT, uploadReference, DEPOSIT, ANONYMOUS_ACCOUNT, formatRegisteredId, toPaidDate, SPENDABLE_QUERY, settleTransaction, addInvoice, addDeposit, claimInvoice, spendFromAccounts, replaceInvoice, deleteUnpaid, turnIntoDeposit, addCredit, spendBalance };

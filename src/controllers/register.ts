@@ -1,16 +1,16 @@
 import { Request, Response } from "express";
 import validator from "validator";
 import { logger } from "../lib/logger.js";
-import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isAlreadyTheirs, isPubkeyOnDomainAvailable, isReservedName, isUsernameAvailable } from "../lib/register.js";
+import { activateRegistration, addNewUsername, confirmRegistration, deleteRegistration, getPendingRegistration, getUnpaidRegistration, isAlreadyTheirs, isPubkeyOnDomainAvailable, isReservedName, isUsernameAvailable, leaveUnpaidName } from "../lib/register.js";
 import { generateOTC, isPubkeyBanned, verifyOTC, parseAuthHeader } from "../lib/authorization.js";
 import { signatureProblem } from "../lib/nostr/NIP98.js";
 import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { registerFormResult } from "../interfaces/register.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { validateInviteCode } from "../lib/invitations.js";
-import { calculateSatoshi, checkTransaction, releaseTransaction } from "../lib/payments/core.js";
+import { calculateSatoshi, checkTransaction } from "../lib/payments/core.js";
 import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
-import { Transaction } from "../interfaces/payments.js";
+import { INVOICE_SECONDS, Transaction } from "../interfaces/payments.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
@@ -45,9 +45,9 @@ const chargeRegistration = async (id: number, username: string, domain: string, 
 	return { paymentRequest: "", satoshi: 0, active: true, failed: false };
 };
 
-// An address waiting for its payment is held for a day, and so is who registered it.
+// An address waiting for its payment is held while its invoice lasts, and so is who registered it.
 const rememberKey = (req: Request, key: string): void => {
-	if (req.session) req.session.registering = { key, until: Date.now() + 24 * 60 * 60 * 1000 };
+	if (req.session) req.session.registering = { key, until: Date.now() + INVOICE_SECONDS * 1000 };
 };
 
 const NO_INVOICE = "The Lightning wallet of this server is not answering, so there is no invoice yet";
@@ -105,6 +105,10 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 	// If the pubkey from the auth header is different than the one provided in the body, we will set the needOTC to true and activateUser to false
 	// Signed in here with that same key: it proved itself then, and another address needs no code.
 	if (req.body.session === true && req.session?.identifier && req.session.identifier == hex) {
+		activateUser = true;
+		needOTC = false;
+	} else if (hex != eventHeader.pubkey && req.session?.registering?.key == hex && req.session.registering.until > Date.now()) {
+		// It proved itself a moment ago for a name it is changing now.
 		activateUser = true;
 		needOTC = false;
 	} else if (hex != eventHeader.pubkey) {
@@ -167,12 +171,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 
 	// Another name than the one it left without paying.
 	const left = unpaid || !provenKey ? null : await getUnpaidRegistration(hex, domain);
-	if (left && (await releaseTransaction(left.transactionid) != "gone" || !await deleteRegistration(left.id))) {
-		logger.info(`registerUsername - 406 Not Acceptable - Waiting for the payment of ${left.username}`, "|", reqInfo.ip);
-		return res.status(406).send({status: "error", message: `This key is waiting for the payment of ${left.username}@${domain}. Pay that one, or try another name when its invoice expires`});
-	}
-
-	if (!unpaid && !await isPubkeyOnDomainAvailable(hex, domain)) {
+	if (!unpaid && !left && !await isPubkeyOnDomainAvailable(hex, domain)) {
 		logger.info(`registerUsername - 406 Not Acceptable - Pubkey already registered`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "Pubkey already registered"});
 	}
@@ -185,7 +184,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 			return res.status(400).send({status: "error", message: "This domain needs an invitation code"});
 		}
 
-		if (await validateInviteCode(inviteCode, pending?.id, domain) == false) {
+		if (await validateInviteCode(inviteCode, pending?.id ?? left?.id, domain) == false) {
 			logger.info(`registerUsername - 401 Unauthorized - Invalid invitation key`, "|", reqInfo.ip);
 			return res.status(401).send({status: "error", message: "That invitation code is not valid here, or somebody used it already"});
 		}
@@ -209,6 +208,12 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		const code = verdict.failed ? 503 : 403;
 		logger.info(`registerUsername - ${code} - Refused by a plugin: ${verdict.reason}`, "|", reqInfo.ip);
 		return res.status(code).send({status: "error", message: asSentence(verdict.reason)});
+	}
+
+	// After every check: the first name is not lost for one they can't have.
+	if (left && !await leaveUnpaidName(left)) {
+		logger.info(`registerUsername - 406 Not Acceptable - ${left.username} was paid meanwhile`, "|", reqInfo.ip);
+		return res.status(406).send({status: "error", message: `${left.username}@${domain} is already paid, so it is yours`});
 	}
 
 	const comments = needOTC ? "Pending OTC verification" : !activateUser ? PENDING_PAYMENT : "";
@@ -341,7 +346,7 @@ const validateRegisterOTC = async (req: Request, res: Response): Promise<Respons
 	}
 	if (confirmed == "payment") {
 		logger.info(`validateRegisterOTC - OTC verified, waiting for the payment`, "|", reqInfo.ip);
-		// The name is held for a day: registering it again brings the invoice.
+		// The name is held while the invoice lasts: registering it again brings the invoice.
 		const waiting = await getUnpaidRegistration(validOTC, req.body.domain);
 		if (!waiting) return res.status(500).send({status: "error", message: "Failed to activate user"});
 		const charge = await chargeRegistration(waiting.id, waiting.username, req.body.domain, validOTC);
@@ -404,6 +409,15 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 	}
 
 	const available = await isUsernameAvailable(name, domain);
+
+	// Not taken for who is registering it: its invoice waits for them.
+	if (!available) {
+		const registering = req.session?.registering;
+		const keys = [req.session?.identifier, registering && registering.until > Date.now() ? registering.key : ""];
+		for (const key of keys) {
+			if (key && await getUnpaidRegistration(key, domain, name)) return res.status(200).send({status: "success", available: false, waiting: true});
+		}
+	}
 
 	let price: number | null = null;
 	const maxSats = Number(getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) || 0);

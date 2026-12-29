@@ -1,8 +1,8 @@
-import { accounts, emptyInvoice, emptyTransaction, Invoice, InvoiceStatus, tableCalculateMode, Transaction } from "../../interfaces/payments.js";
+import { accounts, emptyInvoice, emptyTransaction, INVOICE_SECONDS, Invoice, InvoiceStatus, tableCalculateMode, Transaction } from "../../interfaces/payments.js";
 import { dbMultiSelect, dbSelect, dbTransaction, dbUpdate, dbUpdateByIds } from "../database/core.js"
 import { logger, logMeasure } from "../logger.js";
 import { sendMessage } from "../nostr/NIP04.js";
-import { addCredit, addInvoice, claimInvoice, deleteUnpaid, DEPOSIT, formatRegisteredId, PaymentSource, replaceInvoice, LedgerConnection, settleTransaction, SPENDABLE_QUERY, spendFromAccounts } from "./ledger.js";
+import { addCredit, addInvoice, claimInvoice, deleteUnpaid, DEPOSIT, formatRegisteredId, PaymentSource, replaceInvoice, LedgerConnection, settleTransaction, SPENDABLE_QUERY, spendFromAccounts, turnIntoDeposit } from "./ledger.js";
 import { generateNwcInvoice, isInvoicePaidNwc } from "../nostr/NIP47.js";
 import { generateLNBitsInvoice, isInvoicePaidLNbits } from "./lnbits.js";
 import { getConfig, getTenants, isModuleEnabled } from "../config/core.js";
@@ -263,7 +263,7 @@ const _payFromUserBalance = async (transaction: Transaction): Promise<boolean> =
  * Asks the wallet for an invoice. Null when there is none.
  * @param purpose - What it is for and who asked, for the log.
  */
-const requestInvoice = async (satoshi: number, purpose: string): Promise<Invoice | null> => {
+const requestInvoice = async (satoshi: number, purpose: string, seconds: number = INVOICE_SECONDS): Promise<Invoice | null> => {
 
     const LNAddress = getConfig(null, ["payments", "LNAddress"]);
     if (!LNAddress) {
@@ -275,7 +275,7 @@ const requestInvoice = async (satoshi: number, purpose: string): Promise<Invoice
 
     const lnurl = `https://${LNAddress.split("@")[1]}/.well-known/lnurlp/${LNAddress.split("@")[0]}`
     const lnbits = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits';
-    const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, "") : generateNwcInvoice(lnurl, satoshi), answer => !answer.paymentRequest, {...emptyInvoice});
+    const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, "", seconds) : generateNwcInvoice(lnurl, satoshi, seconds), answer => !answer.paymentRequest, {...emptyInvoice});
     if (!invoice.paymentRequest || !invoice.paymentHash) {
         logger.warn(`requestInvoice - No invoice of ${satoshi} sats for ${purpose}`);
         return null;
@@ -333,6 +333,24 @@ const releaseTransaction = async (transactionid: number) : Promise<"gone" | "pai
     }
 
     return await deleteTransaction(transactionid) ? "gone" : "pending";
+}
+
+/**
+ * Lets go of the invoice of a registration that is changing its name, before it
+ * expires too. Paid later by mistake, its sats go to the balance.
+ *
+ * @returns False when it is paid: the name it was for is theirs.
+ */
+const leaveTransaction = async (transactionid: number) : Promise<boolean> => {
+
+    if (!transactionid) return true;
+    const [row] = await dbMultiSelect(["paid", "paymenthash"], "transactions", "id = ?", [transactionid], true);
+    if (Number(row?.paid) == 1) return false;
+    if (row?.paymenthash) {
+        const status = await _isInvoicePaid(row.paymenthash);
+        if (status.status == "paid" && await _settle(transactionid, "payment", status.paiddate, status.preimage)) return false;
+    }
+    return await dbTransaction(`leave ${transactionid}`, conn => turnIntoDeposit(conn, transactionid)) == true;
 }
 
 const deleteTransaction = async (transactionid: number) : Promise<boolean> => {
@@ -651,7 +669,7 @@ const cleanTransactions = async () => {
 
     try {
         if (isPaymentsActive()) {
-            const result = await dbMultiSelect(["id"], "transactions", "NOT EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.id = CAST(SUBSTRING_INDEX(transactions.comments, ':', -1) AS UNSIGNED) AND mediafiles.transactionid = transactions.id AND mediafiles.active = '1') AND (accountid = ? OR type = ? OR comments LIKE 'Quote for: %' OR comments = 'Invoice for: mediafiles:') AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000", DEPOSIT], false);
+            const result = await dbMultiSelect(["id"], "transactions", "NOT EXISTS (SELECT 1 FROM mediafiles WHERE mediafiles.id = CAST(SUBSTRING_INDEX(transactions.comments, ':', -1) AS UNSIGNED) AND mediafiles.transactionid = transactions.id AND mediafiles.active = '1') AND (accountid = ? OR type = ? OR comments LIKE 'Quote for: %' OR comments = 'Invoice for: mediafiles:' OR (comments LIKE 'Invoice for: registered:%' AND NOT EXISTS (SELECT 1 FROM registered WHERE registered.id = CAST(SUBSTRING_INDEX(transactions.comments, ':', -1) AS UNSIGNED) AND registered.transactionid = transactions.id))) AND paid = 0 AND createddate < NOW() - INTERVAL 24 HOUR", ["1100000000", DEPOSIT], false);
             let cleaned = 0;
             for (const transaction of result) {
                 if (await releaseTransaction(Number(transaction.id)) == "gone") cleaned++;
@@ -714,5 +732,6 @@ export {    checkTransaction,
             isInvoicePaid,
             calculateSatoshi,
             updateAccountId,
-            releaseTransaction
+            releaseTransaction,
+            leaveTransaction
         }

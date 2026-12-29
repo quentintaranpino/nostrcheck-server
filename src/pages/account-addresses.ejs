@@ -39,7 +39,7 @@
 					</li>
 					<% } -%>
 				</ul>
-				<% if (addresses.some(a => a.unpaid)) { %><p class="nc-acct-note">Your name is kept for a day while it waits for the payment. It works as soon as you pay.</p><% } else if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is confirmed. Until then clients can't verify it.</p><% } %>
+				<% if (addresses.some(a => a.unpaid)) { %><p class="nc-acct-note">Your name waits a day for the payment, and works as soon as you pay.</p><% } else if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is confirmed. Until then clients can't verify it.</p><% } %>
 				<% } else { -%>
 				<%- include('./components/account-no-address'); %>
 				<% } -%>

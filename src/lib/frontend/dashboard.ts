@@ -7,7 +7,7 @@ import type { AdminNavItem } from "./admin.js";
 
 // How a cell reads. Anything that is a state says it in a word.
 type DashCellKind =
-	"text" | "long" | "mono" | "flag" | "count" | "sats" | "bytes" | "pubkey" | "country" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
+	"text" | "long" | "mono" | "flag" | "count" | "sats" | "bytes" | "pubkey" | "profile" | "country" | "blob" | "bannedkey" | "file" | "time" | "utc" | "logdate" | "severity" |
 	"accepted" | "blobactive" | "category" | "banorigin" | "bantype" | "reported" | "object" |
 	"reportstate" | "auditevent" | "actor" | "source" | "change" | "record" | "notified" | "delivery" | "error";
 
@@ -186,7 +186,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 	if (slug == "users") {
 		const columns = [
 			col("checked", "flag", "e"), col("active", "flag", "e"), col("allowed", "flag", "ehn", "admin"), col("pendingotc", "flag", "h"), col("banned", "flag", "h"),
-			col("username", "text", "er"), col("pubkey", "pubkey", "er"), col("hex", "pubkey", "erh"), col("domain", "text", "er"), col("comments", "long", "eh"), col("date", "text"),
+			col("username", "profile", "er"), col("pubkey", "pubkey", "er"), col("hex", "pubkey", "erh"), col("domain", "text", "er"), col("comments", "long", "eh"), col("date", "text"),
 		];
 		if (payments) columns.splice(5, 0, col("paid", "flag"), col("satoshi", "sats"), col("balance", "sats"), col("transactionid", "text", "h"));
 		return {
@@ -275,7 +275,7 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 				col("accountid", "text", "n"), col("type"), col("paymentrequest", "mono", "h"), col("paymenthash", "mono"), col("paid", "flag"), col("satoshi", "sats"),
 				col("createddate"), col("expirydate", "text", "hn"), col("paiddate", "text", "n"), col("comments", "long", "en"),
 			],
-			actions: ["edit", "pay"],
+			actions: ["edit", "pay", "removeinvoice"],
 			chart: { field: "createddate", name: "Transactions", label: "Transactions" },
 		};
 	}

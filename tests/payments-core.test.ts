@@ -39,10 +39,10 @@ vi.mock("../src/lib/database/core.js", () => ({
 	dbUpdateByIds: async (table: string, fields: any, ids: number[]) => { for (const id of ids) await state.db.execute(`UPDATE ${table} SET transactionid = NULL WHERE id = ?`, [id]); return ids; },
 }));
 
-import { addBalance, calculateSatoshi, checkTransaction, claimPaidQuote, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, payFromBalance, priceUpload, quoteTransaction, releaseTransaction, returnToQuote } from "../src/lib/payments/core.js";
+import { addBalance, calculateSatoshi, checkTransaction, claimPaidQuote, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, leaveTransaction, payFromBalance, priceUpload, quoteTransaction, releaseTransaction, returnToQuote } from "../src/lib/payments/core.js";
 import { logger, logMeasure } from "../src/lib/logger.js";
 import { createDeposit } from "../src/lib/payments/deposit.js";
-import { emptyTransaction } from "../src/interfaces/payments.js";
+import { emptyInvoice, emptyTransaction } from "../src/interfaces/payments.js";
 
 const USER = 1100000001;
 // 100 sats: at the maximum size.
@@ -127,6 +127,17 @@ describe.skipIf(!hasSqlite)("checkTransaction", () => {
 		await check();
 		expect(emptyTransaction.satoshi).toBe(0);
 		expect(await checkTransaction("other.test", "", "1", "mediafiles", 1000, 0, 1000, 100, "a")).toEqual(emptyTransaction);
+	});
+
+	it("one left for another name and paid by mistake goes to the balance", async () => {
+		const { transactionid } = await check();
+		state.wallet = "unpaid";
+		expect(await leaveTransaction(transactionid)).toBe(true);
+		expect(state.db.all("SELECT type, paid FROM transactions")).toEqual([{ type: "deposit", paid: 0 }]);
+		expect(state.db.all("SELECT id FROM ledger WHERE transactionid = ?", transactionid)).toHaveLength(0);
+		state.wallet = "paid";
+		await collectInvoice("site.test", { ...emptyInvoice, transactionid });
+		expect(await getSpendableBalance("site.test", USER)).toBe(100);
 	});
 
 	it("releases an invoice only when it is certain nobody paid it", async () => {

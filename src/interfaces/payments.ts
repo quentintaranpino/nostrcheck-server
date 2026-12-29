@@ -14,6 +14,9 @@ interface Invoice {
     preimage: string;
 }
 
+// How long an invoice can be paid, and how long a name waits for its payment.
+const INVOICE_SECONDS = 24 * 60 * 60;
+
 const emptyInvoice: Invoice = {
     paymentRequest: "",
     paymentHash: "",
@@ -85,4 +88,4 @@ const tableCalculateMode: { [key: string]: "normal" | "reversed" } = {
    
 };
 
-export { Invoice, InvoiceStatus, emptyInvoice, Transaction, emptyTransaction, accounts, invoiceReturnMessage, tableCalculateMode}
+export { Invoice, InvoiceStatus, INVOICE_SECONDS, emptyInvoice, Transaction, emptyTransaction, accounts, invoiceReturnMessage, tableCalculateMode}
