@@ -14,6 +14,34 @@
 - The relay reads its events from LMDB, on a local disk. The ones you have are brought in by themselves after the update, and meanwhile the relay answers from the database, as before. The overview of the dashboard shows how it goes. It needs some free space, up to 60% of what the event tables take, and waits if there is not enough.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
+### The relay moves to LMDB
+
+The biggest change of this version. The relay keeps its events in a store of its own, LMDB, made for reading fast. On a relay with 7 million events:
+
+- It starts in 3 seconds. It used to load events from the database first.
+- Any search by words, in any alphabet, takes about a tenth of a second.
+- The events take 14.5 GB on disk. In the database they took 65 GB.
+- It needs about half the memory.
+- Old events are as quick to read as the ones of today.
+- Signatures are checked about seven times faster.
+
+How it works:
+
+- What you have is brought in by itself after the update, with the relay up, and goes on where it was after a restart.
+- `relay.storage` says how events are kept. `lmdb` is the default, and the database keeps a copy that answers when LMDB can't.
+- `lmdb-only` keeps no copy in the database, and gives you all of the above. There is no way back from it without losing the events that arrive later, so make a copy first.
+- `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
+- `node scripts/relay-lmdb-copy.mjs <folder>` makes a copy of the store without its empty pages, also with the relay up.
+- `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
+
+### A page for each note
+
+- Every note has its own page, `/n/<note>`, to read it and share it without an account or an app. It takes `note1`, `nevent1`, `naddr1` and hex.
+- The links to notes stay on your server. They no longer go to njump.
+- A note this relay lacks is looked for on other relays. It is shown but not kept, and its pictures wait for a click.
+- What is banned, hidden, deleted or expired here is not shown, wherever it comes from.
+- Shared links show who wrote it and what it says, and there is a button to open it in a Nostr app.
+
 ### Frontend
 
 - New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
@@ -22,12 +50,10 @@
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
 - The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance). On a phone, two or three files in a row.
 - Adding this server's relay and file hosting to your Nostr lists when you register, or once from the account. You see each list and sign it. Each can be turned off in Settings > Register.
-- Searching in any alphabet works with databases from older versions.
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
 - Uploading opens in a popup from the menu, on any page.
 - Sizes are written the same way everywhere, and almost one MB is 1 MB.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
-- A page for each note, `/n/<note>`, to share it. The notes this relay lacks are looked for on others and are not kept.
 - Search palette for people, files and notes (Ctrl+K).
 - A link to your status page at the foot of every page and on the relay page, if you have one (Settings > Server).
 - Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
@@ -108,14 +134,7 @@
 
 ### Relay
 
-- Signatures are checked about seven times faster.
 - Events are no longer lost when the server restarts.
-- New storage engine for events, LMDB (`relay.storage`). The database keeps a copy, and answers when LMDB can't.
-- What the relay already had is imported in the background, and goes on where it was after a restart.
-- `node scripts/relay-lmdb-copy.mjs <folder>` makes a copy of the store without its empty pages, also with the relay up.
-- `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
-- `lmdb-only` keeps no copy in the database: less disk, less memory, and nothing to load at start. There is no way back from it.
-- `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
 - Bans apply at once and reach the web feed and the search.
 - A refused event no longer removes the version it was going to replace.
 - Expired events are left out of the counts, and deleted ones are not served while the relay loads.
