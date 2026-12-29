@@ -1,38 +1,47 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { isAddress, keyOfAddress } from "../src/client/lib/nip05.js";
-import { homeMesh } from "../src/lib/frontend/mesh.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const KEY = "a".repeat(64);
-const answer = (body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => ({ json: async () => body })));
+const state = vi.hoisted(() => ({ cache: new Map<string, string>(), ages: [] as number[] }));
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({
+	get: async (key: string) => state.cache.get(key) ?? null,
+	set: async (key: string, value: string, { EX }: { EX: number }) => { state.cache.set(key, value); state.ages.push(EX); },
+	del: async (key: string) => state.cache.delete(key),
+}) }));
+vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => 300 }));
+const lists = vi.hoisted(() => ({ readRelayList: vi.fn(), getOwnRelays: vi.fn() }));
+vi.mock("../src/lib/relay/webevents.js", () => ({ readRelayList: lists.readRelayList }));
+vi.mock("../src/lib/nostr/core.js", () => ({ getOwnRelays: lists.getOwnRelays }));
 
-describe("a Nostr address instead of a key", () => {
-	afterEach(() => vi.unstubAllGlobals());
+import { getAddressRelays, getWriteRelays } from "../src/lib/nostr/NIP05.js";
 
-	test("what looks like one", () => {
-		for (const good of ["quentin@nostrcheck.me", "_@some-site.co.uk", "A.b-c@x.io"]) expect(isAddress(good)).toBe(true);
-		for (const bad of ["npub1abc", KEY, "a@b", "a@b.c/d", "a b@c.io", "@c.io", ""]) expect(isAddress(bad)).toBe(false);
+const key = "ab".repeat(32);
+beforeEach(() => { vi.clearAllMocks(); state.cache.clear(); state.ages = []; });
+
+describe("The relays of an address", () => {
+	it("are the ones its person writes to", () => {
+		expect(getWriteRelays([["r", "wss://one.test/"], ["r", "wss://two.test", "write"], ["r", "wss://three.test", "read"], ["r", "wss://one.test"], ["p", key]])).toEqual(["wss://one.test", "wss://two.test"]);
+		for (const bad of ["ws://one.test", "https://one.test", "wss://localhost", "wss://me:pass@one.test", "nothing", ""]) expect(getWriteRelays([["r", bad]])).toEqual([]);
 	});
 
-	test("the key its domain gives, asked in lower case", async () => {
-		vi.stubGlobal("location", { hostname: "nostrcheck.me" });
-		answer({ names: { quentin: KEY } });
-		expect(await keyOfAddress("Quentin@other.site")).toBe(KEY);
-		expect(fetch).toHaveBeenCalledWith("https://other.site/.well-known/nostr.json?name=quentin", expect.anything());
-		await keyOfAddress("quentin@nostrcheck.me");
-		expect(fetch).toHaveBeenLastCalledWith("/.well-known/nostr.json?name=quentin", expect.anything());
+	it("come from our relay, and are read once in a while", async () => {
+		lists.readRelayList.mockResolvedValue([["r", "wss://one.test"]]);
+		expect(await getAddressRelays(key)).toEqual(["wss://one.test"]);
+		expect(await getAddressRelays(key)).toEqual(["wss://one.test"]);
+		expect(lists.readRelayList).toHaveBeenCalledTimes(1);
+		expect(lists.getOwnRelays).not.toHaveBeenCalled();
+		expect(state.ages).toEqual([300]);
 	});
 
-	test("nothing when it isn't there or isn't a key", async () => {
-		vi.stubGlobal("location", { hostname: "nostrcheck.me" });
-		for (const body of [{}, { names: {} }, { names: { quentin: "npub1x" } }, null]) { answer(body); expect(await keyOfAddress("quentin@other.site")).toBe(""); }
+	it("are asked to other relays behind the answer when ours has no list", async () => {
+		lists.readRelayList.mockResolvedValue([]);
+		lists.getOwnRelays.mockResolvedValue({ inbox: [], read: [], write: ["wss://far.test"] });
+		expect(await getAddressRelays(key)).toEqual([]);
+		await vi.waitFor(async () => expect(await getAddressRelays(key)).toEqual(["wss://far.test"]));
+		expect(lists.getOwnRelays).toHaveBeenCalledTimes(1);
 	});
-});
 
-test("the network of the home is the same for a site, and drawn once", () => {
-	const services = [{ key: "relay", proto: "Relay" }, { key: "media", proto: "Blossom" }];
-	const mesh = homeMesh("nostrcheck.me", services);
-	expect(homeMesh("nostrcheck.me", services)).toBe(mesh);
-	expect(homeMesh("other.site", services).nodes).not.toEqual(mesh.nodes);
-	expect(mesh.nodes.length).toBeGreaterThan(200);
-	expect(mesh.strands.length).toBe(2);
+	it("never stop the address from being answered", async () => {
+		lists.readRelayList.mockRejectedValue(new Error("no"));
+		expect(await getAddressRelays(key)).toEqual([]);
+	});
 });

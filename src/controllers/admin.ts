@@ -11,7 +11,7 @@ import { dbDelete, dbInsert, dbMultiSelect, dbSelect, dbUpdate, dbUpdateByIds } 
 import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, moduleDataReturnMessage, moduleDataKeys, moduleDataIndex, recordKeyFields, banCategoryNames, mediaModerationFilters, mediaModerationNsfwFields, notificationStatusRow } from "../interfaces/admin.js";
 import { parseAuthHeader} from "../lib/authorization.js";
 import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
-import { clearAddressCache } from "../lib/addresscache.js";
+import { clearAddressCache } from "../lib/nostr/NIP05.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance } from "../lib/payments/core.js";

@@ -68,6 +68,22 @@ const readProfiles = async (pubkeys: string[]): Promise<Map<string, string>> => 
 	return profiles;
 };
 
+/** The tags of the newest relay list (kind 10002) of a key. Empty when it has none here. */
+const readRelayList = async (pubkey: string): Promise<string[][]> => {
+	const [list] = await read<{ tags: string[][] }[]>(
+		async () => {
+			const answer = await queryRelayStore([{ kinds: [10002], authors: [pubkey] }], 1);
+			return answer?.status == "success" && answer.complete ? answer.events : null;
+		},
+		async () => {
+			const [event] = await dbMultiSelect(["event_id"], "events", "pubkey = ? AND kind = 10002 AND active = 1 ORDER BY created_at DESC", [pubkey], true);
+			if (!event) return [];
+			const rows = await dbMultiSelect(["tag_value", "extra_values"], "eventtags", "event_id = ? AND tag_name = 'r'", [event.event_id], false);
+			return [{ tags: rows.map(row => ["r", String(row.tag_value), String(row.extra_values || "").replace(/[^a-z]/g, "")]) }];
+		});
+	return list?.tags || [];
+};
+
 /** When each registered key last wrote something of some kinds. The ones that never did are left out. */
 const readLastActivity = (kinds: number[], until: number): Promise<Map<string, number>> => read(
 	async () => {
@@ -327,5 +343,5 @@ const readReports = (): Promise<ReportRow[]> => read(
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 ORDER BY events.created_at DESC", [], false)).map(row => ({ ...row, id: Number(row.id), active: Number(row.active), checked: Number(row.checked), created_at: Number(row.created_at) }) as ReportRow));
 
-export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readProfiles, readReports };
+export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readProfiles, readRelayList, readReports };
 export type { Bucket, ReportRow };

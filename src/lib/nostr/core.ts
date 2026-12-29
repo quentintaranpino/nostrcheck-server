@@ -89,20 +89,21 @@ const publicRelays = async (urls: string[]): Promise<string[]> => {
 
 /**
  * Where a pubkey reads: its inbox for direct messages (kind 10050) and the relays it reads
- * from (kind 10002), up to five of each. Empty when it has none or the lookup fails.
+ * from and writes to (kind 10002), up to five of each. Empty when it has none or the lookup fails.
  */
-const getOwnRelays = async (pubkey: string): Promise<{ inbox: string[], read: string[] }> => {
+const getOwnRelays = async (pubkey: string): Promise<{ inbox: string[], read: string[], write: string[] }> => {
 	try{
 		const events = await relaysPool.querySync([...relays, LISTS_RELAY], { kinds: [10002, 10050], authors: [pubkey] }, { maxWait: 3000 })
 		const newest = (kind: number): string[][] => events.filter(event => event.kind == kind).sort((a, b) => b.created_at - a.created_at)[0]?.tags || []
-		const [inbox, read] = await Promise.all([
+		const [inbox, read, write] = await Promise.all([
 			publicRelays(newest(10050).filter(tag => tag[0] === "relay").map(tag => tag[1] || "")),
 			publicRelays(newest(10002).filter(tag => tag[0] === "r" && tag[2] !== "write").map(tag => tag[1] || "")),
+			publicRelays(newest(10002).filter(tag => tag[0] === "r" && tag[2] !== "read").map(tag => tag[1] || "")),
 		])
-		return { inbox, read }
+		return { inbox, read, write }
 	}catch (error) {
 		logger.debug(`getOwnRelays - Error getting the relays of ${pubkey}: ${error}`)
-		return { inbox: [], read: [] }
+		return { inbox: [], read: [], write: [] }
 	}
 }
 

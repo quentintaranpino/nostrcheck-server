@@ -4,6 +4,10 @@ interface nostrAddressResult {
 	names : {
 		[username: string]: string;
 	};
+	// Where the events of each key are found, when it is known.
+	relays?: {
+		[pubkey: string]: string[];
+	};
 }
 
 interface registerFormResult extends ResultMessagev2 {

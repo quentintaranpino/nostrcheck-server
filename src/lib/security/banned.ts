@@ -11,7 +11,7 @@ import { getPurgeDomains } from "./cfpurge.js";
 import { purgeServedFiles } from "../servecache.js";
 import { setRelayEventBan, setRelayPubkeyBan } from "../relay/bans.js";
 import { limitedBy } from "./net.js";
-import { clearAddressCache } from "../addresscache.js";
+import { clearAddressCache } from "../nostr/NIP05.js";
 import { clearLightningCache } from "../lightning.js";
 
 const redisCore = await initRedis(0, false);
