@@ -40,7 +40,7 @@
 		<span class="nc-tab-label">Menu</span>
 	</button>
 	<% for (const key of tabs) { const tab = places[key]; -%>
-	<a href="<%= tab.href %>" class="nc-tab"<% if (key == main) { %> data-primary<% } %><% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } %>>
+	<a href="<%= tab.href %>" class="nc-tab"<% if (key == main) { %> data-primary<% } %><% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } else if (key == "media") { %> data-upload-open<% } %>>
 		<span class="nc-tab-icon"><% if (key == "account" && locals.navAvatar) { %><%- include('./avatar', { size: 'tab' }); %><% } else { %><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg><% } %></span>
 		<span class="nc-tab-label"><%= tab.label %></span>
 	</a>
@@ -54,7 +54,7 @@
 	<nav class="nc-side" aria-label="Site">
 		<ul>
 			<% for (const key of more) { const place = places[key]; if (key == "settings") { %><li class="nc-side-line" role="presentation"></li><% } -%>
-			<li><a href="<%= place.href %>"<% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= place.icon %>"/></svg><span><%= place.label %></span></a></li>
+			<li><a href="<%= place.href %>"<% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } else if (key == "media") { %> data-upload-open<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= place.icon %>"/></svg><span><%= place.label %></span></a></li>
 			<% } -%>
 			<% if (tabLoggedIn) { -%>
 			<% if (!tabAdmin) { %><li class="nc-side-line" role="presentation"></li><% } %>

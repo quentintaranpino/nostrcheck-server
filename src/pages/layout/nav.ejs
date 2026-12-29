@@ -27,7 +27,7 @@
 
 		<nav class="nc-nav-links" aria-label="Primary">
 			<% for (const item of navItems) { -%>
-			<a href="<%= item.href %>" class="nc-nav-link"<% if (item.line) { %> data-line="<%= item.line %>"<% } %><% if (current == item.page) { %> aria-current="page"<% } %>><%= item.label %></a>
+			<a href="<%= item.href %>" class="nc-nav-link"<% if (item.line) { %> data-line="<%= item.line %>"<% } %><% if (current == item.page) { %> aria-current="page"<% } else if (item.page == "media") { %> data-upload-open<% } %>><%= item.label %></a>
 			<% } -%>
 		</nav>
 
@@ -71,7 +71,7 @@
 				</summary>
 				<div class="nc-nav-menu">
 					<% for (const item of navItems) { -%>
-					<a href="<%= item.href %>"<% if (current == item.page) { %> aria-current="page"<% } %>><%= item.label %></a>
+					<a href="<%= item.href %>"<% if (current == item.page) { %> aria-current="page"<% } else if (item.page == "media") { %> data-upload-open<% } %>><%= item.label %></a>
 					<% } -%>
 					<div class="nc-nav-menu-sep"></div>
 					<% if (!loggedIn) { -%>

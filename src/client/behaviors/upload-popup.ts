@@ -1,7 +1,7 @@
 /**
- * The upload form in a popup, for the "Upload" buttons of the pages that show
- * files ([data-upload-open], links to /media that work without this), and for
- * files dropped anywhere on them. The form is the one of /media: its parts are
+ * The upload form in a popup, for every "Upload" button but the one of its own
+ * page ([data-upload-open], links to /media that work without this), and for
+ * files dropped anywhere on the pages that show files. The form is the one of /media: its parts are
  * read from that page the first time, so there is only one.
  * Closing the popup doesn't stop what is going up.
  */
@@ -92,6 +92,9 @@ const initUploadPopup = (): void => {
 		event.preventDefault();
 		open();
 	});
+
+	// The pages that only have the button of the bars may take files for something else.
+	if (!document.querySelector('main [data-upload-open]')) return;
 
 	// Files from outside: a picture of the page being dragged is not one.
 	let own = false;
