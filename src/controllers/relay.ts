@@ -1535,7 +1535,7 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    // relay.storage = "lmdb": the store has everything accepted so far and hides by itself
    // what this client can't read. Without an answer from it, the engine below gives one.
    const fromStore = storedFilters.length > 0 && isServingFromStore()
-     ? await queryRelayStore(storedFilters, maxLimit, { ...getStoreVisibility(socket), tenantid: tenantFilter, budgetMs: STORE_REQ_BUDGET_MS }, () => isCurrent() && socket.readyState === WebSocket.OPEN)
+     ? await queryRelayStore(storedFilters, maxLimit, { ...getStoreVisibility(socket), tenantid: tenantFilter, budgetMs: STORE_REQ_BUDGET_MS, asText: type === "REQ" }, () => isCurrent() && socket.readyState === WebSocket.OPEN)
      : null;
    if (!isCurrent() || fromStore?.status == "dropped") return;
    if (fromStore?.status == "busy") {
@@ -1548,6 +1548,8 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
    const storeAnswer: StoredEventsResult | null = fromStore?.status == "success"
      ? { events: fromStore.events as MetadataEvent[], more: fromStore.more, complete: fromStore.complete }
      : null;
+   // Each event as it is written in the store, ready to be sent.
+   const storedTexts = new Map<string, string>(fromStore?.texts?.map((text, i): [string, string] => [fromStore.events[i].id, text]));
    if (fromStore && !storeAnswer) logger.warn(`handleReqOrCount - The LMDB store did not answer (${fromStore.message})`);
    // Nobody else has its events: an empty answer would be a lie.
    if (!storeAnswer && storedFilters.length > 0 && isStoreOnly()) {
@@ -1607,6 +1609,7 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
     }
 
     // In groups, each one a single write: one by one, writing took longer than finding them.
+    const head = `["EVENT",${JSON.stringify(subId)},`;
     let sent = 0;
     let group: string[] = [];
     let groupSize = 0;
@@ -1617,7 +1620,7 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       if (sentIds.has(event.id)) continue;
       sentIds.add(event.id);
       sent++;
-      const text = JSON.stringify(["EVENT", subId, event]);
+      const text = `${head}${storedTexts.get(event.id) ?? JSON.stringify(event)}]`;
       group.push(text);
       groupSize += text.length;
       if (group.length < SEND_GROUP_EVENTS && groupSize < SEND_GROUP_SIZE) continue;

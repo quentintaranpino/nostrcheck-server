@@ -441,6 +441,21 @@ describe("relay store query semantics", () => {
 		expect(collectRecords(store, filter, 100).records).toEqual([]);
 	});
 
+	it("brings the JSON of each event as it is stored, and only what is looked at before sending", async () => {
+		const store = openTempStore();
+		const other = "b".repeat(64);
+		const note = makeEvent({ pubkey: pk, kind: 1, created_at: 1700000002, content: "a \"note\" \u{1F426}", tags: [["t", "nostr"], ["expiration", "4000000000"]] });
+		const dm = makeEvent({ pubkey: pk, kind: 4, created_at: 1700000001, tags: [["p", other]] });
+		await putEvents(store, [note, dm], { scope: 0, enforce: false });
+		const whole = queryEvents(store, [{ authors: [pk] }], 10);
+		const light = queryEvents(store, [{ authors: [pk] }], 10, { asText: true });
+		expect(whole.texts).toBeUndefined();
+		expect(light.texts?.map(text => JSON.parse(text))).toEqual(whole.events);
+		expect(light.events.map(event => event.id)).toEqual([note.id, dm.id]);
+		expect(light.events[0].tags).toEqual([["expiration", "4000000000"]]);
+		expect(light.events[1]).toEqual(whole.events[1]);
+	});
+
 	it("stops at the time budget without claiming to be complete", async () => {
 		const store = openTempStore();
 		const batch = Array.from({ length: 500 }, () => makeEvent({ pubkey: pk }));

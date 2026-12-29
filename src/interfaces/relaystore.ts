@@ -100,6 +100,9 @@ interface StoreQueryOptions {
 	// Events of these tenants stay out: the isolated ones, for a reader of the shared relay.
 	excludeTenants?: number[];
 	budgetMs?: number;
+	// The answer brings the JSON of each event as it is stored (`texts`), and `events` only what
+	// the relay looks at before sending them: it spares copying and writing every event again.
+	asText?: boolean;
 	// Cap of the whole answer, all filters together, in events and in bytes of JSON.
 	maxTotal?: number;
 	maxBytes?: number;
@@ -123,6 +126,8 @@ interface StoreQueryResult {
 	status: StoreReadStatus;
 	message: string;
 	events: Event[];
+	// With asText: the JSON of each one of `events`, in the same order.
+	texts?: string[];
 	more: boolean;
 	complete: boolean;
 	// The time budget cut it: there may be matches it did not reach.

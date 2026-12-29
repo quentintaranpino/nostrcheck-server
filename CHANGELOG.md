@@ -25,7 +25,7 @@ The biggest change of this version. The relay keeps its events in a store of its
 - It needs about half the memory.
 - Old events are as quick to read as the ones of today.
 - Signatures are checked about seven times faster.
-- An answer goes out in a few writes and not event by event, and the relay serves about 40% more requests.
+- An answer goes out in a few writes and not event by event, with each event as it is stored. The relay serves about 50% more requests.
 
 How it works:
 

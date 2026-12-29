@@ -66,7 +66,7 @@ interface StorePlan {
 }
 
 interface FilterRun {
-	rows: { event: Event, seq: number, score?: number }[];
+	rows: { event: Event, json: string, seq: number, score?: number }[];
 	more: boolean;
 	complete: boolean;
 	timedOut: boolean;
@@ -384,7 +384,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 	const { store, options, now } = ctx;
 	const kinds = uniqueKinds(filter);
 	const kindSet = kinds != null ? new Set(kinds) : null;
-	const rows: { event: Event, seq: number }[] = [];
+	const rows: { event: Event, json: string, seq: number }[] = [];
 	const seen = new Set<number>();
 	let scanned = 0;
 	let more = false;
@@ -453,7 +453,7 @@ const runFilter = (ctx: QueryContext, filter: Filter, limit: number): FilterRun 
 				break;
 			}
 
-			rows.push({ event, seq });
+			rows.push({ event, json, seq });
 			if (rows.length == limit) boundary = ts;
 			// Too heavy to go on: the client asks for the rest from here.
 			bytes += json.length;
@@ -514,7 +514,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 	const byWord = words != null && (!isNarrow || words[0].count < SEARCH_RARE_WORD);
 	const plan: StorePlan = byWord ? { name: "words", cursors: words[0].prefixes.map(prefix => rangeCursor(store.wd as StoreDB, prefix, since, until)) } : planFilter(ctx, walked, since, until);
 	const others = byWord ? words.slice(1) : words;
-	const rows: { event: Event, seq: number, score: number }[] = [];
+	const rows: { event: Event, json: string, seq: number, score: number }[] = [];
 	const seen = new Set<number>();
 	let steps = 0;
 	let scanned = 0;
@@ -569,7 +569,7 @@ const runSearch = (ctx: QueryContext, filter: Filter, limit: number, search: Sea
 			if (!matchFilter(walked, event)) continue;
 			if (!isVisible(ctx, event)) continue;
 
-			rows.push({ event, seq, score });
+			rows.push({ event, json: record.json, seq, score });
 			bytes += record.json.length;
 		}
 		if (heap.length > 0 && !stopped) stopped = true;
@@ -595,6 +595,11 @@ const getContext = (store: StoreEnv, options: StoreQueryOptions, started: number
 	hiddenPubkeys: options.hiddenPubkeys && options.hiddenPubkeys.length > 0 ? new Set(options.hiddenPubkeys) : null,
 	hiddenIds: options.hiddenIds && options.hiddenIds.length > 0 ? new Set(options.hiddenIds) : null,
 });
+
+// What the relay still looks at before sending an event: who may read it and when it expires.
+// The recipients of a private one are in its tags, so those go whole.
+const lighten = (event: Event): Event => PRIVATE_KINDS.has(event.kind) ? event
+	: { id: event.id, pubkey: event.pubkey, created_at: event.created_at, kind: event.kind, tags: event.tags.filter(tag => tag[0] == "expiration"), content: "", sig: "" };
 
 // Order the filters of a REQ run in: what is known to be quick goes first.
 const getFilterWeight = (filter: Filter): number => {
@@ -650,7 +655,7 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 	}
 	result.plans = runs.map(run => run.plan);
 
-	const merged = new Map<number, { event: Event, seq: number }>();
+	const merged = new Map<number, { event: Event, json: string, seq: number }>();
 	for (const run of runs) for (const row of run.rows) merged.set(row.seq, row);
 
 	// A search answers best match first (NIP-50), so its order is kept.
@@ -667,7 +672,8 @@ const queryEvents = (store: StoreEnv, filters: Filter[], maxLimit: number, optio
 		rows = rows.filter(row => kept.has(row.seq));
 		result.more = true;
 	}
-	result.events = rows.map(row => row.event);
+	result.events = rows.map(row => options.asText ? lighten(row.event) : row.event);
+	if (options.asText) result.texts = rows.map(row => row.json);
 	result.complete = result.complete && !result.more;
 	result.ms = Date.now() - started;
 	return result;
