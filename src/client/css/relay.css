@@ -2,8 +2,15 @@
 @import "./components/bars.css";
 /* Relay page: the relay's numbers, its address, and the public notes it holds.
    Loaded only by /relay. Everything sits on the relay line. */
-.nc-relay-head { margin-bottom: var(--space-6); }
+/* The button beside the title; on a phone, under the text and across. */
+.nc-relay-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-5); align-items: start; margin-bottom: var(--space-6); }
+.nc-relay-head > * { grid-column: 1; }
 .nc-relay-head h1 { margin: 0 0 var(--space-2); }
+.nc-relay-head .nc-relay-add { grid-column: 2; grid-row: 1 / span 3; }
+@media (max-width: 640px) {
+	.nc-relay-head { grid-template-columns: minmax(0, 1fr); }
+	.nc-relay-head .nc-relay-add { grid-column: 1; grid-row: auto; order: 1; margin-top: var(--space-4); }
+}
 .nc-relay-lede { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); max-width: 52ch; }
 .nc-relay-lede + .nc-relay-lede { margin-top: var(--space-2); }
 
@@ -23,7 +30,6 @@
 .nc-relay-address { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-left: var(--space-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .nc-relay-address .nc-copy { border-color: transparent; background: none; }
 .nc-relay-url { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
-.nc-relay-add { width: 100%; margin-top: var(--space-2); }
 
 .nc-relay-day { margin: 0; }
 .nc-relay-day figcaption { display: flex; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }

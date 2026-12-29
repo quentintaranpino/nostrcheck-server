@@ -13,24 +13,24 @@
 -%>
 	<body data-section="relay">
 		<%- include('./layout/nav', { active: 'relay' }); %>
-		<main id="main" class="nc-main nc-relay" data-relay>
+		<main id="main" class="nc-main nc-relay" data-relay="<%= locals.relayUrl || '' %>" data-connect="<%= request.session.identifier || '' %>">
 
 			<header class="nc-relay-head">
 				<h1><%= locals.pageTitle || 'Relay' %></h1>
+				<% if (locals.relayUrl) { %><button type="button" class="nc-button nc-button-primary nc-relay-add" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to my relays</button><% } %>
 				<p class="nc-relay-lede"><%= locals.pageSubtitle || 'Public notes from the people who write here.' %></p>
 				<% if (locals.intro && locals.intro.trim()) { %><p class="nc-relay-lede"><%= locals.intro %></p><% } %>
 			</header>
 
 			<div class="nc-relay-layout">
 				<aside class="nc-relay-side" aria-label="About this relay">
-					<div class="nc-relay-panel" data-connect="<%= request.session.identifier || '' %>" data-relay="<%= locals.relayUrl || '' %>">
+					<div class="nc-relay-panel">
 						<% if (locals.relayUrl) { -%>
-						<p class="nc-relay-label">Add it to your apps</p>
+						<p class="nc-relay-label">Address for your apps</p>
 						<div class="nc-relay-address">
 							<code class="nc-relay-url"><%= locals.relayUrl %></code>
 							<%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the relay address' }) %>
 						</div>
-						<button type="button" class="nc-button nc-button-primary nc-relay-add" data-nostr-add="relay" data-value="<%= locals.relayUrl %>">Add to Nostr</button>
 						<%- include('./components/account-add') %>
 						<% } -%>
 
