@@ -22,7 +22,7 @@ import {
     banDBRecord,
     updateSettingsFile,
     serverUpdates,
-    serverInsights, findPeople,
+    serverInsights, relayStorage, findPeople,
     getMediaModerationData,
     getModerationVideoPreview,
     bulkModerateRecords, dismissReports,
@@ -55,6 +55,10 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
 
     // Figures of the dashboard overview beyond the counters
     app.get(`${base}/insights`, limiter(), cors(adminCORS), serverInsights);
+
+    // The copy of the relay events in the database
+    app.get(`${base}/relaystorage`, limiter(), cors(adminCORS), relayStorage);
+    app.post(`${base}/relaystorage`, limiter(), cors(adminCORS), express.json(), needSettingsOpen, relayStorage);
 
     // Names for the forms of the dashboard
     app.get(`${base}/people`, limiter(), cors(adminCORS), findPeople);

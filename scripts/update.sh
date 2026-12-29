@@ -43,7 +43,7 @@ Options:
   --force         Rebuild and restart even when the code is already up to date.
   --no-pull       Don't fetch new code, just rebuild what is checked out.
   --no-restart    Leave the service alone (restart it yourself afterwards).
-  --backup-db     Dump the database to backups/ before stopping the server.
+  --backup-db     Copy the database and the relay events to backups/ before stopping the server.
   -v, --verbose   Show command output instead of only logging it.
   -h, --help      Show this help.
 
@@ -385,6 +385,14 @@ $(printf '    %s\n' "${blocking[@]:0:10}")$([ "${#blocking[@]}" -le 10 ] || prin
             note "dumping the database to ${dump_file}"
             LAST_CMD="mariadb-dump (as ${OWNER})"
             backup_db "${dump_file}"
+            # The events of the relay are not in the database when it runs on LMDB alone.
+            local events events_copy="${root}/backups/relay-lmdb-${stamp}"
+            events=$(as_user jq -r '.relay.lmdb.path // "data/relay-lmdb"' config/local.json)
+            if [ -f "${events}/data.mdb" ] && [ -f scripts/relay-lmdb-copy.mjs ]; then
+                note "copying the relay events to ${events_copy}"
+                run as_user node scripts/relay-lmdb-copy.mjs "${events_copy}"
+                info "relay events saved: ${events_copy}"
+            fi
             info "database saved ($(du -h "${dump_file}" | cut -f1)): ${dump_file}"
         fi
 

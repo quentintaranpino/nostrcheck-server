@@ -202,4 +202,24 @@ interface StorePageResult<T> {
 	ms: number;
 }
 
-export { StoreWebEvent, StoreListItem, StoreListQuery, StoreListResult, StoreReportRow, StorePageResult, RelayStorage, StoreDB, StoreEnv, StoreWordGroup, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };
+// How the events of an updated server go from the database to LMDB alone, for the overview.
+// move: LMDB takes the ones there were. leave: it has them all and the database keeps a copy.
+// free: nobody uses that copy. Empty: nothing to do, or a server that started on LMDB.
+type OldCopyStep = "" | "move" | "leave" | "free" | "freeing";
+
+interface OldCopy {
+	step: OldCopyStep;
+	events: number;
+	// Size of the event tables in the database.
+	bytes: number;
+	// Since when the relay runs on LMDB alone.
+	since: string;
+	error: string;
+	// Of the move. waiting: the relay is loading first. space: there is no room, megabytes.
+	phase: "none" | "waiting" | "running" | "space" | "failed";
+	percent: number;
+	needed: number;
+	free: number;
+}
+
+export { OldCopy, OldCopyStep, StoreWebEvent, StoreListItem, StoreListQuery, StoreListResult, StoreReportRow, StorePageResult, RelayStorage, StoreDB, StoreEnv, StoreWordGroup, StoreOpenResult, StoreIv, StoreSummary, StoreRecordHeader, StoreRecord, StorePutOptions, StoreWriteResult, StoreQueryOptions, StoreReadStatus, StoreQueryResult, StoreRecordsResult };

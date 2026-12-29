@@ -40,6 +40,24 @@
 .nc-ov-todo .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-ov-todo .nc-linkbutton:hover { color: var(--ink); }
 .nc-ov-todo .nc-ov-away { margin-top: var(--space-2); }
+/* The three steps of the relay to LMDB (RelayStorage.tsx). */
+.nc-ov-move { margin: 0 0 var(--space-6); padding: var(--space-4) var(--space-5) var(--space-5); border: 1px solid var(--border-subtle); background: var(--surface); }
+.nc-ov-move[data-tone="warning"] { border-color: var(--warning); }
+.nc-ov-move-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.nc-ov-move h2 { margin: 0; font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
+.nc-ov-move .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-ov-move ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4) var(--space-5); list-style: none; margin: var(--space-4) 0 0; padding: 0; counter-reset: step; }
+.nc-ov-move li { position: relative; display: grid; align-content: start; justify-items: start; gap: var(--space-1); padding-left: 2.25rem; counter-increment: step; }
+.nc-ov-move li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--border); border-radius: 50%; font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.nc-ov-move li[data-state="now"]::before { border-color: var(--accent); color: var(--accent); }
+.nc-ov-move li[data-state="done"]::before { content: "\2713"; border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.nc-ov-move[data-tone="warning"] li[data-state="now"]::before { border-color: var(--warning); color: var(--warning); }
+.nc-ov-move li > strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nc-ov-move li > span { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-ov-move li[data-state="next"] > strong { font-weight: 400; color: var(--ink-muted); }
+.nc-ov-move li > [role="alert"] { color: var(--warning); }
+.nc-ov-move li .nc-button { margin-top: var(--space-2); }
+.nc-ov-move .nc-ov-progress { width: 100%; }
 .nc-ov-progress { flex: 1 0 100%; height: 6px; margin: var(--space-2) 0 var(--space-1); overflow: hidden; border-radius: 3px; background: var(--border-subtle); }
 .nc-ov-progress i { position: relative; display: block; min-width: 6px; height: 100%; overflow: hidden; border-radius: inherit; background: var(--accent); transition: width 600ms var(--ease-out); }
 .nc-ov-progress i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--bg) 45%, transparent), transparent); animation: nc-ov-progress 2s linear infinite; }

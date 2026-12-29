@@ -12,6 +12,7 @@
 - `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
 - The relay reads its events from LMDB, on a local disk. The ones you have are brought in by themselves after the update, and meanwhile the relay answers from the database, as before. The overview of the dashboard shows how it goes. It needs some free space, up to 60% of what the event tables take, and waits if there is not enough.
+- Include the LMDB folder, `data/relay-lmdb`, in your backups. The updater copies it too with `--backup-db`.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
 ### The relay moves to LMDB
@@ -28,8 +29,11 @@ The biggest change of this version. The relay keeps its events in a store of its
 How it works:
 
 - What you have is brought in by itself after the update, with the relay up, and goes on where it was after a restart.
-- `relay.storage` says how events are kept. `lmdb` is the default, and the database keeps a copy that answers when LMDB can't.
-- `lmdb-only` keeps no copy in the database, and gives you all of the above. There is no way back from it without losing the events that arrive later, so make a copy first.
+- The overview of the dashboard shows the move in three steps. The first goes by itself, the other two wait for you.
+- When LMDB has every event, a button stops the copy that is still written in the database. There is no way back from it without losing the events that arrive later, so make a copy first.
+- Another button deletes the old events of the database and gives the disk back. What you banned or acted on stays.
+- New servers start on LMDB alone.
+- `relay.storage` says how events are kept: `lmdb` with a copy in the database, or `lmdb-only`.
 - `mysql` keeps the old way, and `shadow` follows LMDB and compares it with the database without answering from it.
 - `node scripts/relay-lmdb-copy.mjs <folder>` makes a copy of the store without its empty pages, also with the relay up.
 - `node scripts/relay-query.mjs` reads events from the store with a Nostr filter.
@@ -44,6 +48,7 @@ How it works:
 
 ### Frontend
 
+- Files can be uploaded with the private key kept in the browser. An extension is no longer needed.
 - New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.
 - New home: your key in the middle of the network and the icon of your site on this server, live figures and the latest files and notes. It loads much faster.
@@ -78,7 +83,7 @@ How it works:
 - The words in brackets of the page texts are listed, and each text shows how it ends up. Only `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}` are replaced now.
 - Leaving with something unsaved asks first, with the look of the site.
 - The overview compares today with yesterday by this same time, and so with weeks, months and years. Its notices can be dismissed for a day.
-- Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who. Robots that pass for a browser are left out.
+- Visits in the dashboard: visitors, pages and where they come from, counted by the server without cookies or keeping who. Robots that pass for a browser are left out, and so are the addresses of your own server in where they come from.
 
 ### Your account
 

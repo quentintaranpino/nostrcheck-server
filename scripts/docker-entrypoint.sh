@@ -13,7 +13,7 @@ for dir in files config logs; do
     fi
 done
 
-# The events of the relay. Without it they are still kept in MariaDB, so it does not stop the server.
+# The events of the relay. Without it they go to the database, so it does not stop the server.
 if [ -d data/relay-lmdb ] && [ ! -w data/relay-lmdb ]; then
     echo "nostrcheck-server: ${PWD}/data/relay-lmdb is not writable by uid $(id -u), the relay can't keep its events in LMDB." >&2
     echo "  On the host: sudo chown -R $(id -u):$(id -g) data/relay-lmdb" >&2

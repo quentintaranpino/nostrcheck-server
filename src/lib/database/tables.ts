@@ -1,4 +1,5 @@
 import fs from "fs";
+import path from "path";
 import { logger } from "../logger.js";
 
 const migrateOldFields = async (table:string, oldField:string, newField:string): Promise<boolean> => {
@@ -442,6 +443,7 @@ async function checkDatabaseConsistency(table: string, column_name:string, type:
 		if (rowstempCheckTable[0]['COUNT(*)'] == 0) {
 			logger.debug("Table not found:", table);
 			logger.info("Creating table:", table);
+			if (table == "events") eventsAreNew = true;
 			const CreateTableStatement: string =
 				"CREATE TABLE IF NOT EXISTS " + table + " (" + column_name + " " + type + ");";
 			await pool.execute(CreateTableStatement);
@@ -727,6 +729,24 @@ const addVoiceTypes = async (): Promise<void> => {
 	logger.info(`addVoiceTypes - Added ${added} audio types`);
 };
 
+// A database that never had relay events: they start in LMDB alone, there is nothing to bring
+// and no reason to write each one twice. Only when LMDB has where to write.
+let eventsAreNew = false;
+const startOnLMDB = async (): Promise<void> => {
+	if (!eventsAreNew) return;
+	const { getConfig, setConfig } = await import("../config/core.js");
+	if (getConfig(null, ["relay", "storage"]) != "lmdb") return;
+	const folder = path.resolve(String(getConfig(null, ["relay", "lmdb", "path"]) || "data/relay-lmdb"));
+	try {
+		fs.mkdirSync(folder, { recursive: true });
+		fs.accessSync(folder, fs.constants.W_OK);
+	} catch (error) {
+		logger.warn(`startOnLMDB - ${folder} can't be written, the relay events are kept in the database: ${error}`);
+		return;
+	}
+	if (await setConfig("", ["relay", "storage"], "lmdb-only")) logger.info("startOnLMDB - New server, the relay events are kept in LMDB alone");
+};
+
 const initDatabase = async (): Promise<void> => {
 
 	//Check database integrity
@@ -735,6 +755,8 @@ const initDatabase = async (): Promise<void> => {
 		logger.error(`initDatabase - Error checking database integrity. Exiting.`);
 		process.exit(1);
 	}
+
+	await startOnLMDB();
 
 	// Type migrations on existing columns (populateTables only creates missing columns).
 	const migrationsOk = await applyColumnMigrations();

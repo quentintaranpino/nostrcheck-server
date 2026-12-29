@@ -161,6 +161,8 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     const known = getDashboardSection(section);
     if (section != "" && (known == null || !modules.includes(known.module))) return res.redirect("/dashboard");
 
+    // For the confirmation of what an admin does from here.
+    res.locals.hasPassword = !!req.session.identifier && (await getPasswordHashes(req.session.identifier)).length > 0;
     res.locals.dashboardProps = dashboardPageProps(
         section,
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },

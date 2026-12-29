@@ -26,7 +26,7 @@ Nostrcheck server is open source software to run your own Nostr services, for yo
 
 - **Nostr addresses (NIP-05).** `name@yourdomain` for your users, with open, paid or invitation-only registration, and Lightning redirects so the address receives zaps too.
 - **File hosting.** Blossom, on the server's disk or on S3. It converts images and videos, makes thumbnails and removes GPS data from what it converts.
-- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them. Events are kept in LMDB, with a copy in MariaDB.
+- **Relay.** Search, counts, negentropy sync, members and invites, and a management API. Direct messages are only served to the people in them. Events are kept in LMDB, made for reading fast.
 - **Payments.** Lightning through Nostr Wallet Connect or LNbits, for addresses, files and extra storage.
 - **Accounts.** Each user has their files, notes, relays, statistics, storage and balance, and can bring files and notes from other servers.
 - **Website.** Home, gallery, directory, public profiles, search, and tools for keys, events and relays. Themes, colors, fonts and logos are changed from the settings.

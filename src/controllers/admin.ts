@@ -33,6 +33,7 @@ import { findSetting } from "../lib/frontend/settings/index.js";
 import { addInvites, suggestPeople } from "../lib/invitations.js";
 import { dismissFileReports, filesByHash, isNudity, readOpenReports, typeOf } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
+import { freeDatabase, getOldCopy, leaveDatabase } from "../lib/relay/store/oldcopy.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { dropFileTags } from "../lib/filetags.js";
 import { deleteStoredFile, getFilePath } from "../lib/storage/core.js";
@@ -175,6 +176,40 @@ const serverInsights = async (req: Request, res: Response): Promise<Response> =>
         logger.error(`serverInsights - Could not read the figures: ${error}`);
         return res.status(500).send({"status": "error", "message": "Could not read the figures"});
     }
+};
+
+/**
+ * The copy of the relay events in the database: what can be done with it (GET), and doing it
+ * (POST, `step`: "leave" to go on with LMDB alone, "free" to delete the copy).
+ *
+ * @param req - The request object.
+ * @param res - The response object.
+ * @returns A promise that resolves with the response object.
+ */
+const relayStorage = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.debug(`relayStorage - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.debug("relayStorage - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "relayStorage", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    if (req.method == "GET") return res.status(200).send({ status: "success", message: "", ...(await getOldCopy()) });
+
+    const step = String(req.body?.step || "");
+    if (step != "leave" && step != "free") return res.status(400).send({"status": "error", "message": "Unknown step"});
+    const result = step == "leave" ? await leaveDatabase() : await freeDatabase();
+    logger.warn(`relayStorage - ${step}: ${result.message} | ${eventHeader.pubkey}`, "|", reqInfo.ip);
+    return res.status(result.status == "success" ? 200 : 409).send(result);
 };
 
 /**
@@ -2545,7 +2580,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 };
 
 export { dismissReports,    serverStatus,
-            serverInsights, findPeople,
+            serverInsights, relayStorage, findPeople,
             getModerationVideoPreview,
             applyCloudflareRules,
             serverUpdates,

@@ -41,7 +41,7 @@
 			</div>
 			<% } -%>
 		</div>
-	<% if (table && table.id == 'registeredData') { -%>
+	<% if (!table || table.id == 'registeredData') { -%>
 	<dialog class="nc-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
 		<div class="nc-dialog-head">
 			<h2 id="confirm-title">Confirm it's you</h2>

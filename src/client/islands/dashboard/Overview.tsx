@@ -5,18 +5,18 @@ import { FigureRows, useFigures } from './Figures.js';
 import type { Figure } from './Figures.js';
 import { hide, isHidden, readHidden, showAll } from '../../lib/hidden-notices.js';
 import { Activity } from './Activity.js';
+import { RelayStorage } from './RelayStorage.js';
 
 type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
-type Todo = { key: string; what: string; detail: string; href: string; warning: boolean; percent?: number; main: string };
+type Todo = { key: string; what: string; detail: string; href: string; warning: boolean; main: string };
 
 // The figures that can ask for somebody, most urgent first, and how each one says it.
-const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean; detail?: string }[] = [
+const ASKS: { key: string; say: (figure: Figure) => string; href?: string; always?: boolean }[] = [
 	{ key: 'reports', say: figure => `${figure.main} reported ${figure.main == '1' ? 'file' : 'files'} to handle`, always: true },
 	{ key: 'disk-used', say: figure => `The disk is ${figure.main}% full`, href: '/settings/storage' },
 	{ key: 'disk-days', say: figure => `The disk fills up in ${figure.main}`, href: '/settings/storage' },
 	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'different errors'} in the log` },
 	{ key: 'relay-quiet', say: figure => `No events for ${figure.main} minutes` },
-	{ key: 'relay-store', say: figure => figure.bad ? 'The relay is not reading from LMDB' : `Moving the relay to LMDB, ${figure.main}`, always: true, detail: 'it works as always meanwhile' },
 	{ key: 'restarts', say: figure => `${figure.main} restarts in 24 h` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },
 	{ key: 'top-uploader', say: figure => `One key uploaded ${figure.main} files` },
@@ -27,13 +27,11 @@ const ASKS: { key: string; say: (figure: Figure) => string; href?: string; alway
 
 const COLUMNS = ['Server', 'People and files', 'Relay and payments'];
 
-const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always, detail }) => {
+const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key, say, href, always }) => {
 	const figure = figures[key];
-	if (!figure || figure.failed || !(figure.bad || (always && (/[1-9]/.test(figure.main) || figure.main.endsWith('%'))))) return [];
+	if (!figure || figure.failed || !(figure.bad || (always && /[1-9]/.test(figure.main)))) return [];
 	const oldest = key == 'review-pending' && /[1-9]/.test(figures['review-oldest']?.main || '') ? `, the oldest from ${figures['review-oldest'].main} days ago` : '';
-	// A figure that is a percentage of something under way has a bar.
-	const percent = key == 'relay-store' && !figure.bad ? parseInt(figure.main, 10) : undefined;
-	return [{ key, percent, what: say(figure), detail: (detail && !figure.bad ? detail : figure.sub) + oldest, href: figure.href || href || '', warning: figure.bad == true, main: figure.main }];
+	return [{ key, what: say(figure), detail: figure.sub + oldest, href: figure.href || href || '', warning: figure.bad == true, main: figure.main }];
 });
 
 type Update = { latest: string; url: string };
@@ -86,6 +84,8 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 				</p>
 			)}
 
+			{groups.some(group => group.metrics.some(metric => metric.key == 'relay-store')) && <RelayStorage />}
+
 			<section class="nc-ov-todo" aria-labelledby="ov-todo">
 				<h2 id="ov-todo">Needs attention</h2>
 				{todos.length > 0 && (
@@ -95,7 +95,6 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 								{todo.href != '' ? <a href={todo.href}>{todo.what}</a> : <span>{todo.what}</span>}
 								{todo.detail != '' && <span>{todo.detail}</span>}
 								{canHide(todo) && <button type="button" class="nc-linkbutton" aria-label={`Dismiss: ${todo.what}`} onClick={() => setHidden(hide(todo))}>Dismiss</button>}
-								{todo.percent != undefined && <div class="nc-ov-progress" role="progressbar" aria-label={todo.what} aria-valuemin={0} aria-valuemax={100} aria-valuenow={todo.percent}><i style={{ width: `${todo.percent}%` }} /></div>}
 							</li>
 						))}
 					</ul>
