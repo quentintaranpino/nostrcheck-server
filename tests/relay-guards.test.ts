@@ -184,17 +184,19 @@ describe("syncs (NIP-77)", () => {
 	});
 
 	it("a big one takes from the rate limit what it costs", async () => {
-		setIndex(100000);
+		setIndex(1000);
 		const socket = makeSocket("2.2.2.2");
 		checkWSConnectionRate("2.2.2.2", 0, 1000, 0);
 		await handleNegOpen(socket, ["s", { kinds: [1] }, opening]);
-		const started = performance.now();
+		// Its own clock: every look at it is 200 ms later, so each answer takes at least that.
+		let clock = performance.now();
+		const now = vi.spyOn(performance, "now").mockImplementation(() => clock += 200);
 		for (let i = 0; i < 5; i++) await handleNegMsg(socket, ["s", opening]);
-		const tokens = (performance.now() - started) / 25;
-		// What is left lets fewer messages in than there were at the start.
+		now.mockRestore();
 		let left = 0;
 		while (left < 1000 && checkWSConnectionRate("2.2.2.2", 0, 1000).ok) left++;
-		expect(1000 - left).toBeGreaterThan(Math.floor(tokens / 3));
+		// 200 ms are 8 tokens, one of them paid by the message itself.
+		expect(1000 - left).toBeGreaterThanOrEqual(5 * 7);
 		eventStore.eventIndex.clear();
 	});
 });
