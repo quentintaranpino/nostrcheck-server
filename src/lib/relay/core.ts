@@ -213,6 +213,12 @@ const checkWSConnectionRate = (key: string, ratePerSec: number, burst: number, c
 }
 
 /**
+ * What the rate limit counts: an address, or a site when it is one of the Workers of Cloudflare.
+ * @param socket Client socket
+ */
+const getRateKey = (socket: ExtendedWebSocket): string => socket.worker ? `${socket.reqInfo.ip} ${socket.worker}` : socket.reqInfo.ip;
+
+/**
  * Take extra tokens for a message that turned out to be expensive after it was let in.
  * @param key The same key given to checkWSConnectionRate.
  * @param cost Tokens to take.
@@ -234,4 +240,4 @@ registerGauge("relay.socketsClosed", () => { let n = 0; for (const socket of sub
 registerGauge("relay.subs", () => { let n = 0; for (const subs of subscriptions.values()) n += subs.size; return n; });
 registerGauge("relay.rateBuckets", () => buckets.size);
 
-export {LIVE_BUFFER_MAX, socketReply, tellSubscribers, subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, checkWSConnectionRate, chargeWSConnection};
+export {LIVE_BUFFER_MAX, socketReply, tellSubscribers, subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, getRateKey, checkWSConnectionRate, chargeWSConnection};

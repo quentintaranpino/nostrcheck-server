@@ -10,7 +10,7 @@ import { limiter } from "../lib/security/core.js";
 import { NIP11Data } from "../controllers/nostr.js";
 import { ExtendedWebSocket } from "../interfaces/relay.js";
 import { loadRelayPage, getRelayNotesAPI, getRelayStatsAPI } from "../controllers/frontend.js";
-import { getClientInfo, getCountry, isIpAllowed } from "../lib/security/ips.js";
+import { getClientInfo, getCountry, getWorkerSite, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig } from "../lib/config/core.js";
 
 export let wss: WebSocketServer;
@@ -76,6 +76,7 @@ export const loadRelayRoutes = (app: Application, version:string, httpServer : S
     socket.on("pong", heartbeat.bind(socket));
 
     socket.country = getCountry(req);
+    socket.worker = getWorkerSite(req);
     const clientInfo = getClientInfo(req);
     logger.info("New WebSocket connection | IP:", clientInfo.ip, "| User-Agent:", req.headers["user-agent"]);
     socket.reqInfo = (req as any)._ipInfo;

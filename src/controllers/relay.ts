@@ -2,7 +2,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { Event, Filter, matchFilter } from "nostr-tools";
 import { Request, Response } from "express";
 
-import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, socketReply, tellSubscribers, LIVE_BUFFER_MAX, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
+import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, socketReply, tellSubscribers, LIVE_BUFFER_MAX, getRateKey, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandEvent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
 import { restoreTarget, ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, getEventStateDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
@@ -155,8 +155,6 @@ const getMessageType = (data: WebSocket.RawData): string => {
   if (!Buffer.isBuffer(data)) return "";
   return /^\s*\[\s*"([A-Z-]{1,10})"/.exec(data.toString("latin1", 0, 64))?.[1] ?? "";
 };
-
-const getRateKey = (socket: ExtendedWebSocket): string => socket.reqInfo.ip;
 
 // The answer a refused message is owed (NIP-01, NIP-42, NIP-45, NIP-77), whatever its size:
 // without it the client keeps waiting for an OK or an EOSE that never comes.

@@ -7,6 +7,8 @@ interface ExtendedWebSocket extends WebSocket {
   challenge?: string;
   isAlive?: boolean;
   country?: string;
+  // The site a Cloudflare Worker belongs to. All of them share one address.
+  worker?: string;
   reqInfo: IpInfo;
 }
 

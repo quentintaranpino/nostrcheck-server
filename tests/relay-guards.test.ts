@@ -28,7 +28,7 @@ vi.mock("../src/lib/database/core.js", () => {
 
 import { ExtendedWebSocket, MetadataEvent, eventStore } from "../src/interfaces/relay.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "../src/lib/nostr/NIP77.js";
-import { addSubscription, checkWSConnectionRate, socketReply, socketSafeSend, subscriptions, tellSubscribers } from "../src/lib/relay/core.js";
+import { addSubscription, checkWSConnectionRate, getRateKey, socketReply, socketSafeSend, subscriptions, tellSubscribers } from "../src/lib/relay/core.js";
 import { deactivateSupersededDB, getNewestReplaceableDB, isEventDeletedDB, storeEvents } from "../src/lib/relay/database.js";
 import { queryEvents } from "../src/lib/relay/store/query.js";
 import { deleteStoredEvents, putEvent } from "../src/lib/relay/store/write.js";
@@ -196,6 +196,18 @@ describe("syncs (NIP-77)", () => {
 		while (left < 1000 && checkWSConnectionRate("2.2.2.2", 0, 1000).ok) left++;
 		expect(1000 - left).toBeGreaterThan(Math.floor(tokens / 3));
 		eventStore.eventIndex.clear();
+	});
+});
+
+describe("what the message limit counts", () => {
+	it("an address, or the site of each Cloudflare Worker", () => {
+		const shared = "2a06:98c0:3600::103";
+		const busy = makeSocket(shared), quiet = makeSocket(shared);
+		busy.worker = "busy.test"; quiet.worker = "quiet.test";
+		expect(getRateKey(makeSocket("3.3.3.3"))).toBe("3.3.3.3");
+		while (checkWSConnectionRate(getRateKey(busy), 0, 100).ok);
+		expect(checkWSConnectionRate(getRateKey(busy), 0, 100).ok).toBe(false);
+		expect(checkWSConnectionRate(getRateKey(quiet), 0, 100).ok).toBe(true);
 	});
 });
 

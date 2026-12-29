@@ -9,7 +9,7 @@ import WebSocket from "ws";
 import { Filter, nip77 } from "nostr-tools";
 
 import { CollectedRecords, ExtendedWebSocket } from "../../interfaces/relay.js";
-import { chargeWSConnection, socketSafeSend } from "../relay/core.js";
+import { chargeWSConnection, getRateKey, socketSafeSend } from "../relay/core.js";
 import { collectRecords } from "../relay/records.js";
 import { validateFilter } from "../relay/utils.js";
 import { getConfig } from "../config/core.js";
@@ -285,7 +285,7 @@ const NEG_COST_MS = 25;
 const NEG_OPEN_TOKENS = 10;
 const chargeAnswer = (socket: ExtendedWebSocket, started: number, paid: number): void => {
 	const tokens = Math.floor((performance.now() - started) / NEG_COST_MS) - paid;
-	if (tokens > 0) chargeWSConnection(socket.reqInfo.ip, tokens);
+	if (tokens > 0) chargeWSConnection(getRateKey(socket), tokens);
 };
 
 // Building a record set walks the memory index: two at a time, relay-wide.

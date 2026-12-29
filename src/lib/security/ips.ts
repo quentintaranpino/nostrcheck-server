@@ -227,6 +227,21 @@ const getCountry = (req: IncomingMessage): string => {
     return /^([A-Z]{2}|T1)$/.test(code) && code != "XX" ? code : "";
 };
 
+// The address of every Cloudflare Worker that is not ours.
+// https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-connecting-ip-in-worker-subrequests
+const WORKERS_IP = "2a06:98c0:3600::103";
+
+/**
+ * The site a Cloudflare Worker belongs to, to tell apart the ones that share an address.
+ * @param req - The request.
+ * @returns Its domain, or "" when it isn't a Worker: from any other address the header could be anyone's.
+ */
+const getWorkerSite = (req: IncomingMessage): string => {
+    if (!isTrustedProxy(req.socket?.remoteAddress) || firstForwarded(req.headers["cf-connecting-ip"]) != WORKERS_IP) return "";
+    const site = (firstForwarded(req.headers["cf-worker"]) || "").toLowerCase();
+    return /^[a-z0-9.-]{1,253}$/.test(site) ? site : "";
+};
+
 /**
  * Checks if an IP address is allowed to access the server. 
  * 
@@ -566,4 +581,4 @@ const getIpRowId = async (ip: string, comment: string): Promise<number> => {
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("ips.batch", () => ipUpdateBatch.size);
 
-export { getClientInfo, getCountry, isIpAllowed, addIpInfraction, getIpRowId };
+export { getClientInfo, getCountry, getWorkerSite, isIpAllowed, addIpInfraction, getIpRowId };

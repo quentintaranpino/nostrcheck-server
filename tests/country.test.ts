@@ -11,7 +11,7 @@ vi.mock("../src/lib/config/core.js", () => ({ getConfig: vi.fn(), isModuleEnable
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../src/lib/database/core.js", () => ({}));
 
-const { getCountry } = await import("../src/lib/security/ips.js");
+const { getCountry, getWorkerSite } = await import("../src/lib/security/ips.js");
 
 const from = (peer: string, country?: string) => getCountry({ socket: { remoteAddress: peer }, headers: { "cf-ipcountry": country } } as unknown as IncomingMessage);
 
@@ -28,6 +28,22 @@ describe("country of a connection", () => {
 	});
 	it("is not believed from somebody who reaches the server directly", () => {
 		expect(from("8.8.8.8", "ES")).toBe("");
+	});
+});
+
+describe("site of a Cloudflare Worker", () => {
+	const site = (peer: string, ip: string, worker?: string) => getWorkerSite({ socket: { remoteAddress: peer }, headers: { "cf-connecting-ip": ip, "cf-worker": worker } } as unknown as IncomingMessage);
+	const shared = "2a06:98c0:3600::103";
+
+	it("is told apart from the others at the same address", () => {
+		expect(site("127.0.0.1", shared, "Example.com")).toBe("example.com");
+		expect(site("127.0.0.1", shared, "someone.workers.dev")).toBe("someone.workers.dev");
+	});
+	it("is not believed from any other address", () => {
+		expect(site("127.0.0.1", "203.0.113.7", "example.com")).toBe("");
+		expect(site("8.8.8.8", shared, "example.com")).toBe("");
+		expect(site("127.0.0.1", shared)).toBe("");
+		expect(site("127.0.0.1", shared, "a b")).toBe("");
 	});
 });
 
