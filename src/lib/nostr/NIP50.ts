@@ -1,3 +1,5 @@
+// https://github.com/nostr-protocol/nips/blob/master/50.md
+
 /** What a NIP-50 search asks for: a text, a language or both. */
 interface Search { text: string; language: string }
 

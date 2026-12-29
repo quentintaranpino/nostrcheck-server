@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ get: async () => null, set: async () => undefined }) }));
 vi.mock("../src/lib/logger.js", () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
 
-const { prefersAsync } = await import("../src/lib/blossom/deferred.js");
+const { prefersAsync } = await import("../src/lib/blossom/BUD05.js");
 
 describe("Prefer: respond-async", () => {
 	it("is found among other preferences", () => {

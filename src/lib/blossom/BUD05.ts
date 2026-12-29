@@ -1,3 +1,5 @@
+// https://github.com/hzrd149/blossom/blob/master/buds/05.md
+
 import crypto from "crypto";
 import { Request } from "express";
 import { initRedis } from "../redis/client.js";

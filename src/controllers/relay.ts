@@ -21,8 +21,9 @@ import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
 import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
-import { handleNegClose, handleNegMsg, handleNegOpen } from "./nip77.js";
-import { handleCount } from "./nip45.js";
+import { handleNegClose, handleNegMsg, handleNegOpen } from "../lib/nostr/NIP77.js";
+import { handleCount } from "../lib/nostr/NIP45.js";
+import { getAuthPayloadTag, runMethod } from "../lib/nostr/NIP86.js";
 import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
 import { hasAccount } from "../lib/accounts.js";
 import { AuthEvent } from "../interfaces/nostr.js";
@@ -35,7 +36,7 @@ import { startAutoImport } from "../lib/relay/store/autoimport.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
 import { getConfig, isOwnHost, isModuleEnabled, toConfigList } from "../lib/config/core.js";
-import { parseSearch, searchScore } from "../lib/relay/search.js";
+import { parseSearch, searchScore } from "../lib/nostr/NIP50.js";
 import { IncomingMessage } from "http";
 import { initRedis } from "../lib/redis/client.js";
 import crypto from "crypto";
@@ -1743,4 +1744,55 @@ const getRelayStatus = async (req: Request, res: Response, wss: WebSocketServer)
   return res.status(200).send(result);
 };
 
-export { handleWebSocketMessage, getRelayStatus, sendAuthChallenge, takeOwnEvent };
+/**
+ * NIP-86 relay management API. Served on the relay URL itself for POST requests with
+ * Content-Type application/nostr+json+rpc. Auth is NIP-98 from an admin pubkey, and the
+ * payload tag must be the sha256 of the exact request body.
+ */
+const handleNIP86 = async (req: Request, res: Response): Promise<Response> => {
+
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		logger.debug(`handleNIP86 - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+		return res.status(403).send({ error: reqInfo.comments });
+	}
+
+	if (!isModuleEnabled("relay", req.hostname)) {
+		logger.debug(`handleNIP86 - Attempt to access a non-active module: relay | IP:`, reqInfo.ip);
+		return res.status(403).send({ error: "relay module is not enabled" });
+	}
+
+	const body = typeof req.body == "string" ? req.body : "";
+
+	const auth = await parseAuthHeader(req, "nip86", true, true, true);
+	if (auth.status != "success" || auth.kind != 27235) {
+		logger.debug(`handleNIP86 - Unauthorized: ${auth.message} | IP:`, reqInfo.ip);
+		return res.status(401).send({ error: "unauthorized" });
+	}
+	const bodyHash = crypto.createHash("sha256").update(body, "utf8").digest("hex");
+	if (getAuthPayloadTag(req) != bodyHash) {
+		logger.debug(`handleNIP86 - Payload tag does not match the body | IP:`, reqInfo.ip);
+		return res.status(401).send({ error: "unauthorized: payload tag must be the sha256 of the request body" });
+	}
+
+	let call: { method?: unknown, params?: unknown };
+	try {
+		call = JSON.parse(body);
+	} catch {
+		return res.status(400).send({ error: "invalid JSON body" });
+	}
+	const method = typeof call?.method == "string" ? call.method : "";
+	const params = Array.isArray(call?.params) ? call.params : [];
+
+	try {
+		const outcome = await runMethod(method, params, auth.pubkey);
+		logger.info(`handleNIP86 - ${method} by ${auth.pubkey}${outcome.error ? ` failed: ${outcome.error}` : ""} | IP:`, reqInfo.ip);
+		res.setHeader("Content-Type", "application/nostr+json+rpc");
+		return res.status(200).send(JSON.stringify(outcome.error ? { result: null, error: outcome.error } : { result: outcome.result }));
+	} catch (error) {
+		logger.error(`handleNIP86 - Internal server error on ${method}: ${error}`);
+		return res.status(500).send({ error: "internal server error" });
+	}
+};
+
+export { handleWebSocketMessage, getRelayStatus, handleNIP86, sendAuthChallenge, takeOwnEvent };

@@ -220,6 +220,10 @@ interface StoredEventsResult {
   complete: boolean;
 }
 
+// The events a filter matches, for the answers that only need to know which ones they are.
+type EventRecords = { id: string, created_at: number, pubkey: string }[];
+type CollectedRecords = { records: EventRecords } | { error: string, tooBig?: boolean, partial?: EventRecords };
+
 type WSConnectionBucket = { 
   tokens: number; 
   lastRefill: number; 
@@ -227,7 +231,9 @@ type WSConnectionBucket = {
   lastSeen: number
 }; 
 
-export {  ExtendedWebSocket, 
+export {  CollectedRecords, 
+          EventRecords, 
+          ExtendedWebSocket, 
           allowedTags, 
           SharedChunk, 
           PendingGetEventsTask, 

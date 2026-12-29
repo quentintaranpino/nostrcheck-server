@@ -35,7 +35,7 @@ import { prepareBlobDescriptor } from "../lib/blossom/BUD02.js";
 import { blossomRequestPath, getBlossomRoute, getUploadEndpoint, parseRangeHeader } from "../lib/blossom/BUD01.js";
 import { isAnyEntityBanned, isEntityBanned } from "../lib/security/banned.js";
 import { mirrorFile } from "../lib/blossom/BUD04.js";
-import { closeUploadJob, openUploadJob, readUploadJob, wantsDeferred } from "../lib/blossom/deferred.js";
+import { closeUploadJob, openUploadJob, readUploadJob, wantsDeferred } from "../lib/blossom/BUD05.js";
 import { isBUD09ReportValid, saveBlobReport } from "../lib/blossom/BUD09.js";
 import { parseMirrorSources, resolveAuthorSources } from "../lib/blossom/BUD13.js";
 import { logAuditEvent } from "../lib/audit/core.js";

@@ -2,7 +2,7 @@ import { Filter, matchFilter, Event } from "nostr-tools";
 import workerpool from "workerpool";
 
 import { createFilterHash, decodeEvent } from "../utils.js";
-import { Search, parseSearch, searchScore } from "../search.js";
+import { Search, parseSearch, searchScore } from "../../nostr/NIP50.js";
 import { MetadataEvent, SharedChunk, StoredEventsResult } from "../../../interfaces/relay.js";
 import { RedisService } from "../../redis/core.js";
 import { initGlobalConfig } from "../../config/core.js";

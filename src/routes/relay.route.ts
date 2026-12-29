@@ -1,6 +1,6 @@
 import express, { Application} from "express";
-import { getRelayStatus, handleWebSocketMessage, sendAuthChallenge } from "../controllers/relay.js";
-import { closeNegSessions } from "../controllers/nip77.js";
+import { getRelayStatus, handleNIP86, handleWebSocketMessage, sendAuthChallenge } from "../controllers/relay.js";
+import { closeNegSessions } from "../lib/nostr/NIP77.js";
 import WebSocket, { WebSocketServer, RawData } from "ws";
 import { IncomingMessage } from "http";
 import { logger } from "../lib/logger.js";
@@ -12,7 +12,6 @@ import { ExtendedWebSocket } from "../interfaces/relay.js";
 import { loadRelayPage, getRelayNotesAPI, getRelayStatsAPI } from "../controllers/frontend.js";
 import { getClientInfo, getCountry, isIpAllowed } from "../lib/security/ips.js";
 import { getConfig } from "../lib/config/core.js";
-import { handleNIP86 } from "../controllers/nip86.js";
 
 export let wss: WebSocketServer;
 

@@ -12,7 +12,7 @@ import { Event, Filter, matchFilter } from "nostr-tools";
 
 import { StoreDB, StoreEnv, StoreIv, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
 import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind, isHex64, isReplaceableKind, isU16, kcPrefix, pkcPrefix, reverseRange, seqKey, tgPrefix } from "./keys.js";
-import { Search, parseSearch, searchScore } from "../search.js";
+import { Search, parseSearch, searchScore } from "../../nostr/NIP50.js";
 import { getStoreScopes } from "./env.js";
 import { decodeIv, decodeRecord, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
 

@@ -27,7 +27,7 @@ vi.mock("../src/lib/database/core.js", () => {
 });
 
 import { ExtendedWebSocket, MetadataEvent, eventStore } from "../src/interfaces/relay.js";
-import { handleNegClose, handleNegMsg, handleNegOpen } from "../src/controllers/nip77.js";
+import { handleNegClose, handleNegMsg, handleNegOpen } from "../src/lib/nostr/NIP77.js";
 import { addSubscription, checkWSConnectionRate, socketReply, socketSafeSend, subscriptions, tellSubscribers } from "../src/lib/relay/core.js";
 import { deactivateSupersededDB, getNewestReplaceableDB, isEventDeletedDB, storeEvents } from "../src/lib/relay/database.js";
 import { queryEvents } from "../src/lib/relay/store/query.js";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSearch, searchScore } from "../src/lib/relay/search.js";
+import { parseSearch, searchScore } from "../src/lib/nostr/NIP50.js";
 
 describe("NIP-50 searches", () => {
 	it("leaves out the extensions it doesn't support", () => {

@@ -1,23 +1,75 @@
 // https://github.com/nostr-protocol/nips/blob/master/45.md
 //
-// COUNT without the REQ limit, plus HyperLogLog registers (lib/relay/hll.ts) where NIP-45
+// COUNT without the REQ limit, plus HyperLogLog registers where NIP-45
 // defines them, so clients can merge counts across relays.
 
 import { Filter } from "nostr-tools";
 
-import { ExtendedWebSocket } from "../interfaces/relay.js";
-import { socketSafeSend } from "../lib/relay/core.js";
-import { createSlots } from "../lib/utils.js";
-import { logger } from "../lib/logger.js";
-import { collectRecords } from "./nip77.js";
-import { isServingFromStore } from "../lib/relay/store/shadow.js";
-import { buildHll, getHllOffset } from "../lib/relay/hll.js";
+import { ExtendedWebSocket } from "../../interfaces/relay.js";
+import { socketSafeSend } from "../relay/core.js";
+import { createSlots } from "../utils.js";
+import { logger } from "../logger.js";
+import { collectRecords } from "../relay/records.js";
+import { isServingFromStore } from "../relay/store/shadow.js";
 
 const COUNT_MAX_RECORDS = 100000;
 const COUNT_WAIT_MS = 3000;
 // Direct messages and gift wraps, left out of the record sets (see collectRecords).
 const PRIVATE_KINDS = [4, 14, 1059];
 const countSlots = createSlots(4);
+
+// HyperLogLog, following the reference implementation (go-nostr nip45): registers for
+// follower (#p kind 3), reaction (#e kind 7) and comment (#E kind 1111) counts.
+const HLL_REGISTERS = 256;
+const HLL_FILTERS: { tag: string, kind: number }[] = [
+	{ tag: "#p", kind: 3 },
+	{ tag: "#e", kind: 7 },
+	{ tag: "#E", kind: 1111 },
+];
+const HEX64 = /^[a-f0-9]{64}$/;
+
+/**
+ * HLL offset for a filter (8-23), or -1 when NIP-45 defines no HLL for it.
+ * @param filter - The COUNT filter.
+ * @returns The byte offset into the event pubkey, or -1.
+ */
+const getHllOffset = (filter: Filter): number => {
+	const f = filter as Record<string, unknown>;
+	if (f.ids || f.since != undefined || f.until != undefined || f.authors || f.search) return -1;
+	if (!Array.isArray(filter.kinds) || filter.kinds.length != 1) return -1;
+	const tagKeys = Object.keys(f).filter(key => key.startsWith("#"));
+	if (tagKeys.length != 1) return -1;
+	const rule = HLL_FILTERS.find(r => r.tag == tagKeys[0] && r.kind == filter.kinds![0]);
+	const values = f[tagKeys[0]] as string[];
+	if (!rule || !Array.isArray(values) || values.length != 1 || !HEX64.test(values[0])) return -1;
+	return parseInt(values[0][32], 16) + 8;
+};
+
+/**
+ * HyperLogLog registers of a set of pubkeys, as the 512-char hex NIP-45 sends.
+ * @param pubkeys - Hex pubkeys of the counted events.
+ * @param offset - From getHllOffset.
+ * @returns The registers in hex.
+ */
+const buildHll = (pubkeys: Iterable<string>, offset: number): string => {
+	const registers = new Uint8Array(HLL_REGISTERS);
+	for (const pubkey of pubkeys) {
+		if (!HEX64.test(pubkey)) continue;
+		const window = Buffer.from(pubkey.slice(offset * 2, offset * 2 + 16), "hex");
+		const index = window[0];
+		// Leading zero bits over the next 7 bytes (56 bits), MSB first, plus one.
+		let zeros = 0;
+		for (let i = 1; i < 8; i++) {
+			const byte = window[i];
+			if (byte == 0) { zeros += 8; continue; }
+			zeros += Math.clz32(byte) - 24;
+			break;
+		}
+		const value = zeros + 1;
+		if (value > registers[index]) registers[index] = value;
+	}
+	return Buffer.from(registers).toString("hex");
+};
 
 /**
  * Answers a COUNT exactly (up to COUNT_MAX_RECORDS) with an HLL when the filter allows one.
