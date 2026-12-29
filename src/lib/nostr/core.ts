@@ -3,9 +3,12 @@ import { logger } from "../logger.js"
 import { Event, generateSecretKey, getEventHash, getPublicKey, verifyEvent } from "nostr-tools";
 import { NostrEvent } from "nostr-tools"
 import {SimplePool, useWebSocketImplementation } from "nostr-tools/pool"
+import { initNostrWasm } from "nostr-wasm";
+import type { Filter } from "nostr-tools";
 import WebSocket from 'ws'
 import { ResultMessagev2 } from '../../interfaces/server.js';
 import { isPublicUrl } from "../security/urls.js";
+import { isOwnHost } from "../config/core.js";
 useWebSocketImplementation(WebSocket)
 
 const relays = [
@@ -22,6 +25,33 @@ const PUBLISH_MAX_MS = 6000
 // Once a relay has it, how long the rest get to answer.
 const PUBLISH_MORE_MS = 1500
 const relaysPool = new SimplePool()
+// The relays of a link to ask, besides ours.
+const MAX_LINK_RELAYS = 3
+const FIND_MAX_MS = 3000
+
+// The C library of Bitcoin compiled for any system, seven times faster than the JavaScript one.
+let fastVerify: ((event: Event) => void) | null = null
+const signaturesReady: Promise<boolean> = initNostrWasm().then(wasm => {
+	fastVerify = event => wasm.verifyEvent(event)
+	return true
+}).catch(error => {
+	logger.warn(`core - Signatures are checked in JavaScript, slower: ${error}`)
+	return false
+})
+
+/**
+ * Whether the id and the signature of an event are right.
+ * What the fast one refuses is checked again by the other, that has the last word.
+ */
+const isSignatureValid = (event: Event): boolean => {
+	if (fastVerify) {
+		try {
+			fastVerify(event)
+			return true
+		} catch { /* the other one says */ }
+	}
+	return verifyEvent(event)
+}
 
 /**
  * Generates a key pair consisting of a public key and a secret key.
@@ -108,6 +138,40 @@ const getOwnRelays = async (pubkey: string): Promise<{ inbox: string[], read: st
 }
 
 /**
+ * Looks for an event on other relays: the ones its link names and a few large ones, never this
+ * server's. An id is answered by the first that has it, an address by the newest of all.
+ * @param filter - Of one event, by id or by kind, author and d tag.
+ * @param hints - Relays the link says it is on.
+ * @returns The event with its signature checked, or null.
+ */
+const findEvent = async (filter: Filter, hints: string[] = []): Promise<Event | null> => {
+	const others = (urls: string[]): string[] => urls.filter(url => !isOwnHost(new URL(url).hostname))
+	const targets = [...new Set([...others(await publicRelays(hints)).slice(0, MAX_LINK_RELAYS), ...others(relays)])]
+	if (targets.length == 0) return null
+	return new Promise(resolve => {
+		let best: Event | null = null
+		let done = false
+		const finish = (): void => {
+			if (done) return
+			done = true
+			clearTimeout(timer)
+			resolve(best)
+			queueMicrotask(() => sub.close())
+		}
+		const timer = setTimeout(finish, FIND_MAX_MS)
+		const sub = relaysPool.subscribeMany(targets, { ...filter, limit: 1 }, {
+			maxWait: FIND_MAX_MS,
+			onevent: event => {
+				if (!best || event.created_at > best.created_at) best = event
+				if (filter.ids) finish()
+			},
+			oneose: finish,
+			onclose: finish,
+		})
+	})
+}
+
+/**
  * Verifies the integrity of an event.
  * @param event - The event to be verified.
  * @param created_at_lower_limit - The maximum number of seconds the event timestamp can be in the past. Optional
@@ -125,7 +189,7 @@ const isEventValid = async (event:Event, created_at_lower_limit = 60, created_at
             logger.debug(`isEventValid - Event hash is not valid: ${event.id}`);
 			return {status: "error", message: "Event hash is not valid"};
 		}
-		const IsEventValid = await verifyEvent(event);
+		const IsEventValid = isSignatureValid(event);
 		if (!IsEventValid) {
             logger.debug(`isEventValid - Event signature is not valid: ${event.id}`);
 			return {status: "error", message: "Event signature is not valid"};
@@ -163,4 +227,4 @@ function isEventTimestampValid(event: Event, created_at_lower_limit = 60, create
 }
 
 export type { Delivery }
-export {publishEventTo, getOwnRelays, isEventValid, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}
+export {publishEventTo, getOwnRelays, findEvent, isEventValid, isSignatureValid, signaturesReady, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}
