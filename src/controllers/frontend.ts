@@ -23,7 +23,7 @@ import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isMo
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
-import { sitemapPages } from "../interfaces/frontend.js";
+import { DirectoryActivity, sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
 import { countEventHours, countEventsSince, findNotes, getEventsTotal, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
@@ -778,7 +778,6 @@ const profilesFor = async (hexes: string[]): Promise<Map<string, ReturnType<type
 // When something of each registered key last got here (a note, a repost, a reaction, its profile
 // or its follows, a public file), and how many public files it has. Worked out for everyone at
 // once every half an hour.
-interface DirectoryActivity { last: Map<string, number>, files: Map<string, number> }
 const ACTIVITY_MS = 30 * 60 * 1000;
 const ACTIVITY_KINDS = [0, 1, 3, 6, 7];
 let activity: DirectoryActivity | null = null;

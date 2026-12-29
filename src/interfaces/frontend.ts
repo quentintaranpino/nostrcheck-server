@@ -71,4 +71,7 @@ const sitemapPages: Page[] = [
 	}
 ]
 
-export { localUserMetadata, Page, sitemapPages };
+// When something of each registered key last got here, and how many public files it has.
+interface DirectoryActivity { last: Map<string, number>, files: Map<string, number> }
+
+export { localUserMetadata, Page, DirectoryActivity, sitemapPages };

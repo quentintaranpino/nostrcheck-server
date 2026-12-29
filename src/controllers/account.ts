@@ -10,7 +10,7 @@ import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
 import { formatAccountNumber, getSpendableBalance, getUnpaidInvoices } from "../lib/payments/core.js";
 import { areDepositsOpen, createDeposit, maxBalance } from "../lib/payments/deposit.js";
-import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary } from "../interfaces/account.js";
+import { AccountAddress, AccountFile, AccountKind, AccountStats, AccountSummary, DownloadCounts, Downloads } from "../interfaces/account.js";
 import { countKeyEvents } from "../lib/relay/webevents.js";
 import { fileSearch, KINDS } from "../lib/filesearch.js";
 import { changeFileTags, cleanTags, tagsOfAccount, tagsOfFiles } from "../lib/filetags.js";
@@ -130,8 +130,6 @@ const accountEvents = async (pubkey: string): Promise<NonNullable<AccountStats["
 // Downloads of the key's files in a period: the bars and the files most asked for.
 // A file others uploaded too counts for each of them. The counts are kept ten minutes, like
 // the events; the files are read each time, one may have been hidden or deleted.
-type Downloads = Pick<AccountStats, "downloads" | "mostDownloaded" | "downloadsSince">;
-type DownloadCounts = Omit<Downloads, "mostDownloaded"> & { top: { hash: string; total: number }[] };
 const downloadsCache = new Map<string, { at: number; value: DownloadCounts }>();
 const withFiles = async (pubkey: string, host: string, { top, ...counts }: DownloadCounts): Promise<Downloads> => {
 	const files = top.length ? await accountFiles(pubkey, host, "id DESC", 50, top.map(row => row.hash)) : [];

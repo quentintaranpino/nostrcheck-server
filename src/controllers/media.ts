@@ -14,7 +14,7 @@ import { hasAccount } from "../lib/accounts.js";
 import { uploadReference } from "../lib/payments/ledger.js";
 import { getUploadType, getFileMimeType, plainMime, standardMediaConversion, prepareLegacMediaEvent, getMediaDimensions, getExtension, getMimeType, getAllowedMimeTypes, getFileUrl, getMediaUrl } from "../lib/media.js"
 import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
-import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
+import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData, OwnFileResult, ServeState} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
 import { NIP94_data, NIP96_event, NIP96_processing, HEX64 } from "../interfaces/nostr.js";
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
@@ -165,12 +165,6 @@ const BLOCKED_REASON = "Blocked for legal reasons";
  */
 const bannedRefusal = (req: Request, isBlossomLookup: boolean): { code: number, reason: string } =>
 	isBlossomLookup && getBlossomRoute(blossomRequestPath(req)) != null ? { code: 403, reason: BLOCKED_REASON } : { code: 451, reason: "File is banned" };
-
-interface ServeState {
-	banned: boolean;
-	held: boolean;
-	inactive: boolean;
-}
 
 /**
  * What stops a stored file from being served, checked the same way by GET and HEAD:
@@ -2346,8 +2340,6 @@ const getMediabyURL = async (req: Request, res: Response) => {
 	}
 
 };
-
-interface OwnFileResult { status: "success" | "error"; code: number; message: string; legacy: string }
 
 /**
  * The uploader shows or hides one of their own files in the public listings.

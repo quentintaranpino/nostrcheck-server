@@ -49,7 +49,11 @@ interface AccountStats {
 	events: { notes: number; reactions: number; reposts: number; other: number; total: number } | null;
 }
 
-export { AccountKind, AccountUploads, AccountFile, AccountStats, AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };
+// Downloads of a period, and the same before their files are read.
+type Downloads = Pick<AccountStats, "downloads" | "mostDownloaded" | "downloadsSince">;
+type DownloadCounts = Omit<Downloads, "mostDownloaded"> & { top: { hash: string; total: number }[] };
+
+export { Downloads, DownloadCounts, AccountKind, AccountUploads, AccountFile, AccountStats, AccountAddress, StorageQuota, AccountCapabilities, AccountSummary };
 
 /** An address a key could still get on another domain of this server. */
 export interface AddressOffer {

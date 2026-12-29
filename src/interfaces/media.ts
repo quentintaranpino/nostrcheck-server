@@ -106,7 +106,17 @@ const faviconPaths: readonly string[] = [
 	"/favicon.svg",
 ];
 
+interface ServeState {
+	banned: boolean;
+	held: boolean;
+	inactive: boolean;
+}
+
+interface OwnFileResult { status: "success" | "error"; code: number; message: string; legacy: string }
+
 export {
+	ServeState,
+	OwnFileResult,
 	MediaJob,
 	FileData,
 	LegacyMediaReturnMessage,
