@@ -55,7 +55,7 @@ import { listPlugins, refreshPlugins } from "../lib/plugins/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { wss } from "../routes/relay.route.js";
 import { pickConnections, ConnectionRow } from "../lib/relay/connections.js";
-import { getLatestRelease, compareVersions } from "../lib/updater.js";
+import { getLatestRelease, howToUpdate, compareVersions } from "../lib/updater.js";
 import { AuditEvent } from "../interfaces/audit.js";
 
 const redisCore = await initRedis(0, false);
@@ -269,6 +269,7 @@ const serverUpdates = async (req: Request, res: Response): Promise<Response> => 
 	const currentVersion = process.env.npm_package_version || "0.0.0";
 	const latest = await getLatestRelease();
 	const checkFailed = latest.version === null;
+	const update = howToUpdate();
 
 	const result: ServerUpdateMessage = {
         status: "success",
@@ -277,6 +278,9 @@ const serverUpdates = async (req: Request, res: Response): Promise<Response> => 
         latestVersion: latest.version,
         updateAvailable: !checkFailed && compareVersions(latest.version!, currentVersion) > 0,
         releaseUrl: latest.url,
+        releasedAt: latest.date,
+        updateWay: update.way,
+        updateCommand: update.command,
         checkFailed,
     };
 

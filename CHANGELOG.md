@@ -48,6 +48,7 @@ How it works:
 
 ### Frontend
 
+- The notice of a new version says which one you have, what is new and the command that updates your server.
 - Files can be uploaded with the private key kept in the browser. An extension is no longer needed.
 - New logo and icons. The one of the browser tab is transparent and follows light and dark. Upload an SVG to have the same with yours.
 - Every page is new, with one layout for all, and works on a phone and with the keyboard.

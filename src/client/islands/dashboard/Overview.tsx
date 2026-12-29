@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { getJson } from '../../lib/dash-api.js';
+import { useRef, useState } from 'preact/hooks';
 import type { DashMetricGroup, DashTrend } from '../../../lib/frontend/dashboard.js';
 import { FigureRows, useFigures } from './Figures.js';
 import type { Figure } from './Figures.js';
 import { hide, isHidden, readHidden, showAll } from '../../lib/hidden-notices.js';
 import { Activity } from './Activity.js';
+import { NewVersion } from './NewVersion.js';
 import { RelayStorage } from './RelayStorage.js';
 
 type OverviewProps = { groups: DashMetricGroup[]; trends: DashTrend[] };
@@ -34,8 +34,6 @@ const todosOf = (figures: Record<string, Figure>): Todo[] => ASKS.flatMap(({ key
 	return [{ key, what: say(figure), detail: figure.sub + oldest, href: figure.href || href || '', warning: figure.bad == true, main: figure.main }];
 });
 
-type Update = { latest: string; url: string };
-
 /**
  * The state of the server on one screen: what is running, how much of it,
  * how it has grown, and where to go for each thing. One poller reads every
@@ -45,25 +43,6 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 	const root = useRef<HTMLDivElement>(null);
 	const metrics = groups.flatMap(group => group.metrics).filter(metric => metric.on != undefined || ASKS.some(ask => ask.key == metric.key));
 	const { figures, reading } = useFigures(metrics, root);
-	const [update, setUpdate] = useState<Update | null>(null);
-
-	useEffect(() => {
-		// The same check and the same "dismissed" key as the old dashboard.
-		getJson<{ updateAvailable?: boolean; checkFailed?: boolean; latestVersion?: string; releaseUrl?: string }>('/api/v2/admin/updates')
-			.then(status => {
-				if (status.checkFailed || !status.updateAvailable || !status.latestVersion) return;
-				let dismissed = false;
-				try { dismissed = localStorage.getItem(`update-dismissed:${status.latestVersion}`) == '1'; } catch { /* shown */ }
-				if (!dismissed) setUpdate({ latest: status.latestVersion, url: status.releaseUrl || '' });
-			})
-			.catch(() => undefined);
-	}, []);
-
-	const dismiss = (): void => {
-		if (update) try { localStorage.setItem(`update-dismissed:${update.latest}`, '1'); } catch { /* not kept */ }
-		setUpdate(null);
-	};
-
 	const [hidden, setHidden] = useState(readHidden);
 	const all = todosOf(figures);
 	// What is work to do stays until it is done.
@@ -77,12 +56,7 @@ const Overview = ({ groups, trends }: OverviewProps) => {
 				<span>{reading.at == '' ? 'Reading…' : reading.failed ? `Some figures did not answer at ${reading.at}; trying again` : `Read at ${reading.at}`}</span>
 			</p>
 
-			{update && (
-				<p class="nc-set-note nc-ov-update" data-tone="info">
-					<span>Version <strong>{update.latest}</strong> is out.{update.url != '' && <> <a href={update.url} target="_blank" rel="noopener noreferrer">Release notes</a></>}</span>
-					<button type="button" class="nc-linkbutton" onClick={dismiss}>Dismiss</button>
-				</p>
-			)}
+			<NewVersion />
 
 			{groups.some(group => group.metrics.some(metric => metric.key == 'relay-store')) && <RelayStorage />}
 

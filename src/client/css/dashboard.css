@@ -22,8 +22,6 @@
 .nc-ov { max-width: 72rem; }
 .nc-ov-state { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-ov-state[data-state="bad"] span:last-child { color: var(--danger); }
-.nc-ov-update { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-3); margin: 0 0 var(--space-4); max-width: none; }
-.nc-ov-update .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
 
 /* What is waiting for somebody, before every figure. */
 .nc-ov-todo { margin: 0 0 var(--space-6); }
@@ -40,12 +38,19 @@
 .nc-ov-todo .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-ov-todo .nc-linkbutton:hover { color: var(--ink); }
 .nc-ov-todo .nc-ov-away { margin-top: var(--space-2); }
+/* A new version of the server (NewVersion.tsx). */
+.nc-ov-new { margin: 0 0 var(--space-5); padding: var(--space-4) var(--space-5) var(--space-5); border: 1px solid var(--accent); background: color-mix(in oklab, var(--accent) 6%, var(--bg)); }
+.nc-ov-new p { max-width: 70ch; margin: var(--space-2) 0 0; font-size: var(--text-sm); }
+.nc-ov-new-command { display: flex; align-items: stretch; gap: var(--space-2); max-width: 46rem; margin-top: var(--space-3); }
+.nc-ov-new-command code { flex: 1; min-width: 0; overflow-x: auto; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); background: var(--bg); font-size: var(--text-sm); line-height: 1.6; white-space: nowrap; }
+.nc-ov-new-command .nc-button { flex: none; }
+
 /* The three steps of the relay to LMDB (RelayStorage.tsx). */
 .nc-ov-move { margin: 0 0 var(--space-6); padding: var(--space-4) var(--space-5) var(--space-5); border: 1px solid var(--border-subtle); background: var(--surface); }
 .nc-ov-move[data-tone="warning"] { border-color: var(--warning); }
 .nc-ov-move-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
-.nc-ov-move h2 { margin: 0; font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
-.nc-ov-move .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-ov-move h2, .nc-ov-new h2 { margin: 0; font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
+.nc-ov-move .nc-linkbutton, .nc-ov-new .nc-linkbutton { font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-ov-move ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4) var(--space-5); list-style: none; margin: var(--space-4) 0 0; padding: 0; counter-reset: step; }
 .nc-ov-move li { position: relative; display: grid; align-content: start; justify-items: start; gap: var(--space-1); padding-left: 2.25rem; counter-increment: step; }
 .nc-ov-move li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border: 1px solid var(--border); border-radius: 50%; font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-muted); }

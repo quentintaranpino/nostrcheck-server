@@ -1,10 +1,13 @@
+import fs from "fs";
 import axios from "axios";
 import { logger } from "./logger.js";
 import { getConfig } from "./config/core.js";
+import type { UpdateWay } from "../interfaces/server.js";
 
 interface LatestRelease {
 	version: string | null;
 	url: string;
+	date: string;
 }
 
 let cached: LatestRelease | null = null;
@@ -37,17 +40,25 @@ const getLatestRelease = async (): Promise<LatestRelease> => {
 		const response = await axios.get(source, { timeout: 10000 });
 		const tag = (response.data?.tag_name || "").toString();
 		const url = (response.data?.html_url || "").toString();
+		const date = (response.data?.published_at || "").toString();
 		if (!tag) {
 			logger.warn(`getLatestRelease - Empty tag_name in response from ${source}`);
-			return { version: null, url: "" };
+			return { version: null, url: "", date: "" };
 		}
-		cached = { version: tag.replace(/^v/, ""), url };
+		cached = { version: tag.replace(/^v/, ""), url, date };
 		lastFetchTime = Date.now();
 		return cached;
 	} catch (error) {
 		logger.warn(`getLatestRelease - Cannot fetch latest release from ${source} - ${error}`);
-		return { version: null, url: "" };
+		return { version: null, url: "", date: "" };
 	}
 };
 
-export { getLatestRelease, compareVersions };
+/** How to update this server: with Docker, or with the script when it is a git checkout. */
+const howToUpdate = (folder: string = process.cwd(), docker: boolean = fs.existsSync("/.dockerenv")): { way: UpdateWay; command: string } => {
+	if (docker) return { way: "docker", command: "docker compose pull && docker compose up -d" };
+	if (!fs.existsSync(`${folder}/.git`) || !fs.existsSync(`${folder}/scripts/update.sh`)) return { way: "", command: "" };
+	return { way: "script", command: `cd '${folder.replace(/'/g, "'\\''")}' && bash scripts/update.sh --backup-db` };
+};
+
+export { getLatestRelease, compareVersions, howToUpdate };
