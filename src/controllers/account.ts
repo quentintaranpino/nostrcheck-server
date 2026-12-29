@@ -20,6 +20,7 @@ import { addressOffers } from "../lib/offers.js";
 import { offerText } from "../lib/frontend/offers.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
+import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
 
 /**
  * The signed-in account: /account (what to put in the apps, storage, balance,
@@ -42,7 +43,7 @@ const BULK_MAX = 100;
 const accountSummary = async (pubkey: string, host: string): Promise<AccountSummary> => {
 
 	const payments = isModuleEnabled("payments", host);
-	const rows = await dbMultiSelect(["id", "username", "domain", "active", "date"], "registered", "hex = ?", [pubkey], false);
+	const rows = await dbMultiSelect(["id", "username", "domain", "active", "date", "pendingotc", "comments", "(SELECT satoshi FROM transactions WHERE transactions.id = registered.transactionid AND paid = 0) AS unpaid"], "registered", "hex = ?", [pubkey], false);
 	const addresses: AccountAddress[] = [];
 	for (const row of rows) {
 		addresses.push({
@@ -50,6 +51,7 @@ const accountSummary = async (pubkey: string, host: string): Promise<AccountSumm
 			username: String(row.username),
 			domain: String(row.domain),
 			active: Number(row.active) == 1,
+			unpaid: Number(row.active) != 1 && Number(row.pendingotc) != 1 && row.comments == PENDING_PAYMENT ? Number(row.unpaid) || 0 : 0,
 			registered: row.date ? Math.floor(new Date(row.date).getTime() / 1000) : 0,
 			balance: payments ? await getSpendableBalance(host, formatAccountNumber(Number(row.id))) : 0,
 			current: String(row.domain) == host,

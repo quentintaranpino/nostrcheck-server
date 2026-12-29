@@ -1,4 +1,5 @@
-interface AccountAddress { id: number; username: string; domain: string; active: boolean; registered: number; balance: number; current: boolean }
+// `unpaid` is what a name that only waits for its payment costs, in sats.
+interface AccountAddress { id: number; username: string; domain: string; active: boolean; unpaid: number; registered: number; balance: number; current: boolean }
 
 // Paid storage for a key. Sizes in bytes, prices in sats.
 interface StorageQuota {

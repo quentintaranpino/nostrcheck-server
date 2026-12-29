@@ -211,6 +211,7 @@
 [data-invites] .nc-acct-note { margin-bottom: var(--space-4); }
 [data-invite-new] { white-space: nowrap; }
 .nc-acct-addr { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); }
+.nc-acct-addr-pay { flex: none; white-space: nowrap; }
 .nc-acct-addr-main { display: grid; gap: var(--space-1); min-width: 0; }
 .nc-acct-addr-name { font-weight: 600; overflow-wrap: anywhere; }
 .nc-acct-addr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); color: var(--ink-muted); }

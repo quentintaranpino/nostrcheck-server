@@ -25,17 +25,21 @@
 						<div class="nc-acct-addr-main">
 							<span class="nc-acct-addr-name"><%= full %></span>
 							<span class="nc-acct-addr-meta">
-								<span class="nc-acct-tag" data-state="<%= a.active ? 'ok' : 'wait' %>"><%= a.active ? 'Active' : 'Pending' %></span>
+								<span class="nc-acct-tag" data-state="<%= a.active ? 'ok' : 'wait' %>"><%= a.active ? 'Active' : a.unpaid ? 'Waiting for payment' : 'Pending' %></span>
 								<% if (a.current) { %><span class="nc-acct-tag">This site</span><% } %>
 								<% if (a.registered) { %><span>Since <time datetime="<%= new Date(a.registered * 1000).toISOString() %>"><%= day(a.registered) %></time></span><% } %>
 								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"><%= sats(a.balance) %></span><% } %>
 							</span>
 						</div>
+						<% if (a.unpaid) { -%>
+						<a class="nc-button nc-button-primary nc-acct-addr-pay" href="/register?domain=<%= encodeURIComponent(a.domain) %>&amp;name=<%= encodeURIComponent(a.username) %>&amp;pay=1" aria-label="Pay <%= sats(a.unpaid) %> for <%= full %>">Pay <%= sats(a.unpaid) %></a>
+						<% } else { -%>
 						<%- include('./components/copy', { value: full, label: 'Copy ' + full }) %>
+						<% } -%>
 					</li>
 					<% } -%>
 				</ul>
-				<% if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is paid or confirmed. Until then clients can't verify it.</p><% } %>
+				<% if (addresses.some(a => a.unpaid)) { %><p class="nc-acct-note">Your name is kept for a day while it waits for the payment. It works as soon as you pay.</p><% } else if (addresses.some(a => !a.active)) { %><p class="nc-acct-note">A pending address works once it is confirmed. Until then clients can't verify it.</p><% } %>
 				<% } else { -%>
 				<%- include('./components/account-no-address'); %>
 				<% } -%>

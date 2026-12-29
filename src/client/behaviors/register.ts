@@ -155,7 +155,7 @@ const initRegister = (root: HTMLElement): void => {
 		describeDomain();
 		if (nameInput?.value) check();
 	};
-	load();
+	const loaded = load();
 
 	/** What can be told about the name before asking the server for it. */
 	const nameReady = (): boolean => {
@@ -498,6 +498,8 @@ const initRegister = (root: HTMLElement): void => {
 	renew?.addEventListener('click', () => busy(renew, 'Asking for it…', submit));
 
 	if (root.dataset.session) showKey(root.dataset.session);
+	// They come back to pay for a name that waits for them.
+	if (root.dataset.payNow != undefined) loaded.then(() => { way = 'session'; pubkey = root.dataset.session || ''; return submit(); });
 
 	// Extensions show up a moment after the page.
 	const lookForExtension = (): void => {

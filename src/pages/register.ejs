@@ -15,7 +15,7 @@
 -%>
 	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'register' }); %>
-		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>" data-files="<%= locals.blossomUrl || '' %>" data-session="<%= locals.sessionKey || '' %>">
+		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>" data-files="<%= locals.blossomUrl || '' %>" data-session="<%= locals.sessionKey || '' %>"<% if (locals.payNow) { %> data-pay-now<% } %>>
 			<section class="nc-auth-intro" data-reg-intro>
 				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
 				<p class="nc-auth-lede">A name people can read and remember, instead of a long key.<% if (locals.registeredCount >= 50) { %> <strong><%= Number(locals.registeredCount).toLocaleString('en') %></strong> people already have one here.<% } %></p>

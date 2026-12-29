@@ -15,7 +15,7 @@ import { hasUploadedImage, siteImagesVersion, siteLook } from "../lib/frontend/l
 import { getSettingsSection, settingsNav } from "../lib/frontend/admin.js";
 import { settingsView } from "../lib/frontend/settings/view.js";
 import { dashboardNav, dashboardPageProps, getDashboardSection } from "../lib/frontend/dashboard.js";
-import { getUsernames } from "../lib/register.js";
+import { getUnpaidRegistration, getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
@@ -999,6 +999,10 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
 
     // Another address for whoever is signed in.
     res.locals.sessionKey = /^[a-f0-9]{64}$/.test(String(req.session.identifier || "")) ? req.session.identifier : "";
+
+    // Back to pay for a name they already have waiting. Only then, or a link could register any name for them.
+    const { pay, name, domain } = req.query;
+    res.locals.payNow = !!pay && !!res.locals.sessionKey && typeof name == "string" && !!name && typeof domain == "string" && !!await getUnpaidRegistration(res.locals.sessionKey, domain, name);
 
     res.render("register.ejs", {request: req});
 };
