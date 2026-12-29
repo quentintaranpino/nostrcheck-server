@@ -15,7 +15,7 @@
 -%>
 	<body data-section="media">
 		<%- include('./layout/nav', { active: 'media' }); %>
-		<main id="main" class="nc-main nc-up" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>">
+		<main id="main" class="nc-main nc-up" data-upload data-logged-in="<%= loggedIn ? '1' : '' %>" data-pubkey="<%= loggedIn ? request.session.identifier : '' %>">
 
 			<section class="nc-up-hero" aria-labelledby="up-title">
 				<div class="nc-up-copy">
@@ -24,7 +24,7 @@
 						<p class="nc-up-lede">Free file hosting for Nostr: upload once and use the link in any app. Each file is signed with your key and served from <strong><%= host %></strong>.</p>
 					</div>
 					<dl class="nc-up-facts">
-						<div><dt>Signed by</dt><dd>Your key, through a browser extension</dd></div>
+						<div><dt>Signed by</dt><dd>Your key, from a browser extension or kept in this browser</dd></div>
 						<div><dt>Served from</dt><dd class="nc-mono"><%= up.cdn || host %></dd></div>
 						<div><dt>Protocol</dt><dd>Blossom</dd></div>
 						<% if (up.maxMB) { %><div><dt>Max size</dt><dd><%= up.maxMB %> MB per file</dd></div><% } %>
@@ -41,7 +41,7 @@
 						<span class="nc-button nc-button-primary nc-up-zone-pick">Choose files</span>
 					</label>
 					<div class="nc-up-nosigner" data-up-nosigner role="status" hidden>
-						<p><strong>This browser can't sign uploads.</strong> It needs a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr extension</a>. On a phone, upload from your Nostr app instead: add this Blossom server in its media settings.</p>
+						<p><strong>This browser can't sign uploads.</strong> It needs a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr extension</a>, or to <a href="/login">sign in</a> with your private key and keep it here. You can also upload from your Nostr app instead: add this Blossom server in its media settings.</p>
 						<div class="nc-up-nosigner-url"><code>https://<%= up.cdn || locals.serverHost %></code><%- include('./components/copy', { value: 'https://' + (up.cdn || locals.serverHost), label: 'Copy the Blossom address' }) %></div>
 					</div>
 				</div>

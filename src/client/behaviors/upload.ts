@@ -20,14 +20,11 @@
 
 import { copyButton } from '../lib/copy-button.js';
 import { guardLeaving } from '../lib/leave-guard.js';
+import { keptKey } from '../lib/kept-key.js';
+import { hasOwnSigner, setOwnSigner, signer } from '../lib/nostr.js';
 import { drawInvoice } from '../lib/qr.js';
 import { sizeText } from '../../lib/frontend/size.js';
 
-interface NostrSigner {
-	getPublicKey: () => Promise<string>;
-	signEvent: (event: { kind: number, created_at: number, tags: string[][], content: string }) => Promise<unknown>;
-}
-declare global { interface Window { nostr?: NostrSigner } }
 
 // balance: has a price, and Upload takes it from the balance.
 type PriceState = 'checking' | 'free' | 'due' | 'balance' | 'paid' | 'failed';
@@ -78,11 +75,19 @@ const LIMITED_FOR = 10 * 60 * 1000;
 
 const now = (): number => Math.floor(Date.now() / 1000);
 
-// Signs with the browser extension and returns the value for "Authorization: Nostr …".
+// The key signed in here, when this browser keeps it: on a phone there is no extension.
+const useKeptKey = async (pubkey: string): Promise<void> => {
+	if (pubkey == '' || hasOwnSigner()) return;
+	const key = await keptKey(pubkey);
+	if (key && !hasOwnSigner()) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) });
+};
+
+// Signs with that key or the browser extension, and returns the value for "Authorization: Nostr …".
 const sign = async (kind: number, tags: string[][], content: string): Promise<string> => {
-	if (!window.nostr) throw new Error('No Nostr browser extension found');
-	await window.nostr.getPublicKey();
-	const signed = await window.nostr.signEvent({ kind, created_at: now(), tags, content });
+	const nostr = signer();
+	if (!nostr) throw new Error('No Nostr browser extension found');
+	await nostr.getPublicKey();
+	const signed = await nostr.signEvent({ kind, created_at: now(), tags, content });
 	return btoa(JSON.stringify(signed));
 };
 
@@ -201,7 +206,7 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		else if (item.price == 'free') price.textContent = 'Free';
 		else if (item.price == 'balance') price.textContent = item.run == 'done' ? `${sats(item.sats)}, paid` : sats(item.sats);
 		else if (item.price == 'paid') price.textContent = `${sats(item.sats)}, paid`;
-		else if (item.price == 'failed') price.textContent = !window.nostr ? 'Not signed' : item.reason ? 'Refused' : 'Failed';
+		else if (item.price == 'failed') price.textContent = !signer() ? 'Not signed' : item.reason ? 'Refused' : 'Failed';
 		else {
 			price.textContent = sats(item.sats);
 			const pay = el('button', 'nc-button nc-button-small', 'Pay');
@@ -272,7 +277,7 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 		} catch (error) {
 			item.price = 'failed';
 			item.reason = error instanceof Error ? error.message : String(error);
-			if (!window.nostr) item.reason = NO_SIGNER;
+			if (!signer()) item.reason = NO_SIGNER;
 		}
 		paint(item);
 	};
@@ -423,7 +428,7 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 	};
 
 	start.addEventListener('click', async () => {
-		if (!window.nostr) { say(NO_SIGNER, true); return; }
+		if (!signer()) { say(NO_SIGNER, true); return; }
 		busy = true;
 		refreshStart();
 		say('');
@@ -458,7 +463,8 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 
 	// Said before anyone picks a file. Extensions add window.nostr a moment after the page loads.
 	const noSigner = root.querySelector<HTMLElement>('[data-up-nosigner]');
-	if (noSigner) window.setTimeout(() => { noSigner.hidden = !!window.nostr; }, 800);
+	const keyLooked = useKeptKey(root.dataset.pubkey || '');
+	if (noSigner) window.setTimeout(() => { void keyLooked.then(() => { noSigner.hidden = signer() != null; }); }, 800);
 
 	// ── Picking files ──────────────────────────────────────────
 	input.addEventListener('change', () => {

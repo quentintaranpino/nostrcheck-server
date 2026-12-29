@@ -42,6 +42,7 @@ const build = async (): Promise<Popup> => {
 	head.append(title, close);
 	const body = el('div', 'nc-up-popup-body');
 	body.dataset.loggedIn = form.dataset.loggedIn || '';
+	body.dataset.pubkey = form.dataset.pubkey || '';
 	body.append(...parts.map(part => document.importNode(part, true)));
 	dialog.append(head, body);
 	document.body.append(dialog);
