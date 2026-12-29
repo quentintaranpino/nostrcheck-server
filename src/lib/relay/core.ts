@@ -1,3 +1,4 @@
+import type { Socket } from "net";
 import WebSocket from "ws";
 
 import { logger } from "../logger.js";
@@ -157,6 +158,31 @@ const socketSafeSend = async (ws: ExtendedWebSocket, payload: any, isWanted: () 
   });
 }
 
+// How much of an answer goes in one write: events, or characters if it gets there first.
+const SEND_GROUP_EVENTS = 100;
+const SEND_GROUP_SIZE = 128 * 1024;
+
+/**
+ * Send several messages in a single write to the network. Waits for the client like
+ * socketSafeSend, once for all of them.
+ * @param payloads The messages, already written as JSON.
+ * @returns False when the client is not there any more, doesn't want them or reads nothing.
+ */
+const socketSendMany = async (ws: ExtendedWebSocket, payloads: string[], isWanted: () => boolean = () => true): Promise<boolean> => {
+  if (payloads.length === 0) return true;
+  if (ws.readyState !== WebSocket.OPEN) return false;
+  const raw = (ws as unknown as { _socket?: Socket })._socket;
+  raw?.cork();
+  let last: Promise<boolean>;
+  try {
+    for (const payload of payloads.slice(0, -1)) ws.send(payload, () => {});
+    last = socketSafeSend(ws, payloads[payloads.length - 1], isWanted);
+  } finally {
+    raw?.uncork();
+  }
+  return last;
+};
+
 /**
  * Send the short answer to something a client published, without waiting for it to be read:
  * these go out from the queue everybody's events share.
@@ -240,4 +266,4 @@ registerGauge("relay.socketsClosed", () => { let n = 0; for (const socket of sub
 registerGauge("relay.subs", () => { let n = 0; for (const subs of subscriptions.values()) n += subs.size; return n; });
 registerGauge("relay.rateBuckets", () => buckets.size);
 
-export {LIVE_BUFFER_MAX, socketReply, tellSubscribers, subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, getRateKey, checkWSConnectionRate, chargeWSConnection};
+export {LIVE_BUFFER_MAX, SEND_GROUP_EVENTS, SEND_GROUP_SIZE, socketSendMany, socketReply, tellSubscribers, subscriptions, addSubscription, removeSubscription, removeAllSubscriptions, socketSafeSend, getRateKey, checkWSConnectionRate, chargeWSConnection};

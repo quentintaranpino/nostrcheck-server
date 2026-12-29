@@ -2,7 +2,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { Event, Filter, matchFilter } from "nostr-tools";
 import { Request, Response } from "express";
 
-import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, socketReply, tellSubscribers, LIVE_BUFFER_MAX, getRateKey, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
+import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, socketSendMany, SEND_GROUP_EVENTS, SEND_GROUP_SIZE, socketReply, tellSubscribers, LIVE_BUFFER_MAX, getRateKey, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandEvent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
 import { forgetDeletedRows, restoreTarget, ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, getEventStateDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
@@ -1606,33 +1606,31 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       return;
     }
 
+    // In groups, each one a single write: one by one, writing took longer than finding them.
     let sent = 0;
+    let group: string[] = [];
+    let groupSize = 0;
     let aborted = false;
-    const batchSize = 100;
-    for (let i = 0; i < eventsList.length && !aborted; i += batchSize) {
-      const batch = eventsList.slice(i, i + batchSize);
-      for (const event of batch) {
-        // Closed or replaced meanwhile: the rest of the answer is let go at once.
-        if (!isCurrent()) return;
-        if (socket.readyState !== WebSocket.OPEN) { aborted = true; break; }
-        if (type === "REQ") {
-          // Went out live while the stored ones were read.
-          if (sentIds.has(event.id)) continue;
-          sent++;
-          sentIds.add(event.id);
-          const sentOK = await socketSafeSend(socket, ["EVENT", subId, event], isCurrent);
-          if (!sentOK) { aborted = true; break; }
-          if (sent >= sendLimit) break;
-        }
-      }
+    for (const event of eventsList) {
       if (sent >= sendLimit) break;
+      // Went out live while the stored ones were read.
+      if (sentIds.has(event.id)) continue;
+      sentIds.add(event.id);
+      sent++;
+      const text = JSON.stringify(["EVENT", subId, event]);
+      group.push(text);
+      groupSize += text.length;
+      if (group.length < SEND_GROUP_EVENTS && groupSize < SEND_GROUP_SIZE) continue;
+      // Closed or replaced meanwhile: the rest of the answer is let go at once.
+      if (!isCurrent()) return;
+      if (!await socketSendMany(socket, group, isCurrent)) { aborted = true; break; }
+      group = [];
+      groupSize = 0;
       await new Promise(resolve => setImmediate(resolve));
     }
 
     if (!isCurrent()) return;
-    if (type === "REQ" && !aborted && socket.readyState === WebSocket.OPEN) {
-      await socketSafeSend(socket, eoseHint ? ["EOSE", subId, [eoseHint]] : ["EOSE", subId]);
-    }
+    if (!aborted) await socketSendMany(socket, [...group, JSON.stringify(eoseHint ? ["EOSE", subId, [eoseHint]] : ["EOSE", subId])], isCurrent);
 
     // Live from here on. A CLOSE can also arrive while the EOSE is on its way out.
     const waiting = held ?? [];
