@@ -52,36 +52,7 @@
 
 <div class="nc-adm"<% if (isSettings) { %> data-mode="settings"<% } %>>
 	<aside class="nc-adm-side" data-adm-side>
-		<%# Phone: the side bar folds under this button, which names where you are. -%>
-		<button type="button" class="nc-adm-toggle" data-adm-toggle aria-expanded="false" aria-controls="adm-nav">
-			<span><%= locals.areaLabel || "" %><% if (currentItem) { %> <span class="nc-adm-toggle-sep" aria-hidden="true">/</span> <strong><%= currentItem.label %></strong><% } %></span>
-			<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-right"/></svg>
-		</button>
-		<div class="nc-adm-nav" id="adm-nav">
-			<% if (scope) { -%>
-			<form class="nc-adm-scope" method="GET" action="<%= scope.action %>" data-adm-scope>
-				<label for="adm-scope">Editing</label>
-				<select class="nc-input nc-select" id="adm-scope" name="domain">
-					<option value="">All domains (global)</option>
-					<% for (const dom of scope.domains) { -%>
-					<option value="<%= dom %>"<% if (scope.selected == dom) { %> selected<% } %>><%= dom %></option>
-					<% } -%>
-				</select>
-				<%# Without JavaScript the select doesn't submit by itself. -%>
-				<button type="submit" class="nc-button nc-button-small" data-adm-scope-go>Switch</button>
-			</form>
-			<% } -%>
-			<% if (locals.finder) { -%>
-			<%# Only with JavaScript, which shows it. -%>
-			<div class="nc-adm-find" data-finder hidden>
-				<label class="nc-sr" for="adm-find">Find a setting</label>
-				<input type="search" class="nc-input" id="adm-find" placeholder="Find a setting" autocomplete="off" spellcheck="false" aria-controls="adm-found">
-				<p class="nc-adm-found-count" role="status" data-finder-count></p>
-				<ul class="nc-adm-found" id="adm-found" data-finder-list></ul>
-			</div>
-			<% } -%>
-			<%- include('./side-menu', { label: locals.areaLabel || 'Sections', items, attrs: 'data-adm-sections' }) -%>
-		</div>
+		<%- include('./section-menu', { area: locals.areaLabel || 'Sections', items, scope, finder: locals.finder, attrs: 'data-adm-sections' }) -%>
 	</aside>
 	<main id="main" class="nc-adm-main">
 		<% if (locals.firstUse) { -%>

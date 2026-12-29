@@ -17,7 +17,7 @@
 -%>
 <div class="nc-acs">
 	<div class="nc-acs-side"><div class="nc-acs-stick">
-	<%- include('./side-menu', { label: 'Your account', items: locals.accountNav, attrs: '' }); -%>
+	<%- include('./section-menu', { area: 'Account', items: locals.accountNav || [], attrs: '', scope: null, finder: false }); -%>
 	<%- include('../components/account-plan'); %>
 	<%# Only for a new account whose key is in this browser (client/lib/account-key.ts). %>
 	<a class="nc-acs-key" href="/account#your-key" data-own-key="side" hidden>

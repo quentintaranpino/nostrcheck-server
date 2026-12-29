@@ -27,19 +27,12 @@
 .nc-acs-plan a { color: var(--ink); text-underline-offset: 3px; }
 .nc-acs-plan .nc-acs-use a { color: var(--danger); }
 .nc-acs-main { container: acct / inline-size; min-width: 0; padding: var(--space-6) var(--space-6) var(--space-8); }
-/* On a phone the menu is a row to swipe, under the bar. */
+/* On a phone the menu is a sheet (components/section-menu.css). */
 @media (max-width: 920px) {
-	.nc-acs { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); padding: 0 var(--space-4) var(--space-7); }
-	.nc-acs-main { padding: 0; }
-	.nc-acs-side { min-width: 0; margin-inline: calc(-1 * var(--space-4)); padding: 0; border-right: 0; }
-	.nc-acs-stick { position: static; }
-	.nc-acs-side .nc-side { border-bottom: 1px solid var(--border-subtle); overflow-x: auto; scrollbar-width: none; }
-	.nc-acs-side .nc-side::-webkit-scrollbar { display: none; }
-	.nc-acs-side .nc-side ul { display: flex; gap: 0; width: max-content; padding-inline: var(--space-2); }
-	.nc-acs-side .nc-side a { min-height: 48px; padding-inline: 10px; border-radius: 0; }
-	.nc-acs-side .nc-side a:focus-visible { outline-offset: -3px; }
-	.nc-acs-side .nc-side a[aria-current="page"] { background: none; box-shadow: inset 0 -2px 0 var(--accent); }
-	.nc-acs-side .nc-side .nc-icon, .nc-acs-side .nc-side-group { display: none; }
+	.nc-acs { grid-template-columns: minmax(0, 1fr); }
+	.nc-acs-main { padding: var(--space-5) var(--space-4) var(--space-7); }
+	/* The row of the sections sticks to the page, so nothing around it is a box. */
+	.nc-acs-side, .nc-acs-stick { display: contents; }
 	/* One line for each half; Home already opens with both. */
 	.nc-acs-plan { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-4); margin: 0; padding: var(--space-3) var(--space-4); border-top: 0; border-bottom: 1px solid var(--border-subtle); }
 	.nc-acs-plan > div { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); align-content: start; }
@@ -475,7 +468,7 @@
 /* Selecting: the bar turns into the actions on the selection. */
 .nc-af-sel {
 	position: sticky;
-	top: 0;
+	top: 68px;
 	z-index: var(--z-sticky);
 	display: flex;
 	flex-wrap: wrap;
@@ -488,6 +481,7 @@
 	background: var(--surface-raised);
 	box-shadow: var(--shadow-menu);
 }
+@media (max-width: 920px) { .nc-af-sel { top: calc(var(--nav-h, 60px) + 48px); } }
 .nc-af-sel-count { margin-right: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 .nc-af-state { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
 .nc-af-state:empty { display: none; }

@@ -18,7 +18,7 @@
 .nc-adm-bar[data-mode="settings"] .nc-adm-symbol path { fill: currentColor; }
 .nc-adm-mode { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0 auto 0 0; font-family: var(--font-display); font-stretch: var(--display-stretch); font-size: var(--text-lg); font-weight: 650; letter-spacing: var(--tracking-snug); }
 .nc-adm-mode-scope { min-width: 0; font-family: var(--font-ui); font-stretch: normal; font-size: var(--text-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
-[data-mode="settings"] :is(.nc-nav-icon, .nc-nav-icon:hover) { color: var(--bg); }
+.nc-adm-bar[data-mode="settings"] :is(.nc-nav-icon, .nc-nav-icon:hover) { color: var(--bg); }
 .nc-adm-leave, .nc-adm-leave:hover { background: var(--bg); border-color: var(--bg); color: var(--ink); }
 .nc-adm-bar[data-mode="settings"] :is(a, button):focus-visible { outline: 2px solid var(--bg); outline-offset: 2px; }
 .nc-adm[data-mode="settings"] .nc-side { --side-on: color-mix(in oklch, var(--accent) 16%, var(--bg)); }
@@ -56,19 +56,18 @@
 }
 .nc-adm .nc-side { --row: 36px; }
 .nc-adm-side:is(:hover, :focus-within) { scrollbar-color: var(--border) transparent; }
-.nc-adm-toggle { display: none; }
 .nc-adm-scope { display: grid; gap: var(--space-1); margin-bottom: var(--space-5); }
 .nc-adm-scope label { font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-adm-scope .nc-input { min-height: 36px; font-size: var(--text-sm); }
 .nc-adm-scope[data-auto] [data-adm-scope-go] { display: none; }
-.nc-adm-nav ul { list-style: none; margin: 0; padding: 0; }
+.nc-adm-found { list-style: none; margin: 0; padding: 0; }
 
 /* The box that finds a setting. What it finds takes the place of the list of sections. */
 .nc-adm-find { margin-bottom: var(--space-5); }
 .nc-adm-find .nc-input { min-height: 36px; font-size: var(--text-sm); }
 .nc-adm-found-count { margin: var(--space-2) 0 0; padding-inline: var(--space-3); font-size: var(--text-xs); color: var(--ink-muted); }
 .nc-adm-found-count:empty { display: none; }
-.nc-adm-nav .nc-adm-found:not(:empty) { margin-top: var(--space-1); }
+.nc-adm-found:not(:empty) { margin-top: var(--space-1); }
 .nc-adm-found button { display: grid; width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .nc-adm-found button:hover { background: var(--surface); }
 .nc-adm-found-place { font-size: var(--text-xs); color: var(--ink-muted); }
@@ -82,47 +81,26 @@
 	.nc-adm-bar .nc-nav-acct { display: block; }
 	.nc-adm-bar .nc-nav-acct summary { min-width: 44px; min-height: 44px; }
 	.nc-adm-site { display: none; }
-	/* The button that unfolds the sections says it already. */
+	/* The row of the sections says it already. */
 	.nc-adm-area { display: none; }
 	.nc-adm-mode-scope { font-size: var(--text-xs); }
 	.nc-adm-leave { min-height: 44px; }
+	.nc-adm-leave-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: pre; }
 	/* No tab bar here: nothing to leave room for. */
 	body:has([data-mode="settings"]) { --tabbar-h: 0px; }
 	.nc-adm-menu-area { display: flex !important; }
 	div.nc-adm-menu-area { display: block !important; }
 
 	.nc-adm { grid-template-columns: minmax(0, 1fr); }
-	.nc-adm-side { position: static; max-height: none; overflow: visible; padding: 0; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
-	.nc-adm-toggle {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-3);
-		width: 100%;
-		min-height: 48px;
-		padding: 0 var(--space-4);
-		border: 0;
-		background: var(--surface);
-		color: var(--ink-muted);
-		font: inherit;
-		font-size: var(--text-sm);
-		text-align: left;
-		cursor: pointer;
-	}
-	.nc-adm-toggle strong { color: var(--ink); font-weight: 600; }
-	.nc-adm-toggle-sep { opacity: 0.6; }
-	.nc-adm-toggle .nc-icon { transition: transform var(--dur-base) var(--ease-out); }
-	.nc-adm-toggle[aria-expanded="true"] .nc-icon { transform: rotate(90deg); }
-	/* Folded only once the script is there to unfold it. */
-	.nc-adm-side[data-ready] .nc-adm-nav { display: none; }
-	.nc-adm-side[data-ready][data-open] .nc-adm-nav { display: block; }
-	.nc-adm-nav { padding: var(--space-4); }
+	/* Its row sticks to the page, so the side bar is no box of its own. */
+	.nc-adm-side { display: contents; }
+	.nc-adm[data-mode="settings"] { --sec-ground: color-mix(in oklch, var(--accent) 7%, var(--bg)); }
+	.nc-adm-scope .nc-input { min-height: 44px; font-size: 16px; }
 	.nc-adm .nc-side { --row: 44px; }
 	.nc-adm-found button, .nc-adm-find .nc-input { min-height: 44px; }
 	.nc-adm-find .nc-input { font-size: 16px; }
 	.nc-adm-main { padding: var(--space-5) var(--space-4) 0; min-height: 0; }
 }
-@media (max-width: 920px) { .nc-adm-side { top: 60px; } }
 
 /* ── Tags: a state in a word, with a dot when it is on ──────── */
 .nc-tag {
@@ -416,6 +394,7 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 .nc-look { position: sticky; top: 68px; z-index: var(--z-sticky); display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); height: 11rem; padding-block: var(--space-3); background: var(--bg); }
 [data-section="appearance"]:not([data-wired]) .nc-set-head { margin-bottom: calc(11rem + var(--space-3)); }
 [data-section="appearance"] .nc-set-row { scroll-margin-top: calc(68px + 11rem + var(--space-4)); }
+@media (max-width: 920px) { .nc-look { top: calc(var(--nav-h, 60px) + 48px); } }
 .nc-look-side { display: grid; align-content: space-between; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
 .nc-look p { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin: 0; min-width: 0; }
 .nc-look-logo { height: 22px; width: auto; max-width: 60%; object-fit: contain; object-position: left; }

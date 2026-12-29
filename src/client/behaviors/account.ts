@@ -369,10 +369,6 @@ const initAccount = (): void => {
 	const readRelays = (): string[] => [...new Set([...(serverRelay ? [serverRelay] : []), ...DEFAULT_RELAYS])];
 	const $ = <T extends Element = HTMLElement>(selector: string): T | null => root.querySelector<T>(selector);
 
-	// On a phone the menu is a row wider than the screen: start at the current page.
-	const tab = document.querySelector<HTMLElement>('.nc-acs-side .nc-side [aria-current]');
-	if (tab?.offsetParent) tab.closest('nav')?.scrollTo({ left: tab.offsetLeft - 48 });
-
 	// ── Name and picture from Nostr ────────────────────────────────────
 	const showProfile = (profile: Kind0): void => {
 		const name = clean(profile.display_name, 64) || clean(profile.name, 64);

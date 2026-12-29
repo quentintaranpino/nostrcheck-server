@@ -1,0 +1,25 @@
+<%#
+	The sections of an area with pages of its own: the account, the dashboard and
+	the settings. A column at the side on a wide screen; on a phone a row that says
+	where you are and opens the same list as a sheet
+	(client/css/components/section-menu.css, client/behaviors/section-menu.ts).
+	Params: area   - name of the area, e.g. "Dashboard"
+	        items  - entries of the side menu (layout/side-menu.ejs)
+	        attrs  - extra attributes of its <nav>
+	        scope, finder - only the settings (layout/settings-pick.ejs)
+-%>
+<% const here = items.find(item => item.current); -%>
+<button type="button" class="nc-sec-row" popovertarget="nc-sections">
+	<span><%= area %><% if (here) { %> <span class="nc-sec-row-sep" aria-hidden="true">/</span> <strong data-section-now><%= here.label %></strong><% } %></span>
+	<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#chevron-right"/></svg>
+</button>
+<div class="nc-sheet" id="nc-sections" popover data-sections>
+	<div class="nc-sheet-head">
+		<b><%= area %></b>
+		<button type="button" class="nc-nav-icon" popovertarget="nc-sections" popovertargetaction="hide" aria-label="Close"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#x"/></svg></button>
+	</div>
+	<% if (locals.scope || locals.finder) { -%>
+	<%- include('./settings-pick', { scope: locals.scope, finder: locals.finder }) -%>
+	<% } -%>
+	<%- include('./side-menu', { label: area, items, attrs }) -%>
+</div>

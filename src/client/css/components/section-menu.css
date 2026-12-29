@@ -1,0 +1,85 @@
+/* The sections of the account, the dashboard and the settings
+   (layout/section-menu.ejs). On a wide screen the list is a plain column at the
+   side; on a phone it is a sheet that a row under the top bar opens. A browser
+   without popovers shows the list in the page, under the row. */
+.nc-sec-row, .nc-sheet-head { display: none; }
+
+@media (min-width: 921px) {
+	.nc-sheet { display: block; position: static; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+}
+
+@media (max-width: 920px) {
+	@supports selector(:popover-open) {
+		/* What scrolls into view stops under the row too. */
+		html:has(.nc-sec-row) { scroll-padding-top: 48px; }
+		html:has(.nc-sheet:popover-open) { overflow: hidden; }
+
+		.nc-sec-row {
+			position: sticky;
+			top: var(--nav-h, 60px);
+			z-index: calc(var(--z-sticky) + 1);
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: var(--space-3);
+			width: 100%;
+			min-height: 48px;
+			padding: 0 var(--space-4);
+			border: 0;
+			border-bottom: 1px solid var(--border-subtle);
+			background: var(--sec-ground, var(--surface));
+			color: var(--ink-muted);
+			font: inherit;
+			font-size: var(--text-sm);
+			text-align: left;
+			cursor: pointer;
+		}
+		:is(.nc-acs, .nc-adm) .nc-sec-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+		.nc-sec-row strong { color: var(--ink); font-weight: 600; }
+		.nc-sec-row-sep { opacity: 0.6; }
+		.nc-sec-row .nc-icon { flex: none; rotate: 90deg; }
+
+		.nc-sheet {
+			position: fixed;
+			inset: auto 0 0;
+			width: auto;
+			max-width: none;
+			max-height: 86vh;
+			max-height: 86dvh;
+			margin: 0;
+			padding: 0 var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+			border: 0;
+			border-top: 1px solid var(--border);
+			border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+			background: var(--surface-raised);
+			color: var(--ink);
+			box-shadow: var(--shadow-menu);
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			scroll-padding-top: 64px;
+		}
+		.nc-sheet::backdrop { background: oklch(0.1 0.02 var(--hue) / 0.55); }
+		.nc-sheet .nc-side { --row: 44px; }
+		.nc-sheet-head {
+			position: sticky;
+			top: 0;
+			z-index: 1;
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			margin: 0 calc(-1 * var(--space-3)) var(--space-3);
+			padding: var(--space-2) var(--space-3) var(--space-2) var(--space-5);
+			border-bottom: 1px solid var(--border-subtle);
+			background: var(--surface-raised);
+		}
+		.nc-sheet .nc-sheet-head .nc-nav-icon { min-width: 44px; min-height: 44px; }
+
+		@media (prefers-reduced-motion: no-preference) {
+			.nc-sheet:popover-open { animation: nc-sheet-up var(--dur-base) var(--ease-out); }
+			@keyframes nc-sheet-up { from { transform: translateY(2.5rem); opacity: 0.4; } }
+		}
+	}
+}
+@media (display-mode: standalone) and (max-width: 920px) {
+	:root { --nav-h: calc(60px + env(safe-area-inset-top, 0px)); }
+}

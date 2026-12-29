@@ -18,13 +18,11 @@ const slugOf = (path: string): string => /^\/settings\/([\w-]+)$/.exec(path)?.[1
 
 const links = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>('[data-adm-sections] a')];
 
-const foldSide = (label: string): void => {
-	const side = document.querySelector<HTMLElement>('[data-adm-side]');
-	side?.removeAttribute('data-open');
-	const toggle = side?.querySelector<HTMLElement>('[data-adm-toggle]');
-	toggle?.setAttribute('aria-expanded', 'false');
-	const name = toggle?.querySelector('strong');
-	if (name) name.textContent = label;
+const closeMenu = (label: string): void => {
+	const sheet = document.querySelector<HTMLElement>('[data-sections]');
+	if (sheet && 'showPopover' in sheet && sheet.matches(':popover-open')) sheet.hidePopover();
+	const now = document.querySelector('[data-section-now]');
+	if (now) now.textContent = label;
 };
 
 const show = (slug: string): boolean => {
@@ -42,7 +40,7 @@ const show = (slug: string): boolean => {
 	}
 	// Another domain opens on the section being read.
 	document.querySelector('[data-adm-scope]')?.setAttribute('action', `/settings/${slug}`);
-	foldSide(label);
+	closeMenu(label);
 	document.dispatchEvent(new Event('settings-section'));
 	return true;
 };
@@ -58,7 +56,7 @@ const openSection = (slug: string, focus: boolean = true): boolean => {
 		if (!show(slug)) return false;
 		history.pushState(null, '', `/settings/${slug}${location.search}`);
 	} else {
-		foldSide(sectionOf(slug)?.dataset.title || '');
+		closeMenu(sectionOf(slug)?.dataset.title || '');
 	}
 	if (focus) {
 		window.scrollTo(0, 0);
