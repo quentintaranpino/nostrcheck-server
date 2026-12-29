@@ -12,6 +12,7 @@ import { isEventValid } from "../nostr/core.js";
 import { getHostInfo } from "../utils.js";
 import { initRedis } from "../redis/client.js";
 import { dbMultiSelect } from "../database/core.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -308,7 +309,7 @@ const isBUD11AuthValid = async (authevent: Event, req: Request, endpoint: string
 		// mirror variants...), the `x` tag must include it. This binds the signed
 		// event to the specific blob that the URL refers to, per BUD-11.
 		const urlHash = (req.params?.id || "").toLowerCase().split(".")[0];
-		if (/^[a-f0-9]{64}$/.test(urlHash) && !xTags.map(x => x.toLowerCase()).includes(urlHash)) {
+		if (HEX64.test(urlHash) && !xTags.map(x => x.toLowerCase()).includes(urlHash)) {
 			logger.debug(`isBUD11AuthValid - x tag does not match URL blob hash: ${xTags.join(",")} <> ${urlHash} | ${getClientInfo(req).ip}`);
 			return {status: "error", message: "x tag does not match URL blob hash", authkey: "", pubkey: "", kind: 0};
 		}

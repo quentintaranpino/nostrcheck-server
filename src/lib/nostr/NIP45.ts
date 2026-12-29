@@ -11,11 +11,10 @@ import { createSlots } from "../utils.js";
 import { logger } from "../logger.js";
 import { collectRecords } from "../relay/records.js";
 import { isServingFromStore } from "../relay/store/shadow.js";
+import { HEX64, PRIVATE_KINDS } from "../../interfaces/nostr.js";
 
 const COUNT_MAX_RECORDS = 100000;
 const COUNT_WAIT_MS = 3000;
-// Direct messages and gift wraps, left out of the record sets (see collectRecords).
-const PRIVATE_KINDS = [4, 14, 1059];
 const countSlots = createSlots(4);
 
 // HyperLogLog, following the reference implementation (go-nostr nip45): registers for
@@ -26,7 +25,6 @@ const HLL_FILTERS: { tag: string, kind: number }[] = [
 	{ tag: "#e", kind: 7 },
 	{ tag: "#E", kind: 1111 },
 ];
-const HEX64 = /^[a-f0-9]{64}$/;
 
 /**
  * HLL offset for a filter (8-23), or -1 when NIP-45 defines no HLL for it.
@@ -89,7 +87,7 @@ const handleCount = async (socket: ExtendedWebSocket, subId: string, filters: Fi
 
 	// Asked for by name: only the caller knows which ones this client may read. A client that
 	// has not authenticated never gets here with them.
-	if (filters.some(f => f.kinds?.some(kind => PRIVATE_KINDS.includes(kind)))) return false;
+	if (filters.some(f => f.kinds?.some(kind => PRIVATE_KINDS.has(kind)))) return false;
 
 	if (!await countSlots.acquire(COUNT_WAIT_MS)) return false;
 	const pubkeys = new Map<string, string>();

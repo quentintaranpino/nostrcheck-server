@@ -13,10 +13,10 @@ import { eventStore } from "../../interfaces/relay.js";
 import { storeEvents } from "../relay/database.js";
 import { createClaim, deleteClaim, getPubkeyRowId, listAllowedPubkeys, listClaims, setRelayMember } from "../relay/members.js";
 import { generateInviteCode } from "../invitations.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 type RpcResult = { result?: unknown, error?: string };
 
-const HEX64 = /^[a-f0-9]{64}$/;
 const BAN_CATEGORY = "OTHER";
 
 const supportedMethods = [

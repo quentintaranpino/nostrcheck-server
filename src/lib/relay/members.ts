@@ -5,21 +5,14 @@
 // pubkeys.relaymember overrides the default: 1 = member, 0 = left or removed, NULL = registered
 // users are members, everyone else is not.
 
-import { Event, finalizeEvent } from "nostr-tools";
-import { hexToBytes } from "@noble/hashes/utils";
-
 import { RowDataPacket } from "mysql2/promise";
 
 import { connect, dbInsert, dbMultiSelect, dbUpdate } from "../database/core.js";
-import { getConfig } from "../config/core.js";
 import { getNewDate } from "../utils.js";
 import { logger } from "../logger.js";
 import { registerGauge } from "../diagnostics.js";
 import { isRelayPubkeyBanned } from "./bans.js";
 import { hasAccount, PENDING_ROW } from "../accounts.js";
-
-const MEMBERSHIP_LIST_KIND = 13534;
-const MEMBERSHIP_LIST_TTL_MS = 5 * 60 * 1000;
 
 // Unregistered pubkeys get a row in `pubkeys` so bans and membership have something to point at.
 const getPubkeyRowId = async (hex: string, comment: string): Promise<number> => {
@@ -72,14 +65,15 @@ const getFormerMembers = async (hexes: string[]): Promise<string[] | null> => {
 	}
 };
 
-// Signed membership lists, per domain. Dropped on every membership change.
-const membershipLists = new Map<string, { event: Event, expires: number }>();
+// Goes up with every change, so the signed list is made again (NIP43.ts).
+let membersVersion = 0;
+const getMembersVersion = (): number => membersVersion;
 
 const setRelayMember = async (hex: string, member: boolean, comment: string): Promise<boolean> => {
 	const rowId = await getPubkeyRowId(hex, comment);
 	if (!rowId) return false;
 	const updated = await dbUpdate("pubkeys", { relaymember: member ? 1 : 0, relaymemberdate: Math.floor(Date.now() / 1000) }, ["id"], [rowId]);
-	if (updated) membershipLists.clear();
+	if (updated) membersVersion++;
 	memberCache.delete(hex);
 	return updated;
 };
@@ -115,38 +109,7 @@ const listClaims = async (): Promise<string[]> => {
 const deleteClaim = async (code: string): Promise<boolean> =>
 	await dbUpdate("invitations", { active: 0 }, ["code"], [code]);
 
-/**
- * Kind 13534 membership list for a domain, signed with its server key (the NIP-11 `self`).
- * Built on demand and cached; null when the domain has no key or the query fails.
- */
-const getMembershipList = async (domain: string): Promise<Event | null> => {
-	const cached = membershipLists.get(domain);
-	if (cached && cached.expires > Date.now()) return cached.event;
-
-	const secretKey = getConfig(domain, ["server", "secretKey"]);
-	if (!secretKey) return null;
-
-	try {
-		const registered = await dbMultiSelect(["DISTINCT r.hex AS hex"], `(SELECT hex FROM registered WHERE NOT ${PENDING_ROW}) r LEFT JOIN pubkeys p ON p.hex = r.hex`, "(p.relaymember IS NULL OR p.relaymember = 1)", [], false);
-		const allowed = await dbMultiSelect(["hex"], "pubkeys", "relaymember = 1", [], false);
-		const members = [...new Set([...registered, ...allowed].map(row => row.hex))].filter(hex => /^[a-f0-9]{64}$/.test(hex) && !isRelayPubkeyBanned(hex)).sort();
-
-		const event = finalizeEvent({
-			kind: MEMBERSHIP_LIST_KIND,
-			created_at: Math.floor(Date.now() / 1000),
-			tags: [["-"], ...members.map(hex => ["member", hex])],
-			content: "",
-		}, hexToBytes(secretKey));
-		membershipLists.set(domain, { event, expires: Date.now() + MEMBERSHIP_LIST_TTL_MS });
-		return event;
-	} catch (error) {
-		logger.error(`getMembershipList - Error building the membership list for ${domain}: ${error}`);
-		return null;
-	}
-};
-
 // Sizes logged by lib/diagnostics.ts, to see what grows.
 registerGauge("relay.memberCache", () => memberCache.size);
-registerGauge("relay.membershipLists", () => membershipLists.size);
 
-export { MEMBERSHIP_LIST_KIND, getPubkeyRowId, isRelayMember, getFormerMembers, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembershipList };
+export { getPubkeyRowId, isRelayMember, getFormerMembers, setRelayMember, listAllowedPubkeys, redeemClaim, createClaim, listClaims, deleteClaim, getMembersVersion };

@@ -10,6 +10,7 @@ import { setRelayPubkeyBan } from "../relay/bans.js";
 import { isTorExit, startTorExitList } from "./tor.js";
 import { purgeServedFiles } from "../servecache.js";
 import { QUARANTINED } from "../moderation/copies.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 startTorExitList();
 
@@ -18,7 +19,6 @@ startTorExitList();
 // they uploaded is pulled until someone reviews it.
 const CASCADE_CATEGORIES = ["CSAM", "SERVICE_ABUSE"];
 
-const HEX64 = /^[a-f0-9]{64}$/;
 
 // Loopback, private and link-local ranges: a proxy or the server itself showing
 // up as the source. Banning those would lock out everyone behind them.

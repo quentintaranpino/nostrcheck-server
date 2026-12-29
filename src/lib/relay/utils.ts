@@ -1,7 +1,7 @@
 import LZString from "lz-string";
 import WebSocket from "ws";
 import { Filter } from "nostr-tools";
-import { NIP01_event, NIP01_Filter } from "../../interfaces/nostr.js";
+import { NIP01_event, NIP01_Filter, HEX64 } from "../../interfaces/nostr.js";
 import { getTextLanguage } from "../language.js";
 import { EventIndex, MetadataEvent, RelayEvents, SharedChunk } from "../../interfaces/relay.js";
 import crypto from "crypto";
@@ -79,7 +79,7 @@ const validateFilter = (filter: unknown): boolean => {
       const tagValues: unknown = result.data[key];
       if (tagValues === undefined) continue;
       if (!Array.isArray(tagValues) || !tagValues.every(v => typeof v === 'string')) return false;
-      if ((key === '#e' || key === '#p') && !tagValues.every(v => /^[a-f0-9]{64}$/.test(v))) return false;
+      if ((key === '#e' || key === '#p') && !tagValues.every(v => HEX64.test(v))) return false;
     }
 
     return true;

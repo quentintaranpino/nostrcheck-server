@@ -21,6 +21,7 @@ import { offerText } from "../lib/frontend/offers.js";
 import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
+import { HEX64 } from "../interfaces/nostr.js";
 
 /**
  * The signed-in account: /account (what to put in the apps, storage, balance,
@@ -213,7 +214,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	}
 
 	const pubkey = String(req.session.identifier || "");
-	if (!/^[a-f0-9]{64}$/.test(pubkey)) return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
+	if (!HEX64.test(pubkey)) return res.redirect(`/login?next=${encodeURIComponent(req.originalUrl)}`);
 
 	const siteName = getConfig(req.hostname, ["appearance", "siteName"]) || getConfig(req.hostname, ["server", "host"]);
 	res.locals.activeModules = getModules(req.hostname, true);

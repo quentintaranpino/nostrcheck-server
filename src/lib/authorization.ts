@@ -11,7 +11,7 @@ import { deliverMessage, sendMessage } from "./nostr/NIP04.js";
 import type { Delivery } from "./nostr/core.js";
 import { isNIP98Valid } from "./nostr/NIP98.js";
 import { isBUD11AuthValid } from "./blossom/BUD11.js";
-import { NIPKinds } from "../interfaces/nostr.js";
+import { NIPKinds, HEX64 } from "../interfaces/nostr.js";
 import { BUDKinds } from "../interfaces/blossom.js";
 import { isEntityBanned } from "./security/banned.js";
 import { getClientInfo } from "./security/ips.js";
@@ -472,7 +472,7 @@ const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): P
 	if (key.startsWith("npub")) key = await npubToHex(key);
 	if (key == "" && ip != "") key = await redisCore.get(`otc:ip:${ip}`) || "";
 	key = key.toLowerCase();
-	if (!/^[0-9a-f]{64}$/.test(key)) return "";
+	if (!HEX64.test(key)) return "";
 
 	const storedHash = await redisCore.get(`otc:code:${key}`);
 	if (!storedHash) return "";

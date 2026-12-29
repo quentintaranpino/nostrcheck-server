@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { logger } from "../logger.js";
 import { collectInvoice, getInvoice } from "../payments/core.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 /**
  * Result of checking a BUD-07 payment proof sent by a client.
@@ -29,7 +30,7 @@ const checkLightningProof = async (tenant: string, header: string | undefined, t
 	if (header == undefined || header.trim() == "") return { status: "none" };
 
 	const preimage = header.trim().toLowerCase();
-	if (!/^[0-9a-f]{64}$/.test(preimage)) {
+	if (!HEX64.test(preimage)) {
 		return { status: "invalid", reason: "Invalid Lightning preimage" };
 	}
 

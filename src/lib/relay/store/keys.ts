@@ -15,12 +15,12 @@
 // Index keys end in ts + seq: a reverse range over a prefix reads newest first.
 
 import crypto from "crypto";
+import { HEX64 } from "../../../interfaces/nostr.js";
 
 const SEQ_MAX = 0xFFFFFFFFFFFF;
 const U32_MAX = 0xFFFFFFFF;
 const U16_MAX = 0xFFFF;
 const TS_SEQ_LENGTH = 10;
-const HEX64 = /^[a-f0-9]{64}$/;
 
 const isHex64 = (value: unknown): value is string => typeof value == "string" && HEX64.test(value);
 const isU32 = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= U32_MAX;

@@ -34,7 +34,7 @@ import { dbCountPendingOverview } from "../lib/admin.js";
 import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
-import { supported_nips } from "../interfaces/nostr.js";
+import { supported_nips, HEX64 } from "../interfaces/nostr.js";
 import { registerGauge } from "../lib/diagnostics.js";
 import { eventStore } from "../interfaces/relay.js";
 import { getBannedWhere, getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
@@ -998,7 +998,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.locals.registeredCount = await homeFeedCache("register:count", 600, async () => Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0));
 
     // Another address for whoever is signed in.
-    res.locals.sessionKey = /^[a-f0-9]{64}$/.test(String(req.session.identifier || "")) ? req.session.identifier : "";
+    res.locals.sessionKey = HEX64.test(String(req.session.identifier || "")) ? req.session.identifier : "";
 
     // Back to pay for a name they already have waiting. Only then, or a link could register any name for them.
     const { pay, name, domain } = req.query;

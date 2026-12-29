@@ -6,6 +6,7 @@ import { getConfig } from "./config/core.js";
 import { initRedis } from "./redis/client.js";
 import { getPurgeDomains, queueCloudflarePurge, PurgePriority } from "./security/cfpurge.js";
 import { thumbnailWidths, thumbnailHeights } from "./storage/local.js";
+import { HEX64 } from "../interfaces/nostr.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -37,7 +38,6 @@ interface PurgeOptions {
 
 // With purge the edge keeps blobs this long; a ban or delete purges them.
 const CDN_PURGEABLE_TTL = 30 * 24 * 60 * 60;
-const HEX64 = /^[a-f0-9]{64}$/;
 // What the root route (/<sha256>.ext) takes, lowercase only: the purge sends lowercase.
 const ROOT_NAME = /^[a-f0-9]{64}(\.[a-zA-Z0-9._-]{1,15})?$/;
 // Files with thumbnails: pictures, and a frame of the videos.

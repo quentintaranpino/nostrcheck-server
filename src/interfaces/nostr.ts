@@ -1,6 +1,13 @@
 import { ResultMessagev2 } from "./server.js";
 import { z } from "zod";
 
+// A public key, an event id or the sha256 of a file, as they are kept.
+const HEX64 = /^[a-f0-9]{64}$/;
+
+// NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one). Only for
+// the parties of the message.
+const PRIVATE_KINDS = new Set([4, 14, 1059, 21059]);
+
 enum NIPKinds {
 	NIP98 = 27235,
 	NIP94 = 1063,
@@ -258,4 +265,6 @@ export {
           nostrProfileData,
           emptyNostrProfileData,
           AuthEvent,
+          HEX64,
+          PRIVATE_KINDS,
 }

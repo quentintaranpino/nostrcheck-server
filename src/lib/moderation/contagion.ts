@@ -6,6 +6,7 @@ import { logAuditEvent } from "../audit/core.js";
 import { isPublicIp, isCloudflareEdge } from "../security/cascade.js";
 import { isTorExit } from "../security/tor.js";
 import { purgeServedFiles } from "../servecache.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -18,7 +19,6 @@ const CONTAGION_LIMIT = 500;
 const HELD_REASON = "held: uploader has flagged files";
 const RELEASED_REASON = "released: flagged files approved";
 
-const HEX64 = /^[a-f0-9]{64}$/;
 
 interface ContagionKeys {
 	pubkey: string;

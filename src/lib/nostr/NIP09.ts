@@ -1,6 +1,7 @@
 // https://github.com/nostr-protocol/nips/blob/master/09.md
 
 import { isAddressable, isReplaceable } from "./NIP01.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 interface EventAddress {
 	kind: number;
@@ -42,7 +43,7 @@ const GIFT_WRAP_RECIPIENTS_MAX = 10;
  * it (NIP-59). Empty for any other kind.
  */
 const getGiftWrapRecipients = (event: { kind: number, tags: string[][] }): string[] => event.kind !== 1059 ? []
-	: event.tags.filter(tag => tag[0] === "p" && /^[a-f0-9]{64}$/.test(tag[1] ?? "")).map(tag => tag[1]).slice(0, GIFT_WRAP_RECIPIENTS_MAX);
+	: event.tags.filter(tag => tag[0] === "p" && HEX64.test(tag[1] ?? "")).map(tag => tag[1]).slice(0, GIFT_WRAP_RECIPIENTS_MAX);
 
 /**
  * What a kind 5 asks to delete: event ids (`e` tags) and addresses (`a` tags). Addresses of
@@ -59,7 +60,7 @@ const getDeletionTargets = (event: { pubkey: string, tags: string[][] }): { ids:
 		hasTargets = true;
 		const value = tag[1].trim();
 		if (tag[0] === "e") {
-			if (/^[a-f0-9]{64}$/.test(value) && ids.size < MAX_DELETION_TARGETS) ids.add(value);
+			if (HEX64.test(value) && ids.size < MAX_DELETION_TARGETS) ids.add(value);
 			continue;
 		}
 		const address = parseAddress(value);

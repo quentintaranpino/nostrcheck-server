@@ -10,6 +10,7 @@ import { dbMultiSelect } from "../lib/database/core.js";
 import { calculateSatoshi } from "../lib/payments/core.js";
 import { getQuota, UNSTORED_STATUS } from "../lib/quota.js";
 import { importBatch, ownEventPages, OwnPage, parseBatch, restoreSigned } from "../lib/relay/history.js";
+import { HEX64 } from "../interfaces/nostr.js";
 
 /**
  * Moving house: a person's notes out of this relay and into it, and what is
@@ -181,7 +182,7 @@ const missingAccountFiles = async (req: Request, res: Response): Promise<Respons
 
 	const files = new Map<string, number>();
 	for (const file of Array.isArray(req.body?.files) ? req.body.files : []) {
-		if (/^[a-f0-9]{64}$/.test(String(file?.sha256))) files.set(String(file.sha256), Math.max(0, Number(file.size) || 0));
+		if (HEX64.test(String(file?.sha256))) files.set(String(file.sha256), Math.max(0, Number(file.size) || 0));
 	}
 	if (files.size > MISSING_MAX) return res.status(413).send({ status: "error", message: `At most ${MISSING_MAX} files at once` });
 

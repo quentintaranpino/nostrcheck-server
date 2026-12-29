@@ -15,6 +15,7 @@ import { TS_SEQ_LENGTH, U16_MAX, U32_MAX, adKey, caKey, idKey, isAddressableKind
 import { Search, parseSearch, searchScore } from "../../nostr/NIP50.js";
 import { getStoreScopes } from "./env.js";
 import { decodeIv, decodeRecord, decodeRecordHeader, decodeSummary, getRecordJson } from "./record.js";
+import { PRIVATE_KINDS } from "../../../interfaces/nostr.js";
 
 const DEFAULT_MAX_CURSORS = 4096;
 const DEFAULT_BUDGET_MS = 4000;
@@ -38,8 +39,6 @@ const MORE_MAX_SCANNED = 2000;
 // Cap of the answers to several filters together, over the max_limit each one has.
 const MAX_TOTAL = 10000;
 const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
-// NIP-04 / NIP-17: direct messages and gift wraps are only for the parties of the message.
-const PRIVATE_KINDS = new Set([4, 14, 1059]);
 // NIP-50: a search is a substring match over the events its filter walks, newest first, so
 // it is bounded by events read as well as by time.
 const SEARCH_MAX_SCANNED = 50000;

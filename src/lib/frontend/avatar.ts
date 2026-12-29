@@ -1,5 +1,6 @@
 import { getConfig } from "../config/core.js";
 import { readProfiles } from "../relay/webevents.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 // What the top bar and the phone tab bar show for the signed-in key: its own
 // picture when this server hosts it, otherwise the first letter of its name.
@@ -28,7 +29,7 @@ const ownHost = (url: string, host: string): boolean => {
  * @returns The avatar, or null when the key has no usable kind 0.
  */
 const getNavAvatar = async (pubkey: string, host: string): Promise<NavAvatar | null> => {
-	if (!/^[a-f0-9]{64}$/.test(pubkey)) return null;
+	if (!HEX64.test(pubkey)) return null;
 	const key = `${pubkey}|${host}`;
 	const hit = cache.get(key);
 	if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;

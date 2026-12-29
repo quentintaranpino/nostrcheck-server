@@ -2,6 +2,7 @@
 
 import { dbMultiSelect } from "../database/core.js";
 import { logger } from "../logger.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 // Sources tried per request, http URLs and resolved hints together.
 const MAX_SOURCES = 10;
@@ -83,7 +84,7 @@ const parseMirrorSources = (body: unknown, pathHash: string): SourceList => {
 			const sizes = params.getAll("sz");
 			if (sizes.some(sz => !/^[1-9][0-9]*$/.test(sz))) return { status: "error", code: 400, message: "Malformed sz in blossom URI" };
 			const pubkeys = params.getAll("as");
-			if (pubkeys.some(pk => !/^[0-9a-f]{64}$/.test(pk))) return { status: "error", code: 400, message: "Malformed as in blossom URI" };
+			if (pubkeys.some(pk => !HEX64.test(pk))) return { status: "error", code: 400, message: "Malformed as in blossom URI" };
 
 			for (const hint of params.getAll("xs")) urls.push(...hintUrls(hint, file));
 			for (const pubkey of pubkeys) authors.push({ pubkey, file });

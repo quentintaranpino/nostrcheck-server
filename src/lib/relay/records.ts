@@ -9,13 +9,12 @@ import { getArchivedIdsDB, isArchiveFilterSelective } from "./database.js";
 import { getRelayBans, isRelayHidden } from "./bans.js";
 import { collectRelayStore, getIsolatedTenants, isServingFromStore, shadowCompareRecords } from "./store/shadow.js";
 import { getConfig } from "../config/core.js";
+import { PRIVATE_KINDS } from "../../interfaces/nostr.js";
 
 const COLLECT_WAIT_MS = 5000;
 // Pending maps are scanned whole; past this size they are left out (same cap as REQ).
 const PENDING_SCAN_MAX = 20000;
 const YIELD_EVERY = 50000;
-// Direct messages and gift wraps are only served to their recipients, so they never take part.
-const PRIVATE_KINDS = new Set([4, 14, 1059]);
 const TAG_FILTER_UNTIL = 2 ** 32;
 
 const tooBigReason = (maxRecords: number): string => `blocked: this query is too big, more than ${maxRecords} events. Narrow it with since and until`;

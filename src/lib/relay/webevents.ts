@@ -10,6 +10,7 @@ import { connect, dbMultiSelect, dbSelect } from "../database/core.js";
 import { logger } from "../logger.js";
 import { getStoreCount, getStoreMark, setStoreMark } from "./store/env.js";
 import { getRelayStore, isServingFromStore, queryRelayStore, readRelayStore, shadowCheckEvents } from "./store/shadow.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
 const CHECKED_MARK = "checked:synced";
 const IDS_PER_QUERY = 500;
@@ -55,7 +56,7 @@ const countKeyEvents = (pubkey: string): Promise<{ kind: number, total: number }
 
 /** The content of the newest profile (kind 0) of some keys, by key. */
 const readProfiles = async (pubkeys: string[]): Promise<Map<string, string>> => {
-	const wanted = [...new Set(pubkeys.filter(pubkey => /^[a-f0-9]{64}$/.test(pubkey)))].slice(0, 100);
+	const wanted = [...new Set(pubkeys.filter(pubkey => HEX64.test(pubkey)))].slice(0, 100);
 	if (wanted.length == 0) return new Map();
 	const rows = await read<{ pubkey: string, content: string }[]>(
 		async () => {

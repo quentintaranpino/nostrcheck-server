@@ -7,6 +7,7 @@ import { MetadataEvent, SharedChunk, StoredEventsResult } from "../../../interfa
 import { RedisService } from "../../redis/core.js";
 import { initGlobalConfig } from "../../config/core.js";
 import { initRedis } from "../../redis/client.js";
+import { HEX64 } from "../../../interfaces/nostr.js";
 
 const FILTER_RESULT_TTL = 120;
 
@@ -69,7 +70,7 @@ interface HeaderMatches {
 const buildHexKeys = (values: string[]): HexKeys => {
   const keys: HexKeys = new Map();
   for (const value of values) {
-    if (typeof value != "string" || !/^[0-9a-f]{64}$/.test(value)) continue;
+    if (typeof value != "string" || !HEX64.test(value)) continue;
     const bytes = new Uint8Array(Buffer.from(value, "hex"));
     const head = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0, true);
     const list = keys.get(head);

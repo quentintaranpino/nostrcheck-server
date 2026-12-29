@@ -3,6 +3,7 @@ import type { ResultSetHeader } from "mysql2";
 import { connect, dbTransaction } from "./database/core.js";
 import { logger } from "./logger.js";
 import { dayKey } from "./frontend/account.js";
+import { HEX64 } from "../interfaces/nostr.js";
 
 /**
  * Downloads per file and day, for the uploader's statistics. Only the hash, the
@@ -37,7 +38,7 @@ const isDownload = (method: string, range?: string, fetchSite?: string): boolean
 
 /** Counts a file being served. `hash` is the one of the served bytes. */
 const countDownload = (req: Request, hash: string): void => {
-	if (!/^[a-f0-9]{64}$/.test(hash) || !isDownload(req.method, req.headers.range, req.headers["sec-fetch-site"]?.toString())) return;
+	if (!HEX64.test(hash) || !isDownload(req.method, req.headers.range, req.headers["sec-fetch-site"]?.toString())) return;
 	const key = `${dayKey(new Date())} ${hash}`;
 	const count = pending.get(key);
 	if (count === undefined && pending.size >= MAX_PENDING) return;

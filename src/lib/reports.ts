@@ -1,5 +1,6 @@
 import { dbMultiSelect, dbUpdate } from "./database/core.js";
 import { applyEventsChecked, readReports } from "./relay/webevents.js";
+import { HEX64 } from "../interfaces/nostr.js";
 
 // Reports of files (BUD-09, kind 1984 with x tags). One is still to handle while a file it
 // names is on this server, is not banned, and nobody dismissed the report. Banning the file is
@@ -84,7 +85,7 @@ const matchReports = (named: NamedFile[], hosted: HostedFile[]): OpenReports => 
  * they are served with. Two lookups: an OR over both columns would not use their indexes.
  */
 const filesByHash = async (hashes: string[]): Promise<(HostedFile & { active: number, filename: string })[]> => {
-	const wanted = [...new Set(hashes)].filter(hash => /^[a-f0-9]{64}$/.test(hash));
+	const wanted = [...new Set(hashes)].filter(hash => HEX64.test(hash));
 	const files = new Map<number, HostedFile & { active: number, filename: string }>();
 	for (let i = 0; i < wanted.length; i += 500) {
 		const part = wanted.slice(i, i + 500);

@@ -24,9 +24,10 @@ import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/ban
 import { handleNegClose, handleNegMsg, handleNegOpen } from "../lib/nostr/NIP77.js";
 import { handleCount } from "../lib/nostr/NIP45.js";
 import { getAuthPayloadTag, runMethod } from "../lib/nostr/NIP86.js";
-import { MEMBERSHIP_LIST_KIND, getFormerMembers, getMembershipList, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { getFormerMembers, isRelayMember, redeemClaim, setRelayMember } from "../lib/relay/members.js";
+import { MEMBERSHIP_LIST_KIND, getMembershipList } from "../lib/nostr/NIP43.js";
 import { hasAccount } from "../lib/accounts.js";
-import { AuthEvent } from "../interfaces/nostr.js";
+import { AuthEvent, PRIVATE_KINDS } from "../interfaces/nostr.js";
 import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
@@ -83,13 +84,12 @@ const closeFormerMembers = async (): Promise<void> => {
 };
 setInterval(() => { closeFormerMembers().catch(error => logger.error(`closeFormerMembers - Error: ${error}`)); }, MEMBERS_CHECK_MS).unref();
 
-// NIP-04 / NIP-17 / NIP-59: direct messages and gift wraps (21059 is the ephemeral one) are
-// only served to the parties of the message, once they have authenticated (NIP-42).
 // The isolated relays on this server: a client of another one gets nothing from them.
 const getOtherTenants = (socket: ExtendedWebSocket): number[] =>
   getIsolatedTenants().filter(id => id !== Number(socket.reqInfo.domainId));
 
-const PRIVATE_KINDS = new Set([4, 14, 1059, 21059]);
+// Direct messages and gift wraps are only served to the parties of the message, once they have
+// authenticated (NIP-42).
 const canReadEvent = (socket: ExtendedWebSocket, event: Event): boolean => {
   if (isRelayHidden(event)) return false;
   // Deletions (NIP-09/62, replaced versions) wait in pendingDelete for the worker, which

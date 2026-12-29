@@ -16,7 +16,7 @@ import { getUploadType, getFileMimeType, plainMime, standardMediaConversion, pre
 import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
-import { NIP94_data, NIP96_event, NIP96_processing } from "../interfaces/nostr.js";
+import { NIP94_data, NIP96_event, NIP96_processing, HEX64 } from "../interfaces/nostr.js";
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
 import { createSlots, generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
@@ -296,7 +296,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 	}
 
 	// BUD-13: the path segment is the lowercase hex sha256 itself, no extension.
-	if (pathHash != "" && !/^[a-f0-9]{64}$/.test(req.path.split("/").pop() || "")) {
+	if (pathHash != "" && !HEX64.test(req.path.split("/").pop() || "")) {
 		logger.debug(`uploadMedia - 400 Bad request - Malformed sha256 path: ${req.path}`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Path must be a lowercase hex sha256 without extension");
 		return res.status(400).send({status: MediaStatus[1], message: "Path must be a lowercase hex sha256 without extension"});
@@ -311,7 +311,7 @@ const handleUpload = async (req: Request, res: Response, version: string, mode: 
 		const bodyHash = crypto.createHash("sha256").update(rawFile.buffer).digest("hex");
 		rawBodyHash = bodyHash;
 		const xSha256 = Array.isArray(req.headers["x-sha-256"]) ? req.headers["x-sha-256"][0] : req.headers["x-sha-256"];
-		if (xSha256 !== undefined && !/^[a-f0-9]{64}$/.test(xSha256)) {
+		if (xSha256 !== undefined && !HEX64.test(xSha256)) {
 			res.setHeader("X-Reason", "Malformed X-SHA-256 header");
 			return res.status(400).send({status: MediaStatus[1], message: "Malformed X-SHA-256 header"});
 		}
@@ -1195,7 +1195,7 @@ const headMedia = async (req: Request, res: Response): Promise<Response | void> 
 	const raw = (req.params as any).sha ?? "";
 	const hash = String(raw).split(".")[0].toLowerCase();
 
-	if (!hash || !/^[a-f0-9]{64}$/.test(hash)) {
+	if (!hash || !HEX64.test(hash)) {
 		logger.debug(`headMedia - 400 Missing/invalid hash`, "|", reqInfo.ip);
 		res.setHeader("X-Reason", "Missing or invalid hash");
 		return res.status(400).send();
@@ -1442,7 +1442,7 @@ const getMediaList = async (req: Request, res: Response): Promise<Response> => {
 	// BUD-12 pagination: cursor is the sha256 of the last blob of the previous page.
 	const cursor = req.query.cursor?.toString().toLowerCase() || "";
 	if (cursor != "") {
-		if (!/^[a-f0-9]{64}$/.test(cursor)) {
+		if (!HEX64.test(cursor)) {
 			res.setHeader("X-Reason", "Invalid cursor parameter");
 			return res.status(400).send({status: "error", message: "Invalid cursor parameter"});
 		}
@@ -2008,7 +2008,7 @@ const getMediabyURL = async (req: Request, res: Response) => {
 
 	// Blossom-style request: no pubkey segment, the filename is a sha256 with an optional extension.
 	const blossomHash = (req.params.filename || "").split(".")[0].toLowerCase();
-	const isBlossomLookup = !req.params.pubkey && /^[a-f0-9]{64}$/.test(blossomHash);
+	const isBlossomLookup = !req.params.pubkey && HEX64.test(blossomHash);
 
 	// Hash of the served bytes, for the ETag. Known after the lookup below, or from the cache.
 	let servedHash = "";
@@ -2164,13 +2164,13 @@ const getMediabyURL = async (req: Request, res: Response) => {
 	if (cachedStatus && cachedStatus.startsWith("{")) {
 		try {
 			const cached = JSON.parse(cachedStatus);
-			if (typeof cached.h == "string" && /^[a-f0-9]{64}$/.test(cached.h)) servedHash = cached.h;
+			if (typeof cached.h == "string" && HEX64.test(cached.h)) servedHash = cached.h;
 			if (typeof cached.m == "string" && cached.m != "") fileType = cached.m;
 			if (typeof cached.p == "string") localPath = cached.p;
 		} catch { /* unreadable value: served as the bare flag below */ }
 	}
 	// Values written before the cache carried the path: the bare hash, or "1".
-	if (cachedStatus && /^[a-f0-9]{64}$/.test(cachedStatus)) servedHash = cachedStatus;
+	if (cachedStatus && HEX64.test(cachedStatus)) servedHash = cachedStatus;
 
 	// A hit is keyed by the stored name, so the name asked for is the stored one.
 	if (cachedStatus) res.locals.cdnPurged = purgedForm;

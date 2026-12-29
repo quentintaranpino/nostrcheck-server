@@ -7,8 +7,8 @@ import { initRedis } from "../redis/client.js";
 import type { RedisService } from "../redis/core.js";
 import { isPublicUrl } from "../security/urls.js";
 import type { PluginPermission } from "../../interfaces/plugins.js";
+import { HEX64 } from "../../interfaces/nostr.js";
 
-const HEX = /^[0-9a-f]{64}$/;
 
 const MAX_KEY = 200;
 const MAX_VALUE = 256 * 1024;
@@ -56,7 +56,7 @@ const readUser = async (pubkey: string): Promise<PluginUser> => {
 };
 
 const userOf = (pubkey: unknown): Promise<PluginUser> => {
-	if (typeof pubkey != "string" || !HEX.test(pubkey)) return Promise.resolve({ registered: false, addresses: [], since: 0 });
+	if (typeof pubkey != "string" || !HEX64.test(pubkey)) return Promise.resolve({ registered: false, addresses: [], since: 0 });
 	const now = Date.now();
 	const known = users.get(pubkey);
 	if (known && now - known.at < USER_SECONDS * 1000) return known.user;
@@ -77,7 +77,7 @@ const NOSTR: { [method: string]: (pubkey: string) => Promise<unknown> } = {
 };
 
 const nostrLookup = (method: string, pubkey: unknown): Promise<unknown> => {
-	if (typeof pubkey != "string" || !HEX.test(pubkey)) throw new Error("A pubkey is 64 hex characters");
+	if (typeof pubkey != "string" || !HEX64.test(pubkey)) throw new Error("A pubkey is 64 hex characters");
 	const now = Date.now();
 	const key = `${method}:${pubkey}`;
 	const known = lookups.get(key);
