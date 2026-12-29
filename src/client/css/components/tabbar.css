@@ -24,27 +24,32 @@
 		flex: 1 1 0;
 		min-width: 0;
 		height: var(--tabbar-h);
+		padding: 0;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
 		gap: 3px;
+		border: 0;
+		background: none;
 		color: var(--ink-muted);
 		text-decoration: none;
+		font: inherit;
 		font-size: 0.6875rem;
 		font-weight: 500;
+		cursor: pointer;
 		-webkit-tap-highlight-color: transparent;
 	}
 	.nc-tab .nc-icon { width: 22px; height: 22px; }
 	.nc-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.nc-tab:active .nc-tab-icon { transform: scale(0.92); }
-	.nc-tab-icon { display: grid; place-items: center; transition: transform 120ms ease-out; }
+	/* One box for all of them, so the labels are on a line. */
+	.nc-tab-icon { display: grid; place-items: center; height: 28px; transition: transform 120ms ease-out; }
 
-	/* The current page and the upload action take the accent of the page. */
-	.nc-tab[aria-current="page"] { color: var(--accent); }
+	/* The current page and the main action take the accent of the page. */
+	.nc-tab:is([aria-current="page"], [data-here]) { color: var(--accent); }
 	.nc-tab[data-primary] .nc-tab-icon {
-		width: 40px;
-		height: 30px;
+		width: 44px;
 		border-radius: 999px;
 		background: var(--accent);
 		color: var(--bg);
@@ -56,6 +61,16 @@
 
 	/* Nothing ends up under the bar. */
 	body { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); }
+
+	/* What to do with the chosen files takes its place. */
+	body:has(.nc-af-sel:not([hidden]), .nc-dt-picked) { --tabbar-h: 0px; }
+	body:has(.nc-af-sel:not([hidden]), .nc-dt-picked) .nc-tabbar { display: none; }
+}
+
+/* A phone on its side: one line. */
+@media (max-width: 920px) and (max-height: 480px) {
+	:root { --tabbar-h: 44px; }
+	.nc-tab { flex-direction: row; gap: var(--space-2); }
 }
 
 /* Installed as an app: the top bar clears the status bar and notch too. */

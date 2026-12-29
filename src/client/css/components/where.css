@@ -2,7 +2,7 @@
    gallery, the profiles and the moderation queue. */
 .nc-gal-where {
 	position: sticky;
-	bottom: calc(var(--space-5) + var(--tabbar-room, 0px));
+	bottom: calc(var(--space-5) + var(--tabbar-h, 0px) + env(safe-area-inset-bottom, 0px));
 	z-index: 5;
 	display: flex;
 	align-items: center;
@@ -34,5 +34,4 @@
 }
 .nc-gal-up:hover { background: var(--surface); }
 .nc-gal-up:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-@media (max-width: 760px) { .nc-gal-where { --tabbar-room: 64px; } }
 @media (prefers-reduced-motion: reduce) { .nc-gal-where { transition: none; translate: none; } }

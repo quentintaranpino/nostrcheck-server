@@ -1,8 +1,9 @@
 <%#
 	Phone tab bar, fixed at the bottom like an installed app (the site is a
-	standalone PWA, site.webmanifest). Shown up to 920px, where the top bar
-	folds its links into the burger. Params: set    - 'site' | 'admin'
-	                                         active - page key, or the admin area
+	standalone PWA, site.webmanifest). Up to 920px, where the top bar has no links.
+	Its first tab opens the rest of the site as a sheet: only what the bar doesn't
+	have. The settings have no bar.
+	Params: active - page key, or the admin area
 -%>
 <%
 	const tabIcons = asset('icons.svg');
@@ -10,29 +11,55 @@
 	const tabLoggedIn = !!(request.session && request.session.identifier);
 	const tabAdmin = tabLoggedIn && request.session.allowed == true;
 	const tabActive = locals.active || "";
-	const tabs = (locals.set == "admin" ? [
-		{ label: "Dashboard", href: "/dashboard", icon: "gauge", key: "dashboard", on: true },
-		{ label: "Moderation", href: "/dashboard/moderation", icon: "flag", key: "moderation", on: tabModule("media") },
-		{ label: "Settings", href: "/settings", icon: "sliders", key: "settings", on: true },
-		{ label: "Site", href: "/", icon: "home", key: "site", on: true },
-		{ label: "Account", href: "/account", icon: "user", key: "account", on: true },
-	] : [
-		tabAdmin
-			? { label: "Dashboard", href: "/dashboard", icon: "gauge", key: "dashboard", on: true }
-			: { label: "Home", href: "/", icon: "home", key: "home", on: true },
-		{ label: "Gallery", href: "/gallery", icon: "image", key: "gallery", on: tabModule("media") },
-		{ label: "Upload", href: "/media", icon: "upload", key: "media", on: tabModule("media"), primary: true },
-		{ label: "Search", href: "/directory", icon: "search", key: "directory", on: tabModule("register") || tabModule("media") || tabModule("relay"), search: true },
-		tabLoggedIn
-			? { label: "Account", href: "/account", icon: "user", key: "account", on: true }
-			: { label: "Sign in", href: "/login", icon: "user", key: "login", on: true },
-	]).filter(tab => tab.on);
+	const files = tabModule("media"), names = tabModule("register"), relay = tabModule("relay");
+	const places = {
+		home: { label: "Home", href: "/", icon: "home", on: true },
+		dashboard: { label: "Dashboard", href: "/dashboard", icon: "gauge", on: tabAdmin },
+		moderation: { label: "Moderation", href: "/dashboard/moderation", icon: "flag", on: tabAdmin && files },
+		gallery: { label: "Gallery", href: "/gallery", icon: "image", on: files },
+		media: { label: "Upload", href: "/media", icon: "upload", on: files },
+		register: { label: "Register", href: "/register", icon: "user-plus", on: names && !tabLoggedIn },
+		search: { label: "Search", href: "/directory", icon: "search", on: names || files || relay },
+		directory: { label: "Directory", href: "/directory", icon: "users", on: names },
+		relay: { label: "Relay", href: "/relay", icon: "relay", on: relay },
+		documentation: { label: "Docs", href: "/documentation", icon: "file", on: true },
+		tools: { label: "Tools", href: "/tools", icon: "grid", on: true },
+		account: { label: "Account", href: "/account", icon: "user", on: tabLoggedIn },
+		login: { label: "Sign in", href: "/login", icon: "user", on: !tabLoggedIn },
+		settings: { label: "Settings", href: "/settings", icon: "sliders", on: tabAdmin },
+	};
+	// The filled one is what most people come to do. Without files, the relay takes the place of the gallery.
+	const isOn = (key) => places[key].on;
+	const main = isOn("register") ? "register" : "media";
+	const tabs = (tabAdmin ? ["dashboard", main, files ? "moderation" : "search", "account"] : [files ? "gallery" : "relay", main, "search", tabLoggedIn ? "account" : "login"]).filter(isOn);
+	const more = ["home", "search", "gallery", "media", "directory", "relay", "documentation", "tools", "settings"].filter(key => isOn(key) && !tabs.includes(key));
 -%>
 <nav class="nc-tabbar" aria-label="App">
-	<% for (const tab of tabs) { -%>
-	<a href="<%= tab.href %>" class="nc-tab"<% if (tab.primary) { %> data-primary<% } %><% if (tab.search) { %> data-search-tab<% } %><% if (tabActive == tab.key) { %> aria-current="page"<% } %>>
-		<span class="nc-tab-icon"><% if (tab.key == "account" && locals.navAvatar) { %><%- include('./avatar', { size: 'tab' }); %><% } else { %><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg><% } %></span>
+	<button type="button" class="nc-tab nc-tab-menu" popovertarget="nc-menu"<% if (tabActive != "home" && more.includes(tabActive)) { %> data-here<% } %>>
+		<span class="nc-tab-icon"><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#menu"/></svg></span>
+		<span class="nc-tab-label">Menu</span>
+	</button>
+	<% for (const key of tabs) { const tab = places[key]; -%>
+	<a href="<%= tab.href %>" class="nc-tab"<% if (key == main) { %> data-primary<% } %><% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } %>>
+		<span class="nc-tab-icon"><% if (key == "account" && locals.navAvatar) { %><%- include('./avatar', { size: 'tab' }); %><% } else { %><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= tab.icon %>"/></svg><% } %></span>
 		<span class="nc-tab-label"><%= tab.label %></span>
 	</a>
 	<% } -%>
 </nav>
+<div class="nc-sheet nc-menu-sheet" id="nc-menu" popover data-sheet>
+	<div class="nc-sheet-head">
+		<b>Menu</b>
+		<button type="button" class="nc-nav-icon" popovertarget="nc-menu" popovertargetaction="hide" aria-label="Close"><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#x"/></svg></button>
+	</div>
+	<nav class="nc-side" aria-label="Site">
+		<ul>
+			<% for (const key of more) { const place = places[key]; if (key == "settings") { %><li class="nc-side-line" role="presentation"></li><% } -%>
+			<li><a href="<%= place.href %>"<% if (key == "search") { %> data-search-tab<% } else if (tabActive == key) { %> aria-current="page"<% } %>><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#<%= place.icon %>"/></svg><span><%= place.label %></span></a></li>
+			<% } -%>
+			<% if (tabLoggedIn) { -%>
+			<% if (!tabAdmin) { %><li class="nc-side-line" role="presentation"></li><% } %>
+			<li><a href="/api/v2/logout" data-logout="<%= request.session.identifier %>"><svg class="nc-icon" aria-hidden="true"><use href="<%= tabIcons %>#log-out"/></svg><span>Log out</span></a></li>
+			<% } -%>
+		</ul>
+	</nav>
+</div>

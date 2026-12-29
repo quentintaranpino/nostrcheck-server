@@ -19,7 +19,7 @@ const slugOf = (path: string): string => /^\/settings\/([\w-]+)$/.exec(path)?.[1
 const links = (): HTMLAnchorElement[] => [...document.querySelectorAll<HTMLAnchorElement>('[data-adm-sections] a')];
 
 const closeMenu = (label: string): void => {
-	const sheet = document.querySelector<HTMLElement>('[data-sections]');
+	const sheet = document.querySelector<HTMLElement>('#nc-sections');
 	if (sheet && 'showPopover' in sheet && sheet.matches(':popover-open')) sheet.hidePopover();
 	const now = document.querySelector('[data-section-now]');
 	if (now) now.textContent = label;

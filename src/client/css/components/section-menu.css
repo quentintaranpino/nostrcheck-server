@@ -1,11 +1,14 @@
-/* The sections of the account, the dashboard and the settings
-   (layout/section-menu.ejs). On a wide screen the list is a plain column at the
+/* The sheets of a phone. The sections of the account, the dashboard and the settings
+   (layout/section-menu.ejs), and the menu of the site (layout/tabbar.ejs). On a wide screen the list is a plain column at the
    side; on a phone it is a sheet that a row under the top bar opens. A browser
    without popovers shows the list in the page, under the row. */
 .nc-sec-row, .nc-sheet-head { display: none; }
+/* On a wide screen the links are in the top bar. */
+.nc-menu-sheet:not(:popover-open) { display: none; }
+@supports not selector(:popover-open) { .nc-menu-sheet, .nc-tab-menu { display: none !important; } }
 
 @media (min-width: 921px) {
-	.nc-sheet { display: block; position: static; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+	.nc-sheet:not(.nc-menu-sheet) { display: block; position: static; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
 }
 
 @media (max-width: 920px) {
@@ -60,6 +63,7 @@
 		}
 		.nc-sheet::backdrop { background: oklch(0.1 0.02 var(--hue) / 0.55); }
 		.nc-sheet .nc-side { --row: 44px; }
+		.nc-side-line { height: 1px; margin: var(--space-2) var(--space-3); background: var(--border-subtle); }
 		.nc-sheet-head {
 			position: sticky;
 			top: 0;
@@ -80,6 +84,20 @@
 		}
 	}
 }
+
+/* The bar at the bottom has the links, so the one at the top goes away with the
+   page. It stays in the settings, that have no other, and in the installed app,
+   where it covers the clock. */
+@media (max-width: 920px) {
+	@supports selector(:popover-open) {
+		:root { --nav-h: 0px; }
+		.nc-nav { position: static; }
+		.nc-nav :is(.nc-nav-burger, .nc-nav-cta), .nc-nav.nc-adm-bar .nc-nav-acct { display: none; }
+		body:has([data-mode="settings"]) { --nav-h: 60px; }
+		.nc-nav[data-mode="settings"] { position: sticky; }
+	}
+}
 @media (display-mode: standalone) and (max-width: 920px) {
-	:root { --nav-h: calc(60px + env(safe-area-inset-top, 0px)); }
+	:root, body:has([data-mode="settings"]) { --nav-h: calc(60px + env(safe-area-inset-top, 0px)); }
+	.nc-nav { position: sticky; }
 }

@@ -11,7 +11,7 @@ import { initViewerLinks } from './behaviors/viewer-links.js';
 import { initNoteLinks } from './behaviors/note-links.js';
 import { initProfileFill } from './behaviors/profile-fill.js';
 import { initMesh } from './behaviors/mesh.js';
-import { initSectionMenu } from './behaviors/section-menu.js';
+import { initSheet } from './behaviors/section-menu.js';
 import { mountIslands } from './islands/index.js';
 
 initTheme();
@@ -25,8 +25,7 @@ initViewerLinks();
 initNoteLinks();
 initProfileFill();
 initMesh();
-const sections = document.querySelector<HTMLElement>('[data-sections]');
-if (sections) initSectionMenu(sections);
+for (const sheet of document.querySelectorAll<HTMLElement>('[data-sheet]')) initSheet(sheet);
 mountIslands();
 
 // Page scripts, fetched only by the page that needs them.

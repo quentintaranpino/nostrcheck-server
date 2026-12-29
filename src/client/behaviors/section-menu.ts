@@ -1,9 +1,9 @@
 /**
- * The sections of an area on a phone (layout/section-menu.ejs). The browser opens
- * and closes the sheet; this takes to the section one is in, and closes it when
- * the screen gets wide and the list goes back to its column.
+ * The sheets of a phone: the sections of an area (layout/section-menu.ejs) and the
+ * menu of the site (layout/tabbar.ejs). The browser opens and closes them; this takes
+ * to the page one is in, and closes them when the screen gets wide.
  */
-const initSectionMenu = (sheet: HTMLElement): void => {
+const initSheet = (sheet: HTMLElement): void => {
 	if (!('showPopover' in sheet)) return;
 	sheet.addEventListener('toggle', e => {
 		if ((e as ToggleEvent).newState != 'open') return;
@@ -16,4 +16,4 @@ const initSectionMenu = (sheet: HTMLElement): void => {
 	});
 };
 
-export { initSectionMenu };
+export { initSheet };

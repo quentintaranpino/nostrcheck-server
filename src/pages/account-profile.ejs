@@ -19,7 +19,20 @@
 				<p class="nc-acct-warn">Publishing signs a new profile with your key and sends it to your relays, so every Nostr client shows it. Only the fields you change are replaced.</p>
 				<%- include('./components/account-signer'); %>
 
-				<form class="nc-acct-form" data-pf-form novalidate>
+				<form class="nc-pf-edit" data-pf-form novalidate>
+					<%# How it will look, painted while one types (lib/profile-form.ts). %>
+					<div class="nc-pv" data-pf-preview aria-busy="true" role="group" aria-label="How your profile will look">
+						<div data-pf-media>
+							<div class="nc-pf-banner nc-pv-banner" data-pf-banner></div>
+							<button type="button" class="nc-button nc-button-small nc-pv-banner-change" data-pf-pick="banner">Change banner</button>
+							<div class="nc-pv-face"><span class="nc-person-avatar nc-pv-avatar" data-pf-avatar aria-hidden="true"><%- robot(acct.pubkey) %></span><button type="button" class="nc-pv-face-change" data-pf-pick="picture" aria-label="Change picture"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#image"/></svg></button></div>
+						</div>
+						<p class="nc-pv-name" data-pf-pv-name data-empty="Your name" dir="auto"></p>
+						<p class="nc-pv-user" data-pf-pv-user dir="auto"></p>
+						<p class="nc-pf-about nc-pv-about" data-pf-pv-about data-empty="A few words about you go here." dir="auto"></p>
+						<ul class="nc-pf-links nc-pv-links" data-pf-links></ul>
+					</div>
+					<div class="nc-acct-form">
 					<div class="nc-acct-form-grid">
 						<div class="nc-field"><label for="pf-display">Display name</label><input id="pf-display" class="nc-input" name="display_name" type="text" autocomplete="off"></div>
 						<div class="nc-field"><label for="pf-name">Username</label><input id="pf-name" class="nc-input" name="name" type="text" autocomplete="off"></div>
@@ -50,6 +63,7 @@
 					<div class="nc-acct-save">
 						<button type="submit" class="nc-button nc-button-primary" data-pf-save>Publish profile</button>
 						<p class="nc-acct-save-state" data-pf-save-state aria-live="polite"></p>
+					</div>
 					</div>
 				</form>
 			</div>

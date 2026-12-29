@@ -47,7 +47,7 @@
 		</div>
 	</div>
 </header>
-<%- include("./tabbar", { set: "admin", active: currentItem && /moderation/.test(String(currentItem.href)) ? "moderation" : area }); %>
+<%- include("./tabbar", { active: currentItem && /moderation/.test(String(currentItem.href)) ? "moderation" : area }); %>
 <% } -%>
 
 <div class="nc-adm"<% if (isSettings) { %> data-mode="settings"<% } %>>

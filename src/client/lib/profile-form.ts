@@ -7,10 +7,12 @@
  * Markup, inside the form: inputs named name, display_name, picture, banner,
  * nip05, lud16, website, about; [data-pf-upload="picture|banner"] buttons and
  * one hidden [data-pf-file] input; [data-pf-save] and [data-pf-save-state];
- * [data-pf-nip05-suggest] to offer an address registered here.
+ * [data-pf-nip05-suggest] to offer an address registered here; [data-pf-preview],
+ * how it will look, with a [data-pf-pick="picture|banner"] button over each picture.
  */
 import { clean, signEvent, signer, now, type Kind0 } from './nostr.js';
 import { guardLeaving } from './leave-guard.js';
+import { paintProfile } from './profile-head.js';
 import { NOT_SURE, publishNext, readLatest } from './replaceable.js';
 
 interface ProfileFormOptions {
@@ -32,6 +34,28 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 	const setState = (text: string): void => { if (stateEl) stateEl.textContent = text; };
 	const dirty = (): boolean => FIELDS.some(name => { const input = field(name); return !!input && input.value != input.defaultValue; });
 
+	// How it will look. The pictures are loaded again only when their address changes.
+	const preview = form.querySelector<HTMLElement>('[data-pf-preview]');
+	const media = preview?.querySelector<HTMLElement>('[data-pf-media]');
+	let shown = '', later = 0;
+	const paint = (): void => {
+		if (!preview) return;
+		const value = (name: string, max: number): string => clean(field(name)?.value, max);
+		const put = (part: string, text: string): void => { const node = preview.querySelector(`[data-pf-pv-${part}]`); if (node) node.textContent = text; };
+		const profile: Kind0 = { picture: value('picture', 300), banner: value('banner', 300), nip05: value('nip05', 120), website: value('website', 300), lud16: value('lud16', 120) };
+		const name = value('display_name', 120) || value('name', 120);
+		put('name', name);
+		put('user', value('name', 120) && value('name', 120) != name ? `@${value('name', 120)}` : '');
+		put('about', value('about', 2000));
+		paintProfile(preview.querySelector('[data-pf-links]')?.parentElement || preview, { nip05: profile.nip05, website: profile.website, lud16: profile.lud16 }, [], false);
+		clearTimeout(later);
+		const pictures = `${profile.picture} ${profile.banner}`;
+		if (media && pictures != shown) later = window.setTimeout(() => { shown = pictures; paintProfile(media, profile, []); }, 300);
+	};
+	form.addEventListener('input', paint);
+	for (const button of form.querySelectorAll<HTMLElement>('[data-pf-pick]')) button.addEventListener('click', () => form.querySelector<HTMLElement>(`[data-pf-upload="${button.dataset.pfPick}"]`)?.click());
+	for (const [part, name] of [['[data-pf-avatar]', 'picture'], ['[data-pf-banner]', 'banner']]) media?.querySelector(part)?.addEventListener('error', () => setState(`The address of the ${name} doesn't open a picture.`), true);
+
 	const fill = (profile: Kind0): void => {
 		if (dirty()) return;
 		for (const name of FIELDS) {
@@ -42,6 +66,7 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 			input.defaultValue = value;
 		}
 		suggest();
+		paint();
 	};
 
 	// No NIP-05 yet: offer the address registered here, without filling it in for them.
@@ -58,6 +83,7 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 		if (!nip05 || !options.addresses[0]) return;
 		nip05.value = options.addresses[0];
 		suggestButton.hidden = true;
+		paint();
 		nip05.focus();
 	});
 	field('nip05')?.addEventListener('input', suggest);
@@ -67,6 +93,8 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 	const wait = (on: boolean): void => {
 		for (const input of inputs) { input.toggleAttribute('data-wait', on); input.readOnly = on; }
 		form.setAttribute('aria-busy', String(on));
+		preview?.toggleAttribute('data-loading', on);
+		preview?.setAttribute('aria-busy', String(on));
 	};
 	wait(true);
 	setState('Reading your profile from your relays…');
@@ -119,6 +147,7 @@ const mountProfileForm = (form: HTMLFormElement, options: ProfileFormOptions): v
 			const url = (tags.find(t => t[0] == 'url') || [])[1] || data.url || '';
 			if (!url) throw new Error('The server returned no link');
 			input.value = url;
+			paint();
 			setState('Uploaded. Publish to use it on your profile.');
 		} catch (error) {
 			setState(error instanceof Error ? error.message : 'Upload failed');

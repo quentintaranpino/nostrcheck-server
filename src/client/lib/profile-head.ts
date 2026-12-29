@@ -11,12 +11,13 @@ import { clean, safeUrl, type Kind0 } from './nostr.js';
  * @param root - The page.
  * @param profile - The content of the kind 0.
  * @param addresses - The addresses registered here, already in the links.
+ * @param pictures - Whether to paint the picture and the banner too.
  */
-const paintProfile = (root: HTMLElement, profile: Kind0, addresses: string[]): void => {
+const paintProfile = (root: HTMLElement, profile: Kind0, addresses: string[], pictures = true): void => {
 	const $ = (selector: string): HTMLElement | null => root.querySelector<HTMLElement>(selector);
 	const avatar = $('[data-pf-avatar]');
 	const picture = safeUrl(profile.picture);
-	if (avatar) {
+	if (avatar && pictures) {
 		avatar.querySelector('img')?.remove();
 		if (picture) {
 			const img = el('img');
@@ -27,7 +28,7 @@ const paintProfile = (root: HTMLElement, profile: Kind0, addresses: string[]): v
 	}
 	const banner = $('[data-pf-banner]');
 	const bannerUrl = safeUrl(profile.banner);
-	if (banner) {
+	if (banner && pictures) {
 		banner.replaceChildren();
 		banner.classList.toggle('has-media', !!bannerUrl);
 		if (bannerUrl) {

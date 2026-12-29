@@ -13,7 +13,7 @@
 	<span><%= area %><% if (here) { %> <span class="nc-sec-row-sep" aria-hidden="true">/</span> <strong data-section-now><%= here.label %></strong><% } %></span>
 	<svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#chevron-right"/></svg>
 </button>
-<div class="nc-sheet" id="nc-sections" popover data-sections>
+<div class="nc-sheet" id="nc-sections" popover data-sheet>
 	<div class="nc-sheet-head">
 		<b><%= area %></b>
 		<button type="button" class="nc-nav-icon" popovertarget="nc-sections" popovertargetaction="hide" aria-label="Close"><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#x"/></svg></button>
