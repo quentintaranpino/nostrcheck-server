@@ -68,7 +68,7 @@ const EARS: string[] = [
 	mirror(`<path d="M15 21.5 7.5 25.5 15 33.5z" fill="{s}" stroke="{s}" stroke-width="2" stroke-linejoin="round"/>`),
 ];
 
-// The plume and the check are the house parts: the ostrich and the name.
+// The check is the house part, from the logo.
 const ANTENNAE: string[] = [
 	`<rect x="31" y="6" width="2" height="10" fill="{s}"/><circle cx="32" cy="6" r="3.3" fill="{a}"/>`,
 	`<path d="M27 16 24.5 7.5M37 16l2.5-8.5" stroke="{s}" stroke-width="2" stroke-linecap="round"/><circle cx="24.3" cy="6.6" r="2.6" fill="{a}"/><circle cx="39.7" cy="6.6" r="2.6" fill="{a}"/>`,
@@ -95,11 +95,13 @@ const MOUTHS: ((y: number) => string)[] = [
 	y => `<path d="M27.4 ${y}q4.6 4.4 9.2 0" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round"/>`,
 	y => `<path d="M28 ${y + 1}h8" stroke="{c}" stroke-width="2.2" stroke-linecap="round"/>`,
 	y => `<circle cx="32" cy="${y + 1}" r="2.1" fill="{c}"/>`,
-	y => `<path d="M27.5 ${y - 1}v4M32 ${y - 1}v4M36.5 ${y - 1}v4" stroke="{c}" stroke-width="2" stroke-linecap="round"/>`,
 	y => `<path d="M27 ${y - 0.6}h10a5 4.6 0 0 1-10 0z" fill="{c}"/>`,
 	y => `<path d="M28.8 ${y - 0.8}h6.4L32 ${y + 3.4}z" fill="{a}" stroke="{a}" stroke-width="1.4" stroke-linejoin="round"/>`,
-	y => `<path d="M27.6 ${y}q2.2 3.4 4.4 0q2.2 3.4 4.4 0" fill="none" stroke="{c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
 ];
+
+// Teeth of any kind look sinister at this size. The two mouths that had them became smiles, in
+// their place in the list so nobody else's robot changed.
+const MOUTH_FOR: number[] = [0, 1, 2, 0, 3, 4, 3];
 
 const NECKS: string[] = [
 	`<rect x="27" y="40" width="10" height="13" fill="{s}"/>`,
@@ -115,10 +117,6 @@ const CHESTS: string[] = [
 ];
 
 const TILTS: number[] = [0, -4, 0, 4];
-const GRILLE = 3;
-// Most eyes over a grille read as a skull or a grimace, and so does any grille
-// on a light screen. Those get the smile; the grille keeps the faces it suits.
-const GRILLE_FACES: number[] = [2, SCREEN_EYES.length];
 
 // A pubkey is already uniform: its bytes are the dice. Anything else (a
 // username, an npub) is stretched into bytes with FNV-1a and a xorshift.
@@ -152,8 +150,7 @@ const robot = (seed: string): string => {
 	const colours = { s: p.shade, a: pick(p.accents, b[1]), b: p.body, k: p.screen, g: p.glow, c: p.glow };
 	const face = b[3] % (SCREEN_EYES.length + 3);
 	const look = (b[10] % 3) - 1;
-	let mouth = b[4] % MOUTHS.length;
-	if (mouth == GRILLE && (!GRILLE_FACES.includes(face) || p.screen == PAPER || p.screen == MIST)) mouth = 0;
+	const mouth = pick(MOUTH_FOR, b[4]);
 
 	let eyes = "";
 	let mouthY = 34.2;
