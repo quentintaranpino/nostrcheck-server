@@ -79,23 +79,6 @@ const clip = (value: string, max: number = 60): string => {
 	return value.length > max ? `${value.slice(0, max)}…` : value;
 };
 
-/**
- * A size in bytes as "812 B", "20.4 KB", "3.1 MB".
- * @param size - Bytes.
- * @returns The size in the largest unit that keeps it above one.
- */
-const bytes = (size: number): string => {
-	if (!Number.isFinite(size) || size < 0) return '';
-	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-	let value = size;
-	let unit = 0;
-	while (value >= 1024 && unit < units.length - 1) {
-		value /= 1024;
-		unit++;
-	}
-	return `${unit == 0 ? value : value.toFixed(1)} ${units[unit]}`;
-};
-
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 /**
@@ -290,5 +273,5 @@ const bucketSeries = (bucket: Bucket, data: { bucket?: unknown; count?: unknown 
 	});
 };
 
-export { text, rowKey, lastOffset, inSentence, fieldLabel, moduleDataUrl, shorten, clip, bytes, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, bucketName, BUCKETS, AUDIT_INCIDENTS };
+export { text, rowKey, lastOffset, inSentence, fieldLabel, moduleDataUrl, shorten, clip, unixToLocal, toUtc, flagWord, auditWord, rowsToCsv, plural, countOf, bucketSeries, bucketName, BUCKETS, AUDIT_INCIDENTS };
 export type { Bucket, Point, Row, TableQuery };

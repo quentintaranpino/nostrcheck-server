@@ -1,8 +1,9 @@
 import type { ComponentChildren } from 'preact';
 import { countryName } from '../../lib/country.js';
-import { AUDIT_INCIDENTS, auditWord, bytes, clip, flagWord, shorten, text, toUtc, unixToLocal } from '../../lib/dash-format.js';
+import { AUDIT_INCIDENTS, auditWord, clip, flagWord, shorten, text, toUtc, unixToLocal } from '../../lib/dash-format.js';
 import type { Row } from '../../lib/dash-format.js';
 import type { DashColumn } from '../../../lib/frontend/dashboard.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 
 type CellProps = {
 	column: DashColumn;
@@ -51,13 +52,16 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			return <span class="nc-dt-num">{Number(raw || 0).toLocaleString('en')} <span class="nc-dt-unit">sats</span></span>;
 		case 'bytes': {
 			const size = row.filebytes ?? raw;
-			return text(size) == '' ? null : <span class="nc-dt-num" title={`${Number(size).toLocaleString('en')} bytes`}>{bytes(Number(size))}</span>;
+			return text(size) == '' ? null : <span class="nc-dt-num" title={`${Number(size).toLocaleString('en')} bytes`}>{sizeText(Number(size))}</span>;
 		}
 		case 'country':
 			return <>{text(value) == '' ? '—' : countryName(text(value))}</>;
 		case 'pubkey':
 			if (value == '') return null;
 			return <a class="nc-dt-key" href={`https://njump.me/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;
+		case 'profile':
+			if (value == '' || !row.hex) return <span>{value}</span>;
+			return <a href={`/u/${encodeURIComponent(text(row.hex))}`} target="_blank" rel="noopener" title="Public profile">{value}</a>;
 		case 'blob':
 			if (value == '') return null;
 			return fileButton(value, row, row.blob_id ? onOpenFile : undefined);

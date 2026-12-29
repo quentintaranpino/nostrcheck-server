@@ -4,8 +4,9 @@
  */
 import { el } from '../dom.js';
 import { shapeUrl } from '../thumb.js';
-import { IMAGE_EXT, VIDEO_EXT, formatSize } from '../viewer.js';
+import { IMAGE_EXT, VIDEO_EXT } from '../viewer.js';
 import type { GalleryItem } from './source.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 
 const isVideo = (item: GalleryItem): boolean => item.mime.startsWith('video/') || VIDEO_EXT.includes(item.ext);
 const hasPicture = (item: GalleryItem): boolean => isVideo(item) || item.mime.startsWith('image/') || IMAGE_EXT.includes(item.ext);
@@ -21,7 +22,7 @@ const createTile = (item: GalleryItem): HTMLLIElement => {
 	const tile = el('a', 'nc-gal-tile');
 	tile.href = item.url;
 	const label = isVideo(item) ? 'Video' : hasPicture(item) ? 'Picture' : `${(item.ext || 'other').toUpperCase()} file`;
-	tile.setAttribute('aria-label', [label, formatSize(item.size)].filter(Boolean).join(', '));
+	tile.setAttribute('aria-label', [label, item.size ? sizeText(item.size) : ''].filter(Boolean).join(', '));
 	if (item.color) tile.style.backgroundColor = item.color;
 	if (hasPicture(item)) {
 		const img = el('img', 'is-coming');

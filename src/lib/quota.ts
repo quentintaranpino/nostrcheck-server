@@ -6,6 +6,7 @@ import { formatAccountNumber, getKeyBalance, payFromBalance } from "./payments/c
 import { initRedis } from "./redis/client.js";
 import { StorageQuota } from "../interfaces/account.js";
 import { acquireLock } from "./storage/locks.js";
+import { sizeText } from "./frontend/size.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -125,11 +126,6 @@ const getQuota = async (pubkey: string): Promise<QuotaState | null> => {
 	return computeQuota(used, registered, settings, paid, new Date());
 };
 
-const formatSize = (bytes: number): string => {
-	if (bytes >= GB) return `${Math.round(bytes / GB * 100) / 100} GB`;
-	return `${Math.round(bytes / (1024 * 1024))} MB`;
-};
-
 // Bytes let in per key that have no row yet, so uploads sent at once can't all fit in the same gap.
 const reserved = new Map<string, number>();
 
@@ -170,11 +166,11 @@ const checkUploadQuota = async (pubkey: string, incoming: number, host: string):
 	if (!quota || quota.used + (reserved.get(pubkey) || 0) + incoming <= quota.limit) return null;
 
 	const settings = quotaSettings();
-	logRepeated("warn", `quota:${pubkey}`, `checkUploadQuota - Refused: ${formatSize(quota.used)} used + ${formatSize(incoming)} incoming, limit ${formatSize(quota.limit)}, ${quota.registered ? "with" : "without"} an address | ${pubkey}`);
+	logRepeated("warn", `quota:${pubkey}`, `checkUploadQuota - Refused: ${sizeText(quota.used)} used + ${sizeText(incoming)} incoming, limit ${sizeText(quota.limit)}, ${quota.registered ? "with" : "without"} an address | ${pubkey}`);
 	if (!quota.registered) {
-		return `Storage full: ${formatSize(quota.used)} of ${formatSize(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;
+		return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;
 	}
-	return `Storage full: ${formatSize(quota.used)} of ${formatSize(quota.limit)} used. Extra storage is ${settings.pricePerGbMonth} sats per GB per month, from https://${host}/account`;
+	return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Extra storage is ${settings.pricePerGbMonth} sats per GB per month, from https://${host}/account`;
 };
 
 interface PayResult { status: "success" | "error"; code: number; message: string }

@@ -15,6 +15,7 @@ import { docKindOf, mountPreview } from './file-preview.js';
 import { loadProfiles } from './profiles.js';
 import { el, icon, iconButton, relative, robotNode } from './dom.js';
 import { copyButton } from './copy-button.js';
+import { sizeText } from '../../lib/frontend/size.js';
 
 interface ViewerItem {
 	url: string;
@@ -63,13 +64,6 @@ const AUDIO_EXT = ['mp3', 'wav', 'ogg', 'm4a', 'weba', 'flac'];
 
 const extOf = (url: string): string => (url.split('?')[0].split('#')[0].split('.').pop() || '').toLowerCase();
 
-const formatSize = (bytes: number): string => {
-	if (!bytes) return '';
-	if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + ' GB';
-	if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-};
-
 const kindOf = (item: ViewerItem): 'image' | 'video' | 'audio' | 'file' => {
 	if (item.mime.startsWith('image/') || IMAGE_EXT.includes(item.ext)) return 'image';
 	if (item.mime.startsWith('video/') || VIDEO_EXT.includes(item.ext)) return 'video';
@@ -86,7 +80,7 @@ const summary = (item: ViewerItem): string => {
 	const kind = kindOf(item);
 	const parts = [`${format} ${kind == 'file' ? 'file' : kind}`];
 	if (hasDim(item)) parts.push(item.dim.replace('x', ' × '));
-	if (item.size) parts.push(formatSize(item.size));
+	if (item.size) parts.push(sizeText(item.size));
 	return parts.join(', ');
 };
 
@@ -245,7 +239,7 @@ const renderWhat = (item: ViewerItem): void => {
 		fact('Uploaded', uploaded),
 		fact('Type', item.mime || (item.ext ? '.' + item.ext : '')),
 		fact('Dimensions', hasDim(item) ? item.dim.replace('x', ' × ') + ' px' : ''),
-		fact('Size', item.size ? `${formatSize(item.size)} (${item.size.toLocaleString('en')} bytes)` : ''),
+		fact('Size', item.size ? `${sizeText(item.size)} (${item.size.toLocaleString('en')} bytes)` : ''),
 	);
 	if (item.sha256) {
 		const hash = el('code', 'nc-view-hash', item.sha256);
@@ -475,5 +469,5 @@ const openViewer = (current: ViewerSession, index: number): void => {
 	show(index);
 };
 
-export { openViewer, extOf, formatSize, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT };
+export { openViewer, extOf, IMAGE_EXT, VIDEO_EXT, AUDIO_EXT };
 export type { ViewerItem, ViewerSession };

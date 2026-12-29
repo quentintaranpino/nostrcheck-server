@@ -8,6 +8,7 @@ import { getJson, postJson } from '../lib/dash-api.js';
 import { settingsFetch } from '../lib/settings-confirm.js';
 import { valueOf } from '../lib/settings-form.js';
 import { keepToast, toast } from '../lib/toast.js';
+import { sizeText } from '../../lib/frontend/size.js';
 
 interface PluginFailure { at: number; hook: string; message: string }
 interface Plugin {
@@ -165,7 +166,7 @@ const wireAdd = (root: HTMLElement): void => {
 		codeBox.hidden = true;
 		say('');
 		name.textContent = file.name;
-		size.textContent = `${(file.size / 1024).toFixed(1)} KB`;
+		size.textContent = sizeText(file.size);
 		if (!/^[A-Za-z0-9_-]{1,60}\.js$/i.test(file.name)) return say('The name of the file can have letters, numbers, - and _, and ends in .js');
 		if (file.size > MAX_BYTES) return say('A plugin can be up to 256 KB');
 		picked = { name: file.name, code: await file.text() };

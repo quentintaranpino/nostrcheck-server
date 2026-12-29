@@ -5,7 +5,7 @@
 	the owner can do on them.
 -%>
 <%
-	const size = (b) => { b = Number(b) || 0; if (!b) return ''; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return (b < 10 && i ? b.toFixed(1) : Math.round(b)) + ' ' + u[i]; };
+	const size = (b) => Number(b) ? sizeText(Number(b)) : '';
 	const ratio = (dim) => { const [w, h] = String(dim || '').split('x').map(Number); return w > 0 && h > 0 ? Math.min(2.4, Math.max(0.5, w / h)).toFixed(3) : ''; };
 -%>
 <ul class="nc-files" data-viewer-group<% if (locals.own) { %> data-viewer-own<% } %>>

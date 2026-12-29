@@ -1,4 +1,5 @@
 import { AccountKind, AccountSummary, AccountUploads } from "../../interfaces/account.js";
+import { sizeText } from "./size.js";
 
 // What the account pages share: their side menu, how they write sizes and
 // sums, and the figures of Statistics. No database here, so it can be tested.
@@ -27,20 +28,11 @@ type AccountView = typeof ACCOUNT_VIEWS[number]["key"];
 const accountNav = (current: AccountView, modules: string[]) =>
 	ACCOUNT_VIEWS.filter(view => view.module == "" || modules.includes(view.module)).map(view => ({ ...view, current: view.key == current }));
 
-const formatBytes = (value: number): string => {
-	const n = Number(value) || 0;
-	// Almost one is one: not "1024.0 MB".
-	if (n >= GB * 0.9995) return `${(n / GB).toFixed(2)} GB`;
-	if (n >= 1048576) return `${(n / 1048576).toFixed(1).replace(".0", "")} MB`;
-	if (n >= 1024) return `${Math.round(n / 1024)} KB`;
-	return `${n} B`;
-};
-
 /** Formatters the templates use, as `fmt`. */
 const accountFormat = {
-	bytes: formatBytes,
+	bytes: sizeText,
 	// Quota sizes are whole GB most of the time: "5 GB", not "5.00 GB".
-	size: (n: number): string => n % GB == 0 ? `${n / GB} GB` : formatBytes(n),
+	size: (n: number): string => n % GB == 0 ? `${n / GB} GB` : sizeText(n),
 	sats: (n: number): string => `${Number(n || 0).toLocaleString("en")} sats`,
 	count: (n: number): string => Number(n || 0).toLocaleString("en"),
 	day: (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" }) : "",

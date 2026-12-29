@@ -23,7 +23,7 @@
 	const shown = (r) => layout == 'grid' ? 1 : layout == 'rows' ? Math.max(0.75, r) : r;
 	// Width its picture needs in a row this high, or in a column this wide.
 	const wide = (r, high, column) => Math.round(layout == 'columns' ? column : Math.max(r, shown(r)) * high);
-	const weight = (b) => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b ? Math.max(1, Math.round(b / 1024)) + ' KB' : '';
+	const weight = (b) => b ? sizeText(b) : '';
 -%>
 <div class="nc-gallery" data-island="gallery" data-keep data-size="<%= small ? 'small' : 'full' %>" data-layout="<%= layout %>"<% if (hours) { %> data-hours<% } %> data-props='<%- props %>'>
 	<div class="nc-gal-wrapper">

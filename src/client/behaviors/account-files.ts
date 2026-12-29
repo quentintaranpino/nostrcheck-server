@@ -21,9 +21,10 @@ import { toast } from '../lib/toast.js';
 import { createColumns } from '../lib/columns.js';
 import { createPicking } from '../lib/pick.js';
 import { playOnHover } from '../lib/hover-video.js';
-import { fileDate as dateText, fileDim as dimText, fileKind as kind, fileSize as formatSize } from '../lib/file-facts.js';
+import { fileDate as dateText, fileDim as dimText, fileKind as kind } from '../lib/file-facts.js';
 import { MB, SHAPES, STATES, TYPES, applyPatch, emptyFilter, filterChips, hasPatch, hasPrefix, isFiltered, isoDay, readFilter, removePatch, suggest, writeFilter } from '../lib/file-search.js';
 import type { Facets, Patch, Suggestion } from '../lib/file-search.js';
+import { sizeText } from '../../lib/frontend/size.js';
 
 interface OwnFile { id: number; sha256: string; url: string; type: string; size: number; dim: string; uploaded: number; visibility: number; review: boolean; nsfw: boolean; unpaid: boolean; payment_request: string; tags: string[] }
 interface Page { total: number; page: number; limit: number; files: OwnFile[] }
@@ -234,7 +235,7 @@ const initAccountFiles = (): void => {
 		if (/^audio\//.test(file.type)) media.append(audioButton(file.url, `Play ${kind(file.type)} from ${dateText(file.uploaded)}`));
 		const meta = el('div', 'nc-af-meta');
 		const label = el('p', 'nc-af-label');
-		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')), el('span', '', `${formatSize(file.size)} · ${dateText(file.uploaded)}`));
+		label.append(el('b', '', [kind(file.type), dimText(file.dim)].filter(Boolean).join(' · ')), el('span', '', `${sizeText(file.size)} · ${dateText(file.uploaded)}`));
 		const tags = tagLine(file);
 		if (tags) label.append(tags);
 		meta.append(label, copyLink(file));
@@ -260,7 +261,7 @@ const initAccountFiles = (): void => {
 		const tags = tagLine(file);
 		if (tags) label.append(tags);
 		what.append(label, badges(file));
-		const size = el('td', 'nc-af-num', formatSize(file.size));
+		const size = el('td', 'nc-af-num', sizeText(file.size));
 		const date = el('td', 'nc-af-num nc-af-col-hide', dateText(file.uploaded));
 		const act = el('td', 'nc-af-col-act'); act.append(copyLink(file), ...rowActions(file));
 		tr.append(check, preview, what, size, date, act);

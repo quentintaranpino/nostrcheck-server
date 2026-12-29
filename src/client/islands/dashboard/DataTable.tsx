@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJson, postJson } from '../../lib/dash-api.js';
 import { settingsFetch } from '../../lib/settings-confirm.js';
-import { bytes, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, text, unixToLocal } from '../../lib/dash-format.js';
+import { countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, text, unixToLocal } from '../../lib/dash-format.js';
 import type { Row, TableQuery } from '../../lib/dash-format.js';
 import { openContextMenu } from '../../lib/context-menu.js';
 import type { MenuItem } from '../../lib/context-menu.js';
@@ -20,6 +20,7 @@ import { Cell } from './Cell.js';
 import { EditDialog } from './EditDialog.js';
 import { createPicking } from '../../lib/pick.js';
 import { FileViewer } from './FileViewer.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 
 // outside: the value of a filter that is chosen somewhere else on the page.
 type DataTableProps = { table: DashTable; categories: Category[]; outside?: { field: string; value: string; name: string; clear: () => void } };
@@ -40,7 +41,7 @@ const STORED_FILES = { id: 'filesData', module: 'media', object: 'file', actions
 // A stored value in the details of a row, written as its column writes it.
 const factOf = (columns: DashColumn[], field: string, value: unknown): { label: string; value: string } => {
 	const column = columns.find(item => item.field == field);
-	const read = column?.kind == 'time' ? unixToLocal(value) : column?.kind == 'flag' ? flagWord(value) : field == 'filebytes' ? bytes(Number(value)) : text(value);
+	const read = column?.kind == 'time' ? unixToLocal(value) : column?.kind == 'flag' ? flagWord(value) : field == 'filebytes' ? sizeText(Number(value)) : text(value);
 	return { label: column ? column.label : fieldLabel(field), value: read == '' ? '—' : read };
 };
 
@@ -449,6 +450,7 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 		const file = table.id == 'filesData' ? row.filename : '';
 		const items: MenuItem[] = [
 			...(file && on.length == 1 ? [{ label: 'Open', run: () => { setNotice(null); setViewing(row); } }] : []),
+			...(table.id == 'registeredData' && row.hex && on.length == 1 ? [{ label: 'Public profile', run: () => { window.open(`/u/${encodeURIComponent(text(row.hex))}`, '_blank', 'noopener'); } }] : []),
 			...(canEdit && on.length == 1 ? [{ label: 'Edit', run: () => edit(row) }] : []),
 			...actions.filter(action => on.length > 1 || !already(action.key, row)).map(action => ({
 				label: action.label,

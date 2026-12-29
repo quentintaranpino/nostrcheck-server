@@ -14,10 +14,10 @@
 import { swapAccountSide } from './account-side.js';
 import { Halt, add, pause, plural, reasonText, retryAfter, within } from './bring.js';
 import { el } from './dom.js';
-import { fileSize } from './file-facts.js';
 import { hostKey, isPublicHost, serverUrls } from './nostr-lists.js';
 import { now, signEvent, signer } from './nostr.js';
 import { readLatest } from './replaceable.js';
+import { sizeText } from '../../lib/frontend/size.js';
 
 const LIST_TIMEOUT_MS = 30000;
 const LIST_PAGES = 500;
@@ -229,11 +229,11 @@ const planText = (plan: Plan, missing: Missing, found: number): string => {
 	const minutes = missing.perMinute > 0 && bring.length > missing.perMinute ? Math.ceil(bring.length / missing.perMinute) : 0;
 	return [
 		`${plural(found, 'file', 'files')} on your other servers, ${here == found ? 'all of them already here' : `${here.toLocaleString('en')} already here`}.`,
-		bring.length ? `${plural(bring.length, 'file', 'files')} to bring, ${fileSize(bytes)}.` : '',
-		missing.room != null && here < found ? `You have ${missing.room >= 1048576 ? fileSize(missing.room) : 'no space'} free here.` : '',
-		noRoom.files ? `${plural(noRoom.files, 'file does', 'files do')} not fit (${fileSize(noRoom.bytes)}).` : '',
+		bring.length ? `${plural(bring.length, 'file', 'files')} to bring, ${sizeText(bytes)}.` : '',
+		missing.room != null && here < found ? `You have ${missing.room >= 1048576 ? sizeText(missing.room) : 'no space'} free here.` : '',
+		noRoom.files ? `${plural(noRoom.files, 'file does', 'files do')} not fit (${sizeText(noRoom.bytes)}).` : '',
 		paid.files ? `${plural(paid.files, 'file costs', 'files cost')} ${paid.sats.toLocaleString('en')} sats here and stay out: this never pays for you.` : '',
-		tooBig ? `${plural(tooBig, 'file is', 'files are')} over the ${fileSize(missing.maxSize)} this server takes.` : '',
+		tooBig ? `${plural(tooBig, 'file is', 'files are')} over the ${sizeText(missing.maxSize)} this server takes.` : '',
 		minutes ? `This server takes ${missing.perMinute} files a minute, so it needs about ${minutes < 90 ? `${minutes} minutes` : `${Math.round(minutes / 60)} hours`}.` : '',
 		bring.length > PER_SIGNATURE ? `You will be asked to sign ${Math.ceil(bring.length / PER_SIGNATURE)} times, once for every ${PER_SIGNATURE} files.` : '',
 	].filter(Boolean).join(' ');
@@ -303,7 +303,7 @@ const mountBringFiles = (root: HTMLElement, options: { pubkey: string, ours: str
 				: location.protocol == 'https:' && server.startsWith('http:') ? { files: [], problem: 'Its address is not secure (https), the browser can\'t read it' }
 				: await listFiles(server, options.pubkey, auth, signal);
 			const size = listed.files.reduce((total, file) => total + file.size, 0);
-			says.textContent = [listed.files.length || !listed.problem ? `${plural(listed.files.length, 'file', 'files')}${size ? `, ${fileSize(size)}` : ''}` : '', listed.problem].filter(Boolean).join('. ') + (listed.problem ? '.' : '');
+			says.textContent = [listed.files.length || !listed.problem ? `${plural(listed.files.length, 'file', 'files')}${size ? `, ${sizeText(size)}` : ''}` : '', listed.problem].filter(Boolean).join('. ') + (listed.problem ? '.' : '');
 			return listed;
 		}));
 		if (signal.aborted) return '';

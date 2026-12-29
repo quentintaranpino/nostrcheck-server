@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useDialog } from '../../lib/admin-hooks.js';
-import { bytes } from '../../lib/dash-format.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 import { docKindOf, mountPreview } from '../../lib/file-preview.js';
 import type { DocKind } from '../../lib/file-preview.js';
 import { fileUrl, kindOf, noPicture, stateWords, videoUrl } from '../../lib/mod-queue.js';
@@ -75,7 +75,7 @@ const Preview = ({ row, cover }: { row: ModRow; cover: boolean }) => {
 	return (
 		<div class="nc-mod-fallback">
 			<strong>{row.mimetype || 'unknown'}</strong>
-			<span>{bytes(row.filesize)} · no preview for this type</span>
+			<span>{sizeText(row.filesize)} · no preview for this type</span>
 		</div>
 	);
 };
@@ -158,7 +158,7 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 					<dt>Hash</dt><dd><code>{row.original_hash || '—'}</code></dd>
 					<dt>File</dt><dd><a href={fileUrl(row)} target="_blank" rel="noopener noreferrer">{row.filename}</a></dd>
 					<dt>Type</dt><dd>{row.mimetype || '—'}</dd>
-					<dt>Size</dt><dd>{bytes(row.filesize)}{row.dimensions != '' ? ` · ${row.dimensions}` : ''}</dd>
+					<dt>Size</dt><dd>{sizeText(row.filesize)}{row.dimensions != '' ? ` · ${row.dimensions}` : ''}</dd>
 					<dt>Uploaded</dt><dd>{row.date || '—'}</dd>
 					{row.notification && <><dt>Notification</dt><dd>{row.notification.status}{row.notification.lasterror ? ` · ${row.notification.lasterror}` : ''}</dd></>}
 				</dl>

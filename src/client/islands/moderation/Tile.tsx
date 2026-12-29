@@ -2,7 +2,7 @@ import { h } from 'preact';
 import type { ComponentChildren, FunctionComponent } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { decode } from 'blurhash';
-import { bytes } from '../../lib/dash-format.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 import { hasReports, fileUrl, isRetryable, kindOf, noPicture, videoUrl } from '../../lib/mod-queue.js';
 import type { ModRow } from '../../lib/mod-queue.js';
 import { usePreparing } from './preparing.js';
@@ -31,7 +31,7 @@ const stateOf = (row: ModRow): string => row.banned == 1 ? 'banned' : row.nsfw =
  * @param row - The file.
  */
 const tooltip = (row: ModRow): string => {
-	const lines = [row.filename, `${row.mimetype} · ${bytes(row.filesize)}`, `${row.username != '' ? `${row.username} · ` : ''}${row.pubkey}`, row.date];
+	const lines = [row.filename, `${row.mimetype} · ${sizeText(row.filesize)}`, `${row.username != '' ? `${row.username} · ` : ''}${row.pubkey}`, row.date];
 	if (row.notification) {
 		lines.push(`notification: ${row.notification.status}${row.notification.attempts ? ` after ${row.notification.attempts} attempt(s)` : ''}`);
 		if (row.notification.lasterror) lines.push(`last error: ${row.notification.lasterror}`);
@@ -42,7 +42,7 @@ const tooltip = (row: ModRow): string => {
 const Fallback = ({ row, note, children }: { row: ModRow; note?: string; children?: ComponentChildren }) => (
 	<div class="nc-mod-fallback">
 		<strong>{row.mimetype || 'unknown'}</strong>
-		<span>{[row.dimensions, bytes(row.filesize), note].filter(Boolean).join(' · ')}</span>
+		<span>{[row.dimensions, sizeText(row.filesize), note].filter(Boolean).join(' · ')}</span>
 		{children}
 	</div>
 );

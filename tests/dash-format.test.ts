@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { auditWord, bucketSeries, bytes, clip, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, shorten, toUtc, unixToLocal } from '../src/client/lib/dash-format.js';
+import { auditWord, bucketSeries, clip, countOf, fieldLabel, flagWord, inSentence, lastOffset, moduleDataUrl, plural, rowKey, rowsToCsv, shorten, toUtc, unixToLocal } from '../src/client/lib/dash-format.js';
+import { sizeText } from '../src/lib/frontend/size.js';
 
 describe('moduleDataUrl', () => {
 	const query = { offset: 50, limit: 25, sort: '', order: 'desc' as const, search: '', filters: {} };
@@ -53,9 +54,10 @@ describe('cells', () => {
 		expect(flagWord(null)).toBe('');
 	});
 	it('sizes', () => {
-		expect(bytes(812)).toBe('812 B');
-		expect(bytes(20000)).toBe('19.5 KB');
-		expect(bytes(5 * 1024 * 1024)).toBe('5.0 MB');
+		expect(sizeText(812)).toBe('812 B');
+		expect(sizeText(20000)).toBe('20 KB');
+		expect(sizeText(5 * 1024 * 1024)).toBe('5 MB');
+		expect([1048063, 1048575, 1073741800].map(sizeText)).toEqual(['1023 KB', '1 MB', '1 GB']);
 	});
 	it('dates', () => {
 		expect(toUtc('2026-12-07T09:41:03.123Z')).toBe('2026-12-07 09:41:03');

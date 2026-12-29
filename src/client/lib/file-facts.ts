@@ -14,14 +14,8 @@ const fileKind = (mime: string): string => {
 	return (clean || top || 'file').toUpperCase().slice(0, 5);
 };
 
-const fileSize = (bytes: number): string => {
-	if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' GB';
-	if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-};
-
 const fileDim = (dim: string): string => /^\d+x\d+$/.test(dim) && dim != '0x0' ? dim.replace('x', '×') : '';
 
 const fileDate = (seconds: number): string => seconds ? new Date(seconds * 1000).toLocaleDateString('en-GB', { dateStyle: 'medium' }) : '';
 
-export { fileKind, fileSize, fileDim, fileDate };
+export { fileKind, fileDim, fileDate };

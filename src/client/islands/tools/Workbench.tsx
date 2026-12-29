@@ -4,7 +4,6 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import * as nip19 from 'nostr-tools/nip19';
 import { spriteUrl } from '../../lib/dom.js';
 import { checkEvent } from '../../lib/event-check.js';
-import { fileSize } from '../../lib/file-facts.js';
 import { hashFile } from '../../lib/hash-file.js';
 import { giveKey } from '../../lib/key-handoff.js';
 import { detectAndConvert } from '../../lib/keyconvert.js';
@@ -14,6 +13,7 @@ import { readFilter, relayUrl } from '../../lib/relay-tools.js';
 import type { NostrEvent } from '../../lib/nostr.js';
 import { CopyRow } from './CopyRow.js';
 import { Query, Relay, Send } from './Relays.js';
+import { sizeText } from '../../../lib/frontend/size.js';
 
 type Pair = { nsec: string; npub: string };
 type Picked = { name: string; size: number; percent: number; hash: string; error: string };
@@ -189,7 +189,7 @@ const Workbench = ({ relay, register }: { relay: string; register: boolean }) =>
 				)}
 				{picked && (
 					<Result title={picked.name}>
-						<p class="nc-tool-text">{fileSize(picked.size)}{picked.hash == '' && picked.error == '' ? ` · reading, ${picked.percent}%` : ''}</p>
+						<p class="nc-tool-text">{sizeText(picked.size)}{picked.hash == '' && picked.error == '' ? ` · reading, ${picked.percent}%` : ''}</p>
 						{picked.error != '' && <p class="nc-tool-warn" role="alert">{picked.error}</p>}
 						{picked.hash != '' && <ol class="nc-tool-out"><CopyRow label="Its sha256, the id it has on every Blossom server" value={picked.hash} /></ol>}
 					</Result>

@@ -3,6 +3,7 @@
  * URL, the label of each filter, and what to suggest for the words typed.
  * No DOM here; behaviors/account-files.ts draws it.
  */
+import { sizeText } from '../../lib/frontend/size.js';
 
 type ListKey = 'type' | 'tag' | 'shape' | 'is';
 type EndKey = 'from' | 'to' | 'min' | 'max';
@@ -58,7 +59,6 @@ const hasPatch = (filter: FileFilter, patch: Patch): boolean =>
 // ── Labels ─────────────────────────────────────────────────────────
 const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const dayLabel = (iso: string): string => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
-const sizeLabel = (bytes: string): string => { const mb = Number(bytes) / MB; return mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : mb >= 1 ? `${+mb.toFixed(1)} MB` : `${Math.round(Number(bytes) / 1024)} KB`; };
 const periodLabel = (from: string, to: string): string => {
 	if (!to) return `Since ${dayLabel(from)}`;
 	if (!from) return `Until ${dayLabel(to)}`;
@@ -68,7 +68,7 @@ const periodLabel = (from: string, to: string): string => {
 	if (d == 1 && to == isoDay(new Date(y, m, 0))) return `${MONTHS[m - 1]} ${y}`;
 	return `${dayLabel(from)} to ${dayLabel(to)}`;
 };
-const rangeLabel = (min: string, max: string): string => min && max ? `${sizeLabel(min)} to ${sizeLabel(max)}` : min ? `Over ${sizeLabel(min)}` : `Under ${sizeLabel(max)}`;
+const rangeLabel = (min: string, max: string): string => min && max ? `${sizeText(Number(min))} to ${sizeText(Number(max))}` : min ? `Over ${sizeText(Number(min))}` : `Under ${sizeText(Number(max))}`;
 
 /** The filters in force, except the words, each with how to take it away. */
 const filterChips = (filter: FileFilter): { label: string; patch: Patch }[] => {

@@ -21,6 +21,7 @@
 import { copyButton } from '../lib/copy-button.js';
 import { guardLeaving } from '../lib/leave-guard.js';
 import { drawInvoice } from '../lib/qr.js';
+import { sizeText } from '../../lib/frontend/size.js';
 
 interface NostrSigner {
 	getPublicKey: () => Promise<string>;
@@ -63,12 +64,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(name: K, className = '', text
 	if (className) node.className = className;
 	if (text) node.textContent = text;
 	return node;
-};
-
-const formatSize = (bytes: number): string => {
-	if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + ' GB';
-	if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
-	return Math.max(1, Math.round(bytes / 1024)) + ' KB';
 };
 
 const sha256 = async (file: File): Promise<string> => {
@@ -185,7 +180,7 @@ const initUpload = (root: HTMLElement | null = document.querySelector<HTMLElemen
 			if (item.reason && (item.price == 'failed' || item.run == 'failed')) name.append(el('span', 'nc-up-reason', item.reason));
 		}
 
-		const size = el('td', 'nc-up-size', formatSize(item.file.size));
+		const size = el('td', 'nc-up-size', sizeText(item.file.size));
 
 		const resize = el('td', 'nc-up-resize');
 		const label = el('label');
