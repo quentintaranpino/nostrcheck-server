@@ -1,7 +1,8 @@
 import { Request, Response } from "express";
 import { logger } from "../lib/logger.js";
-import { changePassword, generateOTC, isPasswordOf, isPubkeyValid, verifyOTC } from "../lib/authorization.js";
+import { changePassword, endSessions, generateAuthToken, generateOTC, isPasswordOf, isPubkeyAllowed, isPubkeyValid, readAuthToken, verifyOTC } from "../lib/authorization.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
+import { setAuthCookie } from "../lib/frontend.js";
 import { isNIP98Valid } from "../lib/nostr/NIP98.js";
 import { passwordProblem } from "../lib/password.js";
 import { isIpAllowed } from "../lib/security/ips.js";
@@ -87,6 +88,26 @@ const confirmSettings = confirmFor("confirmSettings", "/settings/confirm", true,
 /** POST /api/v2/account/password/confirm: the password can be changed once. */
 const confirmPassword = confirmFor("confirmPassword", "/api/v2/account/password/confirm", false, openPassword);
 
+// Everybody else signed in with this key is out: this browser gets a new token and goes on.
+const stayHere = async (res: Response, who: string, keep: boolean): Promise<void> => setAuthCookie(res, generateAuthToken(who, await isPubkeyAllowed(who), keep));
+const isKept = async (req: Request): Promise<boolean> => (await readAuthToken(String(req.cookies?.authkey || "")))?.keep == true;
+
+/**
+ * POST /api/v2/account/signout
+ * Signs the key out of every browser but this one.
+ */
+const signOutOthers = async (req: Request, res: Response): Promise<Response> => {
+
+	const session = await signedIn(req, res, "signOutOthers", false);
+	if (!session) return res;
+
+	const keep = await isKept(req);
+	if (!await endSessions(session.who)) return res.status(500).send({ status: "error", message: "It could not be done, try again" });
+	await stayHere(res, session.who, keep);
+	logger.info(`signOutOthers - ${session.who} signed out of the other browsers`, "|", session.ip);
+	return res.status(200).send({ status: "success", message: "The other browsers are signed out" });
+};
+
 /**
  * POST /api/v2/account/password { password } or { remove: true }
  * Sets, changes or removes the password the signed-in key uses on this site.
@@ -104,13 +125,15 @@ const updatePassword = async (req: Request, res: Response): Promise<Response> =>
 
 	if (!isPasswordOpen(req)) return res.status(403).send({ status: "error", message: `Confirm it's you to ${remove ? "remove" : "save"} the password`, confirm: true });
 
+	const keep = await isKept(req);
 	if (!await changePassword(who, password)) {
 		logger.error(`updatePassword - The password of ${who} could not be ${remove ? "removed" : "saved"}`, "|", ip);
 		return res.status(500).send({ status: "error", message: "It could not be saved, try again" });
 	}
 	closePassword(req);
+	await stayHere(res, who, keep);
 	logger.info(`updatePassword - Password ${remove ? "removed" : "saved"} for ${who}`, "|", ip);
 	return res.status(200).send({ status: "success", message: remove ? "Password removed" : "Password saved" });
 };
 
-export { confirmPassword, confirmSettings, updatePassword };
+export { confirmPassword, confirmSettings, signOutOthers, updatePassword };

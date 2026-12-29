@@ -19,7 +19,7 @@ import { 	loadDashboardPage,
 			unifiedSearch,
 		} from "../controllers/frontend.js";
 import { frontendLogin } from "../controllers/frontend.js";
-import { confirmPassword, confirmSettings, updatePassword } from "../controllers/confirm.js";
+import { confirmPassword, confirmSettings, signOutOthers, updatePassword } from "../controllers/confirm.js";
 import { getAccountOffers, createAccountInvite, loadAccountPage, getAccount, getAccountFiles, getAccountTags, updateAccountFiles, payAccountStorage, depositToAccount } from "../controllers/account.js";
 import { downloadAccountEvents, importAccountEvents, missingAccountFiles } from "../controllers/accounthistory.js";
 import { logger } from "../lib/logger.js";
@@ -193,6 +193,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	app.post(`/api/${version}/account/invites`, limiter(30), express.json({ limit: "4kb" }), createAccountInvite);
 	app.get(`/api/${version}/account/offers`, limiter(60), getAccountOffers);
 	app.post(`/api/${version}/account/password`, limiter(10), parseBody(express.json({ limit: "4kb" })), updatePassword);
+	app.post(`/api/${version}/account/signout`, limiter(10), signOutOthers);
 	app.post(`/api/${version}/account/password/confirm`, limiter(6), parseBody(express.json({ limit: "10kb" })), confirmPassword);
 	app.get(`/api/${version}/account/files`, limiter(), getAccountFiles);
 	app.get(`/api/${version}/account/tags`, limiter(), getAccountTags);

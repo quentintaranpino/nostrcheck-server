@@ -17,6 +17,7 @@ vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({
 }) }));
 vi.mock("../src/lib/database/core.js", () => ({
 	dbMultiSelect: async (fields: string[], _table: string, where: string, values: any[]) => {
+		if (fields[0].startsWith("MAX(")) return [{ sessionsfrom: Math.max(0, ...state.rows.filter(row => row.hex == values[0]).map(row => row.sessionsfrom || 0)) }];
 		const field = where.startsWith("username") ? "username" : "hex";
 		const rows = state.rows.filter(row => row[field] == values[0] && (!where.includes("active = 1 AND") || (row.active == 1 && row.pendingotc == 0)));
 		return fields[0].startsWith("COUNT") ? [{ total: rows.length, pending: rows.filter(row => row.active == 0 && row.pendingotc == 1).length }] : rows;
@@ -34,12 +35,12 @@ vi.mock("../src/lib/security/banned.js", () => ({ isEntityBanned: async (id: str
 vi.mock("../src/lib/security/ips.js", () => ({ getClientInfo: () => ({ ip: "10.0.0.1" }), isIpAllowed: async () => ({ ip: "10.0.0.1", banned: state.ipBanned, comments: "" }) }));
 vi.mock("../src/lib/utils.js", () => ({ getHostInfo: (host: string) => ({ hostname: host }) }));
 vi.mock("../src/lib/config/core.js", () => ({
-	getConfig: (_tenant: unknown, keys: string[]) => ({ "register.minPasswordLength": 12, "server.host": "site.test", environment: "production" } as Record<string, unknown>)[keys.join(".")],
+	getConfig: (_tenant: unknown, keys: string[]) => ({ "register.minPasswordLength": 12, "session.secret": "a test secret", "session.maxAge": 3600000, "server.host": "site.test", environment: "production" } as Record<string, unknown>)[keys.join(".")],
 	isModuleEnabled: () => state.module,
 }));
 
-import { confirmPassword, confirmSettings, updatePassword } from "../src/controllers/confirm.js";
-import { getPasswordHashes, getPasswordUser, isPasswordOf } from "../src/lib/authorization.js";
+import { confirmPassword, confirmSettings, signOutOthers, updatePassword } from "../src/controllers/confirm.js";
+import { authTokenLeft, generateAuthToken, getPasswordHashes, getPasswordUser, isPasswordOf, readAuthToken } from "../src/lib/authorization.js";
 import { hashString } from "../src/lib/hash.js";
 import { passwordProblem } from "../src/lib/password.js";
 import { isPasswordOpen, isSettingsOpen, openSettings } from "../src/lib/settings-lock.js";
@@ -53,10 +54,11 @@ const CONFIRM = "/api/v2/account/password/confirm";
 const as = (identifier: string | undefined): any => ({ identifier });
 const call = async (endpoint: typeof updatePassword, session: any, body: unknown, path = ""): Promise<{ code: number; body: any }> => {
 	const answer = { code: 0, body: null as any };
-	const res: any = { status: (code: number) => { answer.code = code; return res; }, send: (value: any) => { answer.body = value; return res; } };
+	const res: any = { getHeader: () => undefined, cookie: (name: string, value: string) => { if (name == "authkey") cookie = value; }, status: (code: number) => { answer.code = code; return res; }, send: (value: any) => { answer.body = value; return res; } };
 	await endpoint({ session, body, hostname: "site.test", method: "POST", path, headers: {}, cookies: {} } as any, res);
 	return answer;
 };
+let cookie = "";
 let seq = 0;
 const signed = (path: string, secret = SECRET): object => finalizeEvent({ kind: 27235, created_at: Math.floor(Date.now() / 1000), tags: [["u", `https://site.test${path}`], ["method", "POST"], ["n", String(seq++)]], content: "" }, secret);
 
@@ -163,6 +165,28 @@ describe("the password from the account", () => {
 		expect((await call(confirmSettings, admin, signed("/settings/confirm"))).code).toBe(200);
 		expect(isSettingsOpen({ session: admin } as any)).toBe(true);
 		expect((await call(updatePassword, admin, { password: NEW })).code).toBe(403);
+	});
+
+	it("signs out the other browsers with a new password, and this one goes on", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			const [other, theirs] = [generateAuthToken(KEY, false, true), generateAuthToken(OTHER, false)];
+			expect(Math.round(authTokenLeft(other) / 86400000)).toBe(30);
+			vi.advanceTimersByTime(5000);
+			const session = as(KEY);
+			await call(confirmPassword, session, { password: "first password" });
+			expect((await call(updatePassword, session, { password: NEW })).code).toBe(200);
+			expect(await readAuthToken(other)).toBeNull();
+			expect((await readAuthToken(cookie))?.identifier).toBe(KEY);
+			expect((await readAuthToken(theirs))?.identifier).toBe(OTHER);
+
+			const before = cookie;
+			vi.advanceTimersByTime(5000);
+			expect((await call(signOutOthers, as(KEY), {})).code).toBe(200);
+			expect(await readAuthToken(before)).toBeNull();
+			expect((await readAuthToken(cookie))?.identifier).toBe(KEY);
+			expect((await call(signOutOthers, as(undefined), {})).code).toBe(401);
+		} finally { vi.useRealTimers(); }
 	});
 
 	it("keeps the settings for admins", async () => {

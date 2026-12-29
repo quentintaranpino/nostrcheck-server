@@ -256,8 +256,53 @@ const changePassword = async (pubkey: string, password: string): Promise<boolean
 	const hash = password == "" ? "" : await hashString(password, "password");
 	// An empty hash means no password: a failure must not end up removing it.
 	if (password != "" && hash == "") return false;
-	return dbUpdate("registered", { "password": hash }, ["hex"], [pubkey]);
+	return endSessions(pubkey, { "password": hash });
 };
+
+// Sign-ins older than this don't count, per key. Looked up on every request, so kept a minute;
+// what changes here is seen at once.
+const SESSIONS_MS = 60 * 1000;
+const SESSIONS_MAX = 5000;
+const sessionsFrom = new Map<string, { from: number, at: number }>();
+
+const getSessionsFrom = async (pubkey: string): Promise<number> => {
+	const known = sessionsFrom.get(pubkey);
+	if (known && Date.now() - known.at < SESSIONS_MS) return known.from;
+	const rows = await dbMultiSelect(["MAX(sessionsfrom) AS sessionsfrom"], "registered", "hex = ?", [pubkey], true);
+	const from = Number(rows[0]?.sessionsfrom) || 0;
+	if (sessionsFrom.size >= SESSIONS_MAX) sessionsFrom.clear();
+	sessionsFrom.set(pubkey, { from, at: Date.now() });
+	return from;
+};
+
+/**
+ * Signs a key out of everywhere. Whoever asks for it needs a new token to go on.
+ * @param {string} pubkey - The hex public key, with an address here.
+ * @param {object} fields - What else to write in the same go.
+ * @returns {Promise<boolean>} Whether it was saved.
+ */
+const endSessions = async (pubkey: string, fields: Record<string, string> = {}): Promise<boolean> => {
+	const from = Math.floor(Date.now() / 1000);
+	if (!await dbUpdate("registered", { ...fields, "sessionsfrom": from }, ["hex"], [pubkey])) return false;
+	sessionsFrom.set(pubkey, { from, at: Date.now() });
+	return true;
+};
+
+interface AuthToken { identifier: string, allowed: boolean, iat: number, exp: number, keep?: boolean }
+
+/** What a sign-in token says, or null when it is not ours, has expired or was signed out. */
+const readAuthToken = async (token: string): Promise<AuthToken | null> => {
+	try {
+		const read = jwt.verify(token, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as AuthToken;
+		return read.iat < await getSessionsFrom(read.identifier) ? null : read;
+	} catch { return null; }
+};
+
+/** Whether a token is near its end and gets a new one: 15 minutes, or half its time when it lasts for days. */
+const isAuthTokenOld = (token: AuthToken): boolean => token.exp - Math.floor(Date.now() / 1000) < (token.keep ? KEEP_SECONDS / 2 : 900);
+
+/** How long a token has left, in milliseconds. 0 when it can't be read. */
+const authTokenLeft = (token: string): number => Math.max(0, (Number((jwt.decode(token) as AuthToken | null)?.exp) || 0) * 1000 - Date.now());
 
 /**
  * Verifies the authorization of a request by checking the provided authorization key.
@@ -272,7 +317,11 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
     }
 
     try {
-		const decoded = jwt.verify(authString, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as { identifier: string, allowed: boolean, exp: number };
+		const decoded = jwt.verify(authString, getConfig(null, ["session", "secret"]), { algorithms: ["HS256"] }) as AuthToken;
+		if (decoded.iat < await getSessionsFrom(decoded.identifier)) {
+			logger.debug(`isAuthkeyValid - Unauthorized request, signed out from everywhere. pubkey: ${decoded.identifier}`);
+			return { status: "error", message: "Token expired", authkey: "", pubkey: "", kind: 0 };
+		}
 		if (checkActive && await isPubkeyActive(decoded.identifier) == false && !(allowGuests && !checkAdminPrivileges && await isPubkeyValid(decoded.identifier, false, false))) {
 			logger.debug(`isAuthkeyValid - Unauthorized request, user is not active. pubkey: ${decoded.identifier}`);
 			return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
@@ -290,9 +339,7 @@ const isAuthkeyValid = async (authString: string, checkAdminPrivileges: boolean 
             return { status: "error", message: "Unauthorized", authkey: "", pubkey: "", kind: 0 };
         }
 
-		if ((decoded.exp - Math.floor(Date.now() / 1000)) < 900){
-			authString = generateAuthToken(decoded.identifier, allowed);
-		} 
+		if (isAuthTokenOld(decoded)) authString = generateAuthToken(decoded.identifier, allowed, decoded.keep);
 
         return {
             status: "success",
@@ -345,6 +392,7 @@ const generatePassword = async (tenant: string, pubkey :string, returnHashed: bo
 		// Sent before it is saved: when nobody takes the message, the old one still works.
 		if (sendDM && !await sendMessage(`Your new password: ${credential}`, pubkey, tenant)) return "";
 		const update = await dbUpdate("registered", {"password" : hashedCredential}, userid > 0 ? ["id"] : ["hex"], [userid > 0 ? userid : pubkey]);
+		if (update) await endSessions(pubkey);
 		if (update){
 			logger.debug(`generatePassword - New password generated and saved to database`);
 			if (returnHashed) return hashedCredential;
@@ -452,13 +500,21 @@ const verifyOTC = async (otc: unknown, pubkey: unknown = "", ip: string = ""): P
     return key;
 }
 
-const generateAuthToken = (identifier: string, allowed: boolean): string => {
+// "Stay signed in on this device".
+const KEEP_SECONDS = 30 * 24 * 60 * 60;
+
+/**
+ * @param {string} identifier - The hex key signed in.
+ * @param {boolean} allowed - Whether it is an admin. Only for information.
+ * @param {boolean} keep - Whether it lasts 30 days, and not session.maxAge.
+ */
+const generateAuthToken = (identifier: string, allowed: boolean, keep: boolean = false): string => {
     const secretKey = getConfig(null, ["session", "secret"]);
-    const expiresIn = getConfig(null, ["session", "maxAge"]) /1000;
+    const expiresIn = keep ? KEEP_SECONDS : getConfig(null, ["session", "maxAge"]) /1000;
 	
 
     return jwt.sign(
-        { identifier, allowed }, 
+        keep ? { identifier, allowed, keep } : { identifier, allowed }, 
         secretKey,
         { expiresIn }
     );
@@ -478,5 +534,9 @@ export { 	getPasswordHashes,
 			verifyOTC, 
 			parseAuthHeader,
 			getNostrToken,
-			generateAuthToken 
+			generateAuthToken,
+			readAuthToken,
+			isAuthTokenOld,
+			authTokenLeft,
+			endSessions
 };

@@ -1,4 +1,4 @@
-import { generateAuthToken } from "./authorization.js";
+import { authTokenLeft, generateAuthToken } from "./authorization.js";
 import { getConfig } from "./config/core.js";
 import { dbMultiSelect } from "./database/core.js";
 import { Request, Response } from "express";
@@ -98,7 +98,7 @@ const setAuthCookie = (res: Response, token: string) => {
         httpOnly: getConfig(null, ["environment"]) != "production" ? false : true,
         secure: getConfig(null, ["environment"]) != "production" ? false : true,
         sameSite: 'strict',
-        maxAge: getConfig(null, ["session", "maxAge"]),
+        maxAge: authTokenLeft(token) || getConfig(null, ["session", "maxAge"]),
     });
 };
 

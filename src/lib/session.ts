@@ -43,6 +43,9 @@ const initSession = async (app:Application): Promise<void> => {
 
     app.use(cookieParser());
 
+    const { followToken } = await import("./session-keep.js");
+    app.use(followToken);
+
 }
 
 const getSessionSecret = async(): Promise<string> => {

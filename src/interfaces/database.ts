@@ -190,6 +190,7 @@ interface RegisteredTableStructure extends RowDataPacket{
 	transactionid: string;
 	banid: string;
 	pendingotc: string;
+	sessionsfrom: string;
 }
 
 const registeredTableFields: RegisteredTableStructure = {
@@ -209,6 +210,7 @@ const registeredTableFields: RegisteredTableStructure = {
 	transactionid: "int(11)",
 	banid: "int(11)",
 	pendingotc: "boolean NOT NULL DEFAULT 0",
+	sessionsfrom: "bigint(20) NOT NULL DEFAULT 0",
 	_indexes: [
 		"UNIQUE INDEX idx_pubkey_domain (pubkey, hex, domain)",
 		"INDEX idx_hex (hex)"

@@ -80,6 +80,9 @@
 					<p class="nc-field-hint" id="acct-pass-hint"><% if (locals.minPassword > 1) { %>At least <%= locals.minPassword %> characters.<% } %><% if (addresses.length > 1) { %> The same one for all your addresses.<% } %></p>
 					<p class="nc-field-hint" id="acct-pass-state" data-pass-state aria-live="polite"></p>
 				</form>
+				<p class="nc-acct-lede">Changing the password signs you out of your other browsers. You can also do only that.</p>
+				<button type="button" class="nc-button" data-signout-others>Sign out my other browsers</button>
+				<p class="nc-field-hint" data-signout-state aria-live="polite"></p>
 			</section>
 			<% } -%>
 		<%- include('./layout/account-foot'); %>

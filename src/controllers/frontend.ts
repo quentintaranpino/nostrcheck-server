@@ -1330,8 +1330,8 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         return res.status(401).send({"status": "error", "message": "No credentials used to login"});
     }
 
-    const rememberMe = req.body.rememberMe || (Array.isArray(req.body.tags) ? req.body.tags.find((tag: string[]) => tag[0] === "cookie")?.[1] : "false");
-    if (rememberMe === "true"){req.session.cookie.maxAge = getConfig(req.hostname, ["session", "maxAge"]);}
+    // "Stay signed in on this device": a tag of the signature, or a field of the form.
+    const keep = String(req.body.rememberMe || (Array.isArray(req.body.tags) ? req.body.tags.find((tag: string[]) => tag[0] === "cookie")?.[1] : "")) === "true";
 
     let canLogin = false;
     let loginMessage = "Invalid credentials";
@@ -1375,10 +1375,11 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
         return res.status(401).send({"status": "error", "message": loginMessage});
     }
 
-    // Set session identifier and generate authkey
+    // A new session: nothing of the one from before signing in stays valid.
+    await new Promise<void>((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
     req.session.identifier = req.body.pubkey;
 
-    const authToken = generateAuthToken(req.session.identifier, await(isPubkeyAllowed(req.session.identifier)));
+    const authToken = generateAuthToken(req.session.identifier, await(isPubkeyAllowed(req.session.identifier)), keep);
     
     if (!authToken) {
         logger.error("Failed to set authToken for", req.session.identifier);

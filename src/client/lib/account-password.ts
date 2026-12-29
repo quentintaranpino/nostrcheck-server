@@ -27,6 +27,15 @@ const mountPassword = (section: HTMLElement): void => {
 	const say = (text: string, kind = ''): void => { if (state) { state.textContent = text; if (kind) state.dataset.state = kind; else delete state.dataset.state; } };
 	initReveal(section);
 
+	const others = section.querySelector<HTMLButtonElement>('[data-signout-others]');
+	const told = section.querySelector<HTMLElement>('[data-signout-state]');
+	others?.addEventListener('click', async () => {
+		others.disabled = true;
+		const answer = await postJson('/api/v2/account/signout', {});
+		others.disabled = false;
+		if (told) { told.textContent = `${answer.ok ? 'Done. Only this browser is signed in' : answer.message}.`; told.dataset.state = answer.ok ? 'ok' : 'bad'; }
+	});
+
 	const show = (has: boolean): void => {
 		if (now) now.textContent = has ? 'You have a password.' : 'You have no password.';
 		if (label) label.textContent = has ? 'New password' : 'Password';
@@ -55,14 +64,14 @@ const mountPassword = (section: HTMLElement): void => {
 		input.value = '';
 		if (input.type == 'text') reveal?.click();
 		show(true);
-		say('Password saved. Browsers where you are signed in stay signed in.', 'ok');
+		say('Password saved. Your other browsers are signed out.', 'ok');
 	});
 	input.addEventListener('input', () => { if (input.hasAttribute('aria-invalid')) { input.removeAttribute('aria-invalid'); say(''); } });
 
 	remove.addEventListener('click', async () => {
 		if (!await send({ remove: true }, 'Removing…')) return;
 		show(false);
-		say('Password removed. Sign in with your key or a one-time code.', 'ok');
+		say('Password removed, and your other browsers are signed out. Sign in with your key or a one-time code.', 'ok');
 		// Its button is gone: the focus stays in the section.
 		input.focus();
 	});
