@@ -10,7 +10,7 @@ import { banEntity, unbanEntity } from "../security/banned.js";
 import { dbMultiSelect } from "../database/core.js";
 import { setRelayEventBan, setRelayPubkeyBan } from "../relay/bans.js";
 import { eventStore } from "../../interfaces/relay.js";
-import { storeEvents } from "../relay/database.js";
+import { getEventRows, storeEvents } from "../relay/database.js";
 import { createClaim, deleteClaim, getPubkeyRowId, listAllowedPubkeys, listClaims, setRelayMember } from "../relay/members.js";
 import { generateInviteCode } from "../invitations.js";
 import { HEX64 } from "../../interfaces/nostr.js";
@@ -91,16 +91,16 @@ const banEvent = async (params: unknown[], admin: string): Promise<RpcResult> =>
 	const id = String(params[0] ?? "").toLowerCase();
 	if (!HEX64.test(id)) return { error: "invalid event id" };
 
-	let row = await dbMultiSelect(["id"], "events", "event_id = ?", [id], true);
+	let row = (await getEventRows([id])).get(id);
 	// A ban points at the DB row. An event still waiting for the flush (up to a minute, or the
 	// whole store load after a restart) is stored now; the flush skips it later as a duplicate.
 	const pendingEvent = eventStore.pending?.get(id);
-	if (row.length == 0 && pendingEvent) {
+	if (!row && pendingEvent) {
 		await storeEvents(pendingEvent);
-		row = await dbMultiSelect(["id"], "events", "event_id = ?", [id], true);
+		row = (await getEventRows([id])).get(id);
 	}
-	if (row.length == 0) return { error: "event not found" };
-	const result = await banEntity(Number(row[0].id), "events", reasonOf(params[1]), admin, "admin", BAN_CATEGORY);
+	if (!row) return { error: "event not found" };
+	const result = await banEntity(row, "events", reasonOf(params[1]), admin, "admin", BAN_CATEGORY);
 	if (result.status != "success") return { error: result.message };
 
 	setRelayEventBan(id, true);

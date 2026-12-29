@@ -9,14 +9,14 @@ import { decompressEvent, encodeChunk } from "./utils.js";
 import { createSlots, safeJSONParse, Slots } from "../utils.js";
 import { getConfig, isModuleEnabled } from "../config/core.js";
 import { isAddressable, isReplaceable } from "../nostr/NIP01.js";
-import { EventAddress, getEventAddress, getGiftWrapRecipients } from "../nostr/NIP09.js";
+import { EventAddress, getDeletionTargets, getEventAddress, getGiftWrapRecipients } from "../nostr/NIP09.js";
 import { cacheDeleted, isDeletedCached, isDeletedRecently } from "./deletions.js";
 import { cacheVanishLookup, getCachedVanish, getLocalVanish } from "./vanish.js";
 import { ARCHIVE_MAX_VALUES, buildAuthorKindQuery, DrivingTag, TAG_WALK_ROUNDS, archiveUntil, buildArchiveWhere, buildTagCandidatesQuery, buildTagIdsQuery, getArchiveHint, isHex64, isTagKey, isTagWalkDone, isU32, pickDrivingTag, tagWalkLimit } from "./archivequery.js";
 import { isTagCreatedReady, suspendTagCreated } from "./tagbackfill.js";
 import { registerGauge } from "../diagnostics.js";
 import { hideRelayEvents, unhideRelayEvents } from "./bans.js";
-import { shadowCheckEvents, shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
+import { acceptEvent, getTenantScope, isInRelayStore, isStoreOnly, readStoredEvents, shadowCheckEvents, shadowDeleteEvents, shadowPutEvents } from "./store/shadow.js";
 
 // Length of eventtags.tag_value; longer values go whole to eventtags.full_value.
 const TAG_VALUE_MAX = 512;
@@ -99,6 +99,13 @@ const initEvents = async (): Promise<boolean> => {
   eventStore.pendingDelete = pendingDelete;
   eventStore.sharedDBChunks = [];
   eventStore.eventIndex = eventIndex;
+
+  // Nothing to load: every answer comes from the LMDB store.
+  if (isStoreOnly()) {
+    eventStore.memoryHorizon = 0;
+    eventStore.relayEventsLoaded = true;
+    return true;
+  }
 
   // Only the last N days live in memory; older events are read from the DB on demand.
   eventStore.memoryHorizon = getMemoryHorizon();
@@ -927,29 +934,57 @@ const getVanishedUntil = async (pubkey: string, tenantid?: number): Promise<numb
   }
 };
 
-/**
- * Which of these event ids are already stored. On a DB error returns an empty set, so
- * the insert goes ahead as before.
- */
-const getStoredEventIds = async (ids: string[], throwOnError: boolean = false): Promise<Set<string>> => {
-  const found = new Set<string>();
+/** The row in the events table of these events, by event id. Throws on a DB error. */
+const readRowIds = async (ids: string[]): Promise<Map<string, number>> => {
+  const found = new Map<string, number>();
   if (ids.length === 0) return found;
-  try {
-    const pool = await connect("getStoredEventIds", "relay");
-    for (let i = 0; i < ids.length; i += 1000) {
-      const batch = ids.slice(i, i + 1000);
-      const [rows] = await pool.execute(`SELECT event_id FROM events WHERE event_id IN (${batch.map(() => "?").join(",")})`, batch);
-      (rows as { event_id: string }[]).forEach(r => found.add(r.event_id));
-    }
-  } catch (error) {
-    if (throwOnError) throw error;
-    logger.error(`getStoredEventIds - Error checking stored events: ${error}`);
+  const pool = await connect("readRowIds", "relay");
+  for (let i = 0; i < ids.length; i += 1000) {
+    const batch = ids.slice(i, i + 1000);
+    const [rows] = await pool.execute(`SELECT id, event_id FROM events WHERE event_id IN (${batch.map(() => "?").join(",")})`, batch);
+    (rows as { id: number, event_id: string }[]).forEach(row => found.set(row.event_id, Number(row.id)));
   }
   return found;
 };
 
 /**
- * Inserts one or more events (and their tags) into the database using bulk insert.
+ * Which of these event ids are already stored. On a DB error returns an empty set, so
+ * the insert goes ahead as before.
+ */
+const getStoredEventIds = async (ids: string[], throwOnError: boolean = false): Promise<Set<string>> => {
+  if (isStoreOnly()) return new Set(ids.filter(isInRelayStore));
+  try {
+    return new Set((await readRowIds(ids)).keys());
+  } catch (error) {
+    if (throwOnError) throw error;
+    logger.error(`getStoredEventIds - Error checking stored events: ${error}`);
+    return new Set();
+  }
+};
+
+/**
+ * The row in the events table of some events. The bans, the audit log and the marks of an admin
+ * name an event by it, and with relay.storage = "lmdb-only" an event has none until then: it is
+ * made here from the LMDB store, tags included.
+ * @returns By event id. The ones the relay doesn't have are left out.
+ */
+const getEventRows = async (ids: string[]): Promise<Map<string, number>> => {
+  const wanted = [...new Set(ids.filter(isHex64))];
+  try {
+    const rows = await readRowIds(wanted);
+    const missing = isStoreOnly() ? wanted.filter(id => !rows.has(id)) : [];
+    if (missing.length === 0) return rows;
+    await insertEventRows(readStoredEvents(missing));
+    return await readRowIds(wanted);
+  } catch (error) {
+    logger.error(`getEventRows - Error reading the rows of ${wanted.length} events: ${error}`);
+    return new Map();
+  }
+};
+
+/**
+ * Stores one or more events: in the database with their tags using bulk insert, or in the LMDB
+ * store when it is on its own.
  * @param {Event | Event[]} eventsInput - Event or array of events to store.
  * @returns {Promise<number>}
  */
@@ -958,6 +993,11 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
     const events: MetadataEvent[] = Array.isArray(eventsInput) ? eventsInput : [eventsInput];
     const filteredEvents  = events.filter(e => e && !(e.kind >= 20000 && e.kind < 30000));
     const decodedEvents = await Promise.all(filteredEvents.map(decompressEvent));
+
+    if (isStoreOnly()) {
+      const taken = await Promise.all(decodedEvents.map(event => acceptEvent(event, getTenantScope(event.tenantid))));
+      return taken.filter(result => result.stored).length;
+    }
 
     // An event already in the DB (re-sent after being deactivated or dropped from memory)
     // is skipped by INSERT IGNORE, but its tags and metadata were inserted again every time.
@@ -970,18 +1010,26 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
     // reports, NIP-86). The ones handleEvent already wrote are duplicates there.
     shadowPutEvents(eventsToStore, undefined, true);
 
-
     const now = Math.floor(Date.now() / 1000);
-    const eventValues = eventsToStore.map(e => [
+    return insertEventRows(eventsToStore.map(event => ({ event, checked: false, receivedAt: now })));
+};
+
+// Writes the rows of some events, with their tags and metadata.
+const insertEventRows = async (rows: { event: MetadataEvent, checked: boolean, receivedAt: number }[]): Promise<number> => {
+
+    const eventsToStore = rows.map(row => row.event);
+    if (eventsToStore.length === 0) return 0;
+
+    const eventValues = rows.map(({ event: e, checked, receivedAt }) => [
       true,              // active
-      false,             // checked
+      checked,
       e.id,              // event_id
       e.pubkey,
       e.kind,
       e.created_at,
       e.content || "",
       e.sig,
-      now,
+      receivedAt,
       e.tenantid,
     ]);
   
@@ -1000,7 +1048,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
   
     const insertedRows = await dbBulkInsert("events", eventColumns, eventValues);
     if (insertedRows !== eventsToStore.length) {
-      logger.debug(`storeEvents - Not all events inserted. Expected: ${eventsToStore.length}, Inserted: ${insertedRows}`);
+      logger.debug(`insertEventRows - Not all events inserted. Expected: ${eventsToStore.length}, Inserted: ${insertedRows}`);
     }
   
     // Store tags
@@ -1026,7 +1074,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
       const tagColumns = ["event_id", "tag_name", "tag_value", "position", "extra_values", "created_at", "full_value"];
       const insertedTagRows = await dbBulkInsert("eventtags", tagColumns, allTagValues);
       if (insertedTagRows !== allTagValues.length) {
-        logger.error(`storeEvents - Failed to insert all event tags. Expected: ${allTagValues.length}, Inserted: ${insertedTagRows} | Events: ${[...new Set(allTagValues.map(row => row[0]))].slice(0, 5).join(", ")}`);
+        logger.error(`insertEventRows - Failed to insert all event tags. Expected: ${allTagValues.length}, Inserted: ${insertedTagRows} | Events: ${[...new Set(allTagValues.map(row => row[0]))].slice(0, 5).join(", ")}`);
       }
     }
 
@@ -1051,7 +1099,7 @@ const storeEvents = async (eventsInput: MetadataEvent | MetadataEvent[]): Promis
         await dbBulkInsert("eventmetadata", metadataColumns, allMetadataValues);
     }
   
-    logger.debug(`storeEvents - Bulk inserted events: ${insertedRows}`);
+    logger.debug(`insertEventRows - Bulk inserted events: ${insertedRows}`);
     return insertedRows;
   };
 
@@ -1138,6 +1186,21 @@ const applyEventsActive = async (rowIds: number[], active: boolean): Promise<voi
   }
 };
 
+/**
+ * NIP-09 with the LMDB store on its own: what an author deleted goes from the rows an admin left
+ * of it too.
+ */
+const forgetDeletedRows = async (event: MetadataEvent, tenantid?: number): Promise<void> => {
+  const { ids, addresses } = getDeletionTargets(event);
+  try {
+    const own = (await getEventsByIdDB(ids, tenantid)).filter(target => target.kind !== 5 && target.kind !== 62 && (target.pubkey === event.pubkey || getGiftWrapRecipients(target).includes(event.pubkey)));
+    if (own.length > 0) await deleteEventRowsDB(await connect("forgetDeletedRows", "relay"), own.map(target => target.id));
+    for (const address of addresses) await deleteAddressDB(address, event.created_at, tenantid);
+  } catch (error) {
+    logger.error(`forgetDeletedRows - Error deleting the rows of what ${event.id} deletes: ${error}`);
+  }
+};
+
 // MySQL as the LMDB store sees it, to write back what only the store has.
 const restoreTarget: RestoreTarget = {
   getStored: ids => getStoredEventIds(ids, true),
@@ -1173,4 +1236,4 @@ registerGauge("relay.globalPubkeys", () => eventStore.globalPubkeys.size);
 registerGauge("relay.replaceable", () => eventStore.replaceableIndex.size);
 registerGauge("relay.archiveSlots", () => archiveClientSlots.size);
 
-export { restoreTarget, applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, getAuthorKindsDB, getAuthorEventsDB, getEventStateDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };
+export { getEventRows, forgetDeletedRows, restoreTarget, applyEventsActive, forgetEvent, deletePendingRowsDB, readLoadPage, getDTag, storeEvents, initEvents, deleteEvents, getArchivedEventsDB, getArchivedIdsDB, isArchiveFilterSelective, isArchiveFilterExact, ARCHIVE_MAX_LIMIT, getEventsByIdDB, getAuthorKindsDB, getAuthorEventsDB, getEventStateDB, hasEventsReceivedDB, getNewestReplaceableDB, deactivateSupersededDB, isEventDeletedDB, deleteAddressDB, vanishPubkeyDB, getVanishedUntil, getMemoryHorizon, indexReplaceable, getReplaceableIds, getStoredEventIds, getGiftWrapIdsDB };

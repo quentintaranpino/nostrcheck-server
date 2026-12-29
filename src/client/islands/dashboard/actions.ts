@@ -157,7 +157,7 @@ const ACTIONS: ActionSpec[] = [
 	{
 		key: 'remove', label: 'Delete', needs: 'some', danger: true, done: 'deleted',
 		ask: (rows, table) => ({ title: `Delete ${named(rows, table)}`, body: 'The record is removed from the database.', note: 'This cannot be undone.', confirm: 'Delete', danger: true }),
-		run: (rows, table) => each(rows, table, 'deleted', row => postJson(`${API}/deleterecord/`, { table: table.id, id: Number(row.id) })),
+		run: (rows, table) => each(rows, table, 'deleted', row => postJson(`${API}/deleterecord/`, { table: table.id, id: Number(row.id) || row.id })),
 	},
 
 	{

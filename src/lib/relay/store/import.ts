@@ -15,7 +15,7 @@ import { connect } from "../../database/core.js";
 import { logger } from "../../logger.js";
 import { MetadataEvent } from "../../../interfaces/relay.js";
 import { StoreEnv } from "../../../interfaces/relaystore.js";
-import { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, IMPORT_DONE_MARK, getFollowed, getStoreMark, setFollowed, setStoreMark, wipeStore } from "./env.js";
+import { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, IMPORT_DONE_MARK, ONLY_MARK, getFollowed, getStoreMark, isOnlyCopy, setFollowed, setStoreMark, wipeStore } from "./env.js";
 import { putEvents } from "./write.js";
 
 type ImportPass = "vanish" | "deletions" | "events";
@@ -263,6 +263,8 @@ const importEvents = async (store: StoreEnv, source: ImportSource, options: Impo
 
 	const result: ImportResult = { status: "success", message: "", read: 0, stored: 0, skipped: {} };
 	const batchSize = options.batchSize || 5000;
+
+	if (isOnlyCopy(store)) return { ...result, status: "error", message: `the store has run without MySQL since ${getStoreMark(store, ONLY_MARK)} and is the only copy of its events: nothing was touched` };
 
 	// The store missed events or deletions. Reading again only adds what is missing, it can't
 	// tell what was deleted meanwhile: start from an empty store.

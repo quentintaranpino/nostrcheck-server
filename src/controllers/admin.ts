@@ -44,7 +44,8 @@ import { checkCloudflarePurge } from "../lib/security/cfpurge.js";
 import { ServedFile, purgeServedFiles, purgeUnservableByIds } from "../lib/servecache.js";
 import { eventStore, ExtendedWebSocket } from "../interfaces/relay.js";
 import { getEventById } from "../lib/relay/utils.js";
-import { applyEventsActive, forgetEvent } from "../lib/relay/database.js";
+import { HEX64 } from "../interfaces/nostr.js";
+import { applyEventsActive, forgetEvent, getEventRows } from "../lib/relay/database.js";
 import { applyEventsChecked, readReports } from "../lib/relay/webevents.js";
 import { configStore, getConfig, getTenants, isModuleEnabled, removeTenantOverride, setConfig } from "../lib/config/core.js";
 import { acceptedSettigsFiles } from "../interfaces/appearance.js";
@@ -289,6 +290,11 @@ const StopServer = async (req: Request, res: Response): Promise<Response> => {
     return res.status(200).json(result);
 };
 
+// The dashboard names an event the database has no row of by its own id. It gets one now, to keep
+// what the admin does with it. 0 when it isn't here any more.
+const rowOf = async (table: string, id: unknown): Promise<unknown> =>
+    table == "events" && typeof id == "string" && HEX64.test(id) ? (await getEventRows([id])).get(id) ?? 0 : id;
+
 /**
  * Updates a record in the database.
  * 
@@ -355,6 +361,9 @@ const updateDBRecord = async (req: Request, res: Response): Promise<Response> =>
             logger.debug(`updateDBRecord - Invalid table name or field name`, "|", reqInfo.ip);
             return res.status(400).send(result);
     }
+
+    req.body.id = await rowOf(table, req.body.id);
+    if (req.body.id === 0) return res.status(404).send({ status: "error", message: "Record not found, somebody may have deleted it already" });
 
     // Check if the provided value is empty
     if (req.body.value === "" && req.body.field != "comments" || req.body.value === null || req.body.value === undefined){
@@ -663,8 +672,8 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
         return res.status(400).send(result);
     }
 
-    // Verify that id is a number
-    if (typeof req.body.id !== 'number') {
+    // Verify that id is a number, or the id of an event
+    if (typeof req.body.id !== 'number' && !(req.body.table == "eventsData" && HEX64.test(String(req.body.id)))) {
         const result : ResultMessagev2 = {
             status: "error",
             message: "Invalid id parameter"
@@ -683,6 +692,8 @@ const deleteDBRecord = async (req: Request, res: Response): Promise<Response> =>
         logger.debug(`deleteDBRecord - Invalid table name`, "|", reqInfo.ip);
         return res.status(400).send(result);
     }
+
+    req.body.id = await rowOf(table, req.body.id);
 
     // An invoice goes with its entries, and only when it is certain that nobody paid it.
     if (table == "transactions") {
@@ -1483,6 +1494,7 @@ const banDBRecord = async (req: Request, res: Response): Promise<Response> => {
 
     // Attribution: banEntity writes its own audit row, and without these it would
     // be filed under "system" instead of the admin who pressed the button.
+    req.body.id = await rowOf(table, req.body.id);
     const banResult = await banEntity(req.body.id, table, req.body.reason || "", eventHeader.pubkey, "admin", banCategory);
 
     if (banResult.status == "error") {
@@ -1965,7 +1977,8 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         return res.status(400).send({"status": "error", "message": "Too many records in a single batch (max 500)"});
     }
 
-    const ids : number[] = req.body.ids.map((id: string | number) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0);
+    const eventIds : string[] = req.body.table == "eventsData" ? req.body.ids.filter((id: unknown) => typeof id == "string" && HEX64.test(id)) : [];
+    const ids : number[] = [...req.body.ids.map((id: string | number) => Number(id)), ...eventIds.length > 0 ? (await getEventRows(eventIds)).values() : []].filter((id: number) => Number.isInteger(id) && id > 0);
     if (ids.length === 0) {
         logger.debug(`bulkModerateRecords - No valid ids received`, "|", reqInfo.ip);
         return res.status(400).send({"status": "error", "message": "No valid ids received"});

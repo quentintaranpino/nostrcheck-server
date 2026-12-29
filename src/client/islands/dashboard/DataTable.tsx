@@ -555,7 +555,7 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 								<tr key={row.id == null ? index : key} data-state={banned ? 'banned' : undefined} data-picked={isPicked ? '' : undefined} onClick={e => pickRow(e, key)} onMouseDown={e => { if (e.shiftKey) e.preventDefault(); }} onContextMenu={e => openMenu(e, row)}>
 									{(actions.length > 0 || canEdit) && <td class="nc-dt-pick"><input type="checkbox" checked={isPicked} aria-label={`Select ${table.object} ${text(row.id ?? index + 1)}`} onClick={e => { shift.current = e.shiftKey; }} onChange={() => { toggle(key, shift.current); shift.current = false; }} /></td>}
 									<td class="nc-dt-id">
-										{text(row.id)}
+										{row.id == row.event_id && row.id != null ? '' : text(row.id)}
 										{banned && <span class="nc-tag" data-tone="danger">banned</span>}
 										{Number(row.pendingotc) == 1 && <span class="nc-tag" data-tone="warning" title="Waiting for the one-time code that confirms the registration">pending code</span>}
 									</td>

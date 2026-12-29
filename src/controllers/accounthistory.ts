@@ -71,6 +71,7 @@ const downloadAccountEvents = async (req: Request, res: Response): Promise<Respo
 			if (relay.isServingFromStore()) {
 				const page = await relay.queryRelayStore([{ authors: [pubkey], until, limit }], limit, { ...relay.getRelayBans(), tenantid });
 				if (page?.status == "success" && (page.complete || page.more)) return { events: page.events, more: page.more };
+				if (relay.isStoreOnly()) throw new Error(`the LMDB store did not answer (${page?.message || "out of time"})`);
 				// MySQL has the same events.
 				logger.warn(`downloadAccountEvents - The LMDB store did not answer (${page?.message || "out of time"}), reading from the database | ${pubkey}`);
 			}

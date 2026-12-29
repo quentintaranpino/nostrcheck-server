@@ -7,7 +7,7 @@ import { CollectedRecords, EventRecords, ExtendedWebSocket, MetadataEvent, event
 import { StoreQueryOptions } from "../../interfaces/relaystore.js";
 import { getArchivedIdsDB, isArchiveFilterSelective } from "./database.js";
 import { getRelayBans, isRelayHidden } from "./bans.js";
-import { collectRelayStore, getIsolatedTenants, isServingFromStore, shadowCompareRecords } from "./store/shadow.js";
+import { collectRelayStore, getIsolatedTenants, isServingFromStore, isStoreOnly, shadowCompareRecords } from "./store/shadow.js";
 import { getConfig } from "../config/core.js";
 import { PRIVATE_KINDS } from "../../interfaces/nostr.js";
 
@@ -38,12 +38,12 @@ const collectRecords = async (socket: ExtendedWebSocket, filter: Filter, maxReco
 	const getHidden = (): StoreQueryOptions => ({ ...getRelayBans(), excludeTenants: getIsolatedTenants().filter(id => id != Number(socket.reqInfo.domainId)) });
 	// relay.storage = "lmdb". A walk cut by its time budget is no record set, and the engine
 	// below would not do it any faster.
-	if (isServingFromStore() && !filter.search) {
+	if ((isServingFromStore() || isStoreOnly()) && !filter.search) {
 		const answer = await collectRelayStore(filter, maxRecords, { ...getHidden(), tenantid: isolatedId, budgetMs: COLLECT_WAIT_MS }, () => socket.readyState == WebSocket.OPEN);
 		if (answer?.status == "success" && answer.tooBig) return { error: tooBigReason(maxRecords), tooBig: true };
 		if (answer?.status == "success" && answer.complete) return { records: answer.records };
 		if (answer?.status == "success") return { error: "blocked: this query takes too long. Narrow it with since and until", partial: answer.records };
-		if (answer?.status == "busy" || answer?.status == "dropped") return { error: "blocked: the relay is busy, try again later", partial: [] };
+		if (isStoreOnly() || answer?.status == "busy" || answer?.status == "dropped") return { error: "blocked: the relay is busy, try again later", partial: [] };
 	}
 
 	const collected = await collectServedRecords(socket, filter, maxRecords);

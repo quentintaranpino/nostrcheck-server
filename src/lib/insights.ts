@@ -6,7 +6,7 @@ import { getLocalEngineHealth } from "./moderation/local.js";
 import { readOpenReports } from "./reports.js";
 import { lastKnown } from "./lastknown.js";
 import { getImportState } from "./relay/store/autoimport.js";
-import { isServingFromStore } from "./relay/store/shadow.js";
+import { isServingFromStore, isStoreOnly } from "./relay/store/shadow.js";
 import { readLastReceived } from "./relay/webevents.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
@@ -172,7 +172,7 @@ const relayInsights = async (): Promise<Insights> => {
 // Where the relay reads its events, and how bringing the older ones into LMDB goes.
 const storeInsights = (): Insights => {
 	if (!isModuleEnabled("relay", "")) return {};
-	if (isServingFromStore()) return { relayStore: { value: "LMDB", sub: "with a copy in the database" } };
+	if (isServingFromStore()) return { relayStore: { value: "LMDB", sub: isStoreOnly() ? "on its own" : "with a copy in the database" } };
 	const { phase, percent, needed, free } = getImportState();
 	const gb = (mb: number): string => `${round(mb / 1024).toLocaleString("en")} GB`;
 	const database = "Database";

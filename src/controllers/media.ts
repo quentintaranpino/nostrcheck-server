@@ -17,6 +17,7 @@ import { getMediaQueue, isMediaQueueFull } from "../lib/media.js";
 import { MediaJob, LegacyMediaReturnMessage, UploadStatus, UploadMode, MediaStatus, FileData, OwnFileResult, ServeState} from "../interfaces/media.js";
 import { ResultMessage, ResultMessagev2 } from "../interfaces/server.js";
 import { NIP94_data, NIP96_event, NIP96_processing, HEX64 } from "../interfaces/nostr.js";
+import { getStoredEventIds } from "../lib/relay/database.js";
 import { PrepareNIP96_event, PrepareNIP96_listEvent } from "../lib/nostr/NIP96.js";
 import { createSlots, generateQRCode, getNewDate, parseBoolean } from "../lib/utils.js";
 import { generateBlurhash, generatefileHashfrombuffer, hashString } from "../lib/hash.js";
@@ -2840,8 +2841,8 @@ const reportBlob = async (req: Request, res: Response): Promise<Response> => {
 	}
 
 	// The same report sent again is not an error: it is already here (idempotent 200).
-	const known = await dbMultiSelect(["id"], "events", "event_id = ?", [(req.body as Event).id], true);
-	if (known.length > 0) {
+	const known = await getStoredEventIds([(req.body as Event).id]);
+	if (known.size > 0) {
 		logger.info(`reportBlob - Report already stored: ${(req.body as Event).id}`, "|", reqInfo.ip);
 		return res.status(200).send({status: "success", message: "Report accepted"});
 	}

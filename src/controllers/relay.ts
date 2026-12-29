@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 
 import { subscriptions, addSubscription, removeAllSubscriptions, removeSubscription, socketSafeSend, socketReply, tellSubscribers, LIVE_BUFFER_MAX, getRateKey, checkWSConnectionRate, chargeWSConnection } from "../lib/relay/core.js";
 import { compressEvent, expandEvent, fillEventMetadata, getEventById, getEventsByTimerange, validateFilter, parseRelayMessage, getChunkSize, filterEarlyDiscard } from "../lib/relay/utils.js";
-import { restoreTarget, ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, getEventStateDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
+import { forgetDeletedRows, restoreTarget, ARCHIVE_MAX_LIMIT, isArchiveFilterExact, getDTag, deactivateSupersededDB, deleteAddressDB, isEventDeletedDB, getArchivedEventsDB, getEventsByIdDB, hasEventsReceivedDB, getNewestReplaceableDB, getReplaceableIds, indexReplaceable, initEvents, getEventStateDB, vanishPubkeyDB, getVanishedUntil, getGiftWrapIdsDB } from "../lib/relay/database.js";
 
 import { isEventValid } from "../lib/nostr/core.js";
 import { logger } from "../lib/logger.js";
@@ -32,7 +32,7 @@ import { dbUpdate } from "../lib/database/core.js";
 import { enqueueRelayTask, getEvents, getPendingHeavyTasks, getPendingLightTasks, getRelayHeavyWorkerLength, getRelayLightWorkerLength, getRelayQueueLength, relayWorkers } from "../lib/relay/workers.js";
 import { parseAuthHeader } from "../lib/authorization.js";
 import { startTagBackfill } from "../lib/relay/tagbackfill.js";
-import { getIsolatedTenants, initRelayStore, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
+import { acceptEvent, getIsolatedTenants, initRelayStore, isStoreOnly, startStoreOnly, isInRelayStore, recoverFromStore, sampleReqFilters, isServingFromStore, queryRelayStore, shadowCompareReq, shadowDeleteEvents, shadowPutEvents, shadowVanishPubkey } from "../lib/relay/store/shadow.js";
 import { startAutoImport } from "../lib/relay/store/autoimport.js";
 import { StoreQueryOptions } from "../interfaces/relaystore.js";
 import { IpInfo } from "../interfaces/security.js";
@@ -48,11 +48,12 @@ const redisCore = await initRedis(0, false);
 // the clients. Opened first: what a crash left only in it has to be in MySQL before the load.
 initRelayStore(hasEventsReceivedDB);
 await recoverFromStore(restoreTarget, vanishPubkeyDB);
+await startStoreOnly();
 await initEvents();
 // Events from before the store, brought in by themselves once the load has ended.
 if (isModuleEnabled("relay", "")) startAutoImport(() => eventStore.relayEventsLoaded);
 // Old tag rows get their created_at in the background, once the store has loaded.
-startTagBackfill();
+if (!isStoreOnly()) startTagBackfill();
 // NIP-42: every pubkey a connection authenticated as (a client may send several AUTH).
 const authSessions: WeakMap<WebSocket, Set<string>> = new WeakMap();
 const isAuthed = (socket: WebSocket): boolean => (authSessions.get(socket)?.size ?? 0) > 0;
@@ -423,6 +424,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   // is checked, which is the expensive part. NIP-01: a duplicate is an OK true.
   const isIsolated = getConfig(socket.reqInfo.domain, ["relay","isolated"]) === true;
   const isDuplicate = (): boolean => {
+    if (isStoreOnly()) return isInRelayStore(event.id);
     const stored = eventStore.eventIndex.get(event.id);
     return stored !== undefined && (!isIsolated || stored.tenantid === socket.reqInfo.domainId);
   };
@@ -576,7 +578,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
     socketReply(socket, ["OK", event.id, false, superseded ? "duplicate: a newer version of this event is already stored" : "blocked: this event was removed from the relay"]);
     return;
   }
-  if (state === "active" && (isArchived || !isIsolated)) {
+  if (state === "active" && !isStoreOnly() && (isArchived || !isIsolated)) {
     logger.debug(`handleEvent - Duplicate archived event: ${event.id}`);
     fillStore();
     socketReply(socket, ["OK", event.id, true, "duplicate: already have this event"]);
@@ -605,8 +607,9 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   }
 
   // NIP-62: events of a pubkey that asked to vanish, up to its request, must not come back,
-  // nor the gift wraps that were addressed to it.
-  const vanishSubjects = event.kind === 1059 ? getGiftWrapRecipients(event) : [event.pubkey];
+  // nor the gift wraps that were addressed to it. On its own, the LMDB store looks at this and
+  // at the deletions when it takes the event.
+  const vanishSubjects = isStoreOnly() ? [] : event.kind === 1059 ? getGiftWrapRecipients(event) : [event.pubkey];
   for (const subject of vanishSubjects) {
     if (event.created_at > await getVanishedUntil(subject, isIsolated ? event.tenantid : undefined)) continue;
     logger.debug(`handleEvent - Blocked event older than a request to vanish of ${subject}: ${event.id}`);
@@ -615,7 +618,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   }
 
   // NIP-09: an event its author already deleted is not taken back.
-  if (event.kind !== 5 && event.kind !== 62 && await isEventDeletedDB(event, isIsolated ? event.tenantid : undefined)) {
+  if (event.kind !== 5 && event.kind !== 62 && !isStoreOnly() && await isEventDeletedDB(event, isIsolated ? event.tenantid : undefined)) {
     logger.debug(`handleEvent - Blocked event deleted by its author: ${event.id}`);
     socketReply(socket, ["OK", event.id, false, "blocked: this event was deleted by its author"]);
     return;
@@ -716,14 +719,16 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   // Event kind 5 (NIP-09) Event deletion
   if (event.kind === 5) {
 
-    const targets = getDeletionTargets(event);
-    if (!targets.hasTargets) {
+    if (!getDeletionTargets(event).hasTargets) {
       logger.debug(`handleEvent - Rejected kind:5 event ${event.id} due to missing required tags.`);
       socketReply(socket, ["NOTICE", "invalid: missing required tags"]);
       socketReply(socket, ["OK", event.id, false, "invalid: missing required tags"]);
       return;
     }
+  }
+  if (event.kind === 5 && !isStoreOnly()) {
 
+    const targets = getDeletionTargets(event);
     const inMemory: Map<string, MetadataEvent | null> = new Map();
     for (const id of targets.ids) {
       if (eventStore.eventIndex.has(id)) inMemory.set(id, await getEventById(id, eventStore));
@@ -797,6 +802,8 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
       socketReply(socket, ["OK", event.id, false, "invalid: invalid relay tag"]);
       return;
     }
+  }
+  if (event.kind === 62 && !isStoreOnly()) {
 
     // What goes: the pubkey's own events up to the request, its NIP-09 deletions included,
     // and the gift wraps addressed to it. Other people's events that mention it stay, and so
@@ -896,6 +903,38 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   };
 
   event = await fillEventMetadata(event);
+
+  if (isStoreOnly()) {
+    const tenantid = isIsolated ? event.tenantid : undefined;
+    const result = await acceptEvent(event, tenantid ?? 0);
+    if (result.status == "error") {
+      socketReply(socket, ["OK", event.id, false, "error: could not store the event, try again later"]);
+      return;
+    }
+    if (!result.stored) {
+      logger.debug(`handleEvent - Event ${event.id} not taken by the LMDB store: ${result.message}`);
+      socketReply(socket, result.message == "duplicate" ? ["OK", event.id, true, "duplicate: already have this event"] : ["OK", event.id, false, STORE_REFUSALS[result.message] ?? `blocked: ${result.message}`]);
+      return;
+    }
+    // Removed a moment ago and sent again: accepted, so shown.
+    unhideRelayEvents([event.id], true);
+    if (event.kind === 5) {
+      if (result.deleted > 0) returnMessage = "deleted: events successfully deleted (kind 5)";
+      forgetDeletedRows(event, tenantid);
+    }
+    if (event.kind === 62) {
+      returnMessage = "deleted: events successfully deleted (kind 62)";
+      // Already carried out up to a later date: nothing is left to look for.
+      if (getLocalVanish(event.pubkey, tenantid) < event.created_at) {
+        rememberVanish(event.pubkey, event.created_at, tenantid);
+        shadowVanishPubkey(event.pubkey, event.created_at, tenantid ?? 0, vanishPubkeyDB(event.pubkey, event.created_at, tenantid).catch(() => -1));
+      }
+    }
+    broadcast();
+    socketReply(socket, ["OK", event.id, true, returnMessage]);
+    tellPlugins("event.after", socket.reqInfo.domain, {pubkey: event.pubkey, ip: socket.reqInfo.ip, event});
+    return;
+  }
 
   // The LMDB store takes it as it is, before the content is compressed for the chunks. When
   // it is the one serving, the OK waits until the event is in it.
@@ -1510,6 +1549,12 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
      ? { events: fromStore.events as MetadataEvent[], more: fromStore.more, complete: fromStore.complete }
      : null;
    if (fromStore && !storeAnswer) logger.warn(`handleReqOrCount - The LMDB store did not answer (${fromStore.message})`);
+   // Nobody else has its events: an empty answer would be a lie.
+   if (!storeAnswer && storedFilters.length > 0 && isStoreOnly()) {
+     removeSubscription(subId, socket);
+     await socketSafeSend(socket, ["CLOSED", subId, "error: could not read the events, try again in a moment"]);
+     return;
+   }
 
    // A discard is only the whole answer for filters by ids or authors.
    const memory: StoredEventsResult = storeAnswer ?? (storedFilters.length == 0

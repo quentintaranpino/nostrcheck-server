@@ -7,6 +7,10 @@
 // import is done, and an event gets its OK when the store has it. MySQL keeps receiving
 // everything, and answers when the store can't.
 //
+// relay.storage = "lmdb-only": the same, and MySQL gets nothing. Its events table only keeps the
+// rows of the events an admin did something with (see getEventRows in relay/database.ts). It
+// starts once the store has everything MySQL had, and there is no way back.
+//
 // With relay.storage = "mysql" every function here returns at once.
 
 import fs from "fs";
@@ -17,14 +21,15 @@ import { logger } from "../../logger.js";
 import { getConfig, getTenants, isModuleEnabled } from "../../config/core.js";
 import { registerGauge } from "../../diagnostics.js";
 import { MetadataEvent, StoredEventsResult } from "../../../interfaces/relay.js";
-import { RelayStorage, StoreEnv, StorePageResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult } from "../../../interfaces/relaystore.js";
-import { FOLLOWED_GRACE_SECONDS, GAP_MARK, catchUpStore, clearVanishPending, closeStore, getPendingVanishes, getFollowed, getStoreCount, getStoreMark, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap } from "./env.js";
-import { idKey } from "./keys.js";
+import { RelayStorage, StoreEnv, StorePageResult, StoreQueryOptions, StoreQueryResult, StoreRecordsResult, StoreWriteResult } from "../../../interfaces/relaystore.js";
+import { FOLLOWED_GRACE_SECONDS, GAP_MARK, ONLY_MARK, catchUpStore, clearVanishPending, closeStore, getPendingVanishes, getFollowed, getStoreCount, getStoreMark, isOnlyCopy, isStoreWhole, leaveStoreBehind, openStore, setFollowed, setStoreGap, setStoreMark } from "./env.js";
+import { idKey, seqKey } from "./keys.js";
 import type { PageArgs, PageData, PageRead } from "./pages.js";
 import { StoreReader, createReader } from "./reader.js";
+import { FLAG_CHECKED, decodeRecord } from "./record.js";
 import { RestoreResult, RestoreTarget, restoreToMySQL } from "./restore.js";
 import { areWordsReady, indexWords } from "./words.js";
-import { deleteStoredEvents, purgeVanished, putEvents, setChecked, sweepExpired } from "./write.js";
+import { deleteStoredEvents, purgeVanished, putEvent, putEvents, setChecked, sweepExpired } from "./write.js";
 import { compareAnswers, getFilterClass, getReqClass, percentile } from "./compare.js";
 
 const STORAGE_MODES: RelayStorage[] = ["mysql", "shadow", "lmdb", "lmdb-only"];
@@ -46,6 +51,7 @@ const WORDS_PAUSE_MS = 80;
 const WORDS_CHECK_MS = 60 * 1000;
 
 let store: StoreEnv | null = null;
+let storeOnly = false;
 let reader: StoreReader | null = null;
 
 interface ShadowStats {
@@ -90,6 +96,10 @@ const leaveBehind = (reason: string): void => {
 
 const markStoreGap = (reason: string): void => {
 	if (store == null) return;
+	if (storeOnly) {
+		logger.error(`markStoreGap - ${reason}`);
+		return;
+	}
 	try {
 		if (getStoreMark(store, GAP_MARK) != null) return;
 		setStoreGap(store, reason);
@@ -106,6 +116,7 @@ type ReceivedBetween = (from: number, to: number) => Promise<boolean | null>;
 // Until this is true nothing is served from the store: MySQL may have moved on without it
 // (an older version, a period with relay.storage = "mysql").
 let followChecked = false;
+let followCheck: Promise<void> = Promise.resolve();
 const isFollowChecked = (): boolean => followChecked;
 const checkFollowed = async (receivedBetween: ReceivedBetween, startedAt: number): Promise<void> => {
 	if (store == null) return;
@@ -138,7 +149,7 @@ let followedAtStart = 0;
  */
 const recoverFromStore = async (target: RestoreTarget, vanish: (pubkey: string, until: number, tenantid?: number) => Promise<number>): Promise<RestoreResult | null> => {
 	if (store == null) return null;
-	const result = followedAtStart > 0 ? await restoreToMySQL(store, followedAtStart, target) : { status: "success", message: "", checked: 0, restored: 0 } as RestoreResult;
+	const result = followedAtStart > 0 && !storeOnly ? await restoreToMySQL(store, followedAtStart, target) : { status: "success", message: "", checked: 0, restored: 0 } as RestoreResult;
 	if (result.restored > 0) logger.warn(`recoverFromStore - ${result.restored} events were only in the LMDB store, written to MySQL`);
 	if (result.status == "error") {
 		logger.error(`recoverFromStore - ${result.message}, trying again in a minute`);
@@ -150,6 +161,25 @@ const recoverFromStore = async (target: RestoreTarget, vanish: (pubkey: string, 
 		shadowVanishPubkey(pubkey, until, scope, vanish(pubkey, until, scope != 0 ? scope : undefined));
 	}
 	return result;
+};
+
+/**
+ * Whether the LMDB store is on its own: MySQL doesn't have its events and can't answer for it.
+ * Also when it had to be and could not be opened, so nothing is written where nobody reads it.
+ */
+const isStoreOnly = (): boolean => storeOnly;
+
+/**
+ * Leaves MySQL behind with relay.storage = "lmdb-only", as soon as the store has all it had.
+ */
+const startStoreOnly = async (): Promise<boolean> => {
+	if (storeOnly) return true;
+	await followCheck;
+	if (store == null || getRelayStorage() != "lmdb-only" || !isImportDone() || missed.size > 0) return false;
+	if (!await setStoreMark(store, ONLY_MARK, new Date().toISOString())) return false;
+	storeOnly = true;
+	logger.info(`startStoreOnly - The relay goes on with LMDB alone, ${getStoreCount(store)} events`);
+	return true;
 };
 
 /**
@@ -206,6 +236,11 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
 	}
 
 	const opened = openStore(getStorePath(), { pageSize: Number(getConfig(null, ["relay", "lmdb", "pageSize"])) || undefined });
+	if (opened.store == null && getRelayStorage() == "lmdb-only") {
+		storeOnly = true;
+		logger.error(`initRelayStore - Can't open the LMDB store, the relay has no events to serve and takes none: ${opened.message}`);
+		return false;
+	}
 	if (opened.store == null) {
 		logger.error(`initRelayStore - Can't open the LMDB store, the relay goes on without it: ${opened.message}`);
 		leaveBehind("the store could not be opened");
@@ -214,7 +249,8 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
 	store = opened.store;
 	followedAtStart = getFollowed(store);
 
-	if (getRelayStorage() == "lmdb-only") logger.warn(`initRelayStore - relay.storage "lmdb-only" is not available yet, running as "lmdb"`);
+	storeOnly = isOnlyCopy(store) && getRelayStorage() != "shadow";
+	if (isOnlyCopy(store) && getRelayStorage() != "lmdb-only") logger.warn(`initRelayStore - The LMDB store has run alone since ${getStoreMark(store, ONLY_MARK)}, MySQL doesn't have those events${storeOnly ? " and doesn't get the new ones" : ""}`);
 
 	try {
 		reader = createReader(getRelayStorage() == "shadow" ? 0 : Math.max(2, Number(getConfig(null, ["relay", "workers"])) || 2));
@@ -236,11 +272,13 @@ const initRelayStore = (receivedBetween: ReceivedBetween = async () => false): b
 		try {
 			await retryMissed();
 			if (store != null) await setFollowed(store, Math.floor(Date.now() / 1000));
+			await startStoreOnly();
 		} catch (error) {
 			logger.error(`initRelayStore - Error writing to the LMDB store: ${error}`);
 		}
 	}, 60 * 1000).unref();
-	checkFollowed(receivedBetween, Math.floor(Date.now() / 1000));
+	if (storeOnly) followChecked = true;
+	else followCheck = checkFollowed(receivedBetween, Math.floor(Date.now() / 1000));
 
 	followWordIndex().catch(() => {});
 
@@ -424,6 +462,39 @@ const shadowPutEvents = async (events: MetadataEvent[], scope?: number, stored: 
 			return false;
 		})));
 	return written.every(ok => ok);
+};
+
+/**
+ * Stores an event a client sent, with the store alone: its rules say whether it is taken.
+ * @param scope - Scope it was received in.
+ */
+const acceptEvent = async (event: MetadataEvent, scope: number): Promise<StoreWriteResult> => {
+	const refuse = (message: string): StoreWriteResult => ({ status: "error", message, stored: false, seq: 0, replaced: 0, deleted: 0 });
+	if (store == null) return refuse("the store is not open");
+	// Deletions free space.
+	if (!hasFreeSpace() && event.kind != 5 && event.kind != 62) return refuse("no space left");
+	const result = await putEvent(store, event, { scope, enforce: true, carryOut: true, trackVanish: true });
+	if (result.status == "error") {
+		counters.putErrors++;
+		logger.error(`acceptEvent - Error storing event ${event.id}: ${result.message}`);
+	} else if (result.stored) counters.puts++;
+	else if (result.message != "duplicate") counters.refused++;
+	return result;
+};
+
+/**
+ * Some events as the store has them, with what it knows of each. The ones it lacks are left out.
+ */
+const readStoredEvents = (ids: string[]): { event: MetadataEvent, checked: boolean, receivedAt: number }[] => {
+	const target = store;
+	if (target == null) return [];
+	return ids.flatMap(id => {
+		const pointer = target.id.get(idKey(id));
+		const value = pointer == undefined ? undefined : target.ev.get(seqKey(pointer.readUIntBE(4, 6)));
+		if (value == undefined) return [];
+		const record = decodeRecord(value);
+		return [{ event: { ...JSON.parse(record.json), tenantid: record.tenantid, metadata: record.metadata } as MetadataEvent, checked: (record.flags & FLAG_CHECKED) != 0, receivedAt: record.received_at }];
+	});
 };
 
 /**
@@ -722,4 +793,4 @@ const sampleReqFilters = (filters: Filter[]): void => {
 	}
 };
 
-export { isFollowChecked, recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, shadowCheckEvents, readRelayStore, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };
+export { isStoreOnly, startStoreOnly, acceptEvent, readStoredEvents, isFollowChecked, recoverFromStore, isInRelayStore, isServingFromStore, getRelayStorage, getStorePath, getRelayStore, initRelayStore, closeRelayStore, getTenantScope, getIsolatedTenants, shadowPutEvents, shadowDeleteEvents, shadowVanishPubkey, shadowCheckEvents, readRelayStore, queryRelayStore, collectRelayStore, shadowCompareReq, shadowCompareRecords, getShadowStats, sampleReqFilters };

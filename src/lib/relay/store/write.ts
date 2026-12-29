@@ -104,7 +104,8 @@ const putTombstone = (store: StoreEnv, key: Buffer, ts: number): void => {
 
 /**
  * NIP-09: leaves a tombstone per target of a kind 5, whether or not the target is stored,
- * and removes the targets when `carryOut` is set. Must run inside a transaction.
+ * and removes the targets when `carryOut` is set. A gift wrap is signed by a throwaway key, so
+ * whoever it is for may delete it (NIP-59). Must run inside a transaction.
  * @returns The number of events removed.
  */
 const applyDeletion = (store: StoreEnv, event: MetadataEvent, scope: number, carryOut: boolean): number => {
@@ -118,11 +119,16 @@ const applyDeletion = (store: StoreEnv, event: MetadataEvent, scope: number, car
 		if (pointer == undefined) continue;
 		const summary = store.ca.get(pointer);
 		if (summary == undefined) continue;
-		// Only the author's own events, never a deletion or a request to vanish, same scope.
+		// Never a deletion or a request to vanish, and only of the same scope.
 		const iv = decodeIv(summary);
 		const targetScope = (iv.flags & FLAG_SCOPED) != 0 ? iv.tenantid : 0;
-		if (summary.toString("hex", 41, 73) != event.pubkey || iv.kind == 5 || iv.kind == 62 || targetScope != scope) continue;
-		if (removeBySeq(store, pointer.readUIntBE(4, 6))) deleted++;
+		if (iv.kind == 5 || iv.kind == 62 || targetScope != scope) continue;
+		const seq = pointer.readUIntBE(4, 6);
+		if (summary.toString("hex", 41, 73) != event.pubkey) {
+			const wrap = iv.kind == 1059 ? store.ev.get(seqKey(seq)) : undefined;
+			if (wrap == undefined || !getGiftWrapRecipients(JSON.parse(getRecordJson(wrap)) as Event).includes(event.pubkey)) continue;
+		}
+		if (removeBySeq(store, seq)) deleted++;
 	}
 
 	for (const address of targets.addresses) {
@@ -202,8 +208,10 @@ const putInTransaction = (store: StoreEnv, event: MetadataEvent, options: StoreP
 	if (event.kind == 62) {
 		const key = vanKey(scope, event.pubkey);
 		const current = store.van.get(key);
-		if (current == undefined || current.readUInt32BE(0) < ts) store.van.put(key, u32Value(ts));
-		if (options.trackVanish) setVanishPending(store, scope, event.pubkey, ts);
+		if (current == undefined || current.readUInt32BE(0) < ts) {
+			store.van.put(key, u32Value(ts));
+			if (options.trackVanish) setVanishPending(store, scope, event.pubkey, ts);
+		}
 	}
 
 	return writeResult("success", "", true, seq, replaced, deleted);

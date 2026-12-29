@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const db = vi.hoisted(() => ({ dbMultiSelect: vi.fn(), dbSelect: vi.fn(), connect: vi.fn() }));
 vi.mock("../src/lib/database/core.js", () => db);
-const store = vi.hoisted(() => ({ getRelayStore: vi.fn(() => null), isServingFromStore: vi.fn(() => true), queryRelayStore: vi.fn(), readRelayStore: vi.fn(), shadowCheckEvents: vi.fn(async () => true) }));
+const store = vi.hoisted(() => ({ getRelayStore: vi.fn(() => null), isServingFromStore: vi.fn(() => true), isStoreOnly: vi.fn(() => false), queryRelayStore: vi.fn(), readRelayStore: vi.fn(), shadowCheckEvents: vi.fn(async () => true) }));
 vi.mock("../src/lib/relay/store/shadow.js", () => store);
+vi.mock("../src/lib/relay/database.js", () => ({ getEventRows: vi.fn(async () => new Map()) }));
 
 import { bucketStarts, countEventsSince, countReceivedBy, listEvents, periodBefore, readNotes, readProfiles } from "../src/lib/relay/webevents.js";
 import { bucketSeries } from "../src/client/lib/dash-format.js";
@@ -113,6 +114,16 @@ describe("the events table", () => {
 		const page = await listEvents(query, async () => null);
 		expect(page).toMatchObject({ total: 3, totalNotFiltered: 3, rows: [{ id: 11, active: 1, checked: 1, banned: 1, tags: "t : a, - : " }, { id: 12, active: 0, checked: 1, comments: "why", content: "off" }] });
 		expect(page?.rows.length).toBe(2);
+	});
+
+	it("names by its own id an event without a row when the store is on its own", async () => {
+		const event = makeEvent();
+		store.isStoreOnly.mockReturnValueOnce(true).mockReturnValueOnce(true);
+		store.readRelayStore.mockResolvedValue({ rows: [{ event_id: event.id, pubkey: event.pubkey, kind: 1, created_at: 5, received_at: 6, content: "hi", tags: [], checked: false }], total: 1, all: 1, searched: 0 });
+		db.dbMultiSelect.mockResolvedValue([]);
+		const page = await listEvents({ ...query, sort: "content" }, async () => null);
+		expect(page).toMatchObject({ rows: [{ id: event.id, active: 1, checked: 0, banned: 0 }] });
+		expect(store.readRelayStore.mock.calls[0][1][0].sort).toBe("");
 	});
 
 	it("goes to the database with filters", async () => {

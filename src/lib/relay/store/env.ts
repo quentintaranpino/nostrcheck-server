@@ -28,6 +28,9 @@ const IMPORT_CURSOR_PREFIX = "import:cursor:";
 // Set when MySQL took events or deletions the store did not get: what it holds can't be
 // trusted, and the next import starts from an empty store. The value is the reason.
 const GAP_MARK = "import:gap";
+// Set once relay.storage = "lmdb-only" is in force: from then on MySQL doesn't have the events
+// this store takes, so nothing may empty it to import again.
+const ONLY_MARK = "only";
 // Requests to vanish still being carried out, "vanish:<scope>:<pubkey>" with its created_at.
 const VANISH_PREFIX = "vanish:";
 // When the store was last known to follow the relay, in seconds.
@@ -107,7 +110,7 @@ const openStore = (path: string, options: { readOnly?: boolean, pageSize?: numbe
 		try {
 			const note = nodePath.join(path, BEHIND_FILE);
 			if (fs.existsSync(note)) {
-				setStoreGap(store, fs.readFileSync(note, "utf8").trim() || "the relay ran without the store");
+				if (!isOnlyCopy(store)) setStoreGap(store, fs.readFileSync(note, "utf8").trim() || "the relay ran without the store");
 				fs.unlinkSync(note);
 			}
 		} catch (error) {
@@ -204,6 +207,11 @@ const isStoreWhole = (store: StoreEnv): boolean =>
 	getStoreMark(store, IMPORT_DONE_MARK) != null && getStoreMark(store, GAP_MARK) == null;
 
 /**
+ * Whether MySQL lacks events this store has, because it ran alone.
+ */
+const isOnlyCopy = (store: StoreEnv): boolean => getStoreMark(store, ONLY_MARK) != null;
+
+/**
  * Leaves a note for the next process that opens the store: this one runs without it. Does
  * nothing when there is no store at that path. The store itself is not opened.
  * @param path - Directory of the environment.
@@ -262,4 +270,4 @@ const wipeStore = (store: StoreEnv): void => {
 	});
 };
 
-export { FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, setStoreGap, isStoreWhole, leaveStoreBehind, catchUpStore, getFollowed, setFollowed, wipeStore, setVanishPending, getPendingVanishes, clearVanishPending, STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };
+export { ONLY_MARK, isOnlyCopy, FOLLOWED_GRACE_SECONDS, GAP_MARK, IMPORT_CURSOR_PREFIX, setStoreGap, isStoreWhole, leaveStoreBehind, catchUpStore, getFollowed, setFollowed, wipeStore, setVanishPending, getPendingVanishes, clearVanishPending, STORE_SCHEMA_VERSION, STORE_DEFAULT_PAGE_SIZE, META_SEQ, META_COUNT, IMPORT_DONE_MARK, openStore, closeStore, readCounter, writeCounter, getStoreScopes, addStoreScope, getStoreCount, getStoreMark, setStoreMark };

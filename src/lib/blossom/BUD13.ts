@@ -1,6 +1,6 @@
 // https://github.com/hzrd149/blossom/blob/master/buds/13.md
 
-import { dbMultiSelect } from "../database/core.js";
+import { readList } from "../relay/webevents.js";
 import { logger } from "../logger.js";
 import { HEX64 } from "../../interfaces/nostr.js";
 
@@ -119,11 +119,9 @@ const resolveAuthorSources = async (authors: AuthorHint[]): Promise<string[]> =>
 	const urls: string[] = [];
 	for (const author of authors) {
 		try {
-			const list = await dbMultiSelect(["event_id"], "events", "pubkey = ? AND kind = 10063 AND active = '1' ORDER BY created_at DESC", [author.pubkey], true);
-			if (list.length == 0) continue;
-			const servers = await dbMultiSelect(["tag_value"], "eventtags", "event_id = ? AND tag_name = 'server' ORDER BY position", [list[0].event_id], false);
-			for (const server of servers.slice(0, 5)) {
-				const value = String(server.tag_value || "").replace(/\/+$/, "");
+			const servers = await readList(author.pubkey, 10063, "server");
+			for (const [, server] of servers.slice(0, 5)) {
+				const value = String(server || "").replace(/\/+$/, "");
 				if (/^https?:\/\/[^/?#\s]+$/i.test(value)) urls.push(`${value}/${author.file}`);
 			}
 		} catch (error) {

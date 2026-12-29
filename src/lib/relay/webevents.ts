@@ -1,6 +1,7 @@
 // The relay events the web shows: the dashboard, the account area and the public pages. While
 // the relay answers from the LMDB store they are read from it, and from MySQL when it doesn't
-// or when the store can't answer. That choice is made only here (see `read`).
+// or when the store can't answer. That choice is made only here (see `read`). On its own, the
+// store is the only one that knows: MySQL has just the rows of the events an admin touched.
 
 import { Event } from "nostr-tools";
 
@@ -8,13 +9,15 @@ import { eventStore } from "../../interfaces/relay.js";
 import { StoreListItem, StoreReportRow } from "../../interfaces/relaystore.js";
 import { connect, dbMultiSelect, dbSelect } from "../database/core.js";
 import { logger } from "../logger.js";
+import { getEventRows } from "./database.js";
 import { getStoreCount, getStoreMark, setStoreMark } from "./store/env.js";
-import { getRelayStore, isServingFromStore, queryRelayStore, readRelayStore, shadowCheckEvents } from "./store/shadow.js";
+import { getRelayStore, isServingFromStore, isStoreOnly, queryRelayStore, readRelayStore, shadowCheckEvents } from "./store/shadow.js";
 import { HEX64 } from "../../interfaces/nostr.js";
 
 const CHECKED_MARK = "checked:synced";
 const IDS_PER_QUERY = 500;
 const DISABLED_MAX = 500;
+const LIST_SORTS = ["", "id", "received_at", "created_at", "kind", "pubkey", "event_id"];
 const NOTE_SEARCH_SECONDS = 2;
 // Read behind the page every half an hour, for every registered key.
 const NEWEST_BUDGET_MS = 30 * 1000;
@@ -69,21 +72,24 @@ const readProfiles = async (pubkeys: string[]): Promise<Map<string, string>> => 
 	return profiles;
 };
 
-/** The tags of the newest relay list (kind 10002) of a key. Empty when it has none here. */
-const readRelayList = async (pubkey: string): Promise<string[][]> => {
+/** The tags with a name of the newest list of a kind a key has. Empty when it has none here. */
+const readList = async (pubkey: string, kind: number, name: string): Promise<string[][]> => {
 	const [list] = await read<{ tags: string[][] }[]>(
 		async () => {
-			const answer = await queryRelayStore([{ kinds: [10002], authors: [pubkey] }], 1);
+			const answer = await queryRelayStore([{ kinds: [kind], authors: [pubkey] }], 1);
 			return answer?.status == "success" && answer.complete ? answer.events : null;
 		},
 		async () => {
-			const [event] = await dbMultiSelect(["event_id"], "events", "pubkey = ? AND kind = 10002 AND active = 1 ORDER BY created_at DESC", [pubkey], true);
+			const [event] = await dbMultiSelect(["event_id"], "events", "pubkey = ? AND kind = ? AND active = 1 ORDER BY created_at DESC", [pubkey, kind], true);
 			if (!event) return [];
-			const rows = await dbMultiSelect(["tag_value", "extra_values"], "eventtags", "event_id = ? AND tag_name = 'r'", [event.event_id], false);
-			return [{ tags: rows.map(row => ["r", String(row.tag_value), String(row.extra_values || "").replace(/[^a-z]/g, "")]) }];
+			const rows = await dbMultiSelect(["tag_value", "extra_values"], "eventtags", "event_id = ? AND tag_name = ? ORDER BY position", [event.event_id, name], false);
+			return [{ tags: rows.map(row => [name, String(row.tag_value), String(row.extra_values || "").replace(/[^a-z]/g, "")]) }];
 		});
-	return list?.tags || [];
+	return (list?.tags || []).filter(tag => tag[0] == name);
 };
+
+/** The relay list (kind 10002) of a key. */
+const readRelayList = (pubkey: string): Promise<string[][]> => readList(pubkey, 10002, "r");
 
 /** When each registered key last wrote something of some kinds. The ones that never did are left out. */
 const readLastActivity = (kinds: number[], until: number): Promise<Map<string, number>> => read(
@@ -237,7 +243,8 @@ const findNotes = (text: string, limit: number, hidden: Hidden, bannedWhere: { w
 // ── Lists of the admin ──────────────────────────────────────
 //
 // The actions on a row, the bans and the audit log name an event by its row in MySQL, so the
-// rows read from the store take that id from there, and the ones it doesn't have yet wait.
+// rows read from the store take that id from there, and the ones it doesn't have yet wait. With
+// the store on its own most have none, and go by the id of the event.
 
 const waitingIds = (): string[] => [...(eventStore.pending?.keys() ?? []), ...(eventStore.pendingArchive?.keys() ?? [])];
 
@@ -296,7 +303,8 @@ interface EventsList { total: number; totalNotFiltered: number; rows: Record<str
 
 /**
  * A page of the events table of the dashboard, with the columns of moduleDataSelectFields.
- * @param query.filtered - It has filters of its own: only the database does those.
+ * @param query.filtered - It has filters of its own: only the database does those. With the
+ * store on its own, among the events an admin touched.
  * @param fromDB - The same page from the database.
  */
 const listEvents = <T>(query: { offset: number, limit: number, order: string, sort: string, search: string, filtered: boolean }, fromDB: () => Promise<T>): Promise<T | EventsList> => read<T | EventsList>(
@@ -306,8 +314,10 @@ const listEvents = <T>(query: { offset: number, limit: number, order: string, so
 		// The audit log names events by their row.
 		const named = /^\d{6,}$/.test(query.search) ? await dbMultiSelect(["event_id"], "events", "id = ?", [query.search], true) : [];
 		const disabled = await readDisabled();
+		// An order no index has: the database, when it has the events.
+		const sort = isStoreOnly() && !LIST_SORTS.includes(query.sort) ? "" : query.sort;
 		const page = await readRelayStore("listEvents", [{
-			sort: query.sort, desc: query.order.toUpperCase() != "ASC", offset: Math.max(0, Math.floor(query.offset) || 0), limit: Math.max(0, Math.floor(query.limit) || 0),
+			sort, desc: query.order.toUpperCase() != "ASC", offset: Math.max(0, Math.floor(query.offset) || 0), limit: Math.max(0, Math.floor(query.limit) || 0),
 			search: named.length > 0 ? String(named[0].event_id) : query.search, skip: waitingIds(),
 			extra: disabled.map(({ event_id, pubkey, kind, created_at, received_at, content }) => ({ event_id, pubkey, kind, created_at, received_at, content })),
 		}]);
@@ -318,9 +328,9 @@ const listEvents = <T>(query: { offset: number, limit: number, order: string, so
 			rows: page.rows.flatMap(row => {
 				const id = "extra" in row ? row.extra : row.event_id;
 				const known = rows.get(id);
-				if (!known) return [];
+				if (!known && !isStoreOnly()) return [];
 				if ("extra" in row) return [{ ...disabled.find(event => event.event_id == id), ...known, active: 0 }];
-				return [{ ...row, ...known, active: 1, checked: row.checked ? 1 : 0, tags: row.tags.map(tag => `${tag[0]} : ${tag[1] ?? ""}`).join(", ") }];
+				return [{ id, comments: "", banned: 0, ...row, ...known, active: 1, checked: row.checked ? 1 : 0, tags: row.tags.map(tag => `${tag[0]} : ${tag[1] ?? ""}`).join(", ") }];
 			}),
 		};
 	}, fromDB);
@@ -333,10 +343,10 @@ const readReports = (): Promise<ReportRow[]> => read(
 		await syncChecked();
 		const reports = await readRelayStore("listReports", [waitingIds()]);
 		if (reports == null) return null;
-		const rows = await rowsOf([...new Set(reports.map(report => report.event_id))]);
+		const rows = await getEventRows(reports.map(report => report.event_id));
 		return reports.flatMap(report => {
-			const row = rows.get(report.event_id);
-			return row ? [{ ...report, id: Number(row.id), active: 1, checked: report.checked ? 1 : 0 }] : [];
+			const id = rows.get(report.event_id);
+			return id ? [{ ...report, id, active: 1, checked: report.checked ? 1 : 0 }] : [];
 		});
 	},
 	async () => (await dbMultiSelect(
@@ -344,5 +354,5 @@ const readReports = (): Promise<ReportRow[]> => read(
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 ORDER BY events.created_at DESC", [], false)).map(row => ({ ...row, id: Number(row.id), active: Number(row.active), checked: Number(row.checked), created_at: Number(row.created_at) }) as ReportRow));
 
-export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readProfiles, readRelayList, readReports };
+export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readList, readProfiles, readRelayList, readReports };
 export type { Bucket, ReportRow };
