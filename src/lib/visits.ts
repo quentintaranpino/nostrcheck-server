@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import { connect, dbMultiSelect } from "./database/core.js";
+import { isOwnHost } from "./config/core.js";
 import { logger } from "./logger.js";
 import { dayKey } from "./frontend/account.js";
 import { getClientInfo } from "./security/ips.js";
@@ -37,7 +38,7 @@ const PAGES: Record<string, string> = {
 	tos: "Terms", privacy: "Privacy", legal: "Legal",
 };
 
-const ROBOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|scan|monitor/i;
+const ROBOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|scan|monitor|checker/i;
 
 let pending = new Map<string, number>();
 let today = { day: "", key: Buffer.alloc(0), seen: new Set<string>(), sites: new Set<string>() };
@@ -59,14 +60,14 @@ const isVisit = (method: string, headers: Record<string, string | string[] | und
 	return !ROBOTS.test(String(headers["user-agent"] || "bot"));
 };
 
-/** The site a visit comes from: its name alone, "" for this one or when the browser doesn't say. */
+/** The site a visit comes from: its name alone, "" for the ones of this server, relay. and cdn. too, or when the browser doesn't say. */
 const siteOf = (referer: string | undefined, fetchSite: string | undefined, host: string): string => {
 	if (!referer || fetchSite == "same-origin" || fetchSite == "same-site") return "";
 	try {
 		const url = new URL(referer);
 		if (url.protocol != "https:" && url.protocol != "http:") return "";
 		const name = url.hostname.toLowerCase().replace(/^www\./, "");
-		return name.length > 100 || name == host.toLowerCase().replace(/^www\./, "") ? "" : name;
+		return name.length > 100 || name == host.toLowerCase().replace(/^www\./, "") || isOwnHost(name) ? "" : name;
 	} catch {
 		return "";
 	}

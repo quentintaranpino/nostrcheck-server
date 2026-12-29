@@ -27,6 +27,7 @@ describe("what counts as a visit", () => {
 		expect(siteOf("https://www.example.com/a/b?user=1", "cross-site", "nc.test")).toBe("example.com");
 		expect(siteOf("https://nc.test/gallery", undefined, "nc.test")).toBe("");
 		expect(siteOf("https://cdn.nc.test/", "same-site", "nc.test")).toBe("");
+		expect(siteOf("https://relay.other.test/", "cross-site", "nc.test")).toBe("");
 		expect(siteOf("android-app://org.app", "cross-site", "nc.test")).toBe("");
 		expect(siteOf("nonsense", undefined, "nc.test")).toBe("");
 		expect(siteOf(undefined, "none", "nc.test")).toBe("");
