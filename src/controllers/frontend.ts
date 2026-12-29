@@ -759,6 +759,9 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
 // first, optionally narrowed by domain and by a search on the username (or an
 // exact pubkey, hex or npub). The profile comes from the newest kind 0 on this
 // relay when there is one; the page fills the rest in from other relays.
+// Old installs keep these columns in latin1, and that can't be compared with every alphabet.
+const asText = (column: string): string => `CONVERT(${column} USING utf8mb4)`;
+
 const DIRECTORY_PAGE_SIZE = 48;
 // What a card shows from a kind 0, cleaned: text stays text, the picture has
 // to be a plain http(s) URL.
@@ -823,7 +826,7 @@ const getDirectoryPage = async (req: Request) => {
 		let hex = /^[a-f0-9]{64}$/i.test(q) ? q.toLowerCase() : "";
 		if (!hex && q.startsWith("npub1")) hex = await npubToHex(q);
 		if (hex) { where.push("hex = ?"); params.push(hex); }
-		else { where.push("username LIKE ?"); params.push(`%${q.replace(/[%_\\]/g, c => "\\" + c)}%`); }
+		else { where.push(`${asText("username")} LIKE ?`); params.push(`%${q.replace(/[%_\\]/g, c => "\\" + c)}%`); }
 	}
 
 	const total = Number(await dbSelect(`SELECT COUNT(*) AS c FROM registered WHERE ${where.join(" AND ")}`, "c", params) || 0);
@@ -1577,12 +1580,12 @@ const unifiedSearch = async (req: Request, res: Response): Promise<Response | vo
         const [users, media, events] = await Promise.all([
             registerEnabled
                 ? dbMultiSelect(["username", "domain", "hex"], "registered",
-                    `${LISTED_ROW} AND username LIKE ? ORDER BY id DESC LIMIT 8`,
+                    `${LISTED_ROW} AND ${asText("username")} LIKE ? ORDER BY id DESC LIMIT 8`,
                     [like], false)
                 : Promise.resolve([]),
             mediaEnabled
                 ? dbMultiSelect(["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"], "mediafiles",
-                    "active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND filename LIKE ? ORDER BY id DESC LIMIT 8",
+                    `active = 1 AND visibility = 1 AND checked = 1 AND nsfw = 0 AND original_hash IS NOT NULL AND ${asText("filename")} LIKE ? ORDER BY id DESC LIMIT 8`,
                     [like], false)
                 : Promise.resolve([]),
             relayEnabled ? searchNotes(q, req.hostname) : Promise.resolve([]),
