@@ -30,7 +30,7 @@
 				<td class="nc-ledger-what"><%= r.what %></td>
 				<td class="nc-ledger-act"><div>
 					<%- include('./copy', { value: r.url, label: 'Copy the ' + r.name + ' address' }) %>
-					<% if (r.add) { %><button type="button" class="nc-button nc-button-small" data-nostr-add="<%= r.add %>" data-value="<%= r.url %>" aria-label="Add the <%= r.name %> address to Nostr">Add to Nostr</button><% } %>
+					<% if (r.add) { %><button type="button" class="nc-button nc-button-small" data-nostr-add="<%= r.add %>" data-value="<%= r.url %>" aria-label="Add the <%= r.name %> address to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><% } %>
 				</div></td>
 			</tr>
 			<% } -%>

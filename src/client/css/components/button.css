@@ -50,6 +50,8 @@
 .nc-button-tint { background: color-mix(in oklab, var(--accent) 10%, var(--bg)); border-color: var(--accent); color: var(--accent); }
 .nc-button-tint:hover { background: color-mix(in oklab, var(--accent) 18%, var(--bg)); }
 .nc-button-small { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-sm); }
+/* The bird has thin legs: at the size of the text they would close up. */
+.nc-button [data-icon="ostrich"] { width: 18px; height: 18px; stroke-width: 1.75; }
 
 /* Copy: only the icon (components/copy.ejs). */
 .nc-copy {
