@@ -98,7 +98,7 @@
 				<span aria-hidden="true">·</span>
 				<button type="button" class="nc-note-open" data-note-open aria-label="Open this note, <%= ago(n.created_at) %>"><time datetime="<%= new Date(Number(n.created_at) * 1000).toISOString() %>"><%= ago(n.created_at) %></time></button>
 				<% if (n.event_id) { %><span aria-hidden="true">·</span>
-				<a href="https://njump.me/<%= n.event_id %>" target="_blank" rel="noopener noreferrer">Open</a><% } %>
+				<a href="/n/<%= n.event_id %>">Open</a><% } %>
 			</p>
 		</li>
 		<% } -%>

@@ -1,5 +1,6 @@
 import { ResultMessagev2 } from "./server.js";
 import { z } from "zod";
+import type { Filter } from "nostr-tools";
 
 // A public key, an event id or the sha256 of a file, as they are kept.
 const HEX64 = /^[a-f0-9]{64}$/;
@@ -244,6 +245,12 @@ interface AuthEvent {
   sig: string;
 }
 
+// What a link to an event finds, and the relays it says to ask.
+interface EventLink {
+  filter: Filter;
+  relays: string[];
+}
+
 // Everything the server implements (docs page, NIP-96 document).
 const supported_nips = [1, 2, 4, 5, 9, 11, 13, 14, 17, 40, 42, 43, 44, 45, 47, 48, 50, 56, 59, 62, 65, 67, 70, 73, 77, 78, 86, 94, 96, 98];
 // NIP-11: only what the relay does. 5, 14, 44, 47, 48, 73, 94, 96 and 98 are HTTP or client side.
@@ -265,6 +272,7 @@ export {
           nostrProfileData,
           emptyNostrProfileData,
           AuthEvent,
+          EventLink,
           HEX64,
           PRIVATE_KINDS,
 }

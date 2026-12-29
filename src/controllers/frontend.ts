@@ -5,7 +5,8 @@ import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
-import { hextoNpub, npubToHex } from "../lib/nostr/NIP19.js";
+import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
+import { findEvent } from "../lib/nostr/core.js";
 import { hasAccount, LISTED_ROW, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
@@ -26,7 +27,7 @@ import { isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
 import { DirectoryActivity, sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
-import { countEventHours, countEventsSince, findNotes, getEventsTotal, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
+import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readEvent, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
 import { isSettingsOpen } from "../lib/settings-lock.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -34,7 +35,8 @@ import { dbCountPendingOverview } from "../lib/admin.js";
 import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
-import { supported_nips, HEX64 } from "../interfaces/nostr.js";
+import { EventLink, PRIVATE_KINDS, supported_nips, HEX64 } from "../interfaces/nostr.js";
+import { Event, nip19 } from "nostr-tools";
 import { registerGauge } from "../lib/diagnostics.js";
 import { eventStore } from "../interfaces/relay.js";
 import { getBannedWhere, getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
@@ -374,6 +376,107 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
 
 
     return res.render("profile.ejs", {request: req});
+};
+
+// Other relays are asked for a few notes at once, and what they say, also that they don't have it, is kept two minutes.
+const farNoteSlots = createSlots(8);
+const FAR_NOTE_SECONDS = 120;
+const FAR_NOTE_MAX_BYTES = 256 * 1024;
+const findFarNote = (link: EventLink): Promise<Event | null> => homeFeedCache(`note:far:${JSON.stringify(link.filter)}`, FAR_NOTE_SECONDS, async () => {
+    if (!await farNoteSlots.acquire(2000)) throw new Error("too many notes being looked for");
+    try {
+        const event = await findEvent(link.filter, link.relays);
+        if (!event || Buffer.byteLength(JSON.stringify(event)) > FAR_NOTE_MAX_BYTES) return null;
+        return { id: event.id, pubkey: event.pubkey, created_at: event.created_at, kind: event.kind, tags: event.tags, content: event.content, sig: event.sig };
+    } finally {
+        farNoteSlots.release();
+    }
+}, 1);
+
+/**
+ * Finds the event of a link: on this relay or, when it isn't here, on others.
+ * @returns The event and whether it came from another relay; null when nobody has it, or when it can't be shown.
+ */
+const findNote = async (link: EventLink, host: string): Promise<{ event: Event, far: boolean } | null> => {
+    if (link.filter.kinds?.some(kind => PRIVATE_KINDS.has(kind))) return null;
+    const shown = isModuleEnabled("relay", host) ? getPublicNotes(host) : null;
+    const own = shown ? await readEvent(link.filter, { ...getRelayBans(), ...shown }) : null;
+    const event = own ?? await findFarNote(link).catch(error => { logger.debug(`findNote - ${error}`); return null; });
+    if (!event || PRIVATE_KINDS.has(event.kind) || await isPubkeyBanned(event.pubkey)) return null;
+    if (isRelayHidden(event) || eventStore.pendingDelete.has(event.id) || (!own && await isWithdrawn(event))) return null;
+    const expiration = event.tags.find(tag => tag[0] == "expiration")?.[1];
+    if (expiration != undefined && Number(expiration) < Date.now() / 1000) return null;
+    return { event, far: !own };
+};
+
+/**
+ * Renders the page of one note, /n/<note1, nevent1, naddr1 or hex>.
+ */
+const loadNotePage = async (req: Request, res: Response, version: string): Promise<Response | void> => {
+
+    // Check if the request IP is allowed
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.info(`loadNotePage - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    // Check if current module is enabled
+    if (!isModuleEnabled("frontend", req.hostname)) {
+        logger.info(`loadNotePage - Attempt to access a non-active module: frontend | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    logger.debug(`loadNotePage - GET /n | ${version}`, "|", reqInfo.ip);
+
+    const link = parseEventLink(String(req.params.param1 || ""));
+    const found = link ? await findNote(link, req.hostname) : null;
+    if (!found) {
+        res.locals.lostNote = true;
+        return loadNotFoundPage(req, res);
+    }
+    const { event, far } = found;
+    if (event.kind == 0) return res.redirect(`/u/${event.pubkey}`);
+
+    await noteAllowed(req);
+
+    const [author, usernames, npub] = await Promise.all([profilesFor([event.pubkey]).then(profiles => profiles.get(event.pubkey)), getUsernames(event.pubkey), hextoNpub(event.pubkey)]);
+    const tag = (name: string): string => String(event.tags.find(t => t[0] == name)?.[1] ?? "");
+    const isShown = createNoteFilter(getConfig(req.hostname, ["relay", "feedHiddenTags"]), true);
+    const answered = event.tags.find(t => t[0] == "e" && t[3] == "reply") || event.tags.filter(t => t[0] == "e" && t[3] != "mention").pop();
+    const address = event.kind >= 30000 && event.kind < 40000 ? nip19.naddrEncode({ kind: event.kind, pubkey: event.pubkey, identifier: tag("d") }) : "";
+    const ownRelay = !far ? [getRelayUrl(req.hostname)] : [];
+
+    res.locals.activeModules = getModules(req.hostname, true);
+    res.locals.version = getConfig(req.hostname, ["version"]);
+    res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
+    res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
+    res.locals.note = {
+        event, far, npub,
+        name: author?.name || (usernames as any[])[0]?.username || "",
+        picture: author?.picture || "",
+        title: event.kind == 30023 ? tag("title") : "",
+        // Nobody looked at it here, or its author says to be careful: its pictures wait for a click.
+        ask: far || !isShown(event),
+        noteId: nip19.noteEncode(event.id),
+        link: address || nip19.neventEncode({ id: event.id, author: event.pubkey, relays: ownRelay }),
+        answers: answered && HEX64.test(answered[1]) ? nip19.neventEncode({ id: answered[1], relays: /^wss:\/\//.test(answered[2] || "") ? [answered[2]] : [] }) : "",
+    };
+
+    const shownName = res.locals.note.name || `${npub.slice(0, 12)}…${npub.slice(-6)}`;
+    const text = (res.locals.note.title || event.content).replace(/https?:\/\/\S+|nostr:\S+/g, " ").replace(/\s+/g, " ").trim();
+    const cut = (value: string, max: number): string => value.length > max ? value.slice(0, max).replace(/\s+\S*$/, "") + "…" : value;
+    res.locals.title = `${shownName}${text && isShown(event) ? `: ${cut(text, 70)}` : ""} — ${res.locals.siteName}`;
+    res.locals.description = isShown(event) && text ? cut(text, 200) : `A note by ${shownName} on Nostr.`;
+    res.locals.ogType = "article";
+    res.locals.canonicalPath = `/n/${address || res.locals.note.noteId}`;
+    // Search engines get the notes of the people of this server, and nobody else's.
+    res.locals.noindex = far || !isShown(event) || (usernames as any[]).length == 0;
+
+    // Set auth cookie
+    setAuthCookie(res, req.cookies.authkey);
+
+    return res.render("note.ejs", { request: req });
 };
 
 /**
@@ -1604,6 +1707,7 @@ export {loadDashboardPage,
         loadSettingsPage, 
         loadMdPage,
         loadNotFoundPage,
+        loadNotePage,
         loadGalleryPage,
         loadDocsPage, 
         loadRegisterPage,

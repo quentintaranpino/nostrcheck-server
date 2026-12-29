@@ -1,0 +1,22 @@
+/* Page of one note (note.ejs). The text wears the classes of the note viewer (components/note-view.css). */
+.nc-n { width: min(100% - 2 * var(--space-5), 44rem); margin-inline: auto; padding-inline: 0; }
+.nc-n-top { margin-bottom: var(--space-5); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border-subtle); }
+.nc-n-top h1 { margin: 0; font-size: var(--text-xl); }
+.nc-n-top p { margin: var(--space-1) 0 0; color: var(--ink-muted); }
+.nc-n-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.nc-n-head time { flex: none; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-n-author { display: flex; align-items: center; gap: var(--space-3); min-width: 0; color: var(--ink); text-decoration: none; }
+.nc-n-author .nc-person-avatar { flex: none; width: 48px; height: 48px; }
+.nc-n-names { display: flex; flex-direction: column; min-width: 0; }
+.nc-n-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nc-n-author:hover .nc-n-name { text-decoration: underline; text-underline-offset: 3px; }
+.nc-n-npub { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-n-reply { margin: var(--space-4) 0 0; font-size: var(--text-sm); }
+.nc-n-title { margin: var(--space-5) 0 0; overflow-wrap: anywhere; }
+.nc-nv-body.nc-n-body { padding: var(--space-4) 0; }
+.nc-n-ask { margin: 0 0 var(--space-4); }
+.nc-n-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border-subtle); }
+.nc-n-actions .nc-button { gap: var(--space-2); }
+.nc-n-far { margin: var(--space-4) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
+.nc-n-more { margin-top: var(--space-3); }
+@media (max-width: 480px) { .nc-n { width: calc(100% - 2 * var(--space-4)); } .nc-n-actions .nc-button { flex: 1 1 auto; justify-content: center; } }

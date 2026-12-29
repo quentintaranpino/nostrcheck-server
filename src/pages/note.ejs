@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<%
+	// Rendered by loadNotePage (controllers/frontend.ts) for /n/:link. The text comes
+	// from the server; behaviors/note.ts makes its links live and shows its pictures.
+	const note = locals.note;
+	const event = note.event;
+	const icons = asset('icons.svg');
+	const date = new Date(event.created_at * 1000);
+	const kinds = { 1: 'Note', 6: 'Repost', 7: 'Reaction', 20: 'Picture', 1111: 'Comment', 30023: 'Article' };
+	const facts = [['Note ID', note.noteId], ['Author', note.npub]];
+-%>
+	<%- include('./layout/head', { styles: ['note.css'] }); %>
+	<body data-section="relay">
+		<%- include('./layout/nav', { active: '' }); %>
+		<main id="main" class="nc-main nc-n" data-note-page data-ask="<%= note.ask ? '1' : '' %>">
+			<div class="nc-n-top">
+				<h1><%= { 1: 'A note', 6: 'A repost', 7: 'A reaction', 20: 'A picture', 1111: 'A comment', 30023: 'An article' }[event.kind] || 'An event' %> on Nostr</h1>
+				<p>Nostr is an open social network that nobody owns.</p>
+			</div>
+			<article>
+				<header class="nc-n-head">
+					<a class="nc-n-author" href="/u/<%= event.pubkey %>" data-hex="<%= event.pubkey %>"<% if (!note.name || !note.picture) { %> data-profile="missing"<% } %>>
+						<span class="nc-person-avatar" aria-hidden="true"><%- robot(event.pubkey) %><% if (note.picture) { %><img src="<%= note.picture %>" alt="" decoding="async" referrerpolicy="no-referrer"><% } %></span>
+						<span class="nc-n-names">
+							<span class="nc-n-name" data-field="name"><%= note.name || 'Unknown author' %></span>
+							<span class="nc-n-npub"><%= note.npub.slice(0, 12) %>…<%= note.npub.slice(-6) %></span>
+						</span>
+					</a>
+					<time datetime="<%= date.toISOString() %>" data-note-time><%= date.toISOString().slice(0, 16).replace('T', ' ') %> UTC</time>
+				</header>
+				<% if (note.answers) { %><p class="nc-n-reply"><a href="/n/<%= note.answers %>">View the note it answers</a></p><% } %>
+				<% if (note.title) { %><h2 class="nc-n-title"><%= note.title %></h2><% } %>
+				<div class="nc-nv-body nc-n-body" data-note-body><%= event.content.trim() %></div>
+				<p class="nc-n-ask" data-note-ask hidden><button type="button" class="nc-button">Show pictures and videos</button></p>
+			</article>
+			<div class="nc-n-actions">
+				<a class="nc-button nc-button-primary" href="nostr:<%= note.link %>">Open in your Nostr app</a>
+				<button type="button" class="nc-button" data-copy="https://<%= request.hostname %><%= locals.canonicalPath %>"><svg class="nc-icon" aria-hidden="true"><use data-copy-icon href="<%= icons %>#copy"/></svg><span>Copy the link</span></button>
+			</div>
+			<% if (note.far) { %><p class="nc-n-far">This note comes from another relay. <%= locals.siteName %> doesn't keep it.</p><% } %>
+			<details class="nc-nv-more nc-n-more">
+				<summary>Event details</summary>
+				<dl class="nc-view-facts">
+					<div class="nc-view-fact"><dt>Kind</dt><dd><%= kinds[event.kind] || 'Event' %> (<%= event.kind %>)</dd></div>
+					<% for (const [label, value] of facts) { -%>
+					<div class="nc-view-fact"><dt><%= label %></dt><dd><code class="nc-view-hash"><%= value %></code><%- include('./components/copy', { value, label: 'Copy the ' + label, cls: 'nc-view-copy' }) %></dd></div>
+					<% } -%>
+					<div class="nc-view-fact"><dt>Event</dt><dd>JSON<%- include('./components/copy', { value: JSON.stringify(event, null, 2), label: 'Copy the event', cls: 'nc-view-copy' }) %></dd></div>
+				</dl>
+			</details>
+		</main>
+		<%- include('./layout/foot'); %>
+	</body>
+</html>

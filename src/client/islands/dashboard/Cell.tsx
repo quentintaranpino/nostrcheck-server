@@ -58,7 +58,7 @@ const Cell = ({ column, row, objects, onDeleteObject, onOpenFile }: CellProps) =
 			return <>{text(value) == '' ? '—' : countryName(text(value))}</>;
 		case 'pubkey':
 			if (value == '') return null;
-			return <a class="nc-dt-key" href={`https://njump.me/${encodeURIComponent(value)}`} target="_blank" rel="noopener noreferrer" title={value}>{shorten(value)}</a>;
+			return <a class="nc-dt-key" href={`/u/${encodeURIComponent(value)}`} target="_blank" rel="noopener" title={value}>{shorten(value)}</a>;
 		case 'profile':
 			if (value == '' || !row.hex) return <span>{value}</span>;
 			return <a href={`/u/${encodeURIComponent(text(row.hex))}`} target="_blank" rel="noopener" title="Public profile">{value}</a>;

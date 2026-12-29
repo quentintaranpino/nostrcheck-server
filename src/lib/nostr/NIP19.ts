@@ -1,5 +1,6 @@
 import { nip19 } from "nostr-tools";
 import { logger } from "../logger.js";
+import { EventLink, HEX64 } from "../../interfaces/nostr.js";
 
 /**
  * Encodes a hex string to a npub string.
@@ -58,4 +59,22 @@ const normalizePubkey = async (pubkey: unknown): Promise<string> => {
  */
 const validatePubkey = async (pubkey : string) : Promise<boolean> => await normalizePubkey(pubkey) != "";
 
-export {hextoNpub, normalizePubkey, npubToHex, validatePubkey};
+/**
+ * What a link to an event names: note1, nevent1, naddr1 or its id in hex.
+ * @returns The filter that finds it and the relays the link says it is on, or null when it is none of those.
+ */
+const parseEventLink = (link: string): EventLink | null => {
+    const text = link.trim().replace(/^nostr:/i, "").toLowerCase();
+    if (HEX64.test(text)) return { filter: { ids: [text] }, relays: [] };
+    try {
+        const decoded = nip19.decode(text);
+        if (decoded.type == "note") return { filter: { ids: [decoded.data] }, relays: [] };
+        if (decoded.type == "nevent") return { filter: { ids: [decoded.data.id] }, relays: decoded.data.relays || [] };
+        if (decoded.type == "naddr") return { filter: { kinds: [decoded.data.kind], authors: [decoded.data.pubkey], "#d": [decoded.data.identifier] }, relays: decoded.data.relays || [] };
+    } catch (error) {
+        logger.debug(`parseEventLink - Not a link to an event: ${error}`);
+    }
+    return null;
+};
+
+export {hextoNpub, normalizePubkey, npubToHex, parseEventLink, validatePubkey};

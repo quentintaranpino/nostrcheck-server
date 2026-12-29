@@ -6,10 +6,10 @@
  *   body  - the text, with pictures and videos shown and links live;
  *   facts - "Event details", folded: kind, hashtags, event id, author, the
  *           event as JSON. It stays open or closed from one note to the next;
- *   act   - open in a Nostr client.
+ *   act   - its own page, to share it.
  */
 import { neventEncode, noteEncode } from 'nostr-tools/nip19';
-import { el, icon, iconButton, relative, robotNode } from './dom.js';
+import { el, iconButton, relative, robotNode } from './dom.js';
 import { copyButton } from './copy-button.js';
 import { fillMentions, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
@@ -118,8 +118,7 @@ const show = (index: number): void => {
 	const reply = el('p', 'nc-nv-reply');
 	if (replyTo && replyTo[1]) {
 		const link = el('a', '', 'View the note it answers');
-		link.href = `https://njump.me/${safe(() => noteEncode(replyTo[1]), replyTo[1])}`;
-		link.target = '_blank'; link.rel = 'noopener noreferrer';
+		link.href = `/n/${safe(() => noteEncode(replyTo[1]), replyTo[1])}`;
 		reply.append(link);
 	}
 	const nevent = safe(() => neventEncode({ id: item.event_id, author: item.pubkey }), '');
@@ -133,9 +132,8 @@ const show = (index: number): void => {
 	facts.replaceChildren(...(reply.childNodes.length ? [reply] : []), more);
 
 	const open = el('a', 'nc-button nc-button-primary nc-view-open');
-	open.href = `https://njump.me/${nevent || noteId || item.event_id}`;
-	open.target = '_blank'; open.rel = 'noopener noreferrer';
-	open.append(icon('external'), el('span', '', 'Open in a Nostr client'));
+	open.href = `/n/${nevent || noteId || item.event_id}`;
+	open.append(el('span', '', 'Open the note'));
 	act.replaceChildren(open);
 
 	if (!dialog.open) dialog.showModal();

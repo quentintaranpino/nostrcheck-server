@@ -15,8 +15,9 @@ const npubOf = (hex: string): string => safe(() => npubEncode(hex), '');
 const shortNpub = (hex: string): string => { const n = npubOf(hex); return n ? `${n.slice(0, 12)}…${n.slice(-6)}` : hex.slice(0, 12); };
 
 // The text as nodes: pictures and videos become media, links stay links,
-// mentions point at the profile, hashtags are marked. Text is never HTML.
-const renderBody = (content: string): DocumentFragment => {
+// mentions point at the profile, hashtags are marked. Text is never HTML. Without
+// showMedia the pictures and videos stay links too.
+const renderBody = (content: string, showMedia = true): DocumentFragment => {
 	const out = document.createDocumentFragment();
 	const media: HTMLElement[] = [];
 	let last = 0;
@@ -41,7 +42,7 @@ const renderBody = (content: string): DocumentFragment => {
 		if (token.startsWith('http')) {
 			const url = token.replace(/[),.;:!?]+$/, '');
 			last -= token.length - url.length;
-			if (IMAGE.test(url)) {
+			if (showMedia && IMAGE.test(url)) {
 				const link = el('a', 'nc-nv-pic');
 				link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer';
 				const img = el('img');
@@ -51,7 +52,7 @@ const renderBody = (content: string): DocumentFragment => {
 				moved = true;
 				continue;
 			}
-			if (VIDEO.test(url)) {
+			if (showMedia && VIDEO.test(url)) {
 				const video = el('video', 'nc-nv-video');
 				video.src = url; video.controls = true; video.preload = 'metadata';
 				media.push(video);
@@ -73,8 +74,7 @@ const renderBody = (content: string): DocumentFragment => {
 				link.textContent = '@' + shortNpub(hex);
 				link.dataset.mention = hex;
 			} else {
-				link.href = `https://njump.me/${bech}`;
-				link.target = '_blank'; link.rel = 'noopener noreferrer';
+				link.href = `/n/${bech}`;
 				link.textContent = bech.slice(0, 14) + '…';
 			}
 			out.append(link);
@@ -93,6 +93,9 @@ const renderBody = (content: string): DocumentFragment => {
 	return out;
 };
 
+const hasMedia = (content: string): boolean =>
+	(content.match(TOKEN) || []).map(token => token.replace(/[),.;:!?]+$/, '')).some(url => url.startsWith('http') && (IMAGE.test(url) || VIDEO.test(url)));
+
 // Mentions start as a short npub; the name replaces it when a relay has it.
 const fillMentions = (root: ParentNode): void => {
 	const links = [...root.querySelectorAll<HTMLElement>('[data-mention]')];
@@ -102,4 +105,4 @@ const fillMentions = (root: ParentNode): void => {
 	});
 };
 
-export { fillMentions, npubOf, renderBody, safe, shortNpub };
+export { fillMentions, hasMedia, npubOf, renderBody, safe, shortNpub };

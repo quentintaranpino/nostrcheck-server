@@ -8,6 +8,7 @@ import { 	loadDashboardPage,
 			loadLoginPage,
 			loadHomePage,
 			loadProfilePage,
+			loadNotePage,
 			loadGalleryPage,
 			loadRegisterPage,
 			loadDirectoryPage,
@@ -207,6 +208,9 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		}
 		loadProfilePage(req,res,version);
 	});
+
+	// Page of one note. The ones this relay lacks are looked for on others.
+	app.get("/n/:param1", limiter(60), (req, res) => { loadNotePage(req, res, version); });
 
 	// Serve dynamic resources with multi-tenant and fallback logic
 	app.get("/static/resources/:filename", limiter(), loadResource);

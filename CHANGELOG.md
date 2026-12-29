@@ -27,6 +27,7 @@
 - Uploading opens in a popup from the menu, on any page.
 - Sizes are written the same way everywhere, and almost one MB is 1 MB.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
+- A page for each note, `/n/<note>`, to share it. The notes this relay lacks are looked for on others and are not kept.
 - Search palette for people, files and notes (Ctrl+K).
 - A link to your status page at the foot of every page and on the relay page, if you have one (Settings > Server).
 - Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
@@ -107,6 +108,7 @@
 
 ### Relay
 
+- Signatures are checked about seven times faster.
 - Events are no longer lost when the server restarts.
 - New storage engine for events, LMDB (`relay.storage`). The database keeps a copy, and answers when LMDB can't.
 - What the relay already had is imported in the background, and goes on where it was after a restart.

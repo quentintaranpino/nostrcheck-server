@@ -3,13 +3,14 @@
 // or when the store can't answer. That choice is made only here (see `read`). On its own, the
 // store is the only one that knows: MySQL has just the rows of the events an admin touched.
 
-import { Event } from "nostr-tools";
+import { Event, Filter } from "nostr-tools";
 
 import { eventStore } from "../../interfaces/relay.js";
 import { StoreListItem, StoreReportRow } from "../../interfaces/relaystore.js";
 import { connect, dbMultiSelect, dbSelect } from "../database/core.js";
 import { logger } from "../logger.js";
-import { getEventRows } from "./database.js";
+import { getEventRows, getEventsByIdDB, getEventStateDB, getVanishedUntil, isEventDeletedDB } from "./database.js";
+import { getEventAddress } from "../nostr/NIP09.js";
 import { getStoreCount, getStoreMark, setStoreMark } from "./store/env.js";
 import { getRelayStore, isServingFromStore, isStoreOnly, queryRelayStore, readRelayStore, shadowCheckEvents } from "./store/shadow.js";
 import { HEX64 } from "../../interfaces/nostr.js";
@@ -241,6 +242,35 @@ const findNotes = (text: string, limit: number, hidden: Hidden, bannedWhere: { w
 		return rows as Record<string, unknown>[];
 	});
 
+/**
+ * One event of the relay, for its own page.
+ * @param filter - Its id, or the kind, author and d tag of an address: then the newest.
+ */
+const readEvent = async (filter: Filter, hidden: Hidden): Promise<Event | null> => (await read<Event[]>(
+	async () => {
+		const answer = await queryRelayStore([{ ...filter, limit: 1 }], 1, hidden);
+		return answer?.status == "success" ? answer.events : null;
+	},
+	async () => {
+		const ids = filter.ids ?? (await dbMultiSelect(["event_id"], "events", "kind = ? AND pubkey = ? AND active = 1 AND EXISTS (SELECT 1 FROM eventtags t WHERE t.event_id = events.event_id AND t.tag_name = 'd' AND t.tag_value = ?) ORDER BY created_at DESC",
+			[filter.kinds?.[0] ?? -1, filter.authors?.[0] ?? "", filter["#d"]?.[0] ?? ""], true)).map(row => String(row.event_id));
+		return (await getEventsByIdDB(ids, hidden.tenantid)).filter(event => !hidden.excludeTenants?.includes(event.tenantid));
+	}))[0] ?? null;
+
+/** Whether an event found elsewhere was taken off this relay: by an admin, or by its author, who deleted it or left. */
+const isWithdrawn = async (event: Event): Promise<boolean> => {
+	if (await getEventStateDB(event.id) == "inactive" || await getVanishedUntil(event.pubkey) >= event.created_at) return true;
+	const address = getEventAddress(event);
+	const deletions: Filter[] = [{ kinds: [5], authors: [event.pubkey], "#e": [event.id], limit: 1 }];
+	if (address != null) deletions.push({ kinds: [5], authors: [event.pubkey], "#a": [address], since: event.created_at, limit: 1 });
+	return read<boolean>(
+		async () => {
+			const answer = await queryRelayStore(deletions, 1);
+			return answer?.status == "success" ? answer.events.length > 0 : null;
+		},
+		() => isEventDeletedDB(event as Parameters<typeof isEventDeletedDB>[0]));
+};
+
 // ── Lists of the admin ──────────────────────────────────────
 //
 // The actions on a row, the bans and the audit log name an event by its row in MySQL, so the
@@ -355,5 +385,5 @@ const readReports = (): Promise<ReportRow[]> => read(
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 ORDER BY events.created_at DESC", [], false)).map(row => ({ ...row, id: Number(row.id), active: Number(row.active), checked: Number(row.checked), created_at: Number(row.created_at) }) as ReportRow));
 
-export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, listEvents, periodBefore, readLastActivity, readLastReceived, readNotes, readList, readProfiles, readRelayList, readReports };
+export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, isWithdrawn, listEvents, periodBefore, readEvent, readLastActivity, readLastReceived, readNotes, readList, readProfiles, readRelayList, readReports };
 export type { Bucket, ReportRow };
