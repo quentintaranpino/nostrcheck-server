@@ -34,7 +34,7 @@ const Group = ({ card, ticked, busy, paused, onDecide, onClose }: GroupProps) =>
 			</div>
 			<div class="nc-dialog-body">
 				<Reasons why={card.why} opinion={card.opinion} />
-				{ticked.length < all && <p class="nc-people-when">The ones with notes or files here are not ticked, somebody may be using them.</p>}
+				{ticked.length < all && <p class="nc-people-when">The ones with notes or files are not ticked, somebody may be using them.</p>}
 				<div class="nc-people-pick">
 					<span>{ids.length.toLocaleString('en')} of {all.toLocaleString('en')} ticked</span>
 					<button type="button" class="nc-linkbutton" data-autofocus onClick={() => setPicked(new Set(ids.length == all ? [] : card.members.map(member => member.id)))}>{ids.length == all ? 'Untick all' : 'Tick all'}</button>

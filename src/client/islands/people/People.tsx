@@ -88,7 +88,7 @@ const People = ({ first, before }: PeopleProps) => {
 								</div>
 								<Reasons why={card.why} opinion={card.opinion} />
 								{card.group && card.members.length > 1 && <p class="nc-people-names">{card.members.slice(1, 1 + SAMPLE).map(member => member.address.split('@')[0]).join(', ')}{card.members.length > 1 + SAMPLE ? ` and ${(card.members.length - 1 - SAMPLE).toLocaleString('en')} more` : ''}</p>}
-								<p class="nc-people-when">Registered {card.when}{card.group ? used > 0 ? `. ${used.toLocaleString('en')} ${used == 1 ? 'has' : 'have'} notes or files here` : '. None has notes or files here' : card.members[0].uses != '' ? `. It has ${card.members[0].uses} here` : ''}</p>
+								<p class="nc-people-when">Registered {card.when}{card.group ? used > 0 ? `. ${used.toLocaleString('en')} ${used == 1 ? 'has' : 'have'} notes or files` : '. None has notes or files' : card.members[0].uses != '' ? `. It has ${card.members[0].uses}` : ''}</p>
 								<div class="nc-people-acts">
 									<button type="button" class="nc-button nc-button-small" disabled={busy} onClick={() => ask(card, card.members.map(member => member.id), 'fine')} aria-label={`${card.name}, fine`}>{card.members.length == 1 ? 'It is fine' : 'They are fine'}</button>
 									{card.group
