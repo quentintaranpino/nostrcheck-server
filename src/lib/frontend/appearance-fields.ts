@@ -15,7 +15,7 @@ interface AppearanceField {
 	type: "switch" | "color" | "choice" | "text" | "file";
 	label: string;
 	help: string;
-	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Gallery";
+	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Gallery" | "Directory";
 	options?: AppearanceOption[];
 	default: string | boolean;
 	// The color in use while the field is empty.
@@ -32,7 +32,7 @@ interface AppearanceField {
 }
 
 // What a theme leaves alone.
-const OWN_CHOICES = ["homeCover", "galleryLayout", "galleryHours"] as const;
+const OWN_CHOICES = ["homeCover", "galleryLayout", "galleryHours", "directoryLayout", "directoryOrder"] as const;
 type OwnChoice = typeof OWN_CHOICES[number];
 
 interface AppearancePreset {
@@ -119,6 +119,14 @@ const appearanceFields: AppearanceField[] = [
 		options: [{ value: "rows", label: "Rows", help: "Each file in its shape" }, { value: "grid", label: "Grid", help: "All square" }, { value: "columns", label: "Columns", help: "Same width, their own height" }], default: DEFAULT_LOOK.galleryLayout,
 	},
 	{ key: "appearance.galleryHours", type: "switch", group: "Gallery", label: "Show the time", help: "A line above the files of each hour. Not in profiles.", default: true },
+	{
+		key: "appearance.directoryLayout", type: "choice", group: "Directory", label: "People", help: "In the public directory.",
+		options: [{ value: "list", label: "List", help: "One row each" }, { value: "cards", label: "Cards", help: "Larger pictures" }], default: DEFAULT_LOOK.directoryLayout,
+	},
+	{
+		key: "appearance.directoryOrder", type: "choice", group: "Directory", label: "Who goes first", help: "Visitors can change it for themselves.",
+		options: [{ value: "active", label: "Active lately" }, { value: "new", label: "Newest" }], default: DEFAULT_LOOK.directoryOrder,
+	},
 ];
 
 /** The look a preset gives. */

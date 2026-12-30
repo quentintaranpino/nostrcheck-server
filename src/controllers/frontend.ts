@@ -951,7 +951,9 @@ const getDirectoryPage = async (req: Request) => {
 	const current = Math.min(page, pages);
 
 	const active = await getActivity();
-	const sort = req.query.sort !== "new" && active ? "active" : "new";
+	const { directoryLayout: layout, directoryOrder: first } = siteLook(req.hostname).look;
+	const asked = req.query.sort === "new" || req.query.sort === "active" ? req.query.sort : first;
+	const sort = active ? asked : "new";
 	const offset = (current - 1) * DIRECTORY_PAGE_SIZE;
 	let order = `${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${offset}`;
 	let shown: number[] = [];
@@ -986,7 +988,7 @@ const getDirectoryPage = async (req: Request) => {
 		};
 	});
 
-	return { users, total, page: current, pages, q, domain, domains, sort, hasActivity: !!active, pageSize: DIRECTORY_PAGE_SIZE };
+	return { users, total, page: current, pages, q, domain, domains, sort, first, layout, hasActivity: !!active, pageSize: DIRECTORY_PAGE_SIZE };
 };
 
 const loadDirectoryPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {

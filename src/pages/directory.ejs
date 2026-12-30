@@ -18,7 +18,7 @@
 		const params = new URLSearchParams();
 		if (dir.q) params.set('q', dir.q);
 		if (dir.domain) params.set('domain', dir.domain);
-		if (dir.sort != 'active' && dir.hasActivity) params.set('sort', 'new');
+		if (dir.sort != dir.first && dir.hasActivity) params.set('sort', dir.sort);
 		if (page > 1) params.set('page', String(page));
 		const query = params.toString();
 		return '/directory' + (query ? '?' + query : '');
@@ -26,7 +26,7 @@
 -%>
 	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'directory' }); %>
-		<main id="main" class="nc-main nc-dir">
+		<main id="main" class="nc-main nc-dir" data-layout="<%= dir.layout %>">
 
 			<header class="nc-dir-head">
 				<h1>Directory</h1>
@@ -52,7 +52,7 @@
 				<% if (dir.hasActivity) { -%>
 				<label class="nc-sr" for="dir-sort">Order</label>
 				<select id="dir-sort" class="nc-select" name="sort" data-dir-autosubmit>
-					<option value="">Active lately</option>
+					<option value="active"<% if (dir.sort == 'active') { %> selected<% } %>>Active lately</option>
 					<option value="new"<% if (dir.sort == 'new') { %> selected<% } %>>Newest first</option>
 				</select>
 				<% } -%>

@@ -26,6 +26,9 @@ type Look = {
 	galleryLayout: "rows" | "grid" | "columns";
 	// A line above the files of each hour.
 	galleryHours: boolean;
+	directoryLayout: "list" | "cards";
+	// Who goes first when nobody chose an order.
+	directoryOrder: "active" | "new";
 };
 
 const DEFAULT_HUE = 300;
@@ -69,6 +72,8 @@ const DEFAULT_LOOK: Look = {
 	homeCover: "network",
 	galleryLayout: "rows",
 	galleryHours: true,
+	directoryLayout: "list",
+	directoryOrder: "active",
 };
 
 const LOOK_OPTIONS = {
@@ -78,6 +83,8 @@ const LOOK_OPTIONS = {
 	colorMode: ["system", "light", "dark"],
 	homeCover: ["network", "image", "none"],
 	galleryLayout: ["rows", "grid", "columns"],
+	directoryLayout: ["list", "cards"],
+	directoryOrder: ["active", "new"],
 } as const;
 
 // The sections as tokens.css has them: the stroke, and the same colour as an

@@ -429,6 +429,10 @@ const defaultConfig = {
 		"galleryLayout": "rows",
 		// A line above the files of each hour
 		"galleryHours": true,
+		// list, or cards
+		"directoryLayout": "list",
+		// Who goes first in the directory: active (lately), or new
+		"directoryOrder": "active",
 		"pages": {
 			"home":     { 	"title": "{server.host} — Nostr server",
 							"description": "",

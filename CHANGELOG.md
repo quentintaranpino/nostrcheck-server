@@ -87,7 +87,7 @@ How it works:
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
 - The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance). On a phone, two or three files in a row.
 - Adding this server's relay and file hosting to your Nostr lists when you register, or once from the account. You see each list and sign it. Each can be turned off in Settings > Register.
-- Directory with search, who is active lately, public files, date and zaps, by newest or by activity.
+- Directory with search, who is active lately, public files, date and zaps, by newest or by activity. In a list or in cards, and you choose who goes first (Settings > Appearance).
 - Uploading opens in a popup from the menu, on any page.
 - Sizes are written the same way everywhere, and almost one MB is 1 MB.
 - One viewer for images, videos, audio, PDF, text, fonts, 3D models and notes.
