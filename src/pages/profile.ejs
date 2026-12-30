@@ -74,7 +74,7 @@
 						<button type="button" data-nl-show="notes" aria-pressed="true">Notes</button>
 						<button type="button" data-nl-show="all" aria-pressed="false">Notes and replies</button>
 					</div>
-					<ol class="nc-pf-notes" data-note-group data-nl-list></ol>
+					<ol class="nc-pf-notes" data-note-group data-nl-list data-first="<%= JSON.stringify(locals.firstNotes || []) %>"></ol>
 					<p class="nc-pf-state" data-nl-state aria-live="polite"></p>
 					<noscript><p class="nc-pf-state">Notes come from Nostr relays and need JavaScript.</p></noscript>
 					<div class="nc-pf-sentinel" data-nl-more></div>

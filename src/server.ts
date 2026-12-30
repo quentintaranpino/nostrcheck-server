@@ -41,6 +41,8 @@ const startServer = async () => {
     // Once a day, the addresses somebody should look at.
     const { startDoubts } = await import("./lib/doubts.js");
     startDoubts();
+    const { startReadyNotes } = await import("./lib/readynotes.js");
+    startReadyNotes();
 
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");

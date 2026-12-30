@@ -376,6 +376,8 @@ const defaultConfig = {
 		"tags": [],
 		// Notes with these hashtags, or marked as sensitive by their author, stay out of the
 		// public pages. The relay keeps serving them.
+		// What other relays have of the notes of our people, kept ready (lib/readynotes.ts)
+		"readyNotes": true,
 		"feedHiddenTags": ["nsfw", "nsfl", "porn", "xxx"],
 		"feedHideSensitive": true,
 		"workers": 2,
@@ -439,10 +441,10 @@ const defaultConfig = {
 		// list, or cards
 		"relayLayout": "list",
 		// new, or active (the ones people answer, share or like today)
-		"relayOrder": "new",
+		"relayOrder": "choose",
 		"directoryLayout": "list",
 		// Who goes first in the directory: active (lately), or new
-		"directoryOrder": "active",
+		"directoryOrder": "choose",
 		"pages": {
 			"home":     { 	"title": "{server.host} — Nostr server",
 							"description": "",

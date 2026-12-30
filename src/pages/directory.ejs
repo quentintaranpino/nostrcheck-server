@@ -49,7 +49,7 @@
 					<% for (const d of dir.domains) { %><option value="<%= d %>"<% if (d == dir.domain) { %> selected<% } %>><%= d %></option><% } %>
 				</select>
 				<% } -%>
-				<% if (dir.hasActivity) { -%>
+				<% if (dir.hasActivity && dir.choose) { -%>
 				<label class="nc-sr" for="dir-sort">Order</label>
 				<select id="dir-sort" class="nc-select" name="sort" data-dir-autosubmit>
 					<option value="active"<% if (dir.sort == 'active') { %> selected<% } %>>Active lately</option>

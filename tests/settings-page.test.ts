@@ -65,6 +65,7 @@ const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.des
 	'media.mediainspector.remote.apikey', 'media.mediainspector.remote.endpoint'];
 const ADDED = ['security.doubts.type', 'security.doubts.relays', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.doubts.enabled',
 	'register.invitesPerUser', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
+	'relay.readyNotes',
 	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours directoryLayout directoryOrder relayLayout relayOrder homeSections homeBlockText homeBlockLayout site.icon home.cover'),
 ];
 

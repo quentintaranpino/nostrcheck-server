@@ -113,6 +113,7 @@ How it works:
 - Visitors get no cookies. Only signing in sets them.
 - Settings are a mode of their own: another bar, and your key confirms it's you before they open and to save.
 - Lists in the settings (relays, hashtags, languages) are added to and removed from one by one, no more commas.
+- The server brings the conversations of its people from other relays every ten minutes and keeps them for a while, so notes and profiles open at once (relay.readyNotes).
 - The notes of a public profile can be seen with or without the replies, and a note opened anywhere comes with its conversation.
 - The home page can show a block of your own, with text and pictures in several layouts and a preview (it comes with what Nostr is), and the most seen files of the week.
 - The cover of the home page shows how each option looks, and you choose what goes under it and in which order, also a new one with the relay today (Settings > Appearance).

@@ -144,16 +144,16 @@ const appearanceFields: AppearanceField[] = [
 		options: [{ value: "list", label: "List", help: "One under another, whole pictures" }, { value: "cards", label: "Cards", help: "More at a glance" }], default: DEFAULT_LOOK.relayLayout,
 	},
 	{
-		key: "appearance.relayOrder", type: "choice", group: "Relay", label: "Which go first", help: "Active are the ones people answer, share or like today. Visitors can change it.",
-		options: [{ value: "new", label: "Latest" }, { value: "active", label: "Active" }], default: DEFAULT_LOOK.relayOrder,
+		key: "appearance.relayOrder", type: "choice", group: "Relay", label: "Which go first", help: "Active are the ones people answer, share or like today.",
+		options: [{ value: "choose", label: "Visitors choose" }, { value: "new", label: "Latest" }, { value: "active", label: "Active" }], default: DEFAULT_LOOK.relayOrder,
 	},
 	{
 		key: "appearance.directoryLayout", type: "choice", group: "Directory", label: "People", help: "In the public directory.",
 		options: [{ value: "list", label: "List", help: "One row each" }, { value: "cards", label: "Cards", help: "Larger pictures" }], default: DEFAULT_LOOK.directoryLayout,
 	},
 	{
-		key: "appearance.directoryOrder", type: "choice", group: "Directory", label: "Who goes first", help: "Visitors can change it for themselves.",
-		options: [{ value: "active", label: "Active lately" }, { value: "new", label: "Newest" }], default: DEFAULT_LOOK.directoryOrder,
+		key: "appearance.directoryOrder", type: "choice", group: "Directory", label: "Who goes first", help: "",
+		options: [{ value: "choose", label: "Visitors choose" }, { value: "active", label: "Active lately" }, { value: "new", label: "Newest" }], default: DEFAULT_LOOK.directoryOrder,
 	},
 ];
 

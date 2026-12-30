@@ -31,10 +31,10 @@ type Look = {
 	// What the home page has under its cover, in order.
 	homeSections: HomeSection[];
 	relayLayout: "list" | "cards";
-	relayOrder: "new" | "active";
+	relayOrder: "choose" | "new" | "active";
 	directoryLayout: "list" | "cards";
 	// Who goes first when nobody chose an order.
-	directoryOrder: "active" | "new";
+	directoryOrder: "choose" | "active" | "new";
 };
 
 const DEFAULT_HUE = 300;
@@ -80,9 +80,9 @@ const DEFAULT_LOOK: Look = {
 	galleryHours: true,
 	homeSections: ["connect", "files", "notes", "people"],
 	relayLayout: "list",
-	relayOrder: "new",
+	relayOrder: "choose",
 	directoryLayout: "list",
-	directoryOrder: "active",
+	directoryOrder: "choose",
 };
 
 const LOOK_OPTIONS = {
@@ -94,8 +94,8 @@ const LOOK_OPTIONS = {
 	galleryLayout: ["rows", "grid", "columns"],
 	directoryLayout: ["list", "cards"],
 	relayLayout: ["list", "cards"],
-	relayOrder: ["new", "active"],
-	directoryOrder: ["active", "new"],
+	relayOrder: ["choose", "new", "active"],
+	directoryOrder: ["choose", "active", "new"],
 } as const;
 const LOOK_SWITCHES = ["sectionColors", "galleryHours"] as const;
 const HOME_SECTIONS: readonly string[] = ["connect", "custom", "relay", "files", "popular", "notes", "people"];

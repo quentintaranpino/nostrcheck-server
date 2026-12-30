@@ -60,7 +60,7 @@
 				<section class="nc-relay-feed" aria-labelledby="feed-title">
 					<div class="nc-relay-title">
 						<h2 id="feed-title"><%= locals.relaySort == 'active' ? 'Active notes' : 'Latest notes' %></h2>
-						<% if (locals.relaySort) { -%>
+						<% if (locals.relayChoose) { -%>
 						<nav class="nc-switcher" aria-label="Which notes go first">
 							<a href="/relay?sort=new"<% if (relaySort != 'active') { %> aria-current="true"<% } %>>Latest</a>
 							<a href="/relay?sort=active" title="The ones people answer, share or like today"<% if (relaySort == 'active') { %> aria-current="true"<% } %>>Active</a>

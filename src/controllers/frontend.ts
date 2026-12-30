@@ -9,6 +9,7 @@ import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
 import { findEvent, findEvents } from "../lib/nostr/core.js";
 import { NoteOf, buildThread, getParentId, getRootId } from "../lib/nostr/thread.js";
 import { sizeText } from "../lib/frontend/size.js";
+import { getReady, getReadyBy } from "../lib/readynotes.js";
 import { shortNote } from "../lib/frontend/notetext.js";
 import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
@@ -371,7 +372,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     // Whoever moderates has to see who it is; for the rest there is nobody here.
     if (!registered && banned && req.session.allowed != true) return loadNotFoundPage(req, res);
     res.locals.bannedNotice = banned && req.session.allowed == true;
-    res.locals.lastFiles = isModuleEnabled("media", req.hostname) && !banned ? await lastFilesOf(req, identifier) : [];
+    [res.locals.lastFiles, res.locals.firstNotes] = banned ? [[], []] : await Promise.all([isModuleEnabled("media", req.hostname) ? lastFilesOf(req, identifier) : [], firstNotesOf(identifier, req.hostname)]);
 
     // What search engines and link previews get: the person's own name, bio and
     // picture from the newest kind 0 this relay holds, and /u/<name> as the address.
@@ -418,6 +419,9 @@ const findFarNote = (link: EventLink): Promise<Event | null> => homeFeedCache(`n
     }
 }, 1);
 
+// The ids of a link that names one event.
+const readyNote = async (link: EventLink): Promise<Event | null> => link.filter.ids?.length == 1 ? (await getReady(link.filter.ids)).find(event => event.id == link.filter.ids?.[0]) ?? null : null;
+
 /**
  * Finds the event of a link: on this relay or, when it isn't here, on others.
  * @returns The event and whether it came from another relay; null when nobody has it, or when it can't be shown.
@@ -426,7 +430,7 @@ const findNote = async (link: EventLink, host: string): Promise<{ event: Event, 
     if (link.filter.kinds?.some(kind => PRIVATE_KINDS.has(kind))) return null;
     const shown = isModuleEnabled("relay", host) ? getPublicNotes(host) : null;
     const own = shown ? await readEvent(link.filter, { ...getRelayBans(), ...shown }) : null;
-    const event = own ?? await findFarNote(link).catch(error => { logger.debug(`findNote - ${error}`); return null; });
+    const event = own ?? await readyNote(link) ?? await findFarNote(link).catch(error => { logger.debug(`findNote - ${error}`); return null; });
     if (!event || PRIVATE_KINDS.has(event.kind) || await isPubkeyBanned(event.pubkey)) return null;
     if (isRelayHidden(event) || eventStore.pendingDelete.has(event.id) || (!own && await isWithdrawn(event))) return null;
     const expiration = event.tags.find(tag => tag[0] == "expiration")?.[1];
@@ -434,6 +438,7 @@ const findNote = async (link: EventLink, host: string): Promise<{ event: Event, 
     return { event, far: !own };
 };
 
+const FIRST_NOTES = 30;
 const THREAD_NOTES = 300;
 const THREAD_SHOWN = 100;
 const THREAD_FAR_MAX = 150;
@@ -455,6 +460,14 @@ const readThread = async (event: Event, host: string, far: boolean) => {
     const own = shown ? await readConversation(filters, THREAD_NOTES * 2, { ...getRelayBans(), ...shown }) : [];
     const notes = new Map<string, NoteOf>(own.map(note => [note.id, note]));
 
+    // The ones brought ahead of time are here already. The rest, only when there is time to ask.
+    const add = async (events: Event[]): Promise<void> => {
+        const fresh = events.filter(note => !notes.has(note.id)).slice(0, THREAD_FAR_MAX);
+        const gone = await readWithdrawn(fresh);
+        for (const note of fresh) if (!gone.has(note.id)) notes.set(note.id, note);
+    };
+    await add(await getReady([...new Set([...starts, ...ids])]));
+
     if (far) {
         const hints = event.tags.filter(tag => tag[0] == "e" && /^wss:\/\//.test(tag[2] || "")).map(tag => tag[2]);
         const others = await homeFeedCache(`note:thread:${event.id}`, FAR_NOTE_SECONDS, async () => {
@@ -466,9 +479,7 @@ const readThread = async (event: Event, host: string, far: boolean) => {
                 farNoteSlots.release();
             }
         }, 1).catch(error => { logger.debug(`readThread - ${error}`); return [] as Event[]; });
-        const fresh = others.filter(note => !notes.has(note.id)).slice(0, THREAD_FAR_MAX);
-        const gone = await readWithdrawn(fresh);
-        for (const note of fresh) if (!gone.has(note.id)) notes.set(note.id, note);
+        await add(others);
     }
 
     const authors = [...new Set([...notes.values()].map(note => note.pubkey))];
@@ -491,7 +502,7 @@ const readThread = async (event: Event, host: string, far: boolean) => {
 
 /**
  * The conversation of a note with what other relays have, as a piece of its page: /n/<link>/thread.
- * With ?own=1 only what this server has, which takes no time.
+ * With ?own=1 only what this server has, also what it brought ahead of time.
  */
 const getNoteThread = async (req: Request, res: Response): Promise<Response | void> => {
 
@@ -505,6 +516,19 @@ const getNoteThread = async (req: Request, res: Response): Promise<Response | vo
 
     res.setHeader("X-Robots-Tag", "noindex");
     return res.render("components/thread.ejs", { request: req, part: "all", thread: await readThread(found.event, req.hostname, req.query.own != "1") });
+};
+
+/** The newest notes of somebody, for their page to start with. Theirs here and the ones brought ahead of time. */
+const firstNotesOf = async (pubkey: string, host: string): Promise<Event[]> => {
+    const shown = isModuleEnabled("relay", host) ? getPublicNotes(host) : null;
+    const own = shown ? await readConversation([{ kinds: [1], authors: [pubkey], limit: FIRST_NOTES }], FIRST_NOTES, { ...getRelayBans(), ...shown }) : [];
+    const known = new Set(own.map(note => note.id));
+    const others = (await getReadyBy(pubkey)).filter(note => !known.has(note.id));
+    const gone = await readWithdrawn(others);
+    return [...own, ...others.filter(note => !gone.has(note.id))]
+        .filter(note => !isRelayHidden(note) && !eventStore.pendingDelete.has(note.id) && note.content.length <= FAR_NOTE_MAX_BYTES / 8)
+        .sort((a, b) => b.created_at - a.created_at).slice(0, FIRST_NOTES)
+        .map(({ id, pubkey, kind, created_at, tags, content }) => ({ id, pubkey, kind, created_at, tags: tags.slice(0, 100), content }) as Event);
 };
 
 /**
@@ -1042,8 +1066,10 @@ const getDirectoryPage = async (req: Request) => {
 	const current = Math.min(page, pages);
 
 	const active = await getActivity();
-	const { directoryLayout: layout, directoryOrder: first } = siteLook(req.hostname).look;
-	const asked = req.query.sort === "new" || req.query.sort === "active" ? req.query.sort : first;
+	const { directoryLayout: layout, directoryOrder: goesFirst } = siteLook(req.hostname).look;
+	const choose = goesFirst == "choose";
+	const first = goesFirst == "choose" ? "active" : goesFirst;
+	const asked = choose && (req.query.sort === "new" || req.query.sort === "active") ? req.query.sort : first;
 	const sort = active ? asked : "new";
 	const offset = (current - 1) * DIRECTORY_PAGE_SIZE;
 	let order = `${where.join(" AND ")} ORDER BY id DESC LIMIT ${DIRECTORY_PAGE_SIZE} OFFSET ${offset}`;
@@ -1079,7 +1105,7 @@ const getDirectoryPage = async (req: Request) => {
 		};
 	});
 
-	return { users, total, page: current, pages, q, domain, domains, sort, first, layout, hasActivity: !!active, pageSize: DIRECTORY_PAGE_SIZE };
+	return { users, total, page: current, pages, q, domain, domains, sort, first, layout, choose, hasActivity: !!active, pageSize: DIRECTORY_PAGE_SIZE };
 };
 
 const loadDirectoryPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
@@ -1505,8 +1531,10 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
     // Without anything people talk about, the latest ones and no choice.
     const active = await fetchActiveNotes(req.hostname, null, 30);
-    const asked = req.query.sort == "active" || req.query.sort == "new" ? req.query.sort : siteLook(req.hostname).look.relayOrder;
-    res.locals.relaySort = active.length > 0 ? asked : "";
+    const order = siteLook(req.hostname).look.relayOrder;
+    const asked = order != "choose" ? order : req.query.sort == "active" ? "active" : "new";
+    res.locals.relaySort = active.length > 0 ? asked : "new";
+    res.locals.relayChoose = active.length > 0 && order == "choose";
     res.locals.lastRelayNotes = res.locals.relaySort == "active" ? active : await fetchRelayNotes(req.hostname, null, 30, 30);
 
     // KPIs for the relay hero: total event count + last-hour count (live indicator).

@@ -152,7 +152,6 @@ const initProfile = (): void => {
 		if (!panel) return;
 		mountNoteList(panel, {
 			pubkey,
-			own: serverRelay,
 			// Where the author writes (their relay list), plus the usual ones.
 			relays: async () => [...new Set([...await writeRelays(), ...readRelays()])],
 			author: () => ({ authorName: clean(profile.display_name, 64) || clean(profile.name, 64) || username, authorPicture: safeUrl(profile.picture) }),

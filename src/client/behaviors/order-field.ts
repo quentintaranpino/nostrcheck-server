@@ -71,8 +71,9 @@ const attach = (root: HTMLElement): void => {
 			const over = (at: PointerEvent): void => {
 				const before = row.previousElementSibling, after = row.nextElementSibling;
 				const middle = (el: Element): number => { const box = el.getBoundingClientRect(); return box.top + box.height / 2; };
-				if (before && at.clientY < middle(before)) before.before(row);
-				else if (after && at.clientY > middle(after)) after.after(row);
+				// The others move around it: taking the row itself out of the page lets go of the pointer.
+				if (before && at.clientY < middle(before)) row.after(before);
+				else if (after && at.clientY > middle(after)) row.before(after);
 			};
 			const end = (): void => {
 				grip.removeEventListener('pointermove', over);

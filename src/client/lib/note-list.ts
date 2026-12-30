@@ -2,7 +2,7 @@
  * The notes of one person, newest first and more on scroll, opening in the shared note viewer
  * (data-note-group). Used by the public profile.
  *
- * Markup, inside the root: [data-nl-list], [data-nl-state], [data-nl-more] (the end of the list) and,
+ * Markup, inside the root: [data-nl-list], with the newest ones the server knows in data-first, [data-nl-state], [data-nl-more] (the end of the list) and,
  * to leave the replies out, buttons [data-nl-show="notes|all"] with aria-pressed (components/switcher.css).
  */
 import type { NoteItem } from './note-viewer.js';
@@ -19,16 +19,14 @@ const MAX_EMPTY = 5;
 
 interface NoteListOptions {
 	pubkey: string;
-	// This server's relay: it answers at once, so its notes go up first. "" without it.
-	own: string;
-	// Where else to look.
+	// Where to look.
 	relays: () => Promise<string[]>;
 	author: () => { authorName: string; authorPicture: string };
 }
 
 const isReply = (event: NostrEvent): boolean => event.tags.some(tag => tag[0] == 'e' && tag[3] != 'mention');
 
-const mountNoteList = (root: HTMLElement, { pubkey, own, relays, author }: NoteListOptions): void => {
+const mountNoteList = (root: HTMLElement, { pubkey, relays, author }: NoteListOptions): void => {
 	const list = root.querySelector<HTMLElement>('[data-nl-list]');
 	const state = root.querySelector<HTMLElement>('[data-nl-state]');
 	const end = root.querySelector<HTMLElement>('[data-nl-more]');
@@ -75,8 +73,7 @@ const mountNoteList = (root: HTMLElement, { pubkey, own, relays, author }: NoteL
 
 	// In their place by date: other relays have some in between.
 	const seen = new Set<string>();
-	const place = (events: NostrEvent[]): number => {
-		let shown = 0;
+	const place = (events: NostrEvent[]): void => {
 		for (const event of events) {
 			if (event.pubkey != pubkey || seen.has(event.id)) continue;
 			seen.add(event.id);
@@ -84,11 +81,9 @@ const mountNoteList = (root: HTMLElement, { pubkey, own, relays, author }: NoteL
 			li.dataset.at = String(event.created_at);
 			li.toggleAttribute('data-reply', isReply(event));
 			li.hidden = !all && isReply(event);
-			if (!li.hidden) shown++;
 			const older = [...list.children].reverse().filter(row => Number((row as HTMLElement).dataset.at) < event.created_at).pop();
 			if (older) older.before(li); else list.append(li);
 		}
-		return shown;
 	};
 
 	let until = now() + 60;
@@ -101,21 +96,17 @@ const mountNoteList = (root: HTMLElement, { pubkey, own, relays, author }: NoteL
 		else if (done) state.textContent = some ? 'No more notes.' : seen.size ? 'Only replies here.' : 'No notes found on these relays.';
 		else state.textContent = '';
 	};
+	try { place(JSON.parse(list.dataset.first || '[]')); } catch { /* the relays have them */ }
 	const more = async (): Promise<void> => {
 		if (loading || done || empty >= MAX_EMPTY) return;
 		loading = true;
 		const arrived = waiting(list, 'note', seen.size ? 1 : 4, { state, text: 'Loading notes from relays…' });
 		const filter = { kinds: [1], authors: [pubkey], until, limit: PAGE };
-		let shown = 0;
-		if (seen.size == 0 && own != '') {
-			shown = place(await query([own], filter));
-			if (shown > 0) arrived();
-		}
-		const events = (await query([...new Set([...await relays(), ...(own ? [own] : [])])], filter)).filter(event => event.pubkey == pubkey).slice(0, PAGE);
+		const events = (await query(await relays(), filter)).filter(event => event.pubkey == pubkey).slice(0, PAGE);
 		arrived();
-		shown += place(events);
+		place(events);
 		if (events.length == 0) done = true; else until = events[events.length - 1].created_at - 1;
-		empty = shown > 0 ? 0 : empty + 1;
+		empty = events.some(event => all || !isReply(event)) ? 0 : empty + 1;
 		loading = false;
 		say();
 		// Still on screen after a short page: keep going.

@@ -21,6 +21,7 @@ const relay: SettingSection = {
 	}, {
 		label: "Notes on the web",
 		fields: [
+			{ key: "relay.readyNotes", type: "checkbox", label: "Keep conversations ready", global: true, help: "Brings what other relays have of the notes of your people, so they open at once." },
 			{ key: "relay.feedHiddenTags", type: "list", label: "Hidden hashtags", placeholder: "nsfw", help: "Their notes don't show on the pages. The relay keeps them." },
 			{ key: "relay.feedHideSensitive", type: "checkbox", label: "Hide sensitive notes", help: "The ones their author marked with a content warning." },
 		],
