@@ -15,7 +15,7 @@ interface AppearanceField {
 	type: "switch" | "color" | "choice" | "text" | "file";
 	label: string;
 	help: string;
-	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Gallery" | "Directory";
+	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Home page" | "Gallery" | "Directory" | "Relay";
 	options?: AppearanceOption[];
 	default: string | boolean;
 	// The color in use while the field is empty.
@@ -32,7 +32,7 @@ interface AppearanceField {
 }
 
 // What a theme leaves alone.
-const OWN_CHOICES = ["homeCover", "galleryLayout", "galleryHours", "directoryLayout", "directoryOrder"] as const;
+const OWN_CHOICES = ["homeCover", "galleryLayout", "galleryHours", "directoryLayout", "directoryOrder", "relayLayout", "homeConnect", "homeRelay", "homeFiles", "homeNotes", "homePeople"] as const;
 type OwnChoice = typeof OWN_CHOICES[number];
 
 interface AppearancePreset {
@@ -114,11 +114,20 @@ const appearanceFields: AppearanceField[] = [
 		options: [{ value: "network", label: "Network drawing" }, { value: "image", label: "Your image" }, { value: "none", label: "Nothing" }], default: DEFAULT_LOOK.homeCover,
 	},
 	{ key: "appearance.home.cover", type: "file", group: "Home cover", label: "Cover image", help: "1600 px wide or more.", default: "", accept: ".png,.jpg,.jpeg,.webp", preview: "/static/resources/appearance-home-cover.webp", nothing: "Nothing uploaded. The home page shows the network drawing until you choose a file.", when: { key: "appearance.homeCover", is: "image" } },
+	{ key: "appearance.homeConnect", type: "switch", group: "Home page", label: "Connect your client", help: "The addresses of the relay and the file hosting, ready to copy.", default: true },
+	{ key: "appearance.homeRelay", type: "switch", group: "Home page", label: "The relay today", help: "What arrived in the last 24 hours, by the hour.", default: false },
+	{ key: "appearance.homeFiles", type: "switch", group: "Home page", label: "Recent files", help: "The latest public ones.", default: true },
+	{ key: "appearance.homeNotes", type: "switch", group: "Home page", label: "Recent notes", help: "The latest of the relay.", default: true },
+	{ key: "appearance.homePeople", type: "switch", group: "Home page", label: "New people", help: "The latest to get an address.", default: true },
 	{
 		key: "appearance.galleryLayout", type: "choice", group: "Gallery", label: "Files", help: "In the gallery and in profiles.",
 		options: [{ value: "rows", label: "Rows", help: "Each file in its shape" }, { value: "grid", label: "Grid", help: "All square" }, { value: "columns", label: "Columns", help: "Same width, their own height" }], default: DEFAULT_LOOK.galleryLayout,
 	},
 	{ key: "appearance.galleryHours", type: "switch", group: "Gallery", label: "Show the time", help: "A line above the files of each hour. Not in profiles.", default: true },
+	{
+		key: "appearance.relayLayout", type: "choice", group: "Relay", label: "Notes", help: "On the page of the relay.",
+		options: [{ value: "list", label: "List", help: "One under another, whole pictures" }, { value: "cards", label: "Cards", help: "More at a glance" }], default: DEFAULT_LOOK.relayLayout,
+	},
 	{
 		key: "appearance.directoryLayout", type: "choice", group: "Directory", label: "People", help: "In the public directory.",
 		options: [{ value: "list", label: "List", help: "One row each" }, { value: "cards", label: "Cards", help: "Larger pictures" }], default: DEFAULT_LOOK.directoryLayout,

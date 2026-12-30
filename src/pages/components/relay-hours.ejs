@@ -1,0 +1,8 @@
+<%#
+	Events of the last 24 hours, a bar for each one. The relay page keeps them going (behaviors/relay.ts).
+	Locals: hours - 24 counts, the current hour last
+-%>
+<% const top = Math.max(1, ...hours); -%>
+<div class="nc-bars" role="img" aria-label="<%= hours.reduce((a, b) => a + b, 0).toLocaleString('en') %> events in the last 24 hours" data-relay-hours>
+	<% for (const [i, n] of hours.entries()) { %><span style="--part: <%= (n / top).toFixed(3) %>" title="<%= i == 23 ? 'This hour' : (23 - i) + ' h ago' %>: <%= n.toLocaleString('en') %>"></span><% } %>
+</div>

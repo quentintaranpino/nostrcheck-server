@@ -6,12 +6,13 @@
  *   body  - the text, with pictures and videos shown and links live;
  *   facts - "Event details", folded: kind, hashtags, event id, author, the
  *           event as JSON. It stays open or closed from one note to the next;
- *   act   - its own page, to share it.
+ *   act   - the same as on its own page: open it in an app, copy its link, go to it.
+ * The note it answers opens here too, with a way back.
  */
 import { neventEncode, noteEncode } from 'nostr-tools/nip19';
 import { el, iconButton, relative, robotNode } from './dom.js';
 import { copyButton } from './copy-button.js';
-import { fillMentions, npubOf, renderBody, safe, shortNpub } from './note-body.js';
+import { fillMentions, hasMedia, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
 
 interface NoteItem {
@@ -23,6 +24,8 @@ interface NoteItem {
 	tags?: string | string[][];
 	authorName?: string;
 	authorPicture?: string;
+	// Nobody looked at it here: its pictures wait for a click.
+	ask?: boolean;
 }
 
 const KINDS: { [kind: number]: string } = { 1: 'Note', 6: 'Repost', 7: 'Reaction', 20: 'Picture', 1111: 'Comment', 30023: 'Article' };
@@ -42,8 +45,11 @@ let facts: HTMLElement;
 let act: HTMLElement;
 let prev: HTMLButtonElement;
 let next: HTMLButtonElement;
+let back: HTMLButtonElement;
 let items: NoteItem[] = [];
 let viewing = -1;
+// Where the notes opened from an answer came from.
+let trail: { items: NoteItem[], at: number }[] = [];
 // Whether the details are unfolded: kept while stepping and for the next note opened.
 let unfolded = false;
 
@@ -101,11 +107,23 @@ const show = (index: number): void => {
 		}).then(() => { if (!named && viewing == index && items[index] == item) renderWho(item, '', ''); });
 	}
 
-	body.replaceChildren(renderBody(String(item.content || '').trim()));
-	fillMentions(body);
-	body.scrollTop = 0;
-
 	const tags = tagsOf(item);
+	const text = String(item.content || '').trim();
+	const title = item.kind == 30023 ? tags.find(t => t[0] == 'title')?.[1] : '';
+	const fill = (media: boolean): void => {
+		body.replaceChildren(...(title ? [el('strong', 'nc-nv-title', title)] : []), renderBody(text, media));
+		fillMentions(body);
+	};
+	const waits = item.ask == true && hasMedia(text);
+	fill(!waits);
+	if (waits) {
+		const ask = el('button', 'nc-button nc-nv-ask', 'Show pictures and videos');
+		ask.type = 'button';
+		ask.addEventListener('click', () => fill(true));
+		body.append(ask);
+	}
+	(body.parentElement || body).scrollTop = 0;
+
 	const hashtags = [...new Set(tags.filter(t => t[0] == 't' && t[1]).map(t => '#' + t[1]))];
 	const replyTo = tags.find(t => t[0] == 'e' && t[3] == 'reply') || tags.filter(t => t[0] == 'e').pop();
 	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
@@ -118,7 +136,12 @@ const show = (index: number): void => {
 	const reply = el('p', 'nc-nv-reply');
 	if (replyTo && replyTo[1]) {
 		const link = el('a', '', 'View the note it answers');
-		link.href = `/n/${safe(() => noteEncode(replyTo[1]), replyTo[1])}`;
+		link.href = `/n/${safe(() => neventEncode({ id: replyTo[1], relays: /^wss:\/\//.test(replyTo[2] || '') ? [replyTo[2]] : [] }), replyTo[1])}`;
+		link.addEventListener('click', event => {
+			if (event.button != 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			event.preventDefault();
+			follow(link);
+		});
 		reply.append(link);
 	}
 	const nevent = safe(() => neventEncode({ id: item.event_id, author: item.pubkey }), '');
@@ -131,12 +154,42 @@ const show = (index: number): void => {
 	more.append(el('summary', '', 'Event details'), list);
 	facts.replaceChildren(...(reply.childNodes.length ? [reply] : []), more);
 
-	const open = el('a', 'nc-button nc-button-primary nc-view-open');
-	open.href = `/n/${nevent || noteId || item.event_id}`;
-	open.append(el('span', '', 'Open the note'));
-	act.replaceChildren(open);
+	const page = `/n/${nevent || noteId || item.event_id}`;
+	const app = el('a', 'nc-button nc-button-primary', 'Open in your Nostr app');
+	app.href = `nostr:${nevent || noteId}`;
+	const copy = copyButton('Copy the link', `${location.origin}/n/${noteId || item.event_id}`, 'nc-button');
+	copy.append(el('span', '', 'Copy the link'));
+	const open = el('a', 'nc-button', 'Its page');
+	open.href = page;
+	act.replaceChildren(app, copy, open);
+	back.hidden = trail.length == 0;
 
 	if (!dialog.open) dialog.showModal();
+};
+
+// The note that `link` goes to, here instead of on its page. If it can't be read, the page says why.
+const follow = async (link: HTMLAnchorElement): Promise<void> => {
+	const from = items[viewing];
+	link.setAttribute('aria-busy', 'true');
+	link.textContent = 'Looking for it…';
+	try {
+		const response = await fetch(link.href);
+		const page = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector<HTMLElement>('[data-note-page]');
+		const note: NoteItem = JSON.parse(page?.dataset.event || '');
+		// Closed or on another note by now.
+		if (items[viewing] != from) return;
+		trail.push({ items, at: viewing });
+		items = [{ ...note, ask: page?.dataset.ask == '1' }];
+		show(0);
+		back.focus();
+	} catch { if (items[viewing] == from) location.href = link.href; }
+};
+
+const goBack = (): void => {
+	const last = trail.pop();
+	if (!last) return;
+	items = last.items;
+	show(last.at);
 };
 
 const step = (delta: number): void => {
@@ -153,7 +206,9 @@ const build = (): void => {
 	next = iconButton('nc-nv-step', 'Next note', 'chevron-right');
 	const close = iconButton('nc-view-close', 'Close', 'x');
 	const nav = el('div', 'nc-nv-nav');
-	nav.append(position, prev, next);
+	back = iconButton('nc-nv-back', 'Back to the answer', 'chevron-left', 'Back to the answer');
+	back.addEventListener('click', goBack);
+	nav.append(back, position, prev, next);
 	head.append(nav, close);
 	who = el('div', 'nc-nv-who');
 	body = el('div', 'nc-nv-body');
@@ -167,7 +222,7 @@ const build = (): void => {
 	prev.addEventListener('click', () => step(-1));
 	next.addEventListener('click', () => step(1));
 	close.addEventListener('click', () => dialog?.close());
-	dialog.addEventListener('close', () => { body.replaceChildren(); viewing = -1; });
+	dialog.addEventListener('close', () => { body.replaceChildren(); viewing = -1; trail = []; });
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {
 		if (event.key == 'ArrowLeft') { event.preventDefault(); step(-1); }
@@ -181,6 +236,7 @@ const build = (): void => {
 const openNote = (list: NoteItem[], index: number): void => {
 	if (!dialog) build();
 	items = list;
+	trail = [];
 	show(index);
 };
 

@@ -9,7 +9,7 @@
 	const loggedIn = !!(request.session && request.session.identifier);
 	const hub = locals.siteName || locals.serverHost;
 -%>
-<% if (endpoints.relay || endpoints.blossom) {
+<% if (locals.homeConnect !== false && (endpoints.relay || endpoints.blossom)) {
 	const rows = [
 		endpoints.relay && { line: 'relay', name: 'Relay', url: endpoints.relay, what: 'Your relay list', add: 'relay' },
 		endpoints.blossom && { line: 'media', name: 'Blossom', url: endpoints.blossom, what: 'Your file servers', add: 'blossom' },
@@ -55,6 +55,19 @@
 		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
 	</form>
 	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>
+</section>
+<% } -%>
+
+<% if (locals.homeHours && locals.homeHours.length) {
+	const arrived = locals.homeHours.reduce((a, b) => a + b, 0);
+-%>
+<section class="nc-home-section nc-today" data-line="relay" aria-labelledby="today-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="today-title">The relay today</h2>
+		<a href="/relay" class="nc-more">Open the relay</a>
+	</div>
+	<p><strong><%= arrived.toLocaleString('en') %></strong> events in the last 24 hours, <strong><%= Number((locals.homeStats || {}).eventsTotal || 0).toLocaleString('en') %></strong> stored.</p>
+	<%- include('./relay-hours', { hours: locals.homeHours }) %>
 </section>
 <% } -%>
 

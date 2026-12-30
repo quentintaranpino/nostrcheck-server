@@ -639,7 +639,8 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
 
     // Beside the title: the network drawing, the image of the site or nothing. Without an image yet, the drawing.
-    const cover = siteLook(req.hostname).look.homeCover;
+    const { look } = siteLook(req.hostname);
+    const cover = look.homeCover;
     const coverFile = cover == "image" ? await getResource(getConfig("", ["multiTenancy"]) ? req.hostname : "", "appearance-home-cover.webp") : null;
     res.locals.homeCover = cover == "image" && coverFile == null ? "network" : cover;
 
@@ -652,7 +653,8 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     const relayEnabled = isModuleEnabled("relay", req.hostname);
     const registerEnabled = isModuleEnabled("register", req.hostname);
 
-    const [stats, recentMedia, recentUsers, recentNotes] = await Promise.all([
+    // Only what the site shows is looked for.
+    const [stats, recentMedia, recentUsers, recentNotes, hours] = await Promise.all([
         homeFeedCache(`home:${hostKey}:stats`, 120, async () => {
             const users = registerEnabled
                 ? Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0)
@@ -668,8 +670,8 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 : 0;
             return { users, files, bytes, eventsTotal };
         }),
-        mediaEnabled ? recentPublicMedia(req) : Promise.resolve([]),
-        registerEnabled ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
+        mediaEnabled && look.homeFiles ? recentPublicMedia(req) : Promise.resolve([]),
+        registerEnabled && look.homePeople ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
             const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
                 "registered",
@@ -681,7 +683,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 return { ...r, name: p?.name || "", picture: p?.picture || "", hasProfile: !!p };
             });
         }) : Promise.resolve([]),
-        relayEnabled ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
+        relayEnabled && look.homeNotes ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
             // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
             // for the metadata chips (otherwise the popup looks bare when opened from home).
             // Restricted to kind 1 — the home preview shows short notes, not long-form.
@@ -692,10 +694,13 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 return { ...n, authorName: p?.name || "", authorPicture: p?.picture || "" };
             });
         }) : Promise.resolve([]),
+        relayEnabled && look.homeRelay ? relayHours() : Promise.resolve([]),
     ]);
 
     res.locals.homeStats = stats;
     res.locals.homeMedia = recentMedia;
+    res.locals.homeConnect = look.homeConnect;
+    res.locals.homeHours = hours;
     res.locals.homeUsers = recentUsers;
     res.locals.homeNotes = visibleNotes(recentNotes, req.hostname);
     const lightningEnabled = isModuleEnabled("payments", req.hostname);

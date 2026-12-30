@@ -1,5 +1,6 @@
 /* Home: the key-centred network hero and the sections under it. Loaded only by /. */
 @import "./components/nostr-add.css";
+@import "./components/bars.css";
 .nc-home a:not(.nc-button, .nc-file, svg a) {
 	color: var(--ink);
 	text-decoration: underline;
@@ -212,6 +213,10 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
    stands apart from the hero; the two strips sit closer together. */
 .nc-connect { padding-top: var(--space-8); }
 .nc-recent { padding-top: var(--space-8); }
+.nc-today { padding-top: var(--space-8); }
+.nc-today p { margin: 0 0 var(--space-4); color: var(--ink-muted); }
+.nc-today strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.nc-today .nc-bars { --bar: var(--line-relay); }
 .nc-notes { padding-top: var(--space-6); }
 .nc-note-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); column-gap: var(--space-6); }
 .nc-note { padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); min-width: 0; cursor: pointer; transition: background var(--dur-fast) var(--ease-out); }

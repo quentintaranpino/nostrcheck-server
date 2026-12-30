@@ -9,7 +9,6 @@
 	const notes = locals.lastRelayNotes || [];
 	const nips = Number(locals.relaySupportedNipsCount) || 0;
 	const hours = locals.relayHours || [];
-	const top = Math.max(1, ...hours);
 -%>
 	<body data-section="relay">
 		<%- include('./layout/nav', { active: 'relay' }); %>
@@ -36,9 +35,7 @@
 
 						<figure class="nc-relay-day">
 							<figcaption><span>Last 24 hours</span><span class="nc-relay-live" title="Refreshed every 15 seconds"><span class="nc-relay-dot" aria-hidden="true"></span>Live</span></figcaption>
-							<div class="nc-bars" role="img" aria-label="<%= fmt(hours.reduce((a, b) => a + b, 0)) %> events in the last 24 hours" data-relay-hours>
-								<% for (const [i, n] of hours.entries()) { %><span style="--part: <%= (n / top).toFixed(3) %>" title="<%= i == 23 ? 'This hour' : (23 - i) + ' h ago' %>: <%= fmt(n) %>"></span><% } %>
-							</div>
+							<%- include('./components/relay-hours', { hours }) %>
 						</figure>
 
 						<dl class="nc-relay-kpis" aria-live="polite">
@@ -63,7 +60,7 @@
 				<section class="nc-relay-feed" aria-labelledby="feed-title">
 					<h2 id="feed-title">Latest notes</h2>
 					<% if (notes.length) { -%>
-					<ol class="nc-feed" data-note-group data-relay-feed>
+					<ol class="nc-feed" data-layout="<%= siteLook(request.hostname).look.relayLayout %>" data-note-group data-relay-feed>
 						<% for (const note of notes) { %><%- include('./components/relay-note', { note }) %><% } %>
 					</ol>
 					<div class="nc-feed-sentinel" data-relay-sentinel aria-hidden="true"></div>

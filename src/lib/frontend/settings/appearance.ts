@@ -5,7 +5,7 @@ import type { Setting, SettingGroup, SettingSection } from "./types.js";
 // Size of the picture in use on the settings page.
 const SIZES: { [key: string]: [number, number] } = { "appearance.site.icon": [64, 64], "appearance.home.cover": [240, 160] };
 // Seen better than told: these are drawn, one card for each option.
-const DRAWN = ["appearance.theme", "appearance.fonts", "appearance.homeCover", "appearance.galleryLayout", "appearance.directoryLayout"];
+const DRAWN = ["appearance.theme", "appearance.fonts", "appearance.homeCover", "appearance.galleryLayout", "appearance.relayLayout", "appearance.directoryLayout"];
 
 const toSetting = (field: AppearanceField): Setting => {
 	const [width, height] = SIZES[field.key] || [180, 61];

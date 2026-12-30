@@ -26,6 +26,13 @@ type Look = {
 	galleryLayout: "rows" | "grid" | "columns";
 	// A line above the files of each hour.
 	galleryHours: boolean;
+	// What the home page has under its cover.
+	homeConnect: boolean;
+	homeRelay: boolean;
+	homeFiles: boolean;
+	homeNotes: boolean;
+	homePeople: boolean;
+	relayLayout: "list" | "cards";
 	directoryLayout: "list" | "cards";
 	// Who goes first when nobody chose an order.
 	directoryOrder: "active" | "new";
@@ -72,6 +79,12 @@ const DEFAULT_LOOK: Look = {
 	homeCover: "network",
 	galleryLayout: "rows",
 	galleryHours: true,
+	homeConnect: true,
+	homeRelay: false,
+	homeFiles: true,
+	homeNotes: true,
+	homePeople: true,
+	relayLayout: "list",
 	directoryLayout: "list",
 	directoryOrder: "active",
 };
@@ -84,8 +97,10 @@ const LOOK_OPTIONS = {
 	homeCover: ["network", "image", "none"],
 	galleryLayout: ["rows", "grid", "columns"],
 	directoryLayout: ["list", "cards"],
+	relayLayout: ["list", "cards"],
 	directoryOrder: ["active", "new"],
 } as const;
+const LOOK_SWITCHES = ["sectionColors", "galleryHours", "homeConnect", "homeRelay", "homeFiles", "homeNotes", "homePeople"] as const;
 
 // The sections as tokens.css has them: the stroke, and the same colour as an
 // accent, dark enough in light mode for text and for a button. Lightness, chroma, hue.
@@ -319,8 +334,7 @@ const readLook = (raw: { [key: string]: unknown } | null | undefined): Look => {
 	for (const [key, options] of Object.entries(LOOK_OPTIONS)) {
 		if ((options as readonly unknown[]).includes(from[key])) look[key] = from[key];
 	}
-	if (from.sectionColors === false) look.sectionColors = false;
-	if (from.galleryHours === false) look.galleryHours = false;
+	for (const key of LOOK_SWITCHES) if (typeof from[key] == "boolean") look[key] = from[key];
 	return look as Look;
 };
 

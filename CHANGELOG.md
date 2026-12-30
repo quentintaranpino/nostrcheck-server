@@ -112,7 +112,9 @@ How it works:
 - Visitors get no cookies. Only signing in sets them.
 - Settings are a mode of their own: another bar, and your key confirms it's you before they open and to save.
 - Lists in the settings (relays, hashtags, languages) are added to and removed from one by one, no more commas.
-- The cover of the home page shows how each option looks (Settings > Appearance).
+- The cover of the home page shows how each option looks, and you choose what goes under it, also a new one with the relay today (Settings > Appearance).
+- The notes of the relay in a list or in cards (Settings > Appearance).
+- A note opened over a page has the same as its own page: open it in your app, copy its link, and the note it answers opens there too.
 - Settings say what a number means, and the largest image is written in megapixels.
 - The words in brackets of the page texts are listed, and each text shows how it ends up. Only `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}` are replaced now.
 - Leaving with something unsaved asks first, with the look of the site.

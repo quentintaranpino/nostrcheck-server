@@ -13,7 +13,7 @@
 	<%- include('./layout/head', { styles: ['note.css'] }); %>
 	<body data-section="relay">
 		<%- include('./layout/nav', { active: '' }); %>
-		<main id="main" class="nc-main nc-n" data-note-page data-ask="<%= note.ask ? '1' : '' %>">
+		<main id="main" class="nc-main nc-n" data-note-page data-event="<%= JSON.stringify({ event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: event.content, kind: event.kind, tags: event.tags, authorName: note.name, authorPicture: note.picture }) %>" data-ask="<%= note.ask ? '1' : '' %>">
 			<div class="nc-n-top">
 				<h1><%= { 1: 'A note', 6: 'A repost', 7: 'A reaction', 20: 'A picture', 1111: 'A comment', 30023: 'An article' }[event.kind] || 'An event' %> on Nostr</h1>
 				<p>Nostr is an open social network that nobody owns.</p>

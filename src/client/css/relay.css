@@ -125,6 +125,17 @@
 .nc-feed-sentinel { height: 1px; }
 .nc-feed-status, .nc-feed-empty { margin: var(--space-4) 0; color: var(--ink-muted); font-size: var(--text-sm); }
 
+/* Cards: the notes side by side, each one cut to a glance. */
+.nc-feed[data-layout="cards"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--space-4); }
+.nc-feed[data-layout="cards"] .nc-feed-note { grid-template-columns: 36px minmax(0, 1fr); align-content: start; padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
+.nc-feed[data-layout="cards"] .nc-feed-note:hover { box-shadow: none; border-color: var(--border); }
+.nc-feed[data-layout="cards"] .nc-feed-body { display: contents; }
+.nc-feed[data-layout="cards"] .nc-feed-meta { align-self: center; margin: 0; }
+.nc-feed[data-layout="cards"] :is(.nc-feed-title, .nc-feed-text, .nc-feed-pics, .nc-feed-video) { grid-column: 1 / -1; min-width: 0; margin: 0; max-width: none; }
+.nc-feed[data-layout="cards"] .nc-feed-text { -webkit-line-clamp: 6; }
+.nc-feed[data-layout="cards"] .nc-feed-pics[data-count="1"] img { width: 100%; max-height: none; aspect-ratio: 16 / 10; object-fit: cover; }
+.nc-feed[data-layout="cards"] .nc-feed-video { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; }
+
 @media (max-width: 760px) {
 	.nc-feed-note { grid-template-columns: 28px minmax(0, 1fr); }
 	.nc-feed-avatar { width: 28px; height: 28px; }
