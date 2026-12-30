@@ -13,7 +13,7 @@ const modelGroup = (key: string, when: When, guide: Pick<Setting, "help" | "more
 		{ key: `${key}.endpoint`, type: "text", label: "Address of the model", global, placeholder: "http://localhost:11434/v1", help: "With the chat format of OpenAI. Outside your network it has to start with https.", pattern: "(https?://\\S+)?", rule: "An address that starts with http:// or https://" },
 		{ key: `${key}.model`, type: "text", label: "Name of the model", global },
 		{ key: `${key}.apikey`, type: "password", label: "API key", global, help: "Empty if it doesn't need one." },
-		{ key: `${key}.dailyLimit`, type: "number", label: "Questions per day", global: true, min: 0, help: "0 for no limit. After it, everything waits for you." },
+		{ key: `${key}.dailyLimit`, type: "number", label: "Questions per day", global: true, min: 0, help: "0 for no limit. After it, no more opinions that day." },
 		{ key: `${key}.guide`, type: "textarea", label: "What the model is asked", global, required: true, rows: 5, ...guide },
 	],
 	partial: "llm",

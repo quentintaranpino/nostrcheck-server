@@ -208,14 +208,15 @@ const defaultConfig = {
 				"apikey": "",
 				"secretkey": ""
 			},
-			// An AI model asked by API (lib/moderation/llm.ts), and what it is asked.
+			// type "llm": the local one decides, and an AI model asked by API (lib/moderation/llm.ts) gives
+			// its opinion of the ones that wait for a person.
 			"llm" : {
 				"endpoint": "",
 				"model": "",
 				"apikey": "",
 				// Questions a day, 0 for no limit.
 				"dailyLimit": 1000,
-				"guide": "You review files uploaded to a public file server. Say SAFE when anybody can see it, UNSAFE for nudity, sex, gore or drugs, and QUESTIONABLE when it is only suggestive or you are not sure.",
+				"guide": "You help the admin of a public file server with the uploads that wait for review. Say in one sentence what can be seen and why it is a problem or not. Say SAFE when anybody can see it, UNSAFE for nudity, sex, gore or drugs, and QUESTIONABLE when it is only suggestive or you are not sure.",
 			},
 		},
 	},

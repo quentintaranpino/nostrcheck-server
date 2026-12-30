@@ -163,7 +163,7 @@ const reportInsights = async (): Promise<Insights> => {
 };
 
 const inspectorInsights = (): Insights => {
-	if (getConfig(null, ["media", "mediainspector", "enabled"]) != true || getConfig(null, ["media", "mediainspector", "type"]) != "local") return {};
+	if (getConfig(null, ["media", "mediainspector", "enabled"]) != true || getConfig(null, ["media", "mediainspector", "type"]) == "remote") return {};
 	const health = getLocalEngineHealth();
 	const total = health.ok + health.failed;
 	const share = total > 0 ? health.failed / total : 0;

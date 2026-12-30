@@ -54,13 +54,14 @@ const media = (config: any): SettingSection => ({
 		fields: [
 			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Inspect uploads", help: "A model looks at each upload for unsafe content." },
 			{
-				key: "media.mediainspector.type", type: "choice", label: "Where the model runs",
-				options: [{ value: "local", label: "This server" }, { value: "llm", label: "An AI model by API" }, ...(isOld(config) ? [{ value: "remote", label: "Another inspector" }] : [])],
+				key: "media.mediainspector.type", type: "choice", label: "Who looks at them",
+				options: [{ value: "local", label: "The model of this server" }, { value: "llm", label: "The model and an AI model" }, ...(isOld(config) ? [{ value: "remote", label: "Another inspector" }] : [])],
+				help: "The one of this server always decides. The other gives its opinion of the ones that wait for you.",
 				when: { key: "media.mediainspector.enabled", is: true },
 			},
 		],
 	}, {
-		when: { key: "media.mediainspector.type", is: "local" },
+		when: { key: "media.mediainspector.type", is: ["local", "llm"] },
 		fields: [
 			{ key: "media.mediainspector.local.modelName", type: "text", label: "Model", help: "From Hugging Face." },
 			{
@@ -70,8 +71,8 @@ const media = (config: any): SettingSection => ({
 			},
 		],
 	}, modelGroup("media.mediainspector.llm", { key: "media.mediainspector.type", is: "llm" }, {
-		help: "Uploads are sent to it, smaller and without metadata.",
-		more: "It has to understand images. Of a video it sees 12 moments. Orders written in a picture can fool it, small models above all. Without an answer the file waits for you.",
+		help: "It gets the ones that wait for you, smaller and without metadata.",
+		more: "It has to understand images. Of a video it sees 12 moments. Orders written in a picture can fool it, small models above all. What it gets is what looks unsafe, so a model on your own network is the best place for it.",
 	}, false),
 	...(isOld(config) ? [{
 		when: { key: "media.mediainspector.type", is: "remote" },

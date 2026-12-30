@@ -14,8 +14,6 @@ const emptyModerationCategory: ModerationCategory = {
 interface ModerationCategory {
     code: string;
     description: string;
-    // What an AI model said of it, in one sentence.
-    why?: string;
 }
 
 interface AiModel {

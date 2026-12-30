@@ -34,13 +34,14 @@ Spammers and robots also want an address with your name on it. Once a day the se
 
 ### Your own AI model for the checks
 
-Check people and Check files can work with the rules and the model of this server, as always, or ask an AI model through its API. It can be at home (Ollama, LM Studio, llama.cpp, vLLM) or outside, anything with the chat format of OpenAI.
+Check people and Check files can work with the rules and the model of this server, as always, or also ask an AI model through its API what it thinks. It can be at home (Ollama, LM Studio, llama.cpp, vLLM) or outside, anything with the chat format of OpenAI.
 
 - Each check has its own model, with its address, its name, its key and a button to try it. Files can go to one at home and people to another outside. What it is asked is written in plain words and you can change it.
 - For people, choose it in Settings > Register. The rules of the server still find them, and the model gets a summary of what was found and counted, with their profiles and some notes. It says what it thinks in one sentence. It is only an opinion, it doesn't add or remove anybody.
-- For files, choose it in Settings > Files. It gets the picture smaller and without metadata, or 12 moments of a video, and its sentence is there when you open the file in Check files.
+- For files, choose it in Settings > Files. The model of the server always decides, and the AI model gives its opinion of the ones that wait for you. It gets the picture smaller and without metadata, or 12 moments of a video, with what the server found, and its sentence is there when you open the file in Check files.
 - A model at home can take minutes to load the first time, so the server waits almost five.
-- Without an answer, or with a strange one, the file waits for you. What it judges is kept apart from what it is asked, so a note with orders is harder to obey. Orders written inside a picture can still fool a small model.
+- It never approves, hides or switches off anything. What it judges is kept apart from what it is asked, so a note with orders is harder to obey. Orders written inside a picture can still fool a small model, and that is why it only gives its opinion.
+- It has a line of its own, so a slow model doesn't delay the uploads.
 - You choose how many questions a day each one can get. Outside your network it has to be https.
 - The remote inspector of before keeps working for whoever uses it.
 

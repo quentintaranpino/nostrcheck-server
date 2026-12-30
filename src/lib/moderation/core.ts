@@ -1,7 +1,7 @@
 import fastq, { queueAsPromised } from "fastq";
 import { remoteEngineClassify } from "./remote.js";
 import { localEngineClassify } from "./local.js";
-import { llmEngineClassify } from "./llm.js";
+import { askAboutFile, isModelSet, modelOf } from "./llm.js";
 import { getFilePath } from "../storage/core.js";
 import { emptyModerationCategory, ModerationCategory, ModerationJob } from "../../interfaces/moderation.js";
 import { logger } from "../logger.js";
@@ -13,6 +13,40 @@ import { getSuspectHold, isFlaggingVerdict, spreadContagion, HELD_REASON } from 
 
 // Create the fastq queue for moderation tasks
 const moderationQueue: queueAsPromised<ModerationJob> = fastq.promise(moderationWorker, 1);
+
+// An AI model can take minutes, so its opinions wait in a line of their own.
+const opinionQueue: queueAsPromised<ModerationJob & { found: string }> = fastq.promise(opinionWorker, 1);
+
+/** Asks the AI model about a file that waits for a person, and keeps what it says next to it. */
+async function opinionWorker({ originTable, originId, tenant, found }: ModerationJob & { found: string }): Promise<void> {
+  try {
+    const [file] = await dbMultiSelect(["filename", "active", "checked"], originTable, "id = ?", [originId], true);
+    // Decided or hidden while it was in the line.
+    if (!file || file.active != 1 || file.checked != "0") return;
+    const filePath = await getFilePath(file.filename);
+    const said = filePath == "" ? null : await askAboutFile(filePath, found, tenant);
+    if (!said) return;
+    await logAuditEvent({
+        eventtype: "opinion",
+        origintable: originTable,
+        originid: originId,
+        actor: "ai model",
+        source: "classifier",
+        tenant,
+        action: "opinion given",
+        reason: said.answer,
+        details: {description: said.answer, why: said.why, model: modelOf("files", tenant).name},
+    });
+  } catch (error) {
+    logger.error(`opinionWorker - Could not ask about ${originTable}#${originId}: ${error}`);
+  }
+}
+
+/** What the server found of a file that waits, for the AI model. */
+const describeFound = (description: string, heldBy: string): string =>
+    description == "SAFE" ? `The classifier of this server says SAFE, but it waits because ${heldBy == "tor guest" ? "somebody without an account sent it through Tor" : "whoever sent it had other files marked in the last day"}.`
+    : description == emptyModerationCategory.description ? "The classifier of this server could not say anything of it."
+    : `The classifier of this server says ${description}. It only knows how the picture looks, and it can be wrong.`;
 
 /**
  * Worker function that processes the moderation task.
@@ -31,11 +65,10 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
         return result;
     }
 
-    if (getConfig(task.tenant, ["media", "mediainspector", "type"]) === "local") {
+    const engine = getConfig(task.tenant, ["media", "mediainspector", "type"]);
+    if (engine !== "remote") {
         const filePath: string = await getFilePath(taskData[0].filename);
         result = await localEngineClassify(filePath, task.tenant);
-    } else if (getConfig(task.tenant, ["media", "mediainspector", "type"]) === "llm") {
-        result = await llmEngineClassify(await getFilePath(taskData[0].filename), task.tenant);
     } else {
         result = await remoteEngineClassify(
             getFileUrl(taskData[0].filename, undefined, ""),
@@ -88,8 +121,13 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
             new_value: checkedValue,
             action: checkedValue === "1" ? "record approved" : heldBy != "" ? `record left unchecked, ${heldBy == "tor guest" ? "Tor guest upload" : HELD_REASON}` : "record left unchecked",
             reason: result.description || "",
-            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(result.why ? {why: result.why} : {}), ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
+            details: {code: result.code, description: result.description, engine: engine === "remote" ? "remote" : "local", ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
         });
+    }
+
+    // The model of this server decides, the AI model only says what it thinks of the ones that wait.
+    if (updateChecked && isMedia && checkedValue == "0" && engine === "llm" && isModelSet(modelOf("files", task.tenant))) {
+        opinionQueue.push({ ...task, found: describeFound(result.description, heldBy) });
     }
 
     // A flagged file sends the uploader's other recent SAFE files back to pending.

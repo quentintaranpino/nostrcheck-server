@@ -28,6 +28,7 @@ type AuditSource = typeof auditSources[number];
 const auditEventTypes = [
 	"uploaded",
 	"classified",
+	"opinion",
 	"checked_set",
 	"checked_unset",
 	"activated",

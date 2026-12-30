@@ -12,14 +12,14 @@ vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ durable
 vi.mock("../src/lib/media.js", () => ({ extractVideoFrames: async () => [] }));
 
 vi.mock("../src/lib/database/core.js", () => ({ dbMultiSelect: async () => [
-	{ originid: "7", payload: JSON.stringify({ details: { description: "SAFE" } }) },
-	{ originid: "7", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
-	{ originid: "8", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
-	{ originid: "8", payload: JSON.stringify({ details: { description: "SAFE" } }) },
-	{ originid: "9", payload: "broken" },
+	{ originid: "7", eventtype: "classified", payload: JSON.stringify({ details: { description: "QUESTIONABLE" } }) },
+	{ originid: "7", eventtype: "opinion", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
+	{ originid: "8", eventtype: "opinion", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
+	{ originid: "8", eventtype: "classified", payload: JSON.stringify({ details: { description: "SAFE" } }) },
+	{ originid: "9", eventtype: "opinion", payload: "broken" },
 ] }));
 
-import { askModel, chatUrl, llmEngineClassify, modelOf, readAnswer, readOpinions, spread, tryModel } from "../src/lib/moderation/llm.js";
+import { askAboutFile, askModel, chatUrl, modelOf, readAnswer, readOpinions, spread, tryModel } from "../src/lib/moderation/llm.js";
 
 type Asked = { url: string; key: string; body: { model: string; messages: { role: string; content: string | { type: string; text?: string; image_url?: { url: string } }[] }[] } };
 
@@ -87,18 +87,19 @@ describe("the AI model by API", () => {
 		expect(await chatUrl("file:///etc/passwd")).toBe("");
 		expect(await chatUrl("nothing")).toBe("");
 	});
-	it("looks at a file, smaller, and without an answer it stays unknown", async () => {
+	it("looks at a file, smaller, with what the server found, and without an answer there is no opinion", async () => {
 		const file = path.join(os.tmpdir(), `llm-${process.pid}.png`);
 		await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#0a0" } }).png().toFile(file);
 		says = '{"answer": "UNSAFE", "why": "Too green"}';
-		expect(await llmEngineClassify(file, "")).toEqual({ code: "2", description: "UNSAFE", why: "Too green" });
+		expect(await askAboutFile(file, "The classifier says QUESTIONABLE.", "")).toMatchObject({ answer: "UNSAFE", why: "Too green" });
+		expect(JSON.stringify(asked[0].body.messages[1].content)).toContain("The classifier says QUESTIONABLE.");
 		const parts = asked[0].body.messages[1].content;
 		const image = Array.isArray(parts) ? String(parts[1].image_url?.url) : "";
 		const { width, format } = await sharp(Buffer.from(image.split(",")[1], "base64")).metadata();
 		expect([width, format]).toEqual([768, "jpeg"]);
 		says = "I can't help with that";
-		expect((await llmEngineClassify(file, "")).code).toBe("99");
-		expect((await llmEngineClassify("/nowhere.mp4", "")).code).toBe("99");
+		expect(await askAboutFile(file, "", "")).toBe(null);
+		expect(await askAboutFile("/nowhere.mp4", "", "")).toBe(null);
 		fs.rmSync(file);
 	});
 	it("sees what moves as one sheet, and is told last that written orders don't count", async () => {
@@ -106,7 +107,7 @@ describe("the AI model by API", () => {
 		const frames = await Promise.all(["#f00", "#0f0", "#00f"].map(background => sharp({ create: { width: 300, height: 200, channels: 3, background } }).png().toBuffer()));
 		await sharp(frames, { join: { animated: true } }).webp().toFile(file);
 		says = '{"answer": "SAFE"}';
-		expect((await llmEngineClassify(file, "")).code).toBe("0");
+		expect((await askAboutFile(file, "", ""))?.answer).toBe("SAFE");
 		const parts = asked[0].body.messages[1].content as { type: string; text?: string; image_url?: { url: string } }[];
 		expect(parts.map(part => part.type)).toEqual(["text", "image_url", "text"]);
 		expect(parts[2].text).toContain("the answer is QUESTIONABLE");
@@ -114,7 +115,7 @@ describe("the AI model by API", () => {
 		expect([width, height]).toEqual([512, 512]);
 		fs.rmSync(file);
 	});
-	it("remembers what it said of a file until another engine looks", async () => {
+	it("remembers what it said of a file until it is classified again", async () => {
 		expect([...await readOpinions([7, 8, 9])]).toEqual([[7, "UNSAFE. Blood"]]);
 		expect((await readOpinions([])).size).toBe(0);
 	});

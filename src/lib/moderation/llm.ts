@@ -3,7 +3,7 @@ import dns from "dns";
 import fs from "fs";
 import path from "path";
 import sharp from "sharp";
-import { AiModel, emptyModerationCategory, ModelAnswer, moderationCategories, ModerationCategory } from "../../interfaces/moderation.js";
+import { AiModel, ModelAnswer, moderationCategories } from "../../interfaces/moderation.js";
 import { dbMultiSelect } from "../database/core.js";
 import { getConfig } from "../config/core.js";
 import { logger } from "../logger.js";
@@ -162,19 +162,19 @@ const imagesOf = async (filePath: string, tenant: string): Promise<Buffer[]> => 
 	}
 };
 
-/** The category of a file, as the engine of this server gives it (local.ts). Without an answer it waits for a person. */
-const llmEngineClassify = async (filePath: string, tenant: string): Promise<ModerationCategory> => {
+/**
+ * What the model thinks of a file. It is an opinion for whoever reviews it, it decides nothing.
+ * @param found - What the server found, in words.
+ */
+const askAboutFile = async (filePath: string, found: string, tenant: string): Promise<ModelAnswer | null> => {
 	try {
 		const images = await imagesOf(filePath, tenant);
-		if (images.length == 0) return emptyModerationCategory;
-		const { answer, why } = await askModel({ ...modelOf("files", tenant), orders: "QUESTIONABLE" }, moderationCategories.map(category => category.description), "A file somebody uploaded.", images);
-		const category = moderationCategories.find(one => one.description == answer);
-		if (!category) return emptyModerationCategory;
-		logger.info(`llmEngineClassify - ${category.description} for ${path.basename(filePath)}`);
-		return { ...category, why };
+		if (images.length == 0) return null;
+		const said = await askModel({ ...modelOf("files", tenant), orders: "QUESTIONABLE" }, moderationCategories.map(category => category.description), `A file somebody uploaded. ${found}`, images);
+		return said.answer == "" ? null : said;
 	} catch (error) {
-		logger.error(`llmEngineClassify - Could not look at ${path.basename(filePath)}: ${error}`);
-		return emptyModerationCategory;
+		logger.error(`askAboutFile - Could not look at ${path.basename(filePath)}: ${error}`);
+		return null;
 	}
 };
 
@@ -188,23 +188,23 @@ const tryModel = async (use: ModelUse): Promise<ModelAnswer & { right: boolean }
 };
 
 /**
- * What the model said of some files, the last time it saw each one.
+ * What the model said of some files. When one is classified again, what was said before is old.
  * @param ids - Ids of mediafiles.
  * @returns By id: the category and its sentence.
  */
 const readOpinions = async (ids: number[]): Promise<Map<number, string>> => {
 	const opinions = new Map<number, string>();
 	if (ids.length == 0) return opinions;
-	const rows = await dbMultiSelect(["originid", "payload"], "auditlog", `origintable = 'mediafiles' AND originid IN (${ids.map(() => "?").join(",")}) AND eventtype = 'classified'`, ids.map(String), false, "ORDER BY id ASC");
+	const rows = await dbMultiSelect(["originid", "eventtype", "payload"], "auditlog", `origintable = 'mediafiles' AND originid IN (${ids.map(() => "?").join(",")}) AND eventtype IN ('classified', 'opinion')`, ids.map(String), false, "ORDER BY id ASC");
 	for (const row of rows) {
+		opinions.delete(Number(row.originid));
+		if (row.eventtype != "opinion") continue;
 		try {
 			const { description, why } = JSON.parse(String(row.payload)).details;
-			if (why) opinions.set(Number(row.originid), `${description}. ${why}`);
-			// Another engine looked at it later.
-			else opinions.delete(Number(row.originid));
+			opinions.set(Number(row.originid), why ? `${description}. ${why}` : `${description}.`);
 		} catch { /* without details */ }
 	}
 	return opinions;
 };
 
-export { askModel, chatUrl, isModelSet, llmEngineClassify, readAnswer, modelOf, readOpinions, spread, tryModel };
+export { askAboutFile, askModel, chatUrl, isModelSet, readAnswer, modelOf, readOpinions, spread, tryModel };
