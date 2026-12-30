@@ -22,6 +22,10 @@ const LISTED_ROW = `(active = 1 AND hex NOT IN (${bannedHexes("registered")}) AN
 const hasAccount = async (hex: string): Promise<boolean> =>
 	!!hex && (await dbMultiSelect(["id"], "registered", `hex = ? and not ${PENDING_ROW}`, [hex], true)).length > 0;
 
+/** The domains where a key has an address, with its registration finished. */
+const accountDomains = async (hex: string): Promise<string[]> =>
+	hex ? (await dbMultiSelect(["domain"], "registered", `hex = ? and not ${PENDING_ROW}`, [hex], false)).map(row => String(row.domain)) : [];
+
 /**
  * Why somebody whose address was switched off can't sign in, and who to ask. Only for whoever
  * has just proved to be that person.
@@ -36,4 +40,4 @@ const offMessage = async (hex: string): Promise<string> => {
 	return `${row.username}@${row.domain} is switched off.${row.why ? ` The reason given is "${row.why}".` : ""}${contact ? ` If this is a mistake, write to ${contact}.` : ""}`;
 };
 
-export { LISTED_ROW, PENDING_ROW, hasAccount, offMessage };
+export { LISTED_ROW, PENDING_ROW, accountDomains, hasAccount, offMessage };

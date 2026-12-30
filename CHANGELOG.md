@@ -165,6 +165,7 @@ How it works:
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
 - Settings: the modules as tiles, all in sight. Verify, Domains, Administration and Security are always on, also if an old config had them off, and the switch of the plugins is on their page. Turning off the website or the payments asks first.
+- A domain can give its people more free space than the others, for example one that is paid.
 - Settings > Addresses: reserved names, whether an address says the relays of its person, and whose key the domain itself is.
 - The pages Register, Gallery, Upload, Directory, Relay, Docs and Tools can be turned off in Settings > Pages. The service goes on working from apps.
 - The documentation comes with the server, at `/documentation`, always the one of the version you have. It is also in the `docs` folder of the repository.

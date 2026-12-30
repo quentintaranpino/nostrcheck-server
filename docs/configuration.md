@@ -97,7 +97,7 @@ See [File hosting](file-hosting.md).
 | `media.cdnCacheSeconds` | `3600` | How long a CDN in front can keep a file that was deleted. |
 | `media.reports.enabled` | `true` | Accepts reports of files. |
 | `media.quota.enabled` | `false` | Limits the storage of each key. *all* |
-| `media.quota.anonymousGB`, `media.quota.registeredGB` | `0.5`, `1` | Free storage without and with an address. |
+| `media.quota.anonymousGB`, `media.quota.registeredGB` | `0.5`, `1` | Free storage without and with an address. A domain can have its own `registeredGB`, for example more on one that is paid. Whoever has addresses on several gets the highest. |
 | `media.quota.pricePerGbMonth` | `500` | Sats for each extra GB and month. |
 | `media.quota.maxPaidGB` | `100` | Most that one person can buy. `0`: none for sale. |
 | `media.transform.enabled` | `true` | Resizes what is sent to `/media`. |

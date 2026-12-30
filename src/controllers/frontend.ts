@@ -1245,7 +1245,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     if (!isModuleEnabled("nostraddress", req.hostname) && getConfig(req.hostname, ["appearance", "pages", page, "title"]) == defaultConfig.appearance.pages.register.title) res.locals.title = `Register — ${res.locals.siteName}`;
 
     // What an account gives here, and how many have one.
-    const quota = quotaSettings();
+    const quota = quotaSettings([req.hostname]);
     res.locals.quotaGb = quota.enabled ? quota.registeredGB : 0;
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) && getConfig(req.hostname, ["register", "offerRelay"]) !== false ? getRelayUrl(req.hostname) : "";
     res.locals.blossomUrl = isModuleEnabled("media", req.hostname) && getConfig(req.hostname, ["register", "offerFiles"]) !== false ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "";

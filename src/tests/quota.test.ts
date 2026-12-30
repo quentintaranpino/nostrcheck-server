@@ -7,12 +7,13 @@ const db = vi.hoisted(() => ({ used: "0" }));
 vi.mock("../lib/database/core.js", () => ({ dbMultiSelect: vi.fn(async () => []), dbSelect: vi.fn(async () => db.used), dbUpsert: vi.fn(async () => 1) }));
 vi.mock("../lib/payments/core.js", () => ({ formatAccountNumber: vi.fn(), getBalance: vi.fn(), payFromBalance: vi.fn() }));
 vi.mock("../lib/config/core.js", () => ({
-	getConfig: vi.fn((_host: string | null, keys: string[]) => ({ "media.quota.enabled": true, "media.quota.anonymousGB": 1, "media.quota.registeredGB": 5, "media.quota.pricePerGbMonth": 500 } as any)[keys.join(".")]),
+	getConfig: vi.fn((host: string | null, keys: string[]) => ({ "media.quota.enabled": true, "media.quota.anonymousGB": 1, "media.quota.registeredGB": host == "paid.test" ? 10 : 5, "media.quota.pricePerGbMonth": 500 } as any)[keys.join(".")]),
 	isModuleEnabled: vi.fn(),
 }));
 
 import { logRepeated } from "../lib/logger.js";
-import { checkUploadQuota, computeQuota, GB, QuotaSettings, reserveUploadQuota } from "../lib/quota.js";
+import { dbMultiSelect } from "../lib/database/core.js";
+import { checkUploadQuota, computeQuota, GB, getQuota, QuotaSettings, quotaSettings, reserveUploadQuota } from "../lib/quota.js";
 
 const settings: QuotaSettings = { enabled: true, anonymousGB: 1, registeredGB: 5, pricePerGbMonth: 500, maxPaidGB: 50 };
 const now = new Date("2026-12-20T12:00:00Z");
@@ -115,5 +116,17 @@ describe("Uploads sent at once", () => {
 		expect([a.refusal, b.refusal]).toEqual([null, null]);
 		a.release();
 		b.release();
+	});
+});
+
+describe("free space by domain", () => {
+	test("each one gives its own, and with several the highest counts", async () => {
+		expect(quotaSettings().registeredGB).toBe(5);
+		expect(quotaSettings(["free.test"]).registeredGB).toBe(5);
+		expect(quotaSettings(["free.test", "paid.test"]).registeredGB).toBe(10);
+		vi.mocked(dbMultiSelect).mockImplementation(async (_fields, table) => table == "registered" ? [{ domain: "free.test" }, { domain: "paid.test" }] : []);
+		expect((await getQuota("ab".repeat(32)))?.limit).toBe(10 * GB);
+		vi.mocked(dbMultiSelect).mockImplementation(async () => []);
+		expect((await getQuota("ab".repeat(32)))?.limit).toBe(1 * GB);
 	});
 });

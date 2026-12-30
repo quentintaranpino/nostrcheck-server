@@ -58,6 +58,8 @@ interface Setting {
 	label: string;
 	// One short sentence, or nothing when the label says it.
 	help?: string;
+	// Words of the help that lead to another setting, by its key.
+	helpLink?: { words: string; section: string; key: string };
 	// What few people need: behind "More".
 	more?: string;
 	note?: SettingNote;

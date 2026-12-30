@@ -22,7 +22,7 @@
 		<% } -%>
 		<% if (field.more) { %><%- include('../bubble', { id: `more-${key}`, about: field.label, text: field.more }) %><% } %>
 		<code class="nc-set-key"><%= key %></code>
-		<% if (field.help || field.docs) { %><p class="nc-set-desc"><span<% if (field.helpId) { %> id="<%= field.helpId %>"<% } %>><%= field.help %></span><% if (field.docs) { %> <a href="<%= field.docs %>" target="_blank" rel="noopener">Learn more<span class="nc-sr"> about <%= field.label %>, in a new tab</span></a><% } %></p><% } %>
+		<% if (field.help || field.docs) { %><p class="nc-set-desc"><span<% if (field.helpId) { %> id="<%= field.helpId %>"<% } %>><% if (field.helpLink) { const [before, after] = field.help.split(field.helpLink.words); %><%= before %><a href="/settings/<%= field.helpLink.section %><%= locals.domain ? `?domain=${encodeURIComponent(domain)}` : '' %>#<%= field.helpLink.key %>"><%= field.helpLink.words %></a><%= after %><% } else { %><%= field.help %><% } %></span><% if (field.docs) { %> <a href="<%= field.docs %>" target="_blank" rel="noopener">Learn more<span class="nc-sr"> about <%= field.label %>, in a new tab</span></a><% } %></p><% } %>
 		<% if (field.page) { %><a class="nc-set-page" href="/settings/<%= field.page %><%= locals.domain ? `?domain=${encodeURIComponent(domain)}` : '' %>" aria-label="Settings of <%= field.label %>">Settings</a><% } %>
 	</div>
 	<div class="nc-set-control">

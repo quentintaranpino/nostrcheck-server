@@ -1,4 +1,4 @@
-import { hasAccount } from "./accounts.js";
+import { accountDomains } from "./accounts.js";
 import { logger, logRepeated } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
@@ -36,13 +36,14 @@ interface QuotaState extends StorageQuota {
 }
 
 /**
- * One limit for every domain: read from the global config, never a tenant's.
- * Files carry no domain, so a per-domain limit would only mean "the highest one".
+ * One limit for every domain but the free space of an address, that each one can give more or less of.
+ * Files carry no domain: with addresses on several, the highest counts for all of them (getQuota).
+ * @param domains - Where the addresses are. None, what the server gives.
  */
-const quotaSettings = (): QuotaSettings => ({
+const quotaSettings = (domains: string[] = []): QuotaSettings => ({
 	enabled: [true, "true", 1, "1"].includes(getConfig(null, ["media", "quota", "enabled"])),
 	anonymousGB: Math.max(0, Number(getConfig(null, ["media", "quota", "anonymousGB"])) || 0),
-	registeredGB: Math.max(0, Number(getConfig(null, ["media", "quota", "registeredGB"])) || 0),
+	registeredGB: Math.max(0, ...(domains.length > 0 ? domains : [null]).map(domain => Number(getConfig(domain, ["media", "quota", "registeredGB"])) || 0)),
 	pricePerGbMonth: Math.max(0, Math.round(Number(getConfig(null, ["media", "quota", "pricePerGbMonth"])) || 0)),
 	maxPaidGB: Math.max(0, Math.floor(Number(getConfig(null, ["media", "quota", "maxPaidGB"])) || 0)),
 });
@@ -120,10 +121,9 @@ const getPaidExtra = async (pubkey: string): Promise<PaidExtra | null> => {
  * The quota state of a key, or null when quotas are off.
  */
 const getQuota = async (pubkey: string): Promise<QuotaState | null> => {
-	const settings = quotaSettings();
-	if (!settings.enabled || !pubkey) return null;
-	const [used, registered, paid] = await Promise.all([getUsedBytes(pubkey), hasAccount(pubkey), getPaidExtra(pubkey)]);
-	return computeQuota(used, registered, settings, paid, new Date());
+	if (!quotaSettings().enabled || !pubkey) return null;
+	const [used, domains, paid] = await Promise.all([getUsedBytes(pubkey), accountDomains(pubkey), getPaidExtra(pubkey)]);
+	return computeQuota(used, domains.length > 0, quotaSettings(domains), paid, new Date());
 };
 
 // Bytes let in per key that have no row yet, so uploads sent at once can't all fit in the same gap.
@@ -165,7 +165,7 @@ const checkUploadQuota = async (pubkey: string, incoming: number, host: string):
 	const quota = await getQuota(pubkey);
 	if (!quota || quota.used + (reserved.get(pubkey) || 0) + incoming <= quota.limit) return null;
 
-	const settings = quotaSettings();
+	const settings = quotaSettings([host]);
 	logRepeated("warn", `quota:${pubkey}`, `checkUploadQuota - Refused: ${sizeText(quota.used)} used + ${sizeText(incoming)} incoming, limit ${sizeText(quota.limit)}, ${quota.registered ? "with" : "without"} an address | ${pubkey}`);
 	if (!quota.registered) {
 		return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;

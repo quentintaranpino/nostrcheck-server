@@ -22,6 +22,7 @@ const addresses: SectionDefinition = config => ({
 			{
 				key: "register.addresses.domainKey", type: "text", label: "Who the domain is", placeholder: "npub1...", pattern: "\\s*(npub1[a-z0-9]{58}|[0-9a-fA-F]{64})?\\s*", rule: "It has to be a public key, npub or hex",
 				help: "The key of the address that is only your domain. Empty, the one of the server.",
+				helpLink: { words: "the one of the server", section: "server", key: "server.pubkey" },
 			},
 		],
 	}],

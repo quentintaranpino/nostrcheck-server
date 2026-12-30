@@ -46,6 +46,7 @@ const getPublicTenantConfig = async (domain: string): Promise<TenantInfo | null>
       requirepayment: isModuleEnabled("payments",domain) ? getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) > 0 : false,
       minUsernameLength: getConfig(domain, ["register", "minUsernameLength"]),
       maxUsernameLength: getConfig(domain, ["register", "maxUsernameLength"]),
+      freeGB: getConfig(null, ["media", "quota", "enabled"]) ? getConfig(domain, ["media", "quota", "registeredGB"]) : 0,
   };
 
   return tenantInfo;

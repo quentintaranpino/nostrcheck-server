@@ -32,7 +32,7 @@ const media = (config: any): SettingSection => ({
 		when: { key: "media.quota.enabled", is: true },
 		fields: [
 			{ key: "media.quota.anonymousGB", type: "number", label: "Free without an address (GB)", global: true, help: "0.5 is 500 MB. These users can't buy more." },
-			{ key: "media.quota.registeredGB", type: "number", label: "Free with an address (GB)", global: true },
+			{ key: "media.quota.registeredGB", type: "number", label: "Free with an address (GB)", help: "Each domain can give its own. With addresses on several, the highest counts." },
 			{ key: "media.quota.pricePerGbMonth", type: "number", label: "Extra storage (sats per GB and month)", global: true, help: "Users pay it from their balance. Needs the Payments module." },
 			{ key: "media.quota.maxPaidGB", type: "number", label: "Extra storage a user can buy, at most (GB)", global: true, help: "0: none for sale." },
 		],

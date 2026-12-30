@@ -243,6 +243,7 @@ To know when an invoice is paid ask [payments/invoices](#payments).
       "maxsatoshi": 1000,
       "requireinvite": false,
       "requirepayment": true,
+      "freeGB": 1,
       "minUsernameLength": 3,
       "maxUsernameLength": 20
     }

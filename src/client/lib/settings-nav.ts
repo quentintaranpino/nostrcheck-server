@@ -119,12 +119,22 @@ const initNavigation = (): void => {
 	document.addEventListener('click', e => {
 		if (e.defaultPrevented || e.button != 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
 		const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href]') : null;
-		if (!link || link.target != '' || link.hash != '' || link.origin != location.origin) return;
+		if (!link || link.target != '' || link.origin != location.origin) return;
 		// The same domain, or none: a link to another scope is a real visit.
 		const slug = slugOf(link.pathname);
 		if (slug == '' || link.search != location.search) return;
+		// Straight to one setting of a section.
+		const name = decodeURIComponent(link.hash.slice(1));
+		if (name != '') {
+			if (!find(name)) return;
+			e.preventDefault();
+			return openSetting(name);
+		}
 		if (openSection(slug)) e.preventDefault();
 	});
+
+	const asked = decodeURIComponent(location.hash.slice(1));
+	if (asked != '' && find(asked)) openSetting(asked);
 
 	window.addEventListener('popstate', () => {
 		const slug = slugOf(location.pathname);

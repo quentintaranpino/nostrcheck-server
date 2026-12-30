@@ -14,7 +14,7 @@ import { copyKey, saveKeyFile } from '../lib/save-key.js';
 import { untilText } from '../lib/until.js';
 import type { OwnKey } from '../lib/new-key.js';
 
-interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number }
+interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number; freeGB?: number }
 type Way = 'ext' | 'key' | 'new' | 'session';
 type Delivery = { relay: string; ok: boolean };
 
@@ -97,6 +97,11 @@ const initRegister = (root: HTMLElement): void => {
 			if (!keyed) find('[data-reg-robot]')?.replaceChildren(robotNode(shown));
 		}
 		if (sampleDomain) sampleDomain.textContent = `@${domain()}`;
+		const space = find('[data-reg-space]');
+		if (space && info?.freeGB !== undefined) {
+			space.textContent = `${info.freeGB} GB`;
+			space.hidden = !info.freeGB;
+		}
 	};
 
 	// The name plate: with the key of whoever registers, the robot and the npub are theirs.
