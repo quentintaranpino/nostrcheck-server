@@ -288,6 +288,16 @@ const defaultConfig = {
 		// Whether people are offered to add them to their Nostr lists, when they register and once in the account.
 		"offerRelay": true,
 		"offerFiles": true,
+		// What nostr.json says (NIP-05), and the names nobody can take.
+		"addresses" : {
+			// The relays each person writes to, from their own list.
+			"relays": true,
+			// Ours for the ones without a known list.
+			"ownRelay": false,
+			// Key that _@domain answers with, hex or npub. Empty: the key of the server.
+			"domainKey": "",
+			"reserved": ["admin", "administrator", "support", "help", "info", "security", "abuse"] as string[],
+		},
 	},
 	"security" : {
 		"maxDefaultRequestMinute": 300,

@@ -8,6 +8,7 @@ const SECTIONS: { [slug: string]: string } = {
 	logging: "configuration#logs",
 	appearance: "configuration#appearance-and-pages",
 	pages: "configuration#appearance-and-pages",
+	addresses: "registration#what-an-address-says",
 	register: "registration",
 	media: "file-hosting",
 	storage: "configuration#storage",

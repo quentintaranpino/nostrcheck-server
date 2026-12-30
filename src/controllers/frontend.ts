@@ -26,7 +26,7 @@ import { getUnpaidRegistration, getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled, isPageShown, isOwnHost } from "../lib/config/core.js";
+import { configStore, getModules, getConfig, getRelayUrl, getTenants, hasTenantOverride, isModuleEnabled, isPageShown, isOwnHost } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { PUBKEY_REFUSED, isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
@@ -109,17 +109,6 @@ const getActiveEventsTotal = async (): Promise<number> => {
 // a session with something in it is a cookie, and visitors get none.
 const noteAllowed = async (req: Request): Promise<void> => {
     if (req.session.identifier) req.session.allowed = await isPubkeyAllowed(req.session.identifier);
-};
-
-/**
- * Public relay WebSocket URL for a host: relay.url from the config (per tenant), or the
- * relay.<host> subdomain when it isn't set (#58).
- * @param hostname - The host of the request.
- * @returns The wss:// URL to show and copy.
- */
-const getRelayUrl = (hostname: string): string => {
-    const configured = String(getConfig(hostname, ["relay", "url"]) || "").trim();
-    return configured != "" ? configured : `wss://relay.${hostname}`;
 };
 
 /**

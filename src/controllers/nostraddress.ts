@@ -5,16 +5,19 @@ import { logger } from "../lib/logger.js";
 import { nostrAddressResult } from "../interfaces/register.js";
 import { ResultMessagev2 } from "../interfaces/server.js";
 import { isIpAllowed } from "../lib/security/ips.js";
-import { getConfig, isModuleEnabled } from "../lib/config/core.js";
+import { getConfig, getRelayUrl, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { addressCacheKey, getAddressRelays } from "../lib/nostr/NIP05.js";
+import { normalizePubkey } from "../lib/nostr/NIP19.js";
 import { LISTED_ROW } from "../lib/accounts.js";
 
 const redisCore = await initRedis(0, false);
 
 /** The document of NIP-05: the key of the name and, when they are known, the relays of that key. */
-const getAddressDocument = async (name: string, pubkey: string): Promise<nostrAddressResult> => {
-	const relays = await getAddressRelays(pubkey);
+const getAddressDocument = async (name: string, pubkey: string, domain: string): Promise<nostrAddressResult> => {
+	const { relays: shown, ownRelay } = getConfig(domain, ["register", "addresses"]);
+	const relays = shown ? await getAddressRelays(pubkey) : [];
+	if (shown && ownRelay && relays.length == 0 && isModuleEnabled("relay", domain)) relays.push(getRelayUrl(domain));
 	return relays.length > 0 ? { names: { [name]: pubkey }, relays: { [pubkey]: relays } } : { names: { [name]: pubkey } };
 };
 
@@ -46,13 +49,16 @@ const getNostraddress = async (req: Request, res: Response): Promise<Response> =
 		return res.status(400).send(result);
 	}
 
-	// The domain itself is the server, whoever is called "public" somewhere.
-	if (name == "_") return res.status(200).send(await getAddressDocument("_", getConfig(servername, ["server", "pubkey"])));
+	// The domain itself is the server or the key of the settings, whoever is called "public" somewhere.
+	if (name == "_") {
+		const domainKey = await normalizePubkey(getConfig(servername, ["register", "addresses", "domainKey"]));
+		return res.status(200).send(await getAddressDocument("_", domainKey || getConfig(servername, ["server", "pubkey"]), servername));
+	}
 
 	const cached = await redisCore.get(addressCacheKey(name, servername));
 	if (cached) {
 		logger.info(`getNostraddress - ${name} : ${cached} | cached:`, true, reqInfo.ip);
-		return res.status(200).send(await getAddressDocument(name, cached));
+		return res.status(200).send(await getAddressDocument(name, cached, servername));
 	}
 
 	// registered.username is latin1: a name outside it can't be registered, and
@@ -73,7 +79,7 @@ const getNostraddress = async (req: Request, res: Response): Promise<Response> =
 	logger.debug(`getNostraddress - Setting cache for ${name} : ${pubkey}`, reqInfo.ip);
 
 	logger.info(`getNostraddress - ${name} : ${pubkey} | cached:`, false, reqInfo.ip);
-	return res.status(200).send(await getAddressDocument(name, pubkey));
+	return res.status(200).send(await getAddressDocument(name, pubkey, servername));
 
 };
 

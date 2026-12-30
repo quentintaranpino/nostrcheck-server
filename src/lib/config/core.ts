@@ -349,6 +349,12 @@ const getModuleInfo = (moduleName: string, tenant: string): Module | undefined =
   return modules.find((m) => m.name === moduleName);
 }
 
+/**
+ * Public WebSocket address of the relay of a host: relay.url, or relay.<host> when it isn't set (#58).
+ * @param hostname - The host of the request.
+ */
+const getRelayUrl = (hostname: string): string => String(getConfig(hostname, ["relay", "url"]) || "").trim() || `wss://relay.${hostname}`;
+
 const getTenants = (): { id: string; domain: string }[] => {
   const result: { id: string; domain: string }[] = [];
 
@@ -371,4 +377,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { isOwnHost, configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, isPageShown, getModules, getModuleInfo, getTenants };
+export { isOwnHost, configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, isPageShown, getModules, getModuleInfo, getRelayUrl, getTenants };

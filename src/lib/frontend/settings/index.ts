@@ -8,6 +8,7 @@ import { logging } from "./logging.js";
 import { legal } from "./legal.js";
 import { appearance } from "./appearance.js";
 import { pages } from "./pages.js";
+import { addresses } from "./addresses.js";
 import { register } from "./register.js";
 import { media } from "./media.js";
 import { storage } from "./storage.js";
@@ -19,7 +20,7 @@ import { notifications } from "./notifications.js";
 
 // By the slug of the section in lib/frontend/admin.ts.
 const definitions: { [slug: string]: SectionDefinition } = {
-	server, modules, database, logging, legal, appearance, pages, register, media, storage, relay, payments, plugins, security, notifications,
+	server, modules, database, logging, legal, appearance, pages, addresses, register, media, storage, relay, payments, plugins, security, notifications,
 };
 
 /**

@@ -6,7 +6,7 @@ import { setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub } from "../lib/nostr/NIP19.js";
 import { getLightningAddress, isLightningAddress } from "../lib/lightning.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { getConfig, getModules, isModuleEnabled } from "../lib/config/core.js";
+import { getConfig, getModules, getRelayUrl, isModuleEnabled } from "../lib/config/core.js";
 import { getFileUrl, getMimeType } from "../lib/media.js";
 import { formatAccountNumber, getSpendableBalance, getUnpaidInvoices } from "../lib/payments/core.js";
 import { areDepositsOpen, createDeposit, maxBalance } from "../lib/payments/deposit.js";
@@ -232,7 +232,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	// This server as the apps know it.
 	res.locals.connect = {
 		blossom: media ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "",
-		relay: isModuleEnabled("relay", req.hostname) ? String(getConfig(req.hostname, ["relay", "url"]) || "").trim() || `wss://relay.${req.hostname}` : "",
+		relay: isModuleEnabled("relay", req.hostname) ? getRelayUrl(req.hostname) : "",
 	};
 	if (view == "overview") {
 		res.locals.offer = { relay: getConfig(req.hostname, ["register", "offerRelay"]) !== false, files: getConfig(req.hostname, ["register", "offerFiles"]) !== false };

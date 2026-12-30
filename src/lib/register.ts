@@ -6,7 +6,7 @@ import { hextoNpub, normalizePubkey } from "./nostr/NIP19.js";
 import { validateInviteCode } from "./invitations.js";
 import { getNewDate } from "./utils.js";
 import { logger } from "./logger.js";
-import { getConfig, isModuleEnabled } from "./config/core.js";
+import { getConfig, isModuleEnabled, toConfigList } from "./config/core.js";
 import { calculateSatoshi, leaveTransaction, releaseTransaction } from "./payments/core.js";
 import { PENDING_PAYMENT } from "./payments/ledger.js";
 import { acquireLock } from "./storage/locks.js";
@@ -47,8 +47,9 @@ const isPubkeyOnDomainAvailable = async (pubkey: string, domain: string): Promis
     return true;
 }
 
-// The domain itself (NIP-05), and the account of the server.
-const isReservedName = (username: string): boolean => /^(_|public)$/i.test(username);
+// The domain itself (NIP-05), the account of the server, and the ones of Settings > Addresses.
+const isReservedName = (username: string, domain: string): boolean =>
+    ["_", "public", ...toConfigList(getConfig(domain, ["register", "addresses", "reserved"]))].some(name => name.toLowerCase() == username.toLowerCase());
 
 // One at a time per address: two keys asking at once both found it free.
 // And per key, taken before the address: its registration could change between reading and confirming it.

@@ -6,7 +6,7 @@ import type { Setting, SettingSection } from "./types.js";
 const SHOWN = ["media", "nostraddress", "register", "relay", "lightning", "payments", "frontend"];
 
 // The ones with a page of settings of their own.
-const PAGES: { [name: string]: string } = { media: "media", register: "register", relay: "relay", payments: "payments", frontend: "appearance" };
+const PAGES: { [name: string]: string } = { media: "media", nostraddress: "addresses", register: "register", relay: "relay", payments: "payments", frontend: "appearance" };
 
 const MORE: { [name: string]: Partial<Setting> } = {
 	register: { note: {

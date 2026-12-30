@@ -78,6 +78,10 @@ See [Registration](registration.md).
 | `register.requireinvite` | `false` | Asks for an invite code. |
 | `register.invitesPerUser` | `3` | How many each user can make. `0`: only administrators. |
 | `register.offerRelay`, `register.offerFiles` | `true` | Offers new users to add your relay and your file hosting to their Nostr lists. |
+| `register.addresses.relays` | `true` | An address also says the relays of its person. |
+| `register.addresses.ownRelay` | `false` | Says yours for the ones without a list. |
+| `register.addresses.domainKey` | empty | Key of `_@example.com`, npub or hex. Empty: the key of the server. |
+| `register.addresses.reserved` | `admin`, `support`... | Names nobody can register. |
 
 ## Files
 

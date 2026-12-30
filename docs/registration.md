@@ -8,6 +8,16 @@ A registration gives an account: a name, more space for files, and a place among
 
 A name has letters, numbers, dashes and underscores. How short and how long it can be is in Settings > Register.
 
+## What an address says
+
+When an app looks for `name@example.com`, the server answers with the key of that person and the relays they write to, from their own Nostr list. If you don't want to say the relays, turn it off in Settings > Addresses.
+
+Someone without a list gets no relays. **Say ours when they have none** gives yours for them, good when your users publish there.
+
+`_@example.com` is the domain itself, and apps show it as `example.com`. It is the key of the server, or the one you write in **Who the domain is**, for example yours.
+
+**Reserved names** are the ones nobody can register, like `admin` or `support`. Who already has one keeps it, and you can still give them in Dashboard > Users.
+
 ## Adding people yourself
 
 In Dashboard > Users. You need their public key, a name and one of your domains. To free a name, delete its row. If the user has balance, take it out first with **Add balance** and a negative amount.

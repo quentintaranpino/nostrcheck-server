@@ -150,7 +150,7 @@ const registerUsername = async (req: Request, res: Response): Promise<Response> 
 		logger.debug(`registerUsername - 401 Unauthorized - Invalid username format`, "|", reqInfo.ip);
 		return res.status(401).send({status: "error", message: "Invalid username format"});
 	}
-	if (isReservedName(username)) {
+	if (isReservedName(username, domain)) {
 		logger.debug(`registerUsername - 406 Not Acceptable - Reserved name`, "|", reqInfo.ip);
 		return res.status(406).send({status: "error", message: "That name is reserved"});
 	}
@@ -394,7 +394,7 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 		return res.status(200).send({status: "success", available: false, reason: "Invalid characters"});
 	}
 
-	if (isReservedName(name)) {
+	if (isReservedName(name, domain)) {
 		return res.status(200).send({status: "success", available: false, reason: "Reserved"});
 	}
 

@@ -31,6 +31,7 @@ const settingsSections: AdminSection[] = [
 	{ slug: "legal", label: "Legal", group: "Instance", icon: "scale" },
 	{ slug: "appearance", label: "Appearance", group: "Site", icon: "brush" },
 	{ slug: "pages", label: "Pages", group: "Site", icon: "layout" },
+	{ slug: "addresses", label: "Addresses", group: "Services", icon: "at", module: "nostraddress" },
 	{ slug: "register", label: "Register", group: "Services", icon: "user-plus", module: "register" },
 	{ slug: "media", label: "Files", group: "Services", icon: "image", module: "media" },
 	{ slug: "storage", label: "Storage", group: "Services", icon: "disk", module: "media" },
