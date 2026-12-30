@@ -33,8 +33,8 @@
 	<%- include('./settings/plugin', { group, domain }) -%>
 	<% continue; } -%>
 	<div class="nc-set-cluster"<% if (group.conditions) { %> data-when="<%= group.conditions %>"<% } %><%= group.hidden ? " hidden" : "" %>>
-		<% if (group.label) { %><h2 class="nc-set-group"<% if (group.id) { %> id="<%= group.id %>"<% } %>><%= group.label %></h2><% } %>
-		<% if (group.help) { %><p class="nc-set-lede"><%= group.help %></p><% } %>
+		<% if (group.label && group.inner) { %><h3 class="nc-set-inner"><%= group.label %></h3><% } else if (group.label) { %><h2 class="nc-set-group"<% if (group.id) { %> id="<%= group.id %>"<% } %>><%= group.label %></h2><% } %>
+		<% if (group.help) { %><p class="<%= group.inner ? 'nc-set-inner-help' : 'nc-set-lede' %>"><%= group.help %></p><% } %>
 		<% for (const field of group.fields) { -%>
 		<%- include('./field', { field }) -%>
 		<% } -%>

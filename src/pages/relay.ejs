@@ -58,9 +58,17 @@
 				</aside>
 
 				<section class="nc-relay-feed" aria-labelledby="feed-title">
-					<h2 id="feed-title">Latest notes</h2>
+					<div class="nc-relay-title">
+						<h2 id="feed-title"><%= locals.relaySort == 'active' ? 'Active notes' : 'Latest notes' %></h2>
+						<% if (locals.relaySort) { -%>
+						<nav class="nc-relay-sort" aria-label="Which notes go first">
+							<a href="/relay?sort=new"<% if (relaySort != 'active') { %> aria-current="true"<% } %>>Latest</a>
+							<a href="/relay?sort=active" title="The ones people answer, share or like today"<% if (relaySort == 'active') { %> aria-current="true"<% } %>>Active</a>
+						</nav>
+						<% } -%>
+					</div>
 					<% if (notes.length) { -%>
-					<ol class="nc-feed" data-layout="<%= siteLook(request.hostname).look.relayLayout %>" data-note-group data-relay-feed>
+					<ol class="nc-feed" data-layout="<%= siteLook(request.hostname).look.relayLayout %>" data-note-group data-relay-feed="<%= locals.relaySort || 'new' %>">
 						<% for (const note of notes) { %><%- include('./components/relay-note', { note }) %><% } %>
 					</ol>
 					<div class="nc-feed-sentinel" data-relay-sentinel aria-hidden="true"></div>

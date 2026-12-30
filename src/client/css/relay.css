@@ -75,7 +75,14 @@
 
 /* ── Feed ──────────────────────────────────────────────────── */
 .nc-relay-feed { grid-column: 1; grid-row: 1; min-width: 0; }
-.nc-relay-feed h2 { margin: 0 0 var(--space-3); padding-bottom: var(--space-3); border-bottom: 3px solid var(--line-relay); }
+.nc-relay-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-3); padding-bottom: var(--space-3); border-bottom: 3px solid var(--line-relay); }
+.nc-relay-title h2 { margin: 0; }
+.nc-relay-sort { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.nc-relay-sort a { padding: var(--space-1) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--ink-muted); font-size: var(--text-sm); text-decoration: none; }
+.nc-relay-sort a:hover { color: var(--ink); }
+.nc-relay-sort a[aria-current] { border-color: var(--accent); background: var(--bg); color: var(--ink); font-weight: 600; }
+.nc-relay-sort a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 640px) { .nc-relay-sort a { padding-block: var(--space-2); } }
 .nc-feed { list-style: none; margin: 0; padding: 0; }
 .nc-feed-note {
 	display: grid;

@@ -189,6 +189,17 @@ const readCursor = (cursor: string | null): { ts: number, id: string } | null =>
 	return ts ? { ts: Number(ts), id } : null;
 };
 
+// As a row of the database, with its tags as text.
+const noteRow = (event: Event): Record<string, unknown> => ({
+	id: `${event.created_at}-${event.id}`, event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: event.content, kind: event.kind,
+	tags: JSON.stringify(event.tags.map(tag => [tag[0], tag[1] ?? "", tag.length > 2 ? JSON.stringify(tag.slice(2)) : ""])),
+});
+
+/** The notes people talk about since a moment, the ones with more people first. Only the store knows. */
+const readTalkedNotes = (kinds: number[], since: number, limit: number, hidden: Hidden): Promise<Record<string, unknown>[]> => read<Record<string, unknown>[]>(
+	async () => (await readRelayStore("talkedNotes", [kinds, since, limit, hidden], NEWEST_BUDGET_MS))?.map(noteRow) ?? null,
+	async () => []);
+
 /**
  * A page of the notes of the relay, newest first, each with its tags as text.
  * @param cursor - `next` of the page before, or the id of its last note. Null for the first one.
@@ -215,14 +226,11 @@ const readNotes = async (kinds: number[], since: number, cursor: string | null, 
 		const answer = await queryRelayStore([{ kinds, since, until: from ? from.ts : Math.floor(Date.now() / 1000), limit: limit + 1 }], limit + 1, hidden);
 		if (answer?.status != "success" || (!answer.complete && !answer.more)) return null;
 		const left = answer.events.filter(event => !from || event.created_at < from.ts || event.id > from.id);
-		const rows = left.slice(0, limit).map((event: Event) => ({
-			id: `${event.created_at}-${event.id}`, event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: event.content, kind: event.kind,
-			tags: JSON.stringify(event.tags.map(tag => [tag[0], tag[1] ?? "", tag.length > 2 ? JSON.stringify(tag.slice(2)) : ""])),
-		}));
+		const rows = left.slice(0, limit).map(noteRow);
 		const more = answer.more || left.length > limit;
 		// Nothing new but a whole page written in the same second: on with the second before.
 		if (rows.length == 0 && more && from) return { rows, next: `${from.ts - 1}-${"0".repeat(64)}` };
-		return { rows, next: more && rows.length > 0 ? rows[rows.length - 1].id : null };
+		return { rows, next: more && rows.length > 0 ? String(rows[rows.length - 1].id) : null };
 	}, fromDB);
 };
 
@@ -269,6 +277,43 @@ const isWithdrawn = async (event: Event): Promise<boolean> => {
 			return answer?.status == "success" ? answer.events.length > 0 : null;
 		},
 		() => isEventDeletedDB(event as Parameters<typeof isEventDeletedDB>[0]));
+};
+
+/** The notes of a conversation, by the ids and the e tags of some filters. */
+const readConversation = (filters: Filter[], limit: number, hidden: Hidden): Promise<Event[]> => read<Event[]>(
+	async () => {
+		const answer = await queryRelayStore(filters, limit, hidden);
+		return answer?.status == "success" ? answer.events : null;
+	},
+	async () => {
+		const linked = [...new Set(filters.flatMap(filter => [...(filter["#e"] ?? []), ...(filter["#E"] ?? [])]))];
+		const answers = linked.length == 0 ? [] : await dbMultiSelect(["DISTINCT event_id"], "eventtags", `tag_name IN ('e', 'E') AND tag_value IN (${marks(linked)}) LIMIT ${limit}`, linked, false);
+		const ids = [...new Set([...filters.flatMap(filter => filter.ids ?? []), ...answers.map(row => String(row.event_id))])];
+		const kinds = new Set(filters.flatMap(filter => filter.kinds ?? []));
+		return (await getEventsByIdDB(ids, hidden.tenantid)).filter(event => !hidden.excludeTenants?.includes(event.tenantid) && (kinds.has(event.kind) || filters.some(filter => filter.ids?.includes(event.id))));
+	});
+
+/** Which of some events found elsewhere were taken off this relay, as isWithdrawn for one. */
+const readWithdrawn = async (events: Event[]): Promise<Set<string>> => {
+	if (events.length == 0) return new Set();
+	const ids = events.map(event => event.id);
+	const authors = [...new Set(events.map(event => event.pubkey))];
+	const [off, left, deleted] = await Promise.all([
+		dbMultiSelect(["event_id"], "events", `active = 0 AND event_id IN (${marks(ids)})`, ids, false),
+		Promise.all(authors.map(async pubkey => [pubkey, await getVanishedUntil(pubkey)] as const)),
+		read<{ id: string, by: string }[]>(
+			async () => {
+				const answer = await queryRelayStore([{ kinds: [5], "#e": ids }], IDS_PER_QUERY);
+				return answer?.status == "success" ? answer.events.flatMap(event => event.tags.filter(tag => tag[0] == "e").map(tag => ({ id: tag[1], by: event.pubkey }))) : null;
+			},
+			async () => (await dbMultiSelect(["t.tag_value AS id", "e.pubkey AS pubkey"], "eventtags t JOIN events e ON e.event_id = t.event_id", `e.kind = 5 AND t.tag_name = 'e' AND t.tag_value IN (${marks(ids)})`, ids, false))
+				.map(row => ({ id: String(row.id), by: String(row.pubkey) }))),
+	]);
+	const gone = new Set(off.map(row => String(row.event_id)));
+	const until = new Map(left);
+	const own = new Set(deleted.map(row => `${row.id} ${row.by}`));
+	for (const event of events) if ((until.get(event.pubkey) ?? 0) >= event.created_at || own.has(`${event.id} ${event.pubkey}`)) gone.add(event.id);
+	return gone;
 };
 
 // ── Lists of the admin ──────────────────────────────────────
@@ -385,5 +430,5 @@ const readReports = (): Promise<ReportRow[]> => read(
 		"events INNER JOIN eventtags ON eventtags.event_id = events.event_id AND eventtags.tag_name = 'x'",
 		"events.kind = 1984 ORDER BY events.created_at DESC", [], false)).map(row => ({ ...row, id: Number(row.id), active: Number(row.active), checked: Number(row.checked), created_at: Number(row.created_at) }) as ReportRow));
 
-export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, isWithdrawn, listEvents, periodBefore, readEvent, readLastActivity, readLastReceived, readNotes, readList, readProfiles, readRelayList, readReports };
+export { applyEventsChecked, bucketStarts, countEventHours, countEventsSince, countKeyEvents, countReceivedBetween, countReceivedBy, findNotes, getEventsTotal, isWithdrawn, listEvents, periodBefore, readConversation, readEvent, readLastActivity, readLastReceived, readNotes, readList, readProfiles, readRelayList, readReports, readTalkedNotes, readWithdrawn };
 export type { Bucket, ReportRow };

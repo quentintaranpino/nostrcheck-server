@@ -1,0 +1,25 @@
+<%# Home: The latest people with an address. -%>
+<%
+	const flags = locals.homeFlags || {};
+	const hub = locals.siteName || locals.serverHost;
+-%>
+<% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
+<section class="nc-home-section nc-newcomers" aria-labelledby="users-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="users-title">New on <%= hub %></h2>
+		<a href="/directory" class="nc-more">Open the directory</a>
+	</div>
+	<ul class="nc-people">
+		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>
+		<li><a class="nc-person-card" href="/u/<%= encodeURIComponent(u.domain == request.hostname ? u.username : u.username + '@' + u.domain) %>" data-hex="<%= u.hex %>"<% if (!u.hasProfile) { %> data-profile="missing"<% } %>>
+			<span class="nc-person-avatar" aria-hidden="true">
+				<%- robot(u.hex) %>
+				<% if (u.picture) { %><img src="<%= u.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %>
+			</span>
+			<span class="nc-person-card-name" data-field="name"><%= title %></span>
+			<span class="nc-person-card-nip05"><%= u.username %>@<%= u.domain %></span>
+		</a></li>
+		<% } -%>
+	</ul>
+</section>
+<% } -%>

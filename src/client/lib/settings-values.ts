@@ -5,7 +5,7 @@
  */
 
 // data-kind of a row: the type of the setting (lib/frontend/settings/types.ts).
-type FieldKind = 'text' | 'textarea' | 'number' | 'password' | 'list' | 'checkbox' | 'select' | 'choice' | 'color' | 'file' | 'fixed';
+type FieldKind = 'text' | 'textarea' | 'markdown' | 'number' | 'password' | 'list' | 'order' | 'checkbox' | 'select' | 'choice' | 'color' | 'file' | 'fixed';
 
 // How a change is applied: a config value, a stored secret removed, a new file, a file
 // back to its default, or a domain's value removed so the global one applies again.
@@ -48,7 +48,7 @@ const wireValue = (kind: FieldKind, current: string, scale: number = 1): string 
 	if (kind == 'checkbox') return current == 'true';
 	// Not a number after all: sent as typed, and the server says so.
 	if (kind == 'number' && current.trim() != '' && Number.isFinite(Number(current))) return scale == 1 ? Number(current) : Math.round(Number(current) * scale);
-	if (kind == 'list') return listItems(current);
+	if (kind == 'list' || kind == 'order') return listItems(current);
 	return current;
 };
 
@@ -60,7 +60,7 @@ const wireValue = (kind: FieldKind, current: string, scale: number = 1): string 
  */
 const sameValue = (kind: FieldKind, a: string, b: string): boolean => {
 	if (kind == 'color') return a.trim().replace(/^#/, '').toLowerCase() == b.trim().replace(/^#/, '').toLowerCase();
-	if (kind == 'list') return listItems(a).join(',') == listItems(b).join(',');
+	if (kind == 'list' || kind == 'order') return listItems(a).join(',') == listItems(b).join(',');
 	return a == b;
 };
 

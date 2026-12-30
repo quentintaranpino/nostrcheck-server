@@ -10,6 +10,8 @@ type ThemeTokens = { hue: number; accentDark: string; accentLight: string };
 type Vars = { [name: string]: string };
 type SectionName = "media" | "relay" | "identity" | "pay";
 
+type HomeSection = "connect" | "text" | "relay" | "files" | "popular" | "notes" | "people";
+
 // The appearance settings the tokens come from, already valid.
 type Look = {
 	accentColor: string;
@@ -26,13 +28,10 @@ type Look = {
 	galleryLayout: "rows" | "grid" | "columns";
 	// A line above the files of each hour.
 	galleryHours: boolean;
-	// What the home page has under its cover.
-	homeConnect: boolean;
-	homeRelay: boolean;
-	homeFiles: boolean;
-	homeNotes: boolean;
-	homePeople: boolean;
+	// What the home page has under its cover, in order.
+	homeSections: HomeSection[];
 	relayLayout: "list" | "cards";
+	relayOrder: "new" | "active";
 	directoryLayout: "list" | "cards";
 	// Who goes first when nobody chose an order.
 	directoryOrder: "active" | "new";
@@ -79,12 +78,9 @@ const DEFAULT_LOOK: Look = {
 	homeCover: "network",
 	galleryLayout: "rows",
 	galleryHours: true,
-	homeConnect: true,
-	homeRelay: false,
-	homeFiles: true,
-	homeNotes: true,
-	homePeople: true,
+	homeSections: ["connect", "files", "notes", "people"],
 	relayLayout: "list",
+	relayOrder: "new",
 	directoryLayout: "list",
 	directoryOrder: "active",
 };
@@ -98,9 +94,11 @@ const LOOK_OPTIONS = {
 	galleryLayout: ["rows", "grid", "columns"],
 	directoryLayout: ["list", "cards"],
 	relayLayout: ["list", "cards"],
+	relayOrder: ["new", "active"],
 	directoryOrder: ["active", "new"],
 } as const;
-const LOOK_SWITCHES = ["sectionColors", "galleryHours", "homeConnect", "homeRelay", "homeFiles", "homeNotes", "homePeople"] as const;
+const LOOK_SWITCHES = ["sectionColors", "galleryHours"] as const;
+const HOME_SECTIONS: readonly string[] = ["connect", "text", "relay", "files", "popular", "notes", "people"];
 
 // The sections as tokens.css has them: the stroke, and the same colour as an
 // accent, dark enough in light mode for text and for a button. Lightness, chroma, hue.
@@ -335,6 +333,7 @@ const readLook = (raw: { [key: string]: unknown } | null | undefined): Look => {
 		if ((options as readonly unknown[]).includes(from[key])) look[key] = from[key];
 	}
 	for (const key of LOOK_SWITCHES) if (typeof from[key] == "boolean") look[key] = from[key];
+	if (Array.isArray(from.homeSections)) look.homeSections = [...new Set(from.homeSections)].filter(name => HOME_SECTIONS.includes(name));
 	return look as Look;
 };
 

@@ -4,8 +4,9 @@
 // load it too.
 
 type SettingType =
-	"text" | "textarea" | "number" | "password" | "list"	// a list is added to and removed from, one by one
+	"text" | "textarea" | "markdown" | "number" | "password" | "list"	// a list is added to and removed from, one by one
 	| "checkbox"
+	| "order"	// the options that are on, in the order they go
 	| "select" | "choice"	// choice: a few options in sight, as buttons or as cards
 	| "color"
 	| "file"
@@ -79,6 +80,8 @@ interface Setting {
 
 interface SettingGroup {
 	label?: string;
+	// Part of the group before it: a smaller title.
+	inner?: boolean;
 	id?: string;
 	help?: string;
 	when?: When;

@@ -3,17 +3,18 @@
  * the relay feed, the public profile and the search palette. Same shape for every note:
  *   head  - position in the list, previous / next, close;
  *   who   - the author: picture, name, npub, and when it was published;
- *   body  - the text, with pictures and videos shown and links live;
  *   facts - "Event details", folded: kind, hashtags, event id, author, the
  *           event as JSON. It stays open or closed from one note to the next;
+ *   body  - the text, with pictures and videos shown and links live;
  *   act   - the same as on its own page: open it in an app, copy its link, go to it.
- * The note it answers opens here too, with a way back.
+ * Its conversation opens here too, and each note of it, with a way back.
  */
 import { neventEncode, noteEncode } from 'nostr-tools/nip19';
 import { el, iconButton, relative, robotNode } from './dom.js';
 import { copyButton } from './copy-button.js';
 import { fillMentions, hasMedia, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
+import { fillThread, loadThread } from './thread.js';
 
 interface NoteItem {
 	event_id: string;
@@ -41,6 +42,8 @@ let dialog: HTMLDialogElement | null = null;
 let position: HTMLElement;
 let who: HTMLElement;
 let body: HTMLElement;
+let above: HTMLElement;
+let below: HTMLElement;
 let facts: HTMLElement;
 let act: HTMLElement;
 let prev: HTMLButtonElement;
@@ -52,6 +55,8 @@ let viewing = -1;
 let trail: { items: NoteItem[], at: number }[] = [];
 // Whether the details are unfolded: kept while stepping and for the next note opened.
 let unfolded = false;
+// Whether the conversation is open: then also the one of the next note.
+let talking = false;
 
 const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
 	const row = el('div', 'nc-view-fact');
@@ -122,10 +127,17 @@ const show = (index: number): void => {
 		ask.addEventListener('click', () => fill(true));
 		body.append(ask);
 	}
+	above.replaceChildren();
+	below.replaceChildren();
 	(body.parentElement || body).scrollTop = 0;
+	if (talking) converse(item); else {
+		const open = el('button', 'nc-button', 'See the conversation');
+		open.type = 'button';
+		open.addEventListener('click', () => { talking = true; converse(item); });
+		below.append(open);
+	}
 
 	const hashtags = [...new Set(tags.filter(t => t[0] == 't' && t[1]).map(t => '#' + t[1]))];
-	const replyTo = tags.find(t => t[0] == 'e' && t[3] == 'reply') || tags.filter(t => t[0] == 'e').pop();
 	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
 	const list = el('dl', 'nc-view-facts');
 	const more = el('details', 'nc-nv-more');
@@ -133,17 +145,6 @@ const show = (index: number): void => {
 	more.addEventListener('toggle', () => { unfolded = more.open; });
 	list.append(fact('Published', published), fact('Kind', item.kind != undefined ? `${KINDS[item.kind] || 'Event'} (${item.kind})` : ''));
 	if (hashtags.length) list.append(fact('Hashtags', hashtags.join(' ')));
-	const reply = el('p', 'nc-nv-reply');
-	if (replyTo && replyTo[1]) {
-		const link = el('a', '', 'View the note it answers');
-		link.href = `/n/${safe(() => neventEncode({ id: replyTo[1], relays: /^wss:\/\//.test(replyTo[2] || '') ? [replyTo[2]] : [] }), replyTo[1])}`;
-		link.addEventListener('click', event => {
-			if (event.button != 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
-			event.preventDefault();
-			follow(link);
-		});
-		reply.append(link);
-	}
 	const nevent = safe(() => neventEncode({ id: item.event_id, author: item.pubkey }), '');
 	const noteId = safe(() => noteEncode(item.event_id), '');
 	const npub = npubOf(item.pubkey);
@@ -152,7 +153,7 @@ const show = (index: number): void => {
 	const event = { id: item.event_id, pubkey: item.pubkey, created_at: item.created_at, kind: item.kind, tags, content: item.content };
 	list.append(fact('Event', 'JSON', JSON.stringify(event, null, 2)));
 	more.append(el('summary', '', 'Event details'), list);
-	facts.replaceChildren(...(reply.childNodes.length ? [reply] : []), more);
+	facts.replaceChildren(more);
 
 	const page = `/n/${nevent || noteId || item.event_id}`;
 	const app = el('a', 'nc-button nc-button-primary', 'Open in your Nostr app');
@@ -170,8 +171,7 @@ const show = (index: number): void => {
 // The note that `link` goes to, here instead of on its page. If it can't be read, the page says why.
 const follow = async (link: HTMLAnchorElement): Promise<void> => {
 	const from = items[viewing];
-	link.setAttribute('aria-busy', 'true');
-	link.textContent = 'Looking for it…';
+	dialog?.setAttribute('aria-busy', 'true');
 	try {
 		const response = await fetch(link.href);
 		const page = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector<HTMLElement>('[data-note-page]');
@@ -183,6 +183,24 @@ const follow = async (link: HTMLAnchorElement): Promise<void> => {
 		show(0);
 		back.focus();
 	} catch { if (items[viewing] == from) location.href = link.href; }
+	finally { dialog?.removeAttribute('aria-busy'); }
+};
+
+// What the note answers goes over it and what answers it under it, as on its page.
+const converse = async (item: NoteItem): Promise<void> => {
+	const wait = el('p', 'nc-th-note', 'Asking the relays…');
+	wait.setAttribute('role', 'status');
+	below.replaceChildren(wait);
+	const thread = await loadThread(item.event_id);
+	if (items[viewing] != item) return;
+	if (!thread) { wait.textContent = 'The conversation could not be read. Try again in a moment.'; return; }
+	const scroll = body.parentElement as HTMLElement;
+	const before = who.getBoundingClientRect().top;
+	above.replaceChildren(thread.up);
+	below.replaceChildren(thread.down);
+	// The end of the note before stays in sight, so it is seen that there is more above.
+	scroll.scrollTop += who.getBoundingClientRect().top - before - 72;
+	fillThread(above, below);
 };
 
 const goBack = (): void => {
@@ -206,7 +224,7 @@ const build = (): void => {
 	next = iconButton('nc-nv-step', 'Next note', 'chevron-right');
 	const close = iconButton('nc-view-close', 'Close', 'x');
 	const nav = el('div', 'nc-nv-nav');
-	back = iconButton('nc-nv-back', 'Back to the answer', 'chevron-left', 'Back to the answer');
+	back = iconButton('nc-nv-back', 'Back', 'chevron-left', 'Back');
 	back.addEventListener('click', goBack);
 	nav.append(back, position, prev, next);
 	head.append(nav, close);
@@ -215,14 +233,22 @@ const build = (): void => {
 	facts = el('div', 'nc-nv-facts');
 	act = el('div', 'nc-nv-act');
 	const scroll = el('div', 'nc-nv-scroll');
-	scroll.append(body, facts);
-	dialog.append(head, who, scroll, act);
+	above = el('div', 'nc-nv-above');
+	below = el('div', 'nc-nv-below');
+	scroll.append(above, who, facts, body, below);
+	scroll.addEventListener('click', event => {
+		const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('[data-thread-open]') : null;
+		if (!link || event.button != 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		event.preventDefault();
+		follow(link);
+	});
+	dialog.append(head, scroll, act);
 	document.body.append(dialog);
 
 	prev.addEventListener('click', () => step(-1));
 	next.addEventListener('click', () => step(1));
 	close.addEventListener('click', () => dialog?.close());
-	dialog.addEventListener('close', () => { body.replaceChildren(); viewing = -1; trail = []; });
+	dialog.addEventListener('close', () => { body.replaceChildren(); above.replaceChildren(); below.replaceChildren(); viewing = -1; trail = []; talking = false; });
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {
 		if (event.key == 'ArrowLeft') { event.preventDefault(); step(-1); }

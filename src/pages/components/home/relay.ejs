@@ -1,0 +1,13 @@
+<%# Home: What arrived at the relay in the last 24 hours. -%>
+<% if (locals.homeHours && locals.homeHours.length) {
+	const arrived = locals.homeHours.reduce((a, b) => a + b, 0);
+-%>
+<section class="nc-home-section nc-today" data-line="relay" aria-labelledby="today-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="today-title">The relay today</h2>
+		<a href="/relay" class="nc-more">Open the relay</a>
+	</div>
+	<p><strong><%= arrived.toLocaleString('en') %></strong> events in the last 24 hours, <strong><%= Number((locals.homeStats || {}).eventsTotal || 0).toLocaleString('en') %></strong> stored.</p>
+	<%- include('../relay-hours', { hours: locals.homeHours }) %>
+</section>
+<% } -%>

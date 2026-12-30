@@ -65,7 +65,7 @@ const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.des
 	'media.mediainspector.remote.apikey', 'media.mediainspector.remote.endpoint'];
 const ADDED = ['security.doubts.type', 'security.doubts.relays', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.doubts.enabled',
 	'register.invitesPerUser', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
-	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours directoryLayout directoryOrder relayLayout homeConnect homeRelay homeFiles homeNotes homePeople site.icon home.cover'),
+	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours directoryLayout directoryOrder relayLayout relayOrder homeSections homeText site.icon home.cover'),
 ];
 
 describe('the definition of the settings', () => {
@@ -273,6 +273,9 @@ describe('what the server accepts', () => {
 		expect(settingValue(findSetting('relay.tags', config) as Setting, 'a, b,')).toEqual(['a', 'b']);
 		expect(problem('relay.tags', [1])).not.toBe('');
 		expect(problem('security.doubts.relays', [])).toBe('');
+		expect(problem('appearance.homeSections', ['notes', 'connect'])).toBe('');
+		expect(problem('appearance.homeSections', [])).toBe('');
+		for (const bad of [['notes', 'notes'], ['nope'], 5]) expect(problem('appearance.homeSections', bad), String(bad)).not.toBe('');
 		expect(problem('security.doubts.relays', ['wss://a.com', 'wss://b.com'])).toBe('');
 		expect(problem('security.doubts.relays', ['wss://a.com', 'b.com'])).toBe('It has to start with wss://');
 		expect(problem('security.doubts.relays', Array(6).fill('wss://a.com'))).toBe('5 at most');

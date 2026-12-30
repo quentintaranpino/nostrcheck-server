@@ -34,6 +34,20 @@ describe("figures from the store", () => {
 		expect(pageReads.newestOf(store, LATER, [a, b], [7], 800)).toEqual([[a, 200]]);
 	});
 
+	it("finds the notes people talk about, by how many people", async () => {
+		const store = openTempStore();
+		const now = Math.floor(Date.now() / 1000);
+		const [quiet, liked, talked, own, old] = Array.from({ length: 5 }, (_, i) => makeEvent({ kind: 1, created_at: now - 9000 - i, tags: [] }));
+		const about = (id: string, kind: number, extra: object = {}): MetadataEvent => makeEvent({ kind, created_at: now - 60, tags: [["e", id]], ...extra });
+		const banned = randomHex(Math.random);
+		await put(store, [quiet, liked, talked, own, old, about(liked.id, 7), about(talked.id, 7), about(talked.id, 1), about(talked.id, 9735),
+			about(own.id, 1, { pubkey: own.pubkey }), about(old.id, 7, { created_at: now - 90000 }), about(quiet.id, 7, { pubkey: banned })]);
+		const hidden = { hiddenPubkeys: [banned], hiddenIds: [] };
+		expect(pageReads.talkedNotes(store, LATER, [1], now - 86400, 10, hidden).map(note => note.id)).toEqual([talked.id, liked.id]);
+		expect(pageReads.talkedNotes(store, LATER, [1], now - 86400, 1, hidden).map(note => note.id)).toEqual([talked.id]);
+		expect(pageReads.talkedNotes(store, LATER, [30023], now - 86400, 10, hidden)).toEqual([]);
+	});
+
 	it("counts by the hour an event was written", async () => {
 		const store = openTempStore();
 		const until = T0 + DAY * 10;

@@ -5,6 +5,7 @@ import fs from "fs";
 import ffmpeg from "fluent-ffmpeg";
 import { randomBytes } from "crypto";
 import MarkdownIt from "markdown-it";
+import { MARKDOWN } from "./frontend/hometext.js";
 import { getConfig } from "./config/core.js";
 import os from "os";
 
@@ -21,12 +22,7 @@ const format = (seconds:number):string =>{
 
 const markdownToHtml = (text:string) : string => {
 
-	const md = new MarkdownIt({
-		html: true,
-		breaks: true,
-		linkify: true,
-		typographer: true
-	});
+	const md = new MarkdownIt(MARKDOWN);
 	
     try{
         return md.render(text).toString();

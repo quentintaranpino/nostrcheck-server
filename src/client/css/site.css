@@ -18,6 +18,7 @@
 @import "./components/button.css";
 @import "./components/viewer.css";
 @import "./components/note-view.css";
+@import "./components/thread.css";
 @import "./components/person.css";
 @import "./components/npub.css";
 @import "./components/files.css";

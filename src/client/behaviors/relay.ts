@@ -129,14 +129,14 @@ const initFeed = (feed: HTMLElement): void => {
 		loading = true;
 		const arrived = waiting(feed, 'post', 3, { state: status, text: 'Loading older notes…' });
 		try {
-			const response = await fetch(`/api/v2/relay/notes?before=${encodeURIComponent(before)}&limit=${PAGE}`);
+			const response = await fetch(`/api/v2/relay/notes?before=${encodeURIComponent(before)}&limit=${PAGE}&sort=${feed.dataset.relayFeed}`);
 			if (!response.ok) throw new Error(`HTTP ${response.status}`);
 			const data = await response.json();
 			const notes: RelayNote[] = data && Array.isArray(data.notes) ? data.notes : [];
 			arrived();
 			if (notes.length == 0) {
 				exhausted = true;
-				if (status) status.textContent = 'That is everything from the last 30 days.';
+				if (status) status.textContent = feed.dataset.relayFeed == 'active' ? 'Those are the ones people talk about today.' : 'That is everything from the last 30 days.';
 				return;
 			}
 			const fragment = document.createDocumentFragment();

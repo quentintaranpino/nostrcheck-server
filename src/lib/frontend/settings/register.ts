@@ -24,9 +24,9 @@ const register: SectionDefinition = config => ({
 		fields: [
 			{ key: "security.doubts.enabled", type: "checkbox", label: "Look for addresses in doubt", global: true, help: "Once a day. It only shows them to you, nobody is switched off." },
 			{
-				key: "security.doubts.type", type: "choice", label: "Who looks at them", global: true,
-				options: [{ value: "local", label: "The rules of this server" }, { value: "llm", label: "The rules and an AI model" }],
-				help: "The model only gives its opinion of the ones the rules find.",
+				key: "security.doubts.type", type: "choice", label: "Who looks", global: true,
+				options: [{ value: "local", label: "This server" }, { value: "llm", label: "This server and an AI" }],
+				help: "This server finds them with its rules. The AI tells you what it thinks of each one.",
 				when: { key: "security.doubts.enabled", is: true },
 			},
 			{
@@ -34,7 +34,7 @@ const register: SectionDefinition = config => ({
 				when: { key: "security.doubts.enabled", is: true },
 			},
 		],
-	}, modelGroup("security.doubts.llm", { key: "security.doubts.type", is: "llm" }, { help: "It gets a summary of what was found, the public profiles and some public notes." }, true),
+	}, modelGroup("security.doubts.llm", { key: "security.doubts.type", is: "llm" }, "It gets a summary of what was found, the public profiles and some public notes.", true),
 	...(offers(config).length ? [{
 		label: "Nostr lists of your users",
 		help: "Offered when they register and once in their account. Their list only changes when they sign it.",

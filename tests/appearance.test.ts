@@ -63,7 +63,7 @@ describe("fields", () => {
 	test("every setting is in the config with the default its field says", () => {
 		for (const field of appearanceFields.filter(f => f.type != "file")) {
 			const key = field.key.replace("appearance.", "");
-			expect((defaultConfig.appearance as Record<string, unknown>)[key], field.key).toBe(field.default);
+			expect((defaultConfig.appearance as Record<string, unknown>)[key], field.key).toEqual(field.default);
 			expect(problem(field.key, field.default), field.key).toBe("");
 		}
 	});

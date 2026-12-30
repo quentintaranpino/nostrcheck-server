@@ -1,0 +1,13 @@
+<%# Home: The public files with more downloads in the last days. -%>
+<%
+	const flags = locals.homeFlags || {};
+-%>
+<% if (flags.media && locals.homePopular && locals.homePopular.length) { -%>
+<section class="nc-home-section nc-recent" aria-labelledby="popular-title">
+	<div class="nc-section-head nc-section-head-row">
+		<h2 id="popular-title">Most seen this week</h2>
+		<a href="/gallery" class="nc-more">Open the gallery</a>
+	</div>
+	<%- include('../recent-files', { files: locals.homePopular }); %>
+</section>
+<% } -%>

@@ -1,0 +1,18 @@
+<%# A note of a conversation, in a few lines. Params: row (readThread, controllers/frontend.ts), null for one nobody has, undefined while it is looked for. -%>
+<% if (!row) { -%>
+<li class="nc-th nc-th-gone"><span class="nc-person-avatar" aria-hidden="true"></span><p><%= row === null ? "The relays we asked don't have this note" : 'Looking for this note…' %></p></li>
+<% } else {
+	const s = Math.max(0, Math.floor(Date.now() / 1000) - row.created_at);
+	const ago = s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d';
+	const name = row.name || row.pubkey.slice(0, 10) + '…' + row.pubkey.slice(-4);
+-%>
+<li class="nc-th"<% if (row.depth) { %> data-depth="<%= row.depth %>"<% } %> data-hex="<%= row.pubkey %>"<% if (!row.name || !row.picture) { %> data-profile="missing"<% } %>>
+	<span class="nc-person-avatar" aria-hidden="true"><%- robot(row.pubkey) %><% if (row.picture) { %><img src="<%= row.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
+	<div class="nc-th-what">
+		<p class="nc-th-meta"><a href="/u/<%= row.pubkey %>" data-field="name"><%= name %></a><% if (row.own && row.depth !== undefined) { %><span class="nc-th-same">Author</span><% } %><a class="nc-th-open" href="/n/<%= row.id %>#note" data-thread-open aria-label="Open the note of <%= name %>, <%= ago %>"><time datetime="<%= new Date(row.created_at * 1000).toISOString() %>"><%= ago %></time></a></p>
+		<% if (row.title) { %><p class="nc-th-title"><%= row.title %></p><% } -%>
+		<% if (row.text) { %><p class="nc-th-text"><%= row.text %></p><% } -%>
+		<% if (row.media) { %><p class="nc-th-media"><%= row.media %></p><% } -%>
+	</div>
+</li>
+<% } -%>

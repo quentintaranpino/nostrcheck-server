@@ -6,7 +6,9 @@ import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, getOffPasswordUser, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
-import { findEvent } from "../lib/nostr/core.js";
+import { findEvent, findEvents } from "../lib/nostr/core.js";
+import { NoteOf, buildThread, getParentId, getRootId } from "../lib/nostr/thread.js";
+import { shortNote } from "../lib/frontend/notetext.js";
 import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
@@ -27,7 +29,7 @@ import { PUBKEY_REFUSED, isNIP98Valid, signatureProblem } from "../lib/nostr/NIP
 import { DirectoryActivity, sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
-import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readEvent, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
+import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readConversation, readEvent, readLastActivity, readNotes, readProfiles, readTalkedNotes, readWithdrawn } from "../lib/relay/webevents.js";
 import { isSettingsOpen } from "../lib/settings-lock.js";
 import { countDoubts, readDoubts } from "../lib/doubts.js";
 import { doubtCards } from "../lib/frontend/doubts.js";
@@ -38,7 +40,7 @@ import { createNoteFilter } from "../lib/frontend/notefilter.js";
 import { initRedis } from "../lib/redis/client.js";
 import { getFileUrl } from "../lib/media.js";
 import { EventLink, PRIVATE_KINDS, supported_nips, HEX64 } from "../interfaces/nostr.js";
-import { Event, nip19 } from "nostr-tools";
+import { Event, Filter, nip19 } from "nostr-tools";
 import { registerGauge } from "../lib/diagnostics.js";
 import { eventStore } from "../interfaces/relay.js";
 import { getBannedWhere, getRelayBans, isRelayHidden } from "../lib/relay/bans.js";
@@ -423,6 +425,78 @@ const findNote = async (link: EventLink, host: string): Promise<{ event: Event, 
     return { event, far: !own };
 };
 
+const THREAD_NOTES = 300;
+const THREAD_SHOWN = 100;
+const THREAD_FAR_MAX = 150;
+
+/**
+ * The conversation of a note, ready to print.
+ * @param far - Also with what other relays have. It takes a few seconds.
+ */
+const readThread = async (event: Event, host: string, far: boolean) => {
+    const [root, parent] = [getRootId(event), getParentId(event)];
+    const ids = [...new Set([root, parent])].filter(id => id != "" && id != event.id);
+    const starts = [...new Set([event.id, root])].filter(id => id != "");
+    const filters: Filter[] = [
+        ...(ids.length > 0 ? [{ ids, kinds: [1, 20, 1111, 30023], limit: ids.length }] : []),
+        ...starts.map(id => ({ kinds: [1, 1111], "#e": [id], limit: THREAD_NOTES })),
+        { kinds: [1111], "#E": starts, limit: THREAD_NOTES },
+    ];
+    const shown = isModuleEnabled("relay", host) ? getPublicNotes(host) : null;
+    const own = shown ? await readConversation(filters, THREAD_NOTES * 2, { ...getRelayBans(), ...shown }) : [];
+    const notes = new Map<string, NoteOf>(own.map(note => [note.id, note]));
+
+    if (far) {
+        const hints = event.tags.filter(tag => tag[0] == "e" && /^wss:\/\//.test(tag[2] || "")).map(tag => tag[2]);
+        const others = await homeFeedCache(`note:thread:${event.id}`, FAR_NOTE_SECONDS, async () => {
+            if (!await farNoteSlots.acquire(2000)) throw new Error("too many notes being looked for");
+            try {
+                return (await findEvents(filters, hints)).filter(note => note.content.length <= FAR_NOTE_MAX_BYTES / 8).slice(0, THREAD_NOTES)
+                    .map(({ id, pubkey, kind, created_at, tags, content, sig }) => ({ id, pubkey, kind, created_at, tags: tags.slice(0, 100), content, sig }));
+            } finally {
+                farNoteSlots.release();
+            }
+        }, 1).catch(error => { logger.debug(`readThread - ${error}`); return [] as Event[]; });
+        const fresh = others.filter(note => !notes.has(note.id)).slice(0, THREAD_FAR_MAX);
+        const gone = await readWithdrawn(fresh);
+        for (const note of fresh) if (!gone.has(note.id)) notes.set(note.id, note);
+    }
+
+    const authors = [...new Set([...notes.values()].map(note => note.pubkey))];
+    const banned = new Set((await Promise.all(authors.map(async pubkey => await isPubkeyBanned(pubkey) ? pubkey : ""))).filter(Boolean));
+    const isShown = createNoteFilter(getConfig(host, ["relay", "feedHiddenTags"]), true);
+    const now = Date.now() / 1000;
+    const thread = buildThread(event, [...notes.values()].filter(note => !banned.has(note.pubkey) && isShown(note) && !isRelayHidden(note as Event)
+        && !eventStore.pendingDelete.has(note.id) && !(Number(note.tags.find(tag => tag[0] == "expiration")?.[1]) < now)));
+    const down = thread.down.slice(0, THREAD_SHOWN);
+
+    const profiles = await profilesFor([...thread.up, ...down.map(row => row.note)].flatMap(note => note ? [note.pubkey] : []));
+    const card = (note: NoteOf) => ({
+        id: note.id, pubkey: note.pubkey, created_at: note.created_at, own: note.pubkey == event.pubkey,
+        name: profiles.get(note.pubkey)?.name || "", picture: profiles.get(note.pubkey)?.picture || "",
+        title: note.kind == 30023 ? String(note.tags.find(tag => tag[0] == "title")?.[1] ?? "") : "",
+        ...shortNote(note.content),
+    });
+    return { up: thread.up.map(note => note && card(note)), down: down.map(row => ({ ...card(row.note), depth: row.depth })), total: thread.down.length, waits: !far };
+};
+
+/**
+ * The conversation of a note with what other relays have, as a piece of its page: /n/<link>/thread.
+ */
+const getNoteThread = async (req: Request, res: Response): Promise<Response | void> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) return res.status(403).send({ status: "error", message: reqInfo.comments });
+    if (!isModuleEnabled("frontend", req.hostname)) return res.status(403).send({ status: "error", message: "Module is not enabled" });
+
+    const link = parseEventLink(String(req.params.param1 || ""));
+    const found = link ? await findNote(link, req.hostname) : null;
+    if (!found) return res.status(404).send({ status: "error", message: "Note not found" });
+
+    res.setHeader("X-Robots-Tag", "noindex");
+    return res.render("components/thread.ejs", { request: req, part: "all", thread: await readThread(found.event, req.hostname, true) });
+};
+
 /**
  * Renders the page of one note, /n/<note1, nevent1, naddr1 or hex>.
  */
@@ -454,10 +528,9 @@ const loadNotePage = async (req: Request, res: Response, version: string): Promi
 
     await noteAllowed(req);
 
-    const [author, usernames, npub] = await Promise.all([profilesFor([event.pubkey]).then(profiles => profiles.get(event.pubkey)), getUsernames(event.pubkey), hextoNpub(event.pubkey)]);
+    const [thread, author, usernames, npub] = await Promise.all([readThread(event, req.hostname, false), profilesFor([event.pubkey]).then(profiles => profiles.get(event.pubkey)), getUsernames(event.pubkey), hextoNpub(event.pubkey)]);
     const tag = (name: string): string => String(event.tags.find(t => t[0] == name)?.[1] ?? "");
     const isShown = createNoteFilter(getConfig(req.hostname, ["relay", "feedHiddenTags"]), true);
-    const answered = event.tags.find(t => t[0] == "e" && t[3] == "reply") || event.tags.filter(t => t[0] == "e" && t[3] != "mention").pop();
     const address = event.kind >= 30000 && event.kind < 40000 ? nip19.naddrEncode({ kind: event.kind, pubkey: event.pubkey, identifier: tag("d") }) : "";
     const ownRelay = !far ? [getRelayUrl(req.hostname)] : [];
 
@@ -474,7 +547,7 @@ const loadNotePage = async (req: Request, res: Response, version: string): Promi
         ask: far || !isShown(event),
         noteId: nip19.noteEncode(event.id),
         link: address || nip19.neventEncode({ id: event.id, author: event.pubkey, relays: ownRelay }),
-        answers: answered && HEX64.test(answered[1]) ? nip19.neventEncode({ id: answered[1], relays: /^wss:\/\//.test(answered[2] || "") ? [answered[2]] : [] }) : "",
+        thread,
     };
 
     const shownName = res.locals.note.name || `${npub.slice(0, 12)}…${npub.slice(-6)}`;
@@ -670,8 +743,8 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 : 0;
             return { users, files, bytes, eventsTotal };
         }),
-        mediaEnabled && look.homeFiles ? recentPublicMedia(req) : Promise.resolve([]),
-        registerEnabled && look.homePeople ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
+        mediaEnabled && look.homeSections.includes("files") ? recentPublicMedia(req) : Promise.resolve([]),
+        registerEnabled && look.homeSections.includes("people") ? homeFeedCache(`home:${hostKey}:users`, 120, async () => {
             const rows = await dbMultiSelect(
                 ["username", "domain", "hex"],
                 "registered",
@@ -683,7 +756,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 return { ...r, name: p?.name || "", picture: p?.picture || "", hasProfile: !!p };
             });
         }) : Promise.resolve([]),
-        relayEnabled && look.homeNotes ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
+        relayEnabled && look.homeSections.includes("notes") ? homeFeedCache(`home:${hostKey}:notes`, 30, async () => {
             // Same shape as the relay feed so the event modal gets `id`, `kind` and `tags`
             // for the metadata chips (otherwise the popup looks bare when opened from home).
             // Restricted to kind 1 — the home preview shows short notes, not long-form.
@@ -694,12 +767,14 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
                 return { ...n, authorName: p?.name || "", authorPicture: p?.picture || "" };
             });
         }) : Promise.resolve([]),
-        relayEnabled && look.homeRelay ? relayHours() : Promise.resolve([]),
+        relayEnabled && look.homeSections.includes("relay") ? relayHours() : Promise.resolve([]),
     ]);
 
     res.locals.homeStats = stats;
     res.locals.homeMedia = recentMedia;
-    res.locals.homeConnect = look.homeConnect;
+    res.locals.homeSections = look.homeSections;
+    res.locals.homeText = look.homeSections.includes("text") ? markdownToHtml(String(getConfig(req.hostname, ["appearance", "homeText"]) || "")) : "";
+    res.locals.homePopular = look.homeSections.includes("popular") && isModuleEnabled("media", req.hostname) ? await popularPublicMedia(req) : [];
     res.locals.homeHours = hours;
     res.locals.homeUsers = recentUsers;
     res.locals.homeNotes = visibleNotes(recentNotes, req.hostname);
@@ -1133,18 +1208,32 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.render("register.ejs", {request: req});
 };
 
-// The newest public, reviewed, safe files: the home and the upload page show them.
-const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:media`, 60, async () => {
+// Public, reviewed, safe files, as the home and the upload page show them.
+const publicFiles = async (host: string, rest: string, params: string[] = []): Promise<any[]> => {
     const rows = await dbMultiSelect(
         ["id", "filename", "hash", "original_hash", "mimetype", "dimensions", "blurhash", "pubkey", "filesize", "UNIX_TIMESTAMP(date) AS created"],
         "mediafiles",
-        "active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ORDER BY id DESC LIMIT 16",
-        [], false);
+        `active = '1' AND visibility = '1' AND checked = '1' AND nsfw = '0' AND original_hash IS NOT NULL ${rest}`,
+        params, false);
     return (await withoutBanned(rows)).map((r: any) => ({
         ...r,
-        url: getFileUrl(r.filename, "", req.hostname),
+        url: getFileUrl(r.filename, "", host),
         ext: (r.filename || "").toString().toLowerCase().split(".").pop() || "",
     }));
+};
+
+const recentPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:media`, 60, () => publicFiles(req.hostname, "ORDER BY id DESC LIMIT 16"));
+
+// The ones with more downloads in a week. Most downloads are of files that aren't public: a few more are read.
+const POPULAR_DAYS = 7;
+const POPULAR_READ = 300;
+const popularPublicMedia = (req: Request) => homeFeedCache(`home:${req.hostname || "default"}:popular`, 1800, async () => {
+    const top = (await dbMultiSelect(["LOWER(HEX(hash)) AS hash"], "mediadownloads", "day >= CURDATE() - INTERVAL ? DAY GROUP BY hash ORDER BY SUM(downloads) DESC LIMIT ?", [POPULAR_DAYS, POPULAR_READ], false)).map(row => String(row.hash));
+    if (top.length == 0) return [];
+    const files = await publicFiles(req.hostname, `AND hash IN (${top.map(() => "?").join(",")}) ORDER BY id`, top);
+    // The same file can be of several people: once is enough.
+    const byHash = new Map(files.map(file => [String(file.hash).toLowerCase(), file]));
+    return top.flatMap(hash => byHash.get(hash) ?? []).slice(0, 16);
 });
 
 const GALLERY_FIRST = 48;
@@ -1319,6 +1408,17 @@ const fetchRelayNotes = async (host: string, before: string | null = null, limit
     return notes.slice(0, safeLimit);
 };
 
+// The notes people talk about today, worked out every five minutes. They come whole and are given by pages.
+const ACTIVE_NOTES = 120;
+const fetchActiveNotes = async (host: string, before: string | null, limit: number): Promise<any[]> => {
+    const shown = getPublicNotes(host);
+    if (shown == null) return [];
+    const all = visibleNotes(await homeFeedCache(`relay:active:${host}`, 300, () =>
+        readTalkedNotes([1, 30023], Math.floor(Date.now() / 1000) - 86400, ACTIVE_NOTES, { ...getRelayBans(), ...shown })), host);
+    const from = before == null ? 0 : all.findIndex(note => note.id == before) + 1;
+    return before != null && from == 0 ? [] : all.slice(from, from + Math.max(1, Math.min(100, limit || 30)));
+};
+
 const getRelayStatsAPI = async (req: Request, res: Response): Promise<Response> => {
 
     const reqInfo = await isIpAllowed(req);
@@ -1347,7 +1447,7 @@ const getRelayNotesAPI = async (req: Request, res: Response): Promise<Response> 
 
     const before = typeof req.query.before == "string" && req.query.before != "" ? req.query.before : null;
     const limit = req.query.limit ? Number(req.query.limit) : 30;
-    const notes = await fetchRelayNotes(req.hostname, before, limit, 30);
+    const notes = req.query.sort == "active" ? await fetchActiveNotes(req.hostname, before, limit) : await fetchRelayNotes(req.hostname, before, limit, 30);
     return res.status(200).send({status: "success", notes});
 };
 
@@ -1392,7 +1492,11 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
 
     // Specific locals
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
-    res.locals.lastRelayNotes = await fetchRelayNotes(req.hostname, null, 30, 30);
+    // Without anything people talk about, the latest ones and no choice.
+    const active = await fetchActiveNotes(req.hostname, null, 30);
+    const asked = req.query.sort == "active" || req.query.sort == "new" ? req.query.sort : siteLook(req.hostname).look.relayOrder;
+    res.locals.relaySort = active.length > 0 ? asked : "";
+    res.locals.lastRelayNotes = res.locals.relaySort == "active" ? active : await fetchRelayNotes(req.hostname, null, 30, 30);
 
     // KPIs for the relay hero: total event count + last-hour count (live indicator).
     // Cached for 10s in fetchRelayStats so the same warm key serves both the SSR and
@@ -1729,7 +1833,8 @@ export {loadDashboardPage,
         loadSettingsPage, 
         loadMdPage,
         loadNotFoundPage,
-        loadNotePage,
+        getNoteThread,
+    loadNotePage,
         loadGalleryPage,
         loadDocsPage, 
         loadRegisterPage,

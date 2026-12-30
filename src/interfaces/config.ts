@@ -1,3 +1,5 @@
+import { DEFAULT_HOME_TEXT } from "../lib/frontend/hometext.js";
+
 
 interface Modules {
 	[key: string]: Module;
@@ -429,14 +431,14 @@ const defaultConfig = {
 		"galleryLayout": "rows",
 		// A line above the files of each hour
 		"galleryHours": true,
-		// What the home page has under its cover
-		"homeConnect": true,
-		"homeRelay": false,
-		"homeFiles": true,
-		"homeNotes": true,
-		"homePeople": true,
+		// What the home page has under its cover, in order: connect, text, relay, files, popular, notes, people
+		"homeSections": ["connect", "files", "notes", "people"],
+		// Markdown
+		"homeText": DEFAULT_HOME_TEXT,
 		// list, or cards
 		"relayLayout": "list",
+		// new, or active (the ones people answer, share or like today)
+		"relayOrder": "new",
 		"directoryLayout": "list",
 		// Who goes first in the directory: active (lately), or new
 		"directoryOrder": "active",

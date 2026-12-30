@@ -12,6 +12,8 @@ import { initNavigation } from '../lib/settings-nav.js';
 import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
 import { initLists } from './list-field.js';
+import { initMarkdown } from './markdown-field.js';
+import { initOrders } from './order-field.js';
 import { initFinder } from './settings-finder.js';
 import { initPlugins } from './settings-plugins.js';
 
@@ -100,6 +102,8 @@ const initSettings = (): void => {
 	initReveal(root);
 	initColorPickers(root);
 	initLists(root);
+	initOrders(root);
+	initMarkdown(root);
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);

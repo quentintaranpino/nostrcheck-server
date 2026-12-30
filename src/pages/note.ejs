@@ -18,7 +18,8 @@
 				<h1><%= { 1: 'A note', 6: 'A repost', 7: 'A reaction', 20: 'A picture', 1111: 'A comment', 30023: 'An article' }[event.kind] || 'An event' %> on Nostr</h1>
 				<p>Nostr is an open social network that nobody owns.</p>
 			</div>
-			<article>
+			<%- include('./components/thread', { thread: note.thread, part: 'up' }) %>
+			<article id="note">
 				<header class="nc-n-head">
 					<a class="nc-n-author" href="/u/<%= event.pubkey %>" data-hex="<%= event.pubkey %>"<% if (!note.name || !note.picture) { %> data-profile="missing"<% } %>>
 						<span class="nc-person-avatar" aria-hidden="true"><%- robot(event.pubkey) %><% if (note.picture) { %><img src="<%= note.picture %>" alt="" decoding="async" referrerpolicy="no-referrer"><% } %></span>
@@ -29,7 +30,19 @@
 					</a>
 					<time datetime="<%= date.toISOString() %>" data-note-time><%= date.toISOString().slice(0, 16).replace('T', ' ') %> UTC</time>
 				</header>
-				<% if (note.answers) { %><p class="nc-n-reply"><a href="/n/<%= note.answers %>">View the note it answers</a></p><% } %>
+				<div class="nc-n-tools">
+					<a href="#replies" data-replies-link<%= note.thread.total ? '' : ' hidden' %>><span><%= note.thread.total == 1 ? '1 reply' : `${note.thread.total} replies` %></span><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#chevron-right"/></svg></a>
+					<details class="nc-nv-more nc-n-more">
+						<summary>Event details</summary>
+						<dl class="nc-view-facts">
+							<div class="nc-view-fact"><dt>Kind</dt><dd><%= kinds[event.kind] || 'Event' %> (<%= event.kind %>)</dd></div>
+							<% for (const [label, value] of facts) { -%>
+							<div class="nc-view-fact"><dt><%= label %></dt><dd><code class="nc-view-hash"><%= value %></code><%- include('./components/copy', { value, label: 'Copy the ' + label, cls: 'nc-view-copy' }) %></dd></div>
+							<% } -%>
+							<div class="nc-view-fact"><dt>Event</dt><dd>JSON<%- include('./components/copy', { value: JSON.stringify(event, null, 2), label: 'Copy the event', cls: 'nc-view-copy' }) %></dd></div>
+						</dl>
+					</details>
+				</div>
 				<% if (note.title) { %><h2 class="nc-n-title"><%= note.title %></h2><% } %>
 				<div class="nc-nv-body nc-n-body" data-note-body><%= event.content.trim() %></div>
 				<p class="nc-n-ask" data-note-ask hidden><button type="button" class="nc-button">Show pictures and videos</button></p>
@@ -39,16 +52,7 @@
 				<button type="button" class="nc-button" data-copy="https://<%= request.hostname %><%= locals.canonicalPath %>"><svg class="nc-icon" aria-hidden="true"><use data-copy-icon href="<%= icons %>#copy"/></svg><span>Copy the link</span></button>
 			</div>
 			<% if (note.far) { %><p class="nc-n-far">This note comes from another relay. <%= locals.siteName %> doesn't keep it.</p><% } %>
-			<details class="nc-nv-more nc-n-more">
-				<summary>Event details</summary>
-				<dl class="nc-view-facts">
-					<div class="nc-view-fact"><dt>Kind</dt><dd><%= kinds[event.kind] || 'Event' %> (<%= event.kind %>)</dd></div>
-					<% for (const [label, value] of facts) { -%>
-					<div class="nc-view-fact"><dt><%= label %></dt><dd><code class="nc-view-hash"><%= value %></code><%- include('./components/copy', { value, label: 'Copy the ' + label, cls: 'nc-view-copy' }) %></dd></div>
-					<% } -%>
-					<div class="nc-view-fact"><dt>Event</dt><dd>JSON<%- include('./components/copy', { value: JSON.stringify(event, null, 2), label: 'Copy the event', cls: 'nc-view-copy' }) %></dd></div>
-				</dl>
-			</details>
+			<%- include('./components/thread', { thread: note.thread, part: 'down' }) %>
 		</main>
 		<%- include('./layout/foot'); %>
 	</body>

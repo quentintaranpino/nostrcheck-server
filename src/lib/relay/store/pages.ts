@@ -348,7 +348,41 @@ const accountSigns = (store: StoreEnv, deadline: number, keys: string[]): Accoun
 	], keys);
 };
 
-const pageReads = { followLists, accountSigns, countKinds, newestOf, countHours, countSince, countReceived, lastReceived, listEvents, listReports, findNotes };
+// Read to find what people talk about: the newest ones of this many answers, and of the rest.
+const TALK_READ = 4000;
+
+// The note an event is about: the one it answers, or the last one it names.
+const aboutOf = (event: Event): string => {
+	const named = event.tags.filter(tag => tag[0] == "e" && tag[3] != "mention" && isHex64(tag[1] ?? ""));
+	return (named.find(tag => tag[3] == "reply") || named.find(tag => tag[3] == "root") || named[named.length - 1])?.[1] ?? "";
+};
+
+/** The notes most people answered, shared, liked or zapped since a moment, their authors aside. The ones with more people go first. */
+const talkedNotes = (store: StoreEnv, deadline: number, kinds: number[], since: number, limit: number, hidden: StoreQueryOptions): Event[] => {
+	const ask = (filter: Filter, most: number): Event[] => {
+		const answer = queryEvents(store, [{ ...filter, limit: most }], most, { ...hidden, budgetMs: Math.max(1, deadline - Date.now()) });
+		if (answer.timedOut) throw new OutOfTime();
+		return answer.events;
+	};
+	const until = Math.floor(Date.now() / 1000);
+	const people = new Map<string, Set<string>>();
+	const last = new Map<string, number>();
+	for (const event of [...ask({ kinds: [6, 7, 1111, 9735], since, until }, TALK_READ), ...ask({ kinds: [1], since, until }, TALK_READ)]) {
+		const id = aboutOf(event);
+		if (id == "") continue;
+		// A zap is signed by the wallet: who paid is in its tags.
+		const who = event.kind == 9735 ? event.tags.find(tag => tag[0] == "P")?.[1] ?? event.id : event.pubkey;
+		people.set(id, (people.get(id) ?? new Set()).add(who));
+		last.set(id, Math.max(last.get(id) ?? 0, event.created_at));
+	}
+	const score = (event: Event): number => (people.get(event.id)?.size ?? 0) - (people.get(event.id)?.has(event.pubkey) ? 1 : 0);
+	const wanted = [...people].sort((a, b) => b[1].size - a[1].size).slice(0, limit * 3).map(([id]) => id);
+	if (wanted.length == 0) return [];
+	return ask({ ids: wanted, kinds }, wanted.length).filter(event => score(event) > 0)
+		.sort((a, b) => score(b) - score(a) || (last.get(b.id) ?? 0) - (last.get(a.id) ?? 0)).slice(0, limit);
+};
+
+const pageReads = { talkedNotes, followLists, accountSigns, countKinds, newestOf, countHours, countSince, countReceived, lastReceived, listEvents, listReports, findNotes };
 
 type PageReads = typeof pageReads;
 type PageRead = keyof PageReads;

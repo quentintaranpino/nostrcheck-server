@@ -13,6 +13,10 @@ const settingProblem = (setting: Setting, value: unknown): string => {
 	if (setting.type == "fixed") return "This is set in the config file of the server";
 	if (setting.type == "file") return "This needs a file";
 	if (setting.type == "checkbox") return typeof value == "boolean" ? "" : "It has to be on or off";
+	if (setting.type == "order") {
+		const known = (setting.options || []).map(option => option.value);
+		return Array.isArray(value) && value.every((item, at) => known.includes(item) && value.indexOf(item) == at) ? "" : "It has to be a list of the options";
+	}
 	if (setting.type == "list") {
 		if (!Array.isArray(value) || !value.every(item => typeof item == "string")) return "It has to be a list";
 		if (setting.max !== undefined && value.length > setting.max) return `${setting.max} at most`;
@@ -45,7 +49,7 @@ const settingProblem = (setting: Setting, value: unknown): string => {
  */
 const settingValue = (setting: Setting, value: any): any => {
 	if (setting.type == "number" && typeof value == "string" && value.trim() != "" && Number.isFinite(Number(value))) return Number(value);
-	if (setting.type == "list" && typeof value == "string") return value.split(",").map(item => item.trim()).filter(item => item != "");
+	if ((setting.type == "list" || setting.type == "order") && typeof value == "string") return value.split(",").map(item => item.trim()).filter(item => item != "");
 	return value;
 };
 

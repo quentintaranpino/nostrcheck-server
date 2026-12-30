@@ -52,28 +52,28 @@ const media = (config: any): SettingSection => ({
 	}, {
 		label: "Check files",
 		fields: [
-			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Inspect uploads", help: "A model looks at each upload for unsafe content." },
+			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Look at every upload", help: "For unsafe content, before anyone sees it." },
 			{
-				key: "media.mediainspector.type", type: "choice", label: "Who looks at them",
-				options: [{ value: "local", label: "The model of this server" }, { value: "llm", label: "The model and an AI model" }, ...(isOld(config) ? [{ value: "remote", label: "Another inspector" }] : [])],
-				help: "The one of this server always decides. The other gives its opinion of the ones that wait for you.",
+				key: "media.mediainspector.type", type: "choice", label: "Who looks",
+				options: [{ value: "local", label: "This server" }, { value: "llm", label: "This server and an AI" }, ...(isOld(config) ? [{ value: "remote", label: "Another inspector" }] : [])],
+				help: "This server always decides. The AI tells you what it thinks of the files that wait for you.",
 				when: { key: "media.mediainspector.enabled", is: true },
 			},
 		],
 	}, {
+		label: "The model of this server",
+		inner: true,
 		when: { key: "media.mediainspector.type", is: ["local", "llm"] },
 		fields: [
-			{ key: "media.mediainspector.local.modelName", type: "text", label: "Model", help: "From Hugging Face." },
+			{ key: "media.mediainspector.local.modelName", type: "text", label: "Name", help: "As it is on Hugging Face. It is downloaded the first time." },
 			{
 				key: "media.mediainspector.local.strictness", type: "number", label: "Strictness", max: 0.5,
 				help: "From 0 to 0.5. Higher marks more files as unsafe.",
 				more: "How close a stricter label has to come to the winning one to replace it. 0.03 is about 3 points harder than the model alone.",
 			},
 		],
-	}, modelGroup("media.mediainspector.llm", { key: "media.mediainspector.type", is: "llm" }, {
-		help: "It gets the ones that wait for you, smaller and without metadata.",
-		more: "It has to understand images. Of a video it sees 12 moments. Orders written in a picture can fool it, small models above all. What it gets is what looks unsafe, so a model on your own network is the best place for it.",
-	}, false),
+	}, modelGroup("media.mediainspector.llm", { key: "media.mediainspector.type", is: "llm" }, "It gets the files that wait for you, smaller and without metadata.", false,
+		"It has to understand images. Of a video it sees 12 moments. Orders written in a picture can fool it, small models above all. What it gets is what looks unsafe, so a model on your own network is the best place for it."),
 	...(isOld(config) ? [{
 		when: { key: "media.mediainspector.type", is: "remote" },
 		fields: [

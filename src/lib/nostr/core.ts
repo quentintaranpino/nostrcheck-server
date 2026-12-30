@@ -172,6 +172,18 @@ const findEvent = async (filter: Filter, hints: string[] = []): Promise<Event | 
 }
 
 /**
+ * What other relays have for some filters: the ones a note names and a few large ones, never this server's.
+ * @returns The events with their signature checked, without repeating any.
+ */
+const findEvents = async (filters: Filter[], hints: string[] = []): Promise<Event[]> => {
+	const others = (urls: string[]): string[] => urls.filter(url => !isOwnHost(new URL(url).hostname))
+	const targets = [...new Set([...others(await publicRelays(hints)).slice(0, MAX_LINK_RELAYS), ...others(relays)])]
+	if (targets.length == 0) return []
+	const found = await Promise.all(filters.map(filter => relaysPool.querySync(targets, filter, { maxWait: FIND_MAX_MS })))
+	return [...new Map(found.flat().map(event => [event.id, event])).values()]
+}
+
+/**
  * Verifies the integrity of an event.
  * @param event - The event to be verified.
  * @param created_at_lower_limit - The maximum number of seconds the event timestamp can be in the past. Optional
@@ -227,4 +239,4 @@ function isEventTimestampValid(event: Event, created_at_lower_limit = 60, create
 }
 
 export type { Delivery }
-export {publishEventTo, publicRelays, getOwnRelays, findEvent, isEventValid, isSignatureValid, signaturesReady, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}
+export {publishEventTo, publicRelays, getOwnRelays, findEvent, findEvents, isEventValid, isSignatureValid, signaturesReady, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}

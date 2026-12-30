@@ -212,6 +212,13 @@ html[data-theme="dark"] [data-theme-toggle] .nc-icon-moon { opacity: 1; transfor
 	.nc-nav-search { border-color: transparent; font-size: 20px; padding: var(--space-2); }
 }
 
+/* The whole row with a long logo and both buttons: everything a bit closer. */
+@media (min-width: 921px) and (max-width: 1080px) {
+	.nc-nav-links { gap: 0; }
+	.nc-nav-links .nc-nav-link { padding-inline: var(--space-2); font-size: var(--text-sm); }
+	.nc-nav-logo { max-width: 170px; }
+}
+
 /* Mobile: links and account fold into the burger. Register stays in the
    bar, it's the primary action. Login goes: it's already in the burger and
    the bar can't fit both at 320px. */

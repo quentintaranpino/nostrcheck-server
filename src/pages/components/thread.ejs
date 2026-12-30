@@ -1,0 +1,28 @@
+<%#
+	The conversation of a note: what it answers, and what answers it.
+	Params: thread (readThread, controllers/frontend.ts), part - "up", "down" or "all".
+-%>
+<% if (part != 'down') { const up = thread.up; const long = up.length > 4; -%>
+<div data-thread-up<%= up.length ? '' : ' hidden' %>>
+	<% if (up.length) { -%>
+	<h2 class="nc-sr">The notes it answers</h2>
+	<ol class="nc-th-list nc-th-up">
+		<%- include('./thread-note', { row: thread.waits && up[0] === null ? undefined : up[0] }) %>
+		<% if (long) { -%>
+		<li class="nc-th-middle"><details><summary><%= up.length - 3 %> more notes</summary><ol class="nc-th-list"><% for (const row of up.slice(1, -2)) { %><%- include('./thread-note', { row }) %><% } %></ol></details></li>
+		<% } -%>
+		<% for (const row of long ? up.slice(-2) : up.slice(1)) { %><%- include('./thread-note', { row }) %><% } -%>
+	</ol>
+	<% } -%>
+</div>
+<% } -%>
+<% if (part != 'up') { const { down, total, waits } = thread; -%>
+<section class="nc-th-down" id="replies" data-thread-down aria-labelledby="replies-title">
+	<h2 id="replies-title" data-replies="<%= total %>"><%= total == 0 ? waits ? 'Replies' : 'No replies yet' : total == 1 ? '1 reply' : `${total} replies` %></h2>
+	<% if (down.length) { -%>
+	<ol class="nc-th-list"><% for (const row of down) { %><%- include('./thread-note', { row }) %><% } %></ol>
+	<% } -%>
+	<% if (total > down.length) { %><p class="nc-th-note">The first <%= down.length %> are here.</p><% } -%>
+	<% if (waits) { %><p class="nc-th-note" data-thread-wait role="status" hidden>Asking other relays…</p><% } -%>
+</section>
+<% } -%>
