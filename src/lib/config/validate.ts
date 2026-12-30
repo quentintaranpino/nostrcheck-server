@@ -13,7 +13,12 @@ const settingProblem = (setting: Setting, value: unknown): string => {
 	if (setting.type == "fixed") return "This is set in the config file of the server";
 	if (setting.type == "file") return "This needs a file";
 	if (setting.type == "checkbox") return typeof value == "boolean" ? "" : "It has to be on or off";
-	if (setting.type == "list") return Array.isArray(value) && value.every(item => typeof item == "string") ? "" : "It has to be a list";
+	if (setting.type == "list") {
+		if (!Array.isArray(value) || !value.every(item => typeof item == "string")) return "It has to be a list";
+		if (setting.max !== undefined && value.length > setting.max) return `${setting.max} at most`;
+		const { pattern } = setting;
+		return !pattern || value.every(item => new RegExp(`^(?:${pattern})$`).test(item)) ? "" : setting.rule || "One of them is not in the right format";
+	}
 
 	if (setting.type == "number") {
 		if (value === "" && setting.required === false) return "";

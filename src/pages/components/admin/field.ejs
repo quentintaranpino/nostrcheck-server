@@ -26,7 +26,11 @@
 		<% if (field.page) { %><a class="nc-set-page" href="/settings/<%= field.page %><%= locals.domain ? `?domain=${encodeURIComponent(domain)}` : '' %>" aria-label="Settings of <%= field.label %>">Settings</a><% } %>
 	</div>
 	<div class="nc-set-control">
-		<% if (type == "text" || type == "list") { -%>
+		<% if (type == "list") { -%>
+		<div class="nc-list" data-list<% if (field.max !== undefined) { %> data-most="<%= field.max %>"<% } %><% if (field.pattern) { %> data-each="<%= field.pattern %>" data-rule="<%= field.rule %>"<% } %>>
+			<input type="text" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>" spellcheck="false"<%= off %>>
+		</div>
+		<% } else if (type == "text") { -%>
 		<input type="text" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>" spellcheck="false"<%= field.needed ? " required" : "" %><% if (field.pattern) { %> pattern="<%= field.pattern %>" data-rule="<%= field.rule %>"<% } %><%= off %>>
 		<% } else if (type == "number") { -%>
 		<input type="number" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" inputmode="decimal" step="any" min="<%= field.min ?? 0 %>"<% if (field.max !== undefined) { %> max="<%= field.max %>"<% } %> aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>

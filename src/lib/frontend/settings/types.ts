@@ -4,7 +4,7 @@
 // load it too.
 
 type SettingType =
-	"text" | "textarea" | "number" | "password" | "list"	// a list is typed separated by commas
+	"text" | "textarea" | "number" | "password" | "list"	// a list is added to and removed from, one by one
 	| "checkbox"
 	| "select" | "choice"	// choice: a few options in sight, as buttons or as cards
 	| "color"
@@ -50,13 +50,13 @@ interface Setting {
 	required?: boolean;
 	// The same for every domain: read-only while one is being edited.
 	global?: boolean;
-	// number: 0 is the smallest if not said.
+	// number: 0 is the smallest if not said. list: max is how many it takes.
 	min?: number;
 	max?: number;
 	// number: how many of what the config holds make one of what the page shows. min and max are of the config.
 	scale?: number;
 	reads?: Reads;
-	// Regular expression for the whole value, and what it asks for in words.
+	// Regular expression for the whole value, or for each one of a list, and what it asks for in words.
 	pattern?: string;
 	rule?: string;
 	options?: SettingOption[];

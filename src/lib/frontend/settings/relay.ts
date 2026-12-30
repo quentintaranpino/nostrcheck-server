@@ -14,14 +14,14 @@ const relay: SettingSection = {
 				help: "Shown to users. Empty: relay. and the domain.",
 				pattern: "\\s*(wss?://.+)?", rule: "It has to start with wss://",
 			},
-			{ key: "relay.language_tags", type: "list", label: "Languages", placeholder: "en, es", help: "Separated by commas." },
+			{ key: "relay.language_tags", type: "list", label: "Languages", placeholder: "en" },
 			{ key: "relay.workers", type: "number", label: "Worker processes", global: true, min: 1, help: "Fewer than the CPU cores of the server. Applies after a restart." },
 			{ key: "relay.isolated", type: "checkbox", label: "Isolated", help: "Each domain's relay keeps its events apart from the other domains." },
 		],
 	}, {
 		label: "Notes on the web",
 		fields: [
-			{ key: "relay.feedHiddenTags", type: "list", label: "Hidden hashtags", placeholder: "nsfw, porn", help: "Their notes don't show on the pages. The relay keeps them. Separated by commas." },
+			{ key: "relay.feedHiddenTags", type: "list", label: "Hidden hashtags", placeholder: "nsfw", help: "Their notes don't show on the pages. The relay keeps them." },
 			{ key: "relay.feedHideSensitive", type: "checkbox", label: "Hide sensitive notes", help: "The ones their author marked with a content warning." },
 		],
 	}, {
@@ -41,7 +41,7 @@ const relay: SettingSection = {
 			{ key: "relay.limitation.min_pow_difficulty", type: "number", label: "Proof of work", help: "Difficulty asked of each event (NIP-13). 0: none." },
 			{ key: "relay.limitation.created_at_lower_limit", type: "number", label: "Oldest event (days)", scale: 86400, reads: "days", help: "How far in the past its date can be." },
 			{ key: "relay.limitation.created_at_upper_limit", type: "number", label: "Future event (seconds)", reads: "seconds", help: "How far ahead its date can be." },
-			{ key: "relay.tags", type: "list", label: "Allowed tags", help: "Besides the standard ones, separated by commas. Empty: any." },
+			{ key: "relay.tags", type: "list", label: "Allowed tags", help: "Besides the standard ones. Without any, all of them." },
 		],
 	}],
 };

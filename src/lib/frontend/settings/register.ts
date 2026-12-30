@@ -30,7 +30,7 @@ const register: SectionDefinition = config => ({
 				when: { key: "security.doubts.enabled", is: true },
 			},
 			{
-				key: "security.doubts.relays", type: "list", label: "Other relays to look at", global: true, placeholder: "wss://relay.ditto.pub", help: "Up to five, separated by commas. Empty: only the relay of this server.",
+				key: "security.doubts.relays", type: "list", label: "Other relays to look at", global: true, placeholder: "wss://relay.example.com", help: "Up to five. Without any, only the relay of this server.", max: 5, pattern: "wss://[^\\s,]+", rule: "It has to start with wss://",
 				when: { key: "security.doubts.enabled", is: true },
 			},
 		],

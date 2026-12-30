@@ -11,6 +11,7 @@ import { toast } from '../lib/toast.js';
 import { initNavigation } from '../lib/settings-nav.js';
 import { initBubbles } from './bubble.js';
 import { initColorPickers } from './color-picker.js';
+import { initLists } from './list-field.js';
 import { initFinder } from './settings-finder.js';
 import { initPlugins } from './settings-plugins.js';
 
@@ -98,6 +99,7 @@ const initSettings = (): void => {
 	initFinder();
 	initReveal(root);
 	initColorPickers(root);
+	initLists(root);
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);

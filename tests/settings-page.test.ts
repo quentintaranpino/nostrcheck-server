@@ -272,6 +272,10 @@ describe('what the server accepts', () => {
 		expect(problem('autoLogin', 'no')).not.toBe('');
 		expect(settingValue(findSetting('relay.tags', config) as Setting, 'a, b,')).toEqual(['a', 'b']);
 		expect(problem('relay.tags', [1])).not.toBe('');
+		expect(problem('security.doubts.relays', [])).toBe('');
+		expect(problem('security.doubts.relays', ['wss://a.com', 'wss://b.com'])).toBe('');
+		expect(problem('security.doubts.relays', ['wss://a.com', 'b.com'])).toBe('It has to start with wss://');
+		expect(problem('security.doubts.relays', Array(6).fill('wss://a.com'))).toBe('5 at most');
 		expect(problem('storage.type', 'remote')).toBe('');
 		expect(problem('storage.type', 'ftp')).not.toBe('');
 		expect(problem('logger.minLevel', '4')).toBe('');

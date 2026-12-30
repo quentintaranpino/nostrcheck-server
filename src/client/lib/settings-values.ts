@@ -132,5 +132,5 @@ const bySection = (changes: Change[]): { slug: string; label: string; changes: C
 	return groups;
 };
 
-export { wireValue, sameValue, needsReload, saveOrder, displayValue, problemOf, countLabel, bySection };
+export { listItems, wireValue, sameValue, needsReload, saveOrder, displayValue, problemOf, countLabel, bySection };
 export type { Change, ChangeAction, FieldKind };
