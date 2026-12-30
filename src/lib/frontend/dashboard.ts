@@ -130,10 +130,10 @@ const dashboardSections: DashSection[] = [
 	{ slug: "domains", label: "Domains", group: "People", icon: "globe", module: "domains" },
 	{ slug: "lightning", label: "Lightning redirects", group: "People", icon: "bolt", module: "lightning" },
 	{ slug: "files", label: "Files", group: "Files", icon: "image", module: "media" },
-	{ slug: "filetypes", label: "File types", group: "Files", icon: "file", module: "media" },
-	{ slug: "reports", label: "Reports", group: "Files", icon: "flag", module: "media" },
 	// Not a table: the queue of files to review, drawn by the "moderation" island.
 	{ slug: "moderation", label: "Check files", group: "Files", icon: "check-circle", module: "media" },
+	{ slug: "filetypes", label: "File types", group: "Files", icon: "file", module: "media" },
+	{ slug: "reports", label: "Reports", group: "Files", icon: "flag", module: "media" },
 	{ slug: "relay", label: "Events", group: "Relay", icon: "message", module: "relay" },
 	{ slug: "connections", label: "Connections", group: "Relay", icon: "network", module: "relay" },
 	{ slug: "security", label: "IP addresses", group: "Safety", icon: "shield", module: "security" },
