@@ -30,6 +30,9 @@ jobs:
           node-version: 22
           cache: npm
 
+      # Some tests make a small video.
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+
       - run: npm ci
 
       # tsc for the server and the client, then the client bundles with their

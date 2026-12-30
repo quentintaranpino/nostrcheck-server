@@ -49,6 +49,15 @@ describe("the limits of registering", () => {
 		expect((await day.increment("a")).totalHits).toBe(2);
 	});
 
+	it("count a whole month in memory too, a timer can't wait that long", async () => {
+		redis.up = false;
+		const month = keptCounts("month");
+		month.init?.({ windowMs: 30 * DAY } as Options);
+		await month.increment("a");
+		await new Promise(resolve => setTimeout(resolve, 20));
+		expect((await month.increment("a")).totalHits).toBe(2);
+	});
+
 	it("count a stopped connection once, for a day", async () => {
 		await noteStopped("a");
 		await noteStopped("a");

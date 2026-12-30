@@ -429,6 +429,8 @@ const findNote = async (link: EventLink, host: string): Promise<{ event: Event, 
     return { event, far: !own };
 };
 
+const isExpired = (note: Pick<Event, "tags">): boolean => Number(note.tags.find(tag => tag[0] == "expiration")?.[1]) < Date.now() / 1000;
+
 const FIRST_NOTES = 30;
 const THREAD_NOTES = 300;
 const THREAD_SHOWN = 100;
@@ -476,9 +478,8 @@ const readThread = async (event: Event, host: string, far: boolean) => {
     const authors = [...new Set([...notes.values()].map(note => note.pubkey))];
     const banned = new Set((await Promise.all(authors.map(async pubkey => await isPubkeyBanned(pubkey) ? pubkey : ""))).filter(Boolean));
     const isShown = createNoteFilter(getConfig(host, ["relay", "feedHiddenTags"]), true);
-    const now = Date.now() / 1000;
     const thread = buildThread(event, [...notes.values()].filter(note => !banned.has(note.pubkey) && isShown(note) && !isRelayHidden(note as Event)
-        && !eventStore.pendingDelete.has(note.id) && !(Number(note.tags.find(tag => tag[0] == "expiration")?.[1]) < now)));
+        && !eventStore.pendingDelete.has(note.id) && !isExpired(note)));
     const down = thread.down.slice(0, THREAD_SHOWN);
 
     const profiles = await profilesFor([...thread.up, ...down.map(row => row.note)].flatMap(note => note ? [note.pubkey] : []));
@@ -517,7 +518,7 @@ const firstNotesOf = async (pubkey: string, host: string): Promise<Event[]> => {
     const others = (await getReadyBy(pubkey)).filter(note => !known.has(note.id));
     const gone = await readWithdrawn(others);
     return [...own, ...others.filter(note => !gone.has(note.id))]
-        .filter(note => !isRelayHidden(note) && !eventStore.pendingDelete.has(note.id) && note.content.length <= FAR_NOTE_MAX_BYTES / 8)
+        .filter(note => !isRelayHidden(note) && !eventStore.pendingDelete.has(note.id) && !isExpired(note) && note.content.length <= FAR_NOTE_MAX_BYTES / 8)
         .sort((a, b) => b.created_at - a.created_at).slice(0, FIRST_NOTES)
         .map(({ id, pubkey, kind, created_at, tags, content }) => ({ id, pubkey, kind, created_at, tags: tags.slice(0, 100), content }) as Event);
 };
