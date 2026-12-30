@@ -25,6 +25,8 @@ interface AiModel {
     apikey: string;
     guide: string;
     dailyLimit: number;
+    // The answer for a picture with orders written in it.
+    orders?: string;
 }
 
 interface ModelAnswer {

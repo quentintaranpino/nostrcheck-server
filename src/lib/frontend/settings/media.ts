@@ -71,7 +71,7 @@ const media = (config: any): SettingSection => ({
 		],
 	}, modelGroup("media.mediainspector.llm", { key: "media.mediainspector.type", is: "llm" }, {
 		help: "Uploads are sent to it, smaller and without metadata.",
-		more: "It has to understand images. Of a video it sees 12 moments. Without an answer the file waits for you.",
+		more: "It has to understand images. Of a video it sees 12 moments. Orders written in a picture can fool it, small models above all. Without an answer the file waits for you.",
 	}, false),
 	...(isOld(config) ? [{
 		when: { key: "media.mediainspector.type", is: "remote" },

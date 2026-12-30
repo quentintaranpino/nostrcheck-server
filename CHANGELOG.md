@@ -39,7 +39,7 @@ Check people and Check files can work with the rules and the model of this serve
 - For people, choose it in Settings > Register. The rules of the server still find them and the model says what it thinks, in one sentence. It is only an opinion, it doesn't add or remove anybody.
 - For files, choose it in Settings > Files. It gets the picture smaller and without metadata, or 12 moments of a video, and its sentence is there when you open the file in Check files.
 - A model at home can take minutes to load the first time, so the server waits almost five.
-- Without an answer, or with a strange one, the file waits for you. What it judges is kept apart from what it is asked, so a note can't give it orders.
+- Without an answer, or with a strange one, the file waits for you. What it judges is kept apart from what it is asked, so a note with orders is harder to obey. Orders written inside a picture can still fool a small model.
 - You choose how many questions a day each one can get. Outside your network it has to be https.
 - The remote inspector of before keeps working for whoever uses it.
 

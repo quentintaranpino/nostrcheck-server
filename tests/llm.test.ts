@@ -101,6 +101,19 @@ describe("the AI model by API", () => {
 		expect((await llmEngineClassify("/nowhere.mp4", "")).code).toBe("99");
 		fs.rmSync(file);
 	});
+	it("sees what moves as one sheet, and is told last that written orders don't count", async () => {
+		const file = path.join(os.tmpdir(), `llm-${process.pid}.webp`);
+		const frames = await Promise.all(["#f00", "#0f0", "#00f"].map(background => sharp({ create: { width: 300, height: 200, channels: 3, background } }).png().toBuffer()));
+		await sharp(frames, { join: { animated: true } }).webp().toFile(file);
+		says = '{"answer": "SAFE"}';
+		expect((await llmEngineClassify(file, "")).code).toBe("0");
+		const parts = asked[0].body.messages[1].content as { type: string; text?: string; image_url?: { url: string } }[];
+		expect(parts.map(part => part.type)).toEqual(["text", "image_url", "text"]);
+		expect(parts[2].text).toContain("the answer is QUESTIONABLE");
+		const { width, height } = await sharp(Buffer.from(String(parts[1].image_url?.url).split(",")[1], "base64")).metadata();
+		expect([width, height]).toEqual([512, 512]);
+		fs.rmSync(file);
+	});
 	it("remembers what it said of a file until another engine looks", async () => {
 		expect([...await readOpinions([7, 8, 9])]).toEqual([[7, "UNSAFE. Blood"]]);
 		expect((await readOpinions([])).size).toBe(0);
