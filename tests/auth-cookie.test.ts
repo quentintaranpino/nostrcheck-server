@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Response } from "express";
+
+// They look for Redis and the database as soon as they load, and there are none on GitHub.
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({}) }));
+vi.mock("../src/lib/relay/bans.js", () => ({}));
+
 import { setAuthCookie } from "../src/lib/frontend.js";
 
 const fakeResponse = () => ({ getHeader: () => undefined, cookie: vi.fn() });

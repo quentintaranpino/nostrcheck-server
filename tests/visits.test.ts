@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// They look for Redis and the database as soon as they load, and there are none on GitHub.
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({}) }));
+vi.mock("../src/lib/relay/bans.js", () => ({}));
+
 import { isVisit, pageOf, siteOf, takeSeen, topVisits, visitorsUntil, waitForSeen } from "../src/lib/visits.js";
 
 const browser = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0" };
