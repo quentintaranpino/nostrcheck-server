@@ -36,6 +36,14 @@ describe('an action on several rows', () => {
 		expect(action('disable').ask?.([{ id: 1 }], files)).toBeNull();
 		expect(action('disable').ask?.([{ id: 1 }, { id: 2 }], files)?.body).toContain('5 minutes');
 	});
+	it('checking several is one request, and hands back the ones left', async () => {
+		const sent = answering();
+		const users = { id: 'registeredData', object: 'user' };
+		expect(await action('check').run([{ id: 1 }, { id: 2 }], users, given)).toEqual({ ok: true, message: '2 users marked as checked.' });
+		expect(sent).toEqual([{ url: '/api/v2/admin/bulkmoderate', body: { table: 'registeredData', ids: [1, 2], field: 'checked', value: '1', reason: '', category: '' } }]);
+		answering(() => true);
+		expect((await action('uncheck').run([{ id: 1 }], users, given)).left).toEqual([{ id: 1 }]);
+	});
 	it('a long name fits the title of the question', () => {
 		expect(named([{ filename: 'a'.repeat(64) + '.png' }], files).length).toBeLessThan(40);
 	});

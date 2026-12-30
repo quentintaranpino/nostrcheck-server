@@ -89,6 +89,18 @@ const setField = (field: string, value: number, done: string, label: string, key
 	},
 });
 
+// Being checked changes nothing for whoever it is, so it never asks. One request for all of them, as in Check files.
+const setChecked = (value: number, done: string, label: string, key: string): ActionSpec => ({
+	key, label, needs: 'some', done, main: value == 1,
+	run: async (rows, table) => {
+		const answer = await postJson(`${API}/bulkmoderate`, { table: table.id, ids: rows.map(row => row.id), field: 'checked', value: String(value), reason: '', category: '' });
+		const failed = answer.ok ? (answer.data.failed as number[] | undefined) || [] : rows.map(row => row.id);
+		const left = rows.filter(row => failed.includes(row.id as number));
+		if (left.length == 0) return { ok: true, message: `${countOf(rows.length, table.object)} ${done}.` };
+		return { ok: false, message: `${left.length} of ${rows.length} not ${done}${answer.ok ? '' : `: ${answer.message}`}`, left };
+	},
+});
+
 const hasBlob = (rows: Row[]): string => rows.every(row => !!row.blob_id) ? '' : 'A selected report is about a file this server does not host';
 
 /** What was reported is only nudity: the answer is the NSFW mark, not a ban. */
@@ -119,6 +131,8 @@ const finishedReports = (accepted: Row[]): unknown[] => {
 };
 
 const ACTIONS: ActionSpec[] = [
+	setChecked(1, 'marked as checked', 'Mark checked', 'check'),
+	setChecked(0, 'marked as not checked', 'Mark not checked', 'uncheck'),
 	setField('active', 1, 'enabled', 'Enable', 'enable'),
 	setField('active', 0, 'disabled', 'Disable', 'disable', 'It can take up to 5 minutes to apply everywhere.'),
 	setField('visibility', 1, 'shown in the gallery', 'Show', 'show'),

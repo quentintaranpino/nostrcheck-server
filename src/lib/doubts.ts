@@ -271,6 +271,12 @@ const countDoubts = async (): Promise<{ families: number; alone: number }> => {
 	return { families: Number(row?.families) || 0, alone: Number(row?.alone) || 0 };
 };
 
+/** How many addresses nobody has checked and have nothing odd. */
+const countUnchecked = async (): Promise<number> => {
+	const row = (await dbMultiSelect(["COUNT(*) AS total"], "registered", `checked = 0 AND ${LISTED_ROW} AND id NOT IN (SELECT originid FROM doubts WHERE decision = '')`, [], false))[0];
+	return Number(row?.total) || 0;
+};
+
 /**
  * Keeps what an admin decides about some addresses in doubt, or takes it back.
  * @param ids - Rows of registered. The ones that are not in doubt, or are an admin, are left alone.
@@ -299,4 +305,4 @@ const decideDoubts = async (ids: number[], decision: DoubtDecision, why: string)
 	return changed;
 };
 
-export { countDoubts, decideDoubts, lookForDoubts, readDoubts, startDoubts };
+export { countDoubts, countUnchecked, decideDoubts, lookForDoubts, readDoubts, startDoubts };

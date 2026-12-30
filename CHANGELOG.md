@@ -26,6 +26,7 @@ Spammers and robots also want an address with your name on it. Once a day the se
 - Being muted never counts alone. Admins and the ones they follow are never in doubt, and a robot that says so in its profile can repeat itself.
 - Nothing happens until you decide. "They are fine" takes them off the list, and they only come back if people you trust report them later. "Switch off" stops the address, asks for a reason, and leaves unticked the ones with notes or files here. Every decision can be undone for 30 days.
 - Whoever has an address switched off sees the reason and who to write to when they sign in. Before, it only said that the signature was not accepted.
+- In Dashboard > Users you can mark one or many as checked, as with the files, and show only the ones in doubt or the ones with nothing odd.
 - It remembers the ones you switched off, so the next ones from the same hand are easier to see.
 - With 5,000 addresses, asking the other relays takes some minutes, little by little in the background. Without them, 4 seconds. You can turn it off in Settings > Register, and what it suspected is deleted.
 - Moderation is now called Check files.

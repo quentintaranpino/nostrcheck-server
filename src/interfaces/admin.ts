@@ -360,6 +360,8 @@ const moduleDataSelectFields: { [key: string]: string } = {
                         "registered.balance, " +
                         "(SELECT transactions.paid FROM transactions WHERE registered.transactionid = transactions.id LIMIT 1) as paid, " +
                         "(SELECT transactions.satoshi FROM transactions WHERE registered.transactionid = transactions.id LIMIT 1) as satoshi, " +
+                        // Still waiting in Check people (WAITING in lib/doubts.ts).
+                        "CASE WHEN registered.active = 1 AND EXISTS (SELECT 1 FROM doubts WHERE doubts.originid = registered.id AND doubts.decision = '' AND (registered.checked = 0 OR doubts.decidedat > 0)) THEN 1 ELSE 0 END as doubt, " +
                         "registered.transactionid, " +
                         "registered.pubkey, " +
                         "registered.hex, " +

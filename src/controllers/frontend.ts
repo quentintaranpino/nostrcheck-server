@@ -35,7 +35,7 @@ import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
 import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readConversation, readEvent, readLastActivity, readNotes, readProfiles, readTalkedNotes, readWithdrawn } from "../lib/relay/webevents.js";
 import { isSettingsOpen } from "../lib/settings-lock.js";
-import { countDoubts, readDoubts } from "../lib/doubts.js";
+import { countDoubts, countUnchecked, readDoubts } from "../lib/doubts.js";
 import { doubtCards } from "../lib/frontend/doubts.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
@@ -160,9 +160,10 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
 
     // For the confirmation of what an admin does from here.
     res.locals.hasPassword = !!req.session.identifier && (await getPasswordHashes(req.session.identifier)).length > 0;
+    const doubtsOn = getConfig(null, ["security", "doubts", "enabled"]) != false;
     res.locals.dashboardProps = dashboardPageProps(
         section,
-        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true },
+        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true, doubts: doubtsOn },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0
     );
     if (section == "visits") {
@@ -177,12 +178,11 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         res.locals.fmt = accountFormat;
         res.locals.topOf = (list: { files: number }[]) => chartTop(Math.max(0, ...list.map(bar => bar.files)));
     }
-    const doubtsOn = getConfig(null, ["security", "doubts", "enabled"]) != false;
     if (section == "doubts") {
-        const { run, rows } = await readDoubts();
+        const [{ run, rows }, unchecked] = await Promise.all([readDoubts(), countUnchecked()]);
         const people = [...new Set(rows.flatMap(row => row.reasons.flatMap(reason => reason.code == "reports" ? reason.people : [])))];
         const profiles = await readProfiles(people);
-        res.locals.doubts = { on: doubtsOn, run };
+        res.locals.doubts = { on: doubtsOn, run, unchecked };
         res.locals.dashboardProps = { ...res.locals.dashboardProps, ...doubtCards(rows, profiles) };
         res.locals.fmt = accountFormat;
     }

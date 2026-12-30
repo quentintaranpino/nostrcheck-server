@@ -22,6 +22,8 @@ Once a day the server looks for addresses that may be spam or made by a robot. D
 
 Nobody is switched off until you say so, and you can undo it for 30 days.
 
+The rest have nothing odd and need nothing from you. If you want to go through them, mark one or many as checked in Dashboard > Users. It is a note for you, it changes nothing for them.
+
 It reads your relay and up to five others. Choose them, or turn it all off, in Settings > Register.
 
 ## A second opinion from an AI

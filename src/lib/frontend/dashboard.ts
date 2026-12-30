@@ -116,6 +116,8 @@ interface DashContext {
 	modules: string[];
 	// media.mediainspector.enabled
 	inspector: boolean;
+	// security.doubts.enabled
+	doubts: boolean;
 }
 
 const dashboardSections: DashSection[] = [
@@ -191,10 +193,11 @@ const buildTable = (slug: string, context: DashContext): DashTable | null => {
 			col("username", "profile", "er"), col("pubkey", "pubkey", "er"), col("hex", "pubkey", "erh"), col("domain", "text", "er"), col("comments", "long", "eh"), col("date", "text"),
 		];
 		if (payments) columns.splice(5, 0, col("paid", "flag"), col("satoshi", "sats"), col("balance", "sats"), col("transactionid", "text", "h"));
+		if (context.doubts) columns.push(col("doubt", "flag", "h", "in doubt"));
 		return {
 			...base, id: "registeredData", module: "nostraddress", title: "Users", object: "user", columns,
-			actions: ["add", "edit", "enable", "disable", "admin", "password", ...(payments ? ["pay", "balance"] : []), "ban", "remove"],
-			filters: [unchecked(), bannedOnly],
+			actions: ["add", "edit", "check", "uncheck", "enable", "disable", "admin", "password", ...(payments ? ["pay", "balance"] : []), "ban", "remove"],
+			filters: [unchecked(), bannedOnly, ...(context.doubts ? [{ field: "doubt", label: "users", options: [["0", "Nothing odd"], ["1", "In doubt"]] as [string, string][] }] : [])],
 			chart: { field: "date", name: "New users", label: "New users" },
 		};
 	}

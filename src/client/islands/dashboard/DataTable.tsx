@@ -440,7 +440,7 @@ const DataTable = ({ table, categories, outside }: DataTableProps) => {
 
 	// What a single row already is isn't offered: "Enable" on one that is enabled.
 	const already = (key: string, row: Row): boolean => {
-		const [field, value] = ({ enable: ['active', 1], disable: ['active', 0], show: ['visibility', 1], hide: ['visibility', 0] } as Record<string, [string, number]>)[key] || [];
+		const [field, value] = ({ check: ['checked', 1], uncheck: ['checked', 0], enable: ['active', 1], disable: ['active', 0], show: ['visibility', 1], hide: ['visibility', 0] } as Record<string, [string, number]>)[key] || [];
 		return field != undefined && Number(row[field]) == value;
 	};
 	// The right button over a row: what the bar offers for it. Over a selection of several, for all of them.
