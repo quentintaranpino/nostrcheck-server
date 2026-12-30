@@ -1,9 +1,10 @@
+import { isOn } from "../../config/modules.js";
 import type { Setting, SectionDefinition } from "./types.js";
 import { modelGroup } from "./model.js";
 
 // Only what the server has can be offered.
 const offers = (config: any): Setting[] => {
-	const on = (name: string): boolean => config?.server?.availableModules?.[name]?.enabled == true;
+	const on = (name: string): boolean => isOn(config?.server?.availableModules, name);
 	return [
 		...(on("relay") ? [{ key: "register.offerRelay", type: "checkbox", label: "Offer the relay" } as Setting] : []),
 		...(on("media") ? [{ key: "register.offerFiles", type: "checkbox", label: "Offer the file hosting" } as Setting] : []),

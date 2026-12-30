@@ -1,6 +1,8 @@
 // The admin area's own navigation: the sections of /settings, grouped the way
 // the side bar lists them. The dashboard's sections are in dashboard.ts.
-// Kept free of project imports so templates, routes and scripts can share it.
+// Nothing here touches the server, so templates, routes and scripts can share it.
+
+import { isOn } from "../config/modules.js";
 
 interface AdminSection {
 	slug: string;
@@ -63,7 +65,7 @@ const settingsNav = (current: string, availableModules: { [name: string]: { enab
 		...section,
 		href: `/settings/${section.slug}${query}`,
 		current: section.slug == current,
-		off: section.module != undefined && !(availableModules?.[section.module]?.enabled),
+		off: section.module != undefined && !isOn(availableModules, section.module),
 	}));
 };
 

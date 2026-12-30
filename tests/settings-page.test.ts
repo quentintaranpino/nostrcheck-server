@@ -11,6 +11,7 @@ import type { FieldView } from '../src/lib/frontend/settings/view.js';
 import { fillSnippets, snippetValues, unknownSnippets } from '../src/lib/frontend/settings/snippets.js';
 import { conditionsFor, failing } from '../src/lib/frontend/settings/when.js';
 import { inWords } from '../src/lib/frontend/settings/words.js';
+import { SETTINGS } from '../src/lib/frontend/settings/docs.js';
 import { wireValue } from '../src/client/lib/settings-values.js';
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -61,11 +62,13 @@ const BEFORE = [
 ];
 // They could be edited, without any effect.
 const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.description', 'appearance.pages.dashboard.noindex', 'appearance.pages.settings.noindex',
+	// Always on.
+	...under('server.availableModules', 'admin.enabled domains.enabled security.enabled verify.enabled'),
 	// Only for whoever still uses the inspector of before.
 	'media.mediainspector.remote.apikey', 'media.mediainspector.remote.endpoint'];
 const ADDED = ['security.doubts.type', 'security.doubts.relays', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.doubts.enabled',
 	'register.invitesPerUser', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
-	'relay.readyNotes',
+	'relay.readyNotes', 'appearance.pages.docs.enabled', 'appearance.pages.tools.enabled',
 	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours directoryLayout directoryOrder relayLayout relayOrder homeSections homeBlockText homeBlockLayout site.icon home.cover'),
 ];
 
@@ -268,6 +271,10 @@ describe('what the server accepts', () => {
 		expect(problem('media.mediainspector.local.strictness', 0.6)).not.toBe('');
 		for (const bad of ['', 'many', null, true, [], NaN]) expect(problem('media.maxMBfilesize', bad), String(bad)).not.toBe('');
 	});
+	it('the links to the documentation are of settings that exist', () => {
+		expect(Object.keys(SETTINGS).filter(key => !findSetting(key, config))).toEqual([]);
+	});
+
 	it('switches, lists, options and text in their type', () => {
 		expect(problem('autoLogin', false)).toBe('');
 		expect(problem('autoLogin', 'no')).not.toBe('');

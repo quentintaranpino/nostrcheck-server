@@ -7,7 +7,7 @@
 <section class="nc-set-section" data-section="<%= section.slug %>" data-title="<%= section.label %>" aria-labelledby="section-<%= section.slug %>"<%= section.slug == current ? "" : " hidden" %>>
 	<header class="nc-set-head">
 		<h1 id="section-<%= section.slug %>" tabindex="-1"><%= section.label %></h1>
-		<% if (section.help) { -%><p class="nc-set-lede"><%= section.help %></p><% } -%>
+		<% if (section.help || section.docs) { -%><p class="nc-set-lede"><%= section.help %><% if (section.docs) { %> <a href="<%= section.docs %>" target="_blank" rel="noopener">Documentation<span class="nc-sr"> of <%= section.label %>, in a new tab</span></a><% } %></p><% } -%>
 		<% if (locals.multiTenancy) { -%>
 		<p class="nc-set-scope">
 			<% if (domain) { -%>

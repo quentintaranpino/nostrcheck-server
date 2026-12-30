@@ -14,8 +14,8 @@
 		{ label: "Upload", href: "/media", page: "media", line: "media", on: hasModule("media") },
 		{ label: "Directory", href: "/directory", page: "directory", line: "identity", on: hasModule("register") },
 		{ label: "Relay", href: "/relay", page: "relay", line: "relay", on: hasModule("relay") },
-		{ label: "Docs", href: "/documentation", page: "documentation", on: true },
-		{ label: "Tools", href: "/tools", page: "tools", on: true },
+		{ label: "Docs", href: "/documentation", page: "documentation", on: isPageShown("docs", request.hostname) },
+		{ label: "Tools", href: "/tools", page: "tools", on: isPageShown("tools", request.hostname) },
 	].filter(item => item.on);
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>

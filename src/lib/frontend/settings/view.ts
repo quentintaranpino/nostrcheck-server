@@ -1,6 +1,8 @@
 // From the definition of the settings to what the templates print. All the
 // decisions are taken here, so the templates only write markup.
+import { isOn } from "../../config/modules.js";
 import { settingsSections } from "../admin.js";
+import { sectionDocs, settingDocs } from "./docs.js";
 import { allGroups, sectionOf } from "./index.js";
 import { SNIPPETS, snippetValues } from "./snippets.js";
 import type { Setting, SettingGroup, SettingNote, SettingOption } from "./types.js";
@@ -23,6 +25,8 @@ interface SettingsContext {
 }
 
 interface FieldView extends Setting {
+	// Its page of the wiki.
+	docs: string;
 	helpId: string;
 	// Text of the value, "true" / "false" for a switch. Always empty for a secret.
 	value: string;
@@ -39,6 +43,8 @@ interface FieldView extends Setting {
 	// A picture: whether the one in use was uploaded here.
 	uploaded: boolean;
 	hidden: boolean;
+	// What it needs is off.
+	waiting: boolean;
 	conditions: string;
 	needed: boolean;
 	// What the value means (words.ts).
@@ -57,6 +63,7 @@ interface SectionView {
 	slug: string;
 	label: string;
 	help: string;
+	docs: string;
 	note: SettingNote | null;
 	// Its module is off.
 	off: boolean;
@@ -74,7 +81,7 @@ const shown = (setting: Setting, value: unknown): string => {
 
 const pathValue = (config: any, key: string): unknown => key.split(".").reduce((at, part) => at?.[part], config);
 
-const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext, snippets: { [path: string]: string }): FieldView => {
+const fieldView = (setting: Setting, conditions: string, hidden: boolean, waiting: boolean, context: SettingsContext, snippets: { [path: string]: string }): FieldView => {
 	const secret = setting.type == "password";
 	const global = pathValue(context.config, setting.key) ?? setting.fallback;
 	const stored = setting.global ? undefined : context.read(setting.key);
@@ -94,6 +101,7 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		...setting,
 		...(setting.scale && setting.min !== undefined ? { min: setting.min / setting.scale } : {}),
 		...(setting.scale && setting.max !== undefined ? { max: setting.max / setting.scale } : {}),
+		docs: settingDocs(setting.key),
 		helpId: setting.help ? `help-${setting.key}` : "",
 		value: secret ? "" : value,
 		globalValue: secret ? "" : globalValue,
@@ -109,6 +117,7 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		globalStored: secret && globalValue != "",
 		uploaded: setting.type == "file" && context.uploaded?.(setting.key) == true,
 		hidden,
+		waiting,
 		conditions,
 		needed: setting.type == "number" ? setting.required !== false : setting.required == true,
 		words: secret ? "" : inWords(setting.reads, value, snippets),
@@ -139,8 +148,10 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 			slug: entry.slug,
 			label: entry.label,
 			help: section.help || "",
+			docs: sectionDocs(entry.slug),
 			note: section.note || null,
-			off: entry.module != undefined && !context.config?.server?.availableModules?.[entry.module]?.enabled,
+			// A section with the switch of its module says it by itself.
+			off: entry.module != undefined && !isOn(context.config?.server?.availableModules, entry.module) && !section.groups.some(group => group.fields.some(field => field.key == `server.availableModules.${entry.module}.enabled`)),
 			jump: section.jump ? section.groups.map(group => ({ id: group.id || "", label: group.label || "" })) : [],
 			groups: section.groups.map(group => {
 				const conditions = conditionsFor([group.when], groups);
@@ -151,7 +162,7 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 					conditions: conditions.length > 0 ? JSON.stringify(conditions) : "",
 					fields: group.fields.map(field => {
 						const all = conditionsFor([group.when, field.when], groups);
-						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, context, snippets);
+						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, field.needs != undefined && read(field.needs) != "true", context, snippets);
 					}),
 				};
 			}),

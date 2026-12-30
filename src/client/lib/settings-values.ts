@@ -31,7 +31,7 @@ interface Change {
 const RELOAD_ON_CHANGE = ['multiTenancy', 'server.availableModules', 'appearance'];
 
 // The ones that can cut the access of whoever is saving go after the rest.
-const SAVE_LAST = ['redis.expireTime', 'environment', 'autoLogin', 'server.availableModules.frontend', 'server.availableModules.admin'];
+const SAVE_LAST = ['redis.expireTime', 'environment', 'autoLogin', 'server.availableModules.frontend'];
 
 const under = (name: string, key: string): boolean => name == key || name.startsWith(`${key}.`);
 

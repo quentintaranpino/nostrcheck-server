@@ -68,3 +68,7 @@
 
 /* Files dragged over a page that takes them (behaviors/upload-popup.ts). */
 html[data-dropping]::after { content: "Drop to upload"; position: fixed; inset: var(--space-3); z-index: var(--z-modal); display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: color-mix(in oklch, var(--bg) 88%, transparent); color: var(--ink); font-size: var(--text-xl); font-weight: 600; pointer-events: none; }
+
+/* A question before something that is not undone with one click (lib/confirm.ts). */
+.nc-af-dialog { width: min(30rem, calc(100vw - var(--space-6))); }
+.nc-af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }

@@ -34,8 +34,17 @@ interface SettingNote {
 	tone: "danger" | "warning" | "info";
 	// {files}: how many files there are and what they take.
 	text: string;
-	// Only while its field has a change without saving.
-	edited?: boolean;
+	// Only while its field has a change without saving. "on": and that change turns it on.
+	edited?: boolean | "on";
+}
+
+// Asked before it is saved with this value.
+interface SettingAsk {
+	value: string;
+	title: string;
+	text: string;
+	// What the button that goes on says.
+	go: string;
 }
 
 // What a value is, to say it in words under the control (words.ts).
@@ -51,6 +60,7 @@ interface Setting {
 	// What few people need: behind "More".
 	more?: string;
 	note?: SettingNote;
+	ask?: SettingAsk;
 	placeholder?: string;
 	// Can't be empty. A number never can, unless this is false.
 	required?: boolean;
@@ -79,6 +89,8 @@ interface Setting {
 	// file: what can be chosen. PNG, JPG and WebP if not said.
 	accept?: string;
 	when?: When;
+	// A switch that is off and can't be used while this other one is off. What it had stays for later.
+	needs?: string;
 	// Slug of the section with the rest of its settings, linked from here.
 	page?: string;
 	// What it is while the config holds nothing for it: the default of a plugin's setting.
@@ -112,4 +124,4 @@ interface SettingSection {
 // A section can depend on the config: the modules and the pages it has.
 type SectionDefinition = SettingSection | ((config: any) => SettingSection);
 
-export type { SettingType, Reads, SettingOption, When, SettingNote, Setting, SettingGroup, SettingSection, SectionDefinition };
+export type { SettingType, Reads, SettingOption, When, SettingNote, SettingAsk, Setting, SettingGroup, SettingSection, SectionDefinition };

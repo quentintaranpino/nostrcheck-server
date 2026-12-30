@@ -80,7 +80,7 @@ const groupOf = (card: PluginCard): SettingGroup => {
 const plugins: SectionDefinition = () => ({
 	help: "Checks and reactions of your own on uploads, relay events and registrations.",
 	note: { tone: "warning", text: "A plugin is code running on this server. It runs apart, so it can't hang the server, but it can reach whatever the server can. Only install plugins you trust." },
-	groups: [{ fields: [], partial: "plugins" }, ...cards.map(groupOf), {
+	groups: [{ fields: [{ key: "server.availableModules.plugins.enabled", type: "checkbox", label: "Plugins", help: "Off, none of them runs." }] }, { fields: [], partial: "plugins" }, ...cards.map(groupOf), {
 		label: "Your own",
 		id: "plugins-own",
 		fields: [

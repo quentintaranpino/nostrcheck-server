@@ -51,7 +51,7 @@
 
 						<ul class="nc-relay-facts">
 							<li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#<%= locals.relayAuthRequired ? 'key' : 'check-circle' %>"/></svg><%= locals.relayAuthRequired ? 'Sign-in required to write' : 'Open to read and write' %></li>
-							<% if (nips) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#file"/></svg><a href="/documentation#nips"><%= nips %> NIPs supported</a></li><% } %>
+							<% if (nips) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#file"/></svg><% if (isPageShown("docs", request.hostname)) { %><a href="/documentation#nips"><%= nips %> NIPs supported</a><% } else { %><%= nips %> NIPs supported<% } %></li><% } %>
 							<% if (locals.statusPage) { %><li><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#gauge"/></svg><a href="<%= statusPage %>">Status and uptime</a></li><% } %>
 						</ul>
 					</div>

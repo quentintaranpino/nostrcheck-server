@@ -49,8 +49,8 @@ describe('needsReload', () => {
 
 describe('saveOrder', () => {
 	it('what can cut the access goes last, the rest as it came', () => {
-		const names = ['server.availableModules.admin.enabled', 'autoLogin', 'server.host', 'relay.contact'].map(name => ({ name }));
-		expect(saveOrder(names).map(change => change.name)).toEqual(['server.host', 'relay.contact', 'autoLogin', 'server.availableModules.admin.enabled']);
+		const names = ['server.availableModules.frontend.enabled', 'autoLogin', 'server.host', 'relay.contact'].map(name => ({ name }));
+		expect(saveOrder(names).map(change => change.name)).toEqual(['server.host', 'relay.contact', 'autoLogin', 'server.availableModules.frontend.enabled']);
 	});
 });
 

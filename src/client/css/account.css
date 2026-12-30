@@ -629,7 +629,6 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-list th[aria-sort] button::after { opacity: 1; }
 .nc-af-list th[aria-sort="ascending"] button::after { content: "↑"; }
 
-.nc-af-dialog { width: min(30rem, calc(100vw - var(--space-6))); }
 .nc-af-dialog .nc-dialog-body p { color: var(--ink-muted); }
 /* Tagging the selection. */
 .nc-af-known { display: flex; flex-wrap: wrap; gap: var(--space-2); max-height: 9rem; overflow-y: auto; margin-top: var(--space-3); padding: 2px; }
@@ -639,7 +638,6 @@ a.nc-af-badge { pointer-events: auto; text-decoration: underline; text-decoratio
 .nc-af-chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 12%, transparent); }
 .nc-af-dialog .nc-af-tagnote { margin: var(--space-3) 0 0; font-size: var(--text-sm); }
 @media (pointer: coarse) { .nc-af-chip { min-height: 44px; } }
-.nc-af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
 @media (max-width: 760px) {
 	.nc-acct-who::before { background: color-mix(in oklch, var(--bg) 88%, transparent); }

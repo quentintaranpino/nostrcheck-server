@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { guardLeaving } from '../../lib/leave-guard.js';
-import { commit, form, paint, pendingChanges, resetToGlobal, revert, stageClear, stageRestore } from '../../lib/settings-form.js';
+import { askOf, commit, form, paint, pendingChanges, resetToGlobal, revert, stageClear, stageRestore } from '../../lib/settings-form.js';
+import { confirmAction } from '../../lib/confirm.js';
 import { openSection, openSetting, paintNav } from '../../lib/settings-nav.js';
 import { sendChange } from '../../lib/settings-save.js';
 import { bySection, countLabel, needsReload, saveOrder } from '../../lib/settings-values.js';
@@ -40,6 +41,10 @@ const ChangesBar = ({ domain }: ChangesBarProps) => {
 		if (live.current.saving) return;
 		const todo = saveOrder(pendingChanges());
 		if (todo.length == 0 || todo.some(change => change.problem != '')) return;
+		for (const change of todo) {
+			const ask = askOf(change.name);
+			if (ask && !await confirmAction(ask.title, ask.text, ask.go)) return;
+		}
 		setSaving(true);
 		balloon.current?.close();
 		balloon.current = null;

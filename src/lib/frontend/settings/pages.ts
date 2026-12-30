@@ -9,6 +9,9 @@ const OWN_WORDS = ["profile"];
 // Never indexed.
 const PRIVATE = ["dashboard", "settings"];
 
+// The ones a site can do without. The others go with their module.
+const CAN_GO = ["docs", "tools"];
+
 // Only some pages have these.
 const EXTRAS: { [field: string]: Omit<Setting, "key"> } = {
 	pageTitle: { type: "text", reads: "snippets", label: "Heading" },
@@ -21,7 +24,7 @@ const pages = (config: any): SettingSection => {
 	const stored = config?.appearance?.pages || {};
 	const list = Object.keys(stored).filter(page => !SKIP.includes(page) && stored[page] != null && typeof stored[page] == "object");
 	return {
-		help: "How each page shows in search results.",
+		help: "How each page shows in search results, and the ones you can do without.",
 		jump: true,
 		groups: [{
 			label: "Snippets", id: "page-snippets", fields: [], partial: "snippets",
@@ -30,6 +33,7 @@ const pages = (config: any): SettingSection => {
 			const label = NAMES[page] || page.charAt(0).toUpperCase() + page.slice(1);
 			const key = (field: string): string => `appearance.pages.${page}.${field}`;
 			const fields: Setting[] = [];
+			if (CAN_GO.includes(page)) fields.push({ key: key("enabled"), type: "checkbox", label: `Show the ${label} page`, help: "Off, it leaves the menu and its address answers not found.", fallback: true });
 			if (!OWN_WORDS.includes(page)) fields.push(
 				{ key: key("title"), type: "text", reads: "snippets", label: "Title", placeholder: `${label} - {server.host}` },
 				{ key: key("description"), type: "text", reads: "snippets", label: "Description" });

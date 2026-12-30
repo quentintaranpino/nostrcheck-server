@@ -147,7 +147,7 @@ Without it (and with Docker) a new server starts open, so that you can set it up
 3. In Dashboard > Users add yourself, with your public key and the name you want, and turn **Admin** on for that row. Leave the user called `public` alone: it is the server's own.
 4. In Settings > Server turn off **Auto-login**, and sign in with your key.
 5. In the same page change **Environment** to Production and restart the server. Production needs HTTPS: without it nobody can sign in.
-6. The relay, payments and plugins start turned off. Turn on what you want in Settings > Modules.
+6. The relay, payments and plugins start turned off. Turn on what you want in Settings > Modules, and the plugins in Settings > Plugins.
 
 The same with more detail, and what to do if you lock yourself out, is in [Getting started](https://github.com/quentintaranpino/nostrcheck-server/wiki/Getting-started).
 

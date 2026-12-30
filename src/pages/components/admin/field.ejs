@@ -13,7 +13,7 @@
 	const described = [field.helpId, field.reads ? `words-${key}` : "", `problem-${key}`].filter(Boolean).join(" ");
 	const off = locked ? " disabled" : "";
 -%>
-<div class="nc-set-row" data-field="<%= key %>" data-kind="<%= type %>"<% if (field.scale) { %> data-scale="<%= field.scale %>"<% } %><% if (field.reads) { %> data-reads="<%= field.reads %>"<% } %><% if (tracked) { %> data-initial="<%= type == 'file' ? '' : value %>"<% } %><% if (field.inheritable && !secret) { %> data-global="<%= type == 'file' ? '' : field.globalValue %>"<% } %><%= field.inheritable ? " data-inheritable" : "" %><%= field.own ? " data-own" : "" %><%= field.stored ? " data-stored" : "" %><%= field.uploaded ? " data-uploaded" : "" %><%= field.globalStored ? " data-global-stored" : "" %><%= locked ? " data-locked" : "" %><% if (field.conditions) { %> data-when="<%= field.conditions %>"<% } %><%= field.hidden ? " hidden" : "" %>>
+<div class="nc-set-row" data-field="<%= key %>" data-kind="<%= type %>"<% if (field.scale) { %> data-scale="<%= field.scale %>"<% } %><% if (field.reads) { %> data-reads="<%= field.reads %>"<% } %><% if (tracked) { %> data-initial="<%= type == 'file' ? '' : value %>"<% } %><% if (field.inheritable && !secret) { %> data-global="<%= type == 'file' ? '' : field.globalValue %>"<% } %><%= field.inheritable ? " data-inheritable" : "" %><%= field.own ? " data-own" : "" %><%= field.stored ? " data-stored" : "" %><%= field.uploaded ? " data-uploaded" : "" %><%= field.globalStored ? " data-global-stored" : "" %><%= locked ? " data-locked" : "" %><% if (field.conditions) { %> data-when="<%= field.conditions %>"<% } %><% if (field.needs) { %> data-needs="<%= field.needs %>"<% } %><% if (field.waiting) { %> data-waiting="<%= value %>"<% } %><% if (field.ask) { %> data-ask="<%= JSON.stringify(field.ask) %>"<% } %><%= field.hidden ? " hidden" : "" %>>
 	<div class="nc-set-what">
 		<% if (type == "choice" || type == "fixed") { -%>
 		<span class="nc-set-label" id="label-<%= key %>"><%= field.label %></span>
@@ -22,7 +22,7 @@
 		<% } -%>
 		<% if (field.more) { %><%- include('../bubble', { id: `more-${key}`, about: field.label, text: field.more }) %><% } %>
 		<code class="nc-set-key"><%= key %></code>
-		<% if (field.help) { %><p class="nc-set-desc" id="<%= field.helpId %>"><%= field.help %></p><% } %>
+		<% if (field.help || field.docs) { %><p class="nc-set-desc"><span<% if (field.helpId) { %> id="<%= field.helpId %>"<% } %>><%= field.help %></span><% if (field.docs) { %> <a href="<%= field.docs %>" target="_blank" rel="noopener">Learn more<span class="nc-sr"> about <%= field.label %>, in a new tab</span></a><% } %></p><% } %>
 		<% if (field.page) { %><a class="nc-set-page" href="/settings/<%= field.page %><%= locals.domain ? `?domain=${encodeURIComponent(domain)}` : '' %>" aria-label="Settings of <%= field.label %>">Settings</a><% } %>
 	</div>
 	<div class="nc-set-control">
@@ -48,7 +48,7 @@
 		</div>
 		<% } else if (type == "checkbox") { -%>
 		<span class="nc-set-switch">
-			<input type="checkbox" role="switch" class="nc-switch" name="<%= key %>" id="<%= key %>" aria-describedby="<%= described %>"<%= value == "true" ? " checked" : "" %><%= off %>>
+			<input type="checkbox" role="switch" class="nc-switch" name="<%= key %>" id="<%= key %>" aria-describedby="<%= described %>"<%= value == "true" && !field.waiting ? " checked" : "" %><%= field.waiting ? " disabled" : off %>>
 			<span class="nc-set-switch-text" aria-hidden="true" data-on="On" data-off="Off"></span>
 		</span>
 		<% } else if (type == "select") { -%>
@@ -100,6 +100,6 @@
 			<span class="nc-set-edited" data-edited hidden>Edited</span>
 		</p>
 		<p class="nc-set-problem" id="problem-<%= key %>" data-problem role="status"></p>
-		<% if (field.note) { %><p class="nc-set-note" data-tone="<%= field.note.tone %>"<%= field.note.edited ? " data-late" : "" %>><%= field.note.text %></p><% } %>
+		<% if (field.note) { %><p class="nc-set-note" data-tone="<%= field.note.tone %>"<% if (field.note.edited) { %> data-late="<%= field.note.edited %>"<% } %>><%= field.note.text %></p><% } %>
 	</div>
 </div>

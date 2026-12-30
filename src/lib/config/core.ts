@@ -1,6 +1,7 @@
 
 import { configStore, defaultConfig, Module } from "../../interfaces/config.js";
 import { loadConfigOptions, updateLocalConfigKey } from "./local.js";
+import { isOn } from "./modules.js";
 
 const initGlobalConfig = async (): Promise<void> => {
 
@@ -315,7 +316,7 @@ const getModules = (domain: string | null = null, onlyActive : boolean): Module[
     };
   }
 
-  let modules = Object.values(merged);
+  let modules = Object.entries(merged).map(([name, module]) => ({ ...module, enabled: isOn(merged, name) }));
   if (onlyActive) {
     modules = modules.filter((m) => m.enabled);
   }
@@ -331,6 +332,9 @@ const getModules = (domain: string | null = null, onlyActive : boolean): Module[
 
   return modules;
 };
+
+/** Whether a page that a site can do without (docs, tools) is there. */
+const isPageShown = (page: string, tenant: string): boolean => getConfig(tenant, ["appearance", "pages", page, "enabled"]) !== false;
 
 const isModuleEnabled = (moduleName: string, tenant: string): boolean => {
   return getModules(tenant, true).some((m) => m.name === moduleName);
@@ -363,4 +367,4 @@ const getFullConfig = (domain: string | null = null): any => {
   return configStore.global;
 };
 
-export { isOwnHost, configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, getModules, getModuleInfo, getTenants };
+export { isOwnHost, configStore, initGlobalConfig, getConfig, getFullConfig, setConfig, unsetPath, hasTenantOverride, removeTenantOverride, toConfigList, isModuleEnabled, isPageShown, getModules, getModuleInfo, getTenants };

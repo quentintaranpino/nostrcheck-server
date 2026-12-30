@@ -469,7 +469,8 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"tools":     { 	"title": "Nostr key converter (npub, hex, nsec) and tools — {server.host}",
+			"tools":     { 	"enabled": true,
+							"title": "Nostr key converter (npub, hex, nsec) and tools — {server.host}",
 							"description": "",
 							"noindex": false
 			},
@@ -481,7 +482,8 @@ const defaultConfig = {
 							"description": "",
 							"noindex": true
 			},
-			"docs":      { 	"title": "Nostr API docs: Blossom, NIP-96 and NIP-05 — {server.host}",
+			"docs":      { 	"enabled": true,
+							"title": "Nostr API docs: Blossom, NIP-96 and NIP-05 — {server.host}",
 							"description": "",
 							"noindex": false
 			},

@@ -128,7 +128,8 @@
 .nc-set-head .nc-set-lede { margin-bottom: var(--space-2); }
 .nc-set-scope { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-set-lede { margin: 0 0 var(--space-4); max-width: 68ch; color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
-.nc-set-lede a, .nc-set-note a { color: var(--ink); text-underline-offset: 3px; }
+.nc-set-lede a, .nc-set-desc a, .nc-set-note a { color: var(--ink); text-underline-offset: 3px; }
+.nc-set-desc a { white-space: nowrap; }
 .nc-set-lede b { color: var(--ink); font-weight: 600; }
 .nc-set-lede code { font-size: 0.9em; color: var(--ink); }
 .nc-set-group { margin: var(--space-7) 0 var(--space-3); font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; scroll-margin-top: calc(68px + var(--space-4)); }
@@ -181,7 +182,13 @@
 [data-section="modules"] .nc-set-label::before { content: ""; position: absolute; inset: 0; }
 [data-section="modules"] :is(.nc-set-page, .nc-linkbutton) { position: relative; }
 [data-section="modules"] :is(.nc-set-key, .nc-set-switch-text) { display: none; }
-[data-section="modules"] .nc-set-control { display: grid; justify-items: end; }
+[data-section="modules"] .nc-set-row[data-waiting] .nc-set-label { cursor: not-allowed; }
+/* The switch at the side, and what is said about it under everything. */
+[data-section="modules"] .nc-set-row { row-gap: 0; }
+[data-section="modules"] .nc-set-what { grid-row: 1 / span 3; }
+[data-section="modules"] .nc-set-control { display: contents; }
+[data-section="modules"] .nc-set-control > * { grid-column: 2; justify-self: end; }
+[data-section="modules"] .nc-set-control > .nc-set-note { grid-column: 1 / -1; justify-self: stretch; margin-top: var(--space-3); }
 .nc-set-page { display: inline-block; margin-top: var(--space-2); font-size: var(--text-sm); color: var(--ink); text-underline-offset: 3px; }
 
 .nc-set-row[data-found] { animation: nc-set-found 1.6s var(--ease-out); }
@@ -466,6 +473,7 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 /* A note for whoever is changing it. */
 .nc-set-note[data-late] { display: none; }
 .nc-set-row:has([data-edited]:not([hidden])) .nc-set-note[data-late] { display: block; }
+.nc-set-row:has(.nc-switch:not(:checked)) .nc-set-note[data-late="on"] { display: none; }
 
 /* A list: what is in it, one by one, and a box to add (behaviors/list-field.ts). */
 .nc-list { display: grid; gap: var(--space-2); }

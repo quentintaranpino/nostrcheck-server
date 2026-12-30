@@ -24,7 +24,7 @@ import { getUnpaidRegistration, getUsernames } from "../lib/register.js";
 import { getLightningAddress } from "../lib/lightning.js";
 import { fillLegalText } from "../lib/frontend/legal.js";
 import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
-import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled, isOwnHost } from "../lib/config/core.js";
+import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled, isPageShown, isOwnHost } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
 import { PUBKEY_REFUSED, isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
@@ -368,7 +368,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     // A key without an address here has a profile too: the notes, the viewer and the search link to it.
     const banned = await isPubkeyBanned(identifier);
     const registered = metadata.usernames.length > 0;
-    if (!registered && !req.params.param1) return loadRegisterPage(req,res,version);
+    if (!registered && !req.params.param1 && isModuleEnabled("register", req.hostname)) return loadRegisterPage(req,res,version);
     // Whoever moderates has to see who it is; for the rest there is nobody here.
     if (!registered && banned && req.session.allowed != true) return loadNotFoundPage(req, res);
     res.locals.bannedNotice = banned && req.session.allowed == true;
@@ -849,6 +849,8 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
         return res.status(403).send({ "status": "error", "message": "Module is not enabled" });
     }
 
+    if (!isPageShown("docs", req.hostname)) return loadNotFoundPage(req, res);
+
     logger.info(`loadDocsPage - GET /api/${version}/docs`, "|", getClientInfo(req).ip);
 
     // Active modules
@@ -959,6 +961,8 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
         logger.info(`loadGalleryPage - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
+
+	if (!isModuleEnabled("media", req.hostname)) return loadNotFoundPage(req, res);
 
 	logger.info(`loadGalleryPage - GET /api/${version}/gallery`, "|", getClientInfo(req).ip);
 
@@ -1165,6 +1169,8 @@ const loadToolsPage = async (req: Request, res: Response, version:string): Promi
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
+	if (!isPageShown("tools", req.hostname)) return loadNotFoundPage(req, res);
+
 	logger.info(`loadToolsPage - GET /api/${version}/tools`, "|", getClientInfo(req).ip);
 
     // Active modules
@@ -1205,6 +1211,8 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
         logger.info(`loadRegisterPage - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
+
+	if (!isModuleEnabled("register", req.hostname)) return loadNotFoundPage(req, res);
 
 	logger.info(`loadRegisterPage - GET /api/${version}/register`, "|", getClientInfo(req).ip);
 
@@ -1503,6 +1511,8 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
+    if (!isModuleEnabled("relay", req.hostname)) return loadNotFoundPage(req, res);
+
     logger.info(`loadRelayPage - GET /api/${version}/relay`, "|", getClientInfo(req).ip);
 
     // Active modules
@@ -1782,6 +1792,13 @@ const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
     return pages;
 };
 
+// Whether a page of the sitemap answers on this domain.
+const isSitePage = (path: string, host: string): boolean => {
+    const module = { "/register": "register", "/gallery": "media", "/media": "media", "/relay": "relay" }[path];
+    if (module) return isModuleEnabled(module, host);
+    return path == "/documentation" ? isPageShown("docs", host) : path == "/tools" ? isPageShown("tools", host) : true;
+};
+
 const loadSitemap = async (req: Request, res: Response): Promise<void> => {
     const proto = (req.headers["x-forwarded-proto"] as string) || req.protocol || "https";
     const baseUrl = `${proto}://${req.hostname}`;
@@ -1789,7 +1806,7 @@ const loadSitemap = async (req: Request, res: Response): Promise<void> => {
     // Any other name can come in a request, and each one would be kept.
     try { if (isOwnHost(req.hostname)) profiles = await profilePagesFor(req.hostname); }
     catch (error) { logger.warn(`loadSitemap - Profiles left out: ${error}`); }
-    const sitemap = generateSitemap([...sitemapPages, ...profiles], baseUrl);
+    const sitemap = generateSitemap([...sitemapPages.filter(page => isSitePage(page.path, req.hostname)), ...profiles], baseUrl);
     res.setHeader("Content-Type", "application/xml");
     res.send(sitemap);
 };

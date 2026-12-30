@@ -164,7 +164,10 @@ How it works:
 - Hiding or showing a file does the same with the copies other people uploaded.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
-- Settings: the modules as tiles, all in sight.
+- Settings: the modules as tiles, all in sight. Verify, Domains, Administration and Security are always on, also if an old config had them off, and the switch of the plugins is on their page. Turning off the website or the payments asks first.
+- The Docs and Tools pages can be turned off in Settings > Pages.
+- Settings: links to the documentation, in each section and in the settings that need more than a sentence.
+- Registration needs Nostr addresses on, and the pages of a module that is off answer not found.
 - Choose how many columns the moderation gallery has, and go back to the top with one press. Admins can open the profile of a banned key.
 - Invites can be added several at a time and for one domain. Whose they are is suggested as you type.
 - Voice notes saved as a video play in moderation as what they are, only sound.
