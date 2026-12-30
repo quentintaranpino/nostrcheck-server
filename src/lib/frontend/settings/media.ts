@@ -1,4 +1,5 @@
 import type { SettingGroup, SettingSection } from "./types.js";
+import { modelGroup } from "./model.js";
 
 // The inspector of before, made for one provider: only for whoever still uses it.
 const isOld = (config: any): boolean => config?.media?.mediainspector?.type == "remote";
@@ -49,7 +50,7 @@ const media = (config: any): SettingSection => ({
 			{ key: "media.transform.media.video.height", type: "number", label: "Video height (pixels)" },
 		],
 	}, {
-		label: "AI moderation",
+		label: "Check files",
 		fields: [
 			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Inspect uploads", help: "A model looks at each upload for unsafe content." },
 			{
@@ -68,16 +69,11 @@ const media = (config: any): SettingSection => ({
 				more: "How close a stricter label has to come to the winning one to replace it. 0.03 is about 3 points harder than the model alone.",
 			},
 		],
-	}, {
-		when: { key: "media.mediainspector.type", is: "llm" },
-		fields: [
-			{
-				key: "media.mediainspector.llm.guide", type: "textarea", label: "What the model is asked", required: true, rows: 5,
-				help: "Uploads are sent to it, smaller and without metadata.",
-				more: "Of a video it sees 12 moments. The address and the key of the model are in Security. Without an answer the file waits for you.",
-			},
-		],
-	}, ...(isOld(config) ? [{
+	}, modelGroup("media.mediainspector.llm", { key: "media.mediainspector.type", is: "llm" }, {
+		help: "Uploads are sent to it, smaller and without metadata.",
+		more: "It has to understand images. Of a video it sees 12 moments. Without an answer the file waits for you.",
+	}, false),
+	...(isOld(config) ? [{
 		when: { key: "media.mediainspector.type", is: "remote" },
 		fields: [
 			{ key: "media.mediainspector.remote.endpoint", type: "text", label: "Inspector URL" },

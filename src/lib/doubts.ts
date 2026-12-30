@@ -7,7 +7,7 @@ import { connect, dbMultiSelect, dbSelect, dbUpdateByIds, dbUpsert } from "./dat
 import { buildTrust, findDoubts } from "./doubtrules.js";
 import { logger } from "./logger.js";
 import { clearAddressCache } from "./nostr/NIP05.js";
-import { askModel, isModelSet } from "./moderation/llm.js";
+import { askModel, isModelSet, modelOf } from "./moderation/llm.js";
 import { readProfiles } from "./relay/webevents.js";
 import { isServingFromStore, queryRelayStore, readRelayStore } from "./relay/store/shadow.js";
 
@@ -169,10 +169,10 @@ const describe = async (rows: DoubtRow[]): Promise<string> => {
 
 /** Asks the AI model about the ones in doubt, once while nothing changes. It is an opinion for the admin, it decides nothing. */
 const askAboutDoubts = async (): Promise<void> => {
-	if (asking || !isModelSet()) return;
+	const model = modelOf("people");
+	if (asking || !isModelSet(model)) return;
 	asking = true;
 	try {
-		const guide = String(getConfig(null, ["security", "doubts", "guide"]) || "");
 		const groups = new Map<string, DoubtRow[]>();
 		for (const row of (await readDoubts()).rows) if (row.decision == "") {
 			const key = row.family > 0 ? `g${row.family}` : `a${row.id}`;
@@ -182,9 +182,9 @@ const askAboutDoubts = async (): Promise<void> => {
 		let failed = 0, answered = 0;
 		for (const [key, rows] of groups) {
 			const reported = rows.length == 1 ? rows[0].reasons.map(reason => `${reason.code}${reason.code == "reports" ? reason.at : ""}`) : [];
-			const about = crypto.createHash("sha256").update(JSON.stringify([key, reported, guide, getConfig(null, ["security", "llm", "model"])])).digest("hex");
+			const about = crypto.createHash("sha256").update(JSON.stringify([key, reported, model.guide, model.name])).digest("hex");
 			const known = rows.find(row => row.asked == about);
-			const said = known ? { answer: known.verdict, why: known.opinion } : await askModel(guide, VERDICTS, await describe(rows));
+			const said = known ? { answer: known.verdict, why: known.opinion } : await askModel(model, VERDICTS, await describe(rows));
 			if (said.answer == "") {
 				if (++failed >= MOST_FAILED) break;
 				continue;

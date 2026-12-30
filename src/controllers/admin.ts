@@ -13,7 +13,7 @@ import { parseAuthHeader} from "../lib/authorization.js";
 import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { clearAddressCache } from "../lib/nostr/NIP05.js";
 import { decideDoubts } from "../lib/doubts.js";
-import { askModel, readOpinions } from "../lib/moderation/llm.js";
+import { readOpinions, tryModel as tryAiModel } from "../lib/moderation/llm.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance, releaseTransaction } from "../lib/payments/core.js";
@@ -1970,7 +1970,7 @@ const recordModerationEvents = async (events: AuditEvent[]): Promise<void> => {
     }
 };
 
-/** Asks the AI model of the settings something easy, to see if it answers. */
+/** Asks the AI model of a check something easy, to see if it answers. */
 const tryModel = async (req: Request, res: Response): Promise<Response> => {
 
     const reqInfo = await isIpAllowed(req);
@@ -1987,9 +1987,9 @@ const tryModel = async (req: Request, res: Response): Promise<Response> => {
     setAuthCookie(res, eventHeader.authkey);
 
     const started = Date.now();
-    const { answer, problem } = await askModel("Say spam when the text is advertising and person when it isn't.", ["person", "spam"], "Good morning, I am going for a walk with my dog.");
+    const { answer, problem, right } = await tryAiModel(req.body?.use == "files" ? "files" : "people");
     if (answer == "") return res.status(502).send({"status": "error", "message": problem});
-    return res.status(200).send({"status": "success", "message": `It answers in ${((Date.now() - started) / 1000).toFixed(1)} seconds${answer == "person" ? "" : ", but not what was expected"}`});
+    return res.status(200).send({"status": "success", "message": `It answers in ${((Date.now() - started) / 1000).toFixed(1)} seconds${right ? "" : ", but not what was expected"}`});
 };
 
 /** What an admin decides about addresses in doubt (lib/doubts.ts): "fine", "off" with its reason, or "" to undo. */

@@ -78,11 +78,10 @@ const initWaf = (root: HTMLElement): void => {
 };
 
 const initModel = (root: HTMLElement): void => {
-	const button = root.querySelector<HTMLButtonElement>('[data-llm-try]');
-	button?.addEventListener('click', async () => {
+	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-llm-try]')) button.addEventListener('click', async () => {
 		button.disabled = true;
 		const balloon = toast('Asking the model…', { tone: 'busy' });
-		const { ok, message } = await postJson('/api/v2/admin/trymodel', {}, settingsFetch);
+		const { ok, message } = await postJson('/api/v2/admin/trymodel', { use: button.dataset.llmTry }, settingsFetch);
 		balloon.update(message, ok ? 'ok' : 'bad');
 		button.disabled = false;
 	});

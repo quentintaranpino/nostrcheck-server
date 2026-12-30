@@ -208,8 +208,13 @@ const defaultConfig = {
 				"apikey": "",
 				"secretkey": ""
 			},
-			// An AI model by API (security.llm), and what it is asked.
+			// An AI model asked by API (lib/moderation/llm.ts), and what it is asked.
 			"llm" : {
+				"endpoint": "",
+				"model": "",
+				"apikey": "",
+				// Questions a day, 0 for no limit.
+				"dailyLimit": 1000,
 				"guide": "You review files uploaded to a public file server. Say SAFE when anybody can see it, UNSAFE for nudity, sex, gore or drugs, and QUESTIONABLE when it is only suggestive or you are not sure.",
 			},
 		},
@@ -299,15 +304,14 @@ const defaultConfig = {
 			"enabled": true,
 			// local: the rules of this server. llm: an AI model also gives its opinion of the ones they find.
 			"type": "local",
-			"guide": "You help the admin of a Nostr server to look at addresses that may be spam or made by a robot. Say spam for repeated advertising, scam when they want to take money or keys, impersonation when they pretend to be somebody known, robot for an automatic account that does no harm, person for somebody normal, and unsure when there is not enough to say.",
-		},
-		// An AI model asked by API, for whoever uses it above (lib/moderation/llm.ts).
-		"llm" : {
-			"endpoint": "",
-			"model": "",
-			"apikey": "",
-			// Questions a day, 0 for no limit.
-			"dailyLimit": 200,
+			"llm" : {
+				"endpoint": "",
+				"model": "",
+				"apikey": "",
+				// Questions a day, 0 for no limit.
+				"dailyLimit": 100,
+				"guide": "You help the admin of a Nostr server to look at addresses that may be spam or made by a robot. Say spam for repeated advertising, scam when they want to take money or keys, impersonation when they pretend to be somebody known, robot for an automatic account that does no harm, person for somebody normal, and unsure when there is not enough to say.",
+			},
 		},
 		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
 		"cloudflare" : {

@@ -6,9 +6,9 @@ import os from "os";
 import path from "path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { settings, redis } = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, redis: { count: 0 } }));
+const { settings, redis } = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, redis: { count: 0, keys: [] as string[] } }));
 vi.mock("../src/lib/config/core.js", () => ({ getConfig: (_: string | null, keys: string[]) => settings[keys.join(".")] }));
-vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ durableIncrement: async () => ({ count: ++redis.count, left: 1000 }) }) }));
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ durableIncrement: async (key: string) => { redis.keys.push(key); return { count: ++redis.count, left: 1000 }; } }) }));
 vi.mock("../src/lib/media.js", () => ({ extractVideoFrames: async () => [] }));
 
 vi.mock("../src/lib/database/core.js", () => ({ dbMultiSelect: async () => [
@@ -19,7 +19,7 @@ vi.mock("../src/lib/database/core.js", () => ({ dbMultiSelect: async () => [
 	{ originid: "9", payload: "broken" },
 ] }));
 
-import { askModel, chatUrl, llmEngineClassify, readAnswer, readOpinions, spread } from "../src/lib/moderation/llm.js";
+import { askModel, chatUrl, llmEngineClassify, modelOf, readAnswer, readOpinions, spread, tryModel } from "../src/lib/moderation/llm.js";
 
 type Asked = { url: string; key: string; body: { model: string; messages: { role: string; content: string | { type: string; text?: string; image_url?: { url: string } }[] }[] } };
 
@@ -42,15 +42,13 @@ describe("the AI model by API", () => {
 	afterAll(() => { server.close(); });
 	beforeEach(() => {
 		asked = []; status = 200; redis.count = 0;
-		settings["security.llm.endpoint"] = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
-		settings["security.llm.model"] = "a-model";
-		settings["security.llm.apikey"] = "a-key";
-		settings["security.llm.dailyLimit"] = 3;
+		for (const at of ["security.doubts.llm", "media.mediainspector.llm"]) Object.assign(settings, { [`${at}.model`]: "a-model", [`${at}.apikey`]: "a-key", [`${at}.dailyLimit`]: 3, [`${at}.guide`]: "The guide" });
+		settings["security.doubts.llm.endpoint"] = settings["media.mediainspector.llm.endpoint"] = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 	});
 
 	it("asks in the chat format, with what strangers wrote apart from the rules", async () => {
 		says = '{"answer": "spam", "why": "It sells  things"}';
-		expect(await askModel("The guide", ["person", "spam"], "Buy now")).toEqual({ answer: "spam", why: "It sells things", problem: "" });
+		expect(await askModel(modelOf("people"), ["person", "spam"], "Buy now")).toEqual({ answer: "spam", why: "It sells things", problem: "" });
 		const [{ url, key, body }] = asked;
 		expect([url, key, body.model]).toEqual(["/v1/chat/completions", "Bearer a-key", "a-model"]);
 		expect(body.messages[0].content).toContain("The guide");
@@ -60,7 +58,7 @@ describe("the AI model by API", () => {
 	it("takes no answer out of the list", async () => {
 		for (const text of ["It is fine", '{"answer": "delete everything"}', "", '{"answer": 1']) {
 			says = text; redis.count = 0;
-			expect((await askModel("x", ["person", "spam"], "x")).answer).toBe("");
+			expect((await askModel(modelOf("people"), ["person", "spam"], "x")).answer).toBe("");
 		}
 	});
 	it("reads the last answer of the ones that think out loud", () => {
@@ -69,17 +67,17 @@ describe("the AI model by API", () => {
 	it("stops at the questions of the day", async () => {
 		says = '{"answer": "spam"}';
 		const answers = [];
-		for (let i = 0; i < 4; i++) answers.push((await askModel("x", ["spam"], "x")).answer);
+		for (let i = 0; i < 4; i++) answers.push((await askModel(modelOf("people"), ["spam"], "x")).answer);
 		expect(answers).toEqual(["spam", "spam", "spam", ""]);
 		expect(asked.length).toBe(3);
 	});
 	it("says why there is no answer, and doesn't follow to another place", async () => {
 		status = 500;
-		expect((await askModel("x", ["spam"], "x")).problem).toContain("500");
+		expect((await askModel(modelOf("people"), ["spam"], "x")).problem).toContain("500");
 		status = 302;
-		expect((await askModel("x", ["spam"], "x")).problem).toContain("reached");
-		settings["security.llm.model"] = "";
-		expect((await askModel("x", ["spam"], "x")).problem).toContain("missing");
+		expect((await askModel(modelOf("people"), ["spam"], "x")).problem).toContain("reached");
+		settings["security.doubts.llm.model"] = "";
+		expect((await askModel(modelOf("people"), ["spam"], "x")).problem).toContain("missing");
 	});
 	it("can be at home, not where clouds keep their keys, and outside only with https", async () => {
 		expect(await chatUrl("http://192.168.1.5:11434/v1/")).toBe("http://192.168.1.5:11434/v1/chat/completions");
@@ -106,6 +104,16 @@ describe("the AI model by API", () => {
 	it("remembers what it said of a file until another engine looks", async () => {
 		expect([...await readOpinions([7, 8, 9])]).toEqual([[7, "UNSAFE. Blood"]]);
 		expect((await readOpinions([])).size).toBe(0);
+	});
+	it("gives each check its own model and its own count", async () => {
+		settings["media.mediainspector.llm.model"] = "one-that-sees";
+		redis.keys = [];
+		says = '{"answer": "person"}';
+		expect((await tryModel("people")).right).toBe(true);
+		says = '{"answer": "blue"}';
+		expect((await tryModel("files")).right).toBe(false);
+		expect(asked.map(one => one.body.model)).toEqual(["a-model", "one-that-sees"]);
+		expect(redis.keys).toEqual(["limit:llm:people", "limit:llm:files"]);
 	});
 	it("takes moments from the first to the last", () => {
 		expect(spread([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 4)).toEqual([0, 3, 6, 9]);

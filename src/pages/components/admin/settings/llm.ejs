@@ -6,7 +6,7 @@
 		<p class="nc-set-desc">Asks it something with the settings that are saved.</p>
 	</div>
 	<div class="nc-set-control">
-		<button type="button" class="nc-button nc-button-small" data-llm-try>Try it</button>
+		<button type="button" class="nc-button nc-button-small" data-llm-try="<%= group.fields[0].key.startsWith('media.') ? 'files' : 'people' %>">Try it</button>
 	</div>
 </div>
 <% } -%>

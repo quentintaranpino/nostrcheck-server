@@ -1,4 +1,5 @@
 import type { Setting, SectionDefinition } from "./types.js";
+import { modelGroup } from "./model.js";
 
 // Only what the server has can be offered.
 const offers = (config: any): Setting[] => {
@@ -18,7 +19,19 @@ const register: SectionDefinition = config => ({
 			{ key: "register.requireinvite", type: "checkbox", label: "By invitation only", help: "Registering asks for an invite code." },
 			{ key: "register.invitesPerUser", type: "number", label: "Invites per user", min: 0, help: "With the one above on, how many each user can make from their account. 0: only admins." },
 		],
-	}, ...(offers(config).length ? [{
+	}, {
+		label: "Check people",
+		fields: [
+			{ key: "security.doubts.enabled", type: "checkbox", label: "Look for addresses in doubt", global: true, help: "Once a day. It only shows them to you, nobody is switched off." },
+			{
+				key: "security.doubts.type", type: "choice", label: "Who looks at them", global: true,
+				options: [{ value: "local", label: "The rules of this server" }, { value: "llm", label: "The rules and an AI model" }],
+				help: "The model only gives its opinion of the ones the rules find.",
+				when: { key: "security.doubts.enabled", is: true },
+			},
+		],
+	}, modelGroup("security.doubts.llm", { key: "security.doubts.type", is: "llm" }, { help: "It gets the names, their public profiles and some public notes." }, true),
+	...(offers(config).length ? [{
 		label: "Nostr lists of your users",
 		help: "Offered when they register and once in their account. Their list only changes when they sign it.",
 		fields: offers(config),

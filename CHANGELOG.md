@@ -26,7 +26,7 @@ Spammers and robots also want an address with your name on it. Once a day the se
 - Nothing happens until you decide. "They are fine" takes them off the list, and they only come back if people you trust report them later. "Switch off" stops the address, asks for a reason, and leaves unticked the ones with notes or files here. Every decision can be undone for 30 days.
 - Whoever has an address switched off sees the reason and who to write to when they sign in. Before, it only said that the signature was not accepted.
 - It remembers the ones you switched off, so the next ones from the same hand are easier to see.
-- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients. You can turn it off in Settings > Security, and what it suspected is deleted.
+- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients. You can turn it off in Settings > Register, and what it suspected is deleted.
 - Moderation is now called Check files.
 - An AI model can also give its opinion. See the next section.
 - An address switched off with others at once stops working right away. It went on for some minutes.
@@ -35,11 +35,11 @@ Spammers and robots also want an address with your name on it. Once a day the se
 
 Check people and Check files can work with the rules and the model of this server, as always, or ask an AI model through its API. It can be at home (Ollama, LM Studio, llama.cpp, vLLM) or outside, anything with the chat format of OpenAI.
 
-- Settings > Security has its address, its name and its key, and a button to try it. What it is asked is written in plain words and you can change it.
-- For people, the rules of the server still find them and the model says what it thinks, in one sentence. It is only an opinion, it doesn't add or remove anybody.
+- Each check has its own model, with its address, its name, its key and a button to try it. Files can go to one at home and people to another outside. What it is asked is written in plain words and you can change it.
+- For people, choose it in Settings > Register. The rules of the server still find them and the model says what it thinks, in one sentence. It is only an opinion, it doesn't add or remove anybody.
 - For files, choose it in Settings > Files. It gets the picture smaller and without metadata, or 12 moments of a video, and its sentence is there when you open the file in Check files.
 - Without an answer, or with a strange one, the file waits for you. What it judges is kept apart from what it is asked, so a note can't give it orders.
-- You choose how many questions a day it can get, 200 at first. Outside your network it has to be https.
+- You choose how many questions a day each one can get. Outside your network it has to be https.
 - The remote inspector of before keeps working for whoever uses it.
 
 ### The relay moves to LMDB

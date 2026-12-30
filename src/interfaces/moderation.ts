@@ -18,6 +18,15 @@ interface ModerationCategory {
     why?: string;
 }
 
+interface AiModel {
+    use: "people" | "files";
+    endpoint: string;
+    name: string;
+    apikey: string;
+    guide: string;
+    dailyLimit: number;
+}
+
 interface ModelAnswer {
     // "" when there is none, and why in `problem`.
     answer: string;
@@ -31,4 +40,4 @@ interface ModerationJob {
     tenant: string;
 }
 
-export { moderationCategories, ModerationCategory, emptyModerationCategory, ModerationJob, ModelAnswer };
+export { moderationCategories, ModerationCategory, emptyModerationCategory, ModerationJob, AiModel, ModelAnswer };

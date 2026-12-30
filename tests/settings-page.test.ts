@@ -63,7 +63,7 @@ const BEFORE = [
 const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.description', 'appearance.pages.dashboard.noindex', 'appearance.pages.settings.noindex',
 	// Only for whoever still uses the inspector of before.
 	'media.mediainspector.remote.apikey', 'media.mediainspector.remote.endpoint'];
-const ADDED = ['security.doubts.type', 'security.doubts.guide', 'security.llm.endpoint', 'security.llm.model', 'security.llm.apikey', 'security.llm.dailyLimit', 'media.mediainspector.llm.guide', 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.doubts.enabled',
+const ADDED = ['security.doubts.type', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.doubts.enabled',
 	'register.invitesPerUser', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
 	...under('appearance', 'theme colorMode sectionColors mediaColor relayColor identityColor paymentsColor background fonts corners homeCover galleryLayout galleryHours site.icon home.cover'),
 ];
@@ -280,7 +280,7 @@ describe('what the server accepts', () => {
 	it('nothing empty where it can\'t be, nor in another format', () => {
 		expect(problem('server.host', ' ')).not.toBe('');
 		expect(problem('server.secretKey', '')).not.toBe('');
-		expect(problem('security.llm.apikey', '')).toBe('');
+		expect(problem('security.doubts.llm.apikey', '')).toBe('');
 		expect(problem('security.cloudflare.listName', 'My list')).not.toBe('');
 		expect(problem('security.cloudflare.listName', '')).toBe('');
 		expect(problem('storage.local.tempPath', 'tmp')).not.toBe('');
