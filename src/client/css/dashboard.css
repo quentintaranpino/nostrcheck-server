@@ -284,24 +284,45 @@
 .nc-visits-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--space-6) var(--space-7); }
 .nc-visits-lists tbody th { overflow-wrap: anywhere; }
 
-/* In doubt: a row for each decision. */
-.nc-doubts { max-width: 60rem; }
-.nc-doubts-run { max-width: 68ch; margin: 0 0 var(--space-6); color: var(--ink-muted); text-wrap: pretty; }
-.nc-doubts section + section { margin-top: var(--space-7); }
-.nc-doubts h2 { margin: 0 0 var(--space-3); font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
-.nc-doubts h3 { margin: 0 0 var(--space-1); font-family: var(--font-ui); font-stretch: normal; letter-spacing: normal; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
-.nc-doubts ul { margin: 0; padding: 0; list-style: none; }
-.nc-doubts-list > li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border-subtle); }
-.nc-doubts-list > li:last-child { border-bottom: 1px solid var(--border-subtle); }
-.nc-doubts-list .nc-button { flex: none; }
-.nc-doubts-what { min-width: 0; flex: 1; }
-.nc-doubts-when { margin: var(--space-1) 0 0; color: var(--ink-muted); font-size: var(--text-sm); }
-.nc-doubts summary { display: inline-block; padding: var(--space-2) 0; cursor: pointer; font-size: var(--text-sm); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
-.nc-doubts-names { columns: 15rem; column-gap: var(--space-5); font-size: var(--text-sm); }
-.nc-doubts-names li { overflow-wrap: anywhere; }
+/* ── Check people ──────────────────────────────────────────── */
+.nc-people-run { max-width: 68ch; margin: 0 0 var(--space-5); color: var(--ink-muted); text-wrap: pretty; }
+.nc-people ul { margin: 0; padding: 0; list-style: none; }
+.nc-people-none { margin: var(--space-7) 0; text-align: center; color: var(--ink-muted); }
+.nc-people .nc-people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: var(--space-3); }
+.nc-people-card { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: var(--space-4); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface); }
+.nc-people-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.nc-people-head h2 { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.nc-people-head h2, .nc-people-decided h2 { font-family: var(--font-ui); font-stretch: normal; letter-spacing: normal; font-size: var(--text-md); font-weight: 600; }
+.nc-people-head h2 a { color: inherit; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.nc-people-head span { flex: none; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-people-why { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
+.nc-people-dialog .nc-people-why { margin: 0; padding: 0; list-style: none; }
+.nc-people-why blockquote { display: -webkit-box; margin: var(--space-2) 0 0; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--bg); font-size: var(--text-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.nc-people-by { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: var(--text-sm); }
+.nc-people-by a { padding: var(--space-1) 0; }
+.nc-people-names, .nc-people-when { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.nc-people-acts { display: flex; gap: var(--space-2); margin-top: auto; padding-top: var(--space-1); }
+.nc-people-acts .nc-button { flex: 1; }
+.nc-people-decided { margin-top: var(--space-7); }
+.nc-people-decided h2 { margin: 0 0 var(--space-3); }
+.nc-people-decided li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-top: 1px solid var(--border-subtle); }
+.nc-people-decided p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.nc-people-decided p span { display: block; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-people-dialog { width: min(44rem, calc(100vw - 2 * var(--space-4))); }
+.nc-people-pick { margin-block: var(--space-3) var(--space-2); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+.nc-people-members { max-height: 45vh; margin: 0; overflow-y: auto; padding: 0; border-block: 1px solid var(--border-subtle); list-style: none; }
+.nc-people-members li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-right: var(--space-3); }
+.nc-people-members li + li { border-top: 1px solid var(--border-subtle); }
+.nc-people-members label { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-2) 0; cursor: pointer; }
+.nc-people-members label > span { min-width: 0; overflow-wrap: anywhere; }
+.nc-people-members label span span { display: block; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-people-members strong { font-weight: 600; }
+.nc-people-members li > a { padding: var(--space-2) 0; font-size: var(--text-sm); }
 .nc-af-dialog { max-width: 30rem; }
 .nc-af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
-.nc-doubts-names a { display: inline-block; padding: var(--space-1) 0; }
+@media (max-width: 920px) {
+	.nc-people-acts .nc-button, .nc-people-dialog .nc-button { min-height: 44px; }
+}
 
 /* ── Trend ─────────────────────────────────────────────────── */
 .nc-trend { --plot: 110px; container-type: inline-size; margin: 0 0 var(--space-5); padding: var(--space-4) 0; border-block: 1px solid var(--border-subtle); }

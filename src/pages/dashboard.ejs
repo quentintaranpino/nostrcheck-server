@@ -14,7 +14,7 @@
 	const viewer = moderation || ['files', 'reports', 'banned'].includes(table?.slug);
 	const islandProps = JSON.stringify(locals.dashboardProps || {});
 -%>
-<%- include('./layout/head', { styles: viewer ? ['admin.css', 'dashboard.css', 'moderation.css'] : visits ? ['account.css', 'admin.css', 'dashboard.css'] : ['admin.css', 'dashboard.css'], islands: visits || doubts ? [] : [moderation ? 'moderation' : 'dashboard'] }) %>
+<%- include('./layout/head', { styles: viewer ? ['admin.css', 'dashboard.css', 'moderation.css'] : visits ? ['account.css', 'admin.css', 'dashboard.css'] : ['admin.css', 'dashboard.css'], islands: visits ? [] : doubts ? ['people'] : [moderation ? 'moderation' : 'dashboard'] }) %>
 <body>
 	<%- include('./layout/admin-nav', {
 		area: 'dashboard',
@@ -23,7 +23,7 @@
 	}) %>
 		<div class="nc-dash" data-dashboard>
 			<header class="nc-set-head">
-				<h1><%= moderation ? "Moderation" : visits ? "Visits" : doubts ? "In doubt" : table ? table.title : "Overview" %></h1>
+				<h1><%= moderation ? "Check files" : visits ? "Visits" : doubts ? "Check people" : table ? table.title : "Overview" %></h1>
 				<% if (moderation) { -%>
 				<p class="nc-set-lede">NSFW keeps a file out of the public listings, not away from its direct URL. To take one down, deactivate or ban it.</p>
 				<% } -%>
@@ -31,7 +31,7 @@
 				<p class="nc-set-lede">Counted by this server, with no cookies and nothing in the browser. Only numbers are kept, never who. Robots and admins don't count.</p>
 				<% } -%>
 				<% if (doubts) { -%>
-				<p class="nc-set-lede">Addresses that look like spam or made by a robot, and why. Nobody is switched off, that is up to you.</p>
+				<p class="nc-set-lede">Addresses that look like spam or made by a robot, and why. Nothing happens to them until you decide.</p>
 				<% } -%>
 				<% if (table && table.description) { -%>
 				<p class="nc-set-lede"><%= table.description %></p>

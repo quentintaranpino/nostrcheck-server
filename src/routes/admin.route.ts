@@ -14,6 +14,7 @@ import {
     StopServer,
     resetUserPassword,
     updateDBRecord,
+    decideAddresses,
     insertDBRecord,
     updateSettings,
     getModuleData,
@@ -91,6 +92,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     // Moderation gallery: paged thumbnails and batch actions
     app.get(`${base}/mediamoderation`, limiter(), cors(adminCORS), getMediaModerationData);
     app.get(`${base}/mediapreview/:pubkey/:filename`, cors(adminCORS), getModerationVideoPreview);
+    app.post(`${base}/doubts/decide`, limiter(), cors(adminCORS), express.json(), decideAddresses);
     app.post(`${base}/reports/dismiss`, limiter(), cors(adminCORS), express.json(), dismissReports);
     app.post(`${base}/bulkmoderate`, limiter(), cors(adminCORS), express.json(), bulkModerateRecords);
 

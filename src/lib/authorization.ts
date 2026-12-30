@@ -228,6 +228,13 @@ const getPasswordUser = async (username: string, password: string, checkAdminPri
 
 };
 
+/** The key of an address that is switched off, when the password is the right one. "" otherwise. */
+const getOffPasswordUser = async (username: string, password: string): Promise<string> => {
+	if (typeof username != "string" || typeof password != "string" || username == "" || password == "") {return "";}
+	const users = await dbMultiSelect(["hex", "password"], "registered", `username = ? AND active = 0 AND NOT ${PENDING_ROW}`, [username], false);
+	for (const user of users) if (user.password && await validateHash(password, user.password) && !await isPubkeyBanned(user.hex)) {return user.hex;}
+	return "";
+};
 
 /**
  * The passwords of a key: it has one per address, any of them will do.
@@ -524,6 +531,7 @@ export { 	getPasswordHashes,
 			changePassword,
 			isPasswordOf,
 			isPubkeyValid, 
+			getOffPasswordUser,
 			isPubkeyRegistered, 
 			isPubkeyAllowed,
 			isPubkeyBanned,

@@ -12,6 +12,7 @@ import { allowedFieldNames, allowedFieldNamesAndValues, allowedTableNames, modul
 import { parseAuthHeader} from "../lib/authorization.js";
 import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { clearAddressCache } from "../lib/nostr/NIP05.js";
+import { decideDoubts } from "../lib/doubts.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance, releaseTransaction } from "../lib/payments/core.js";
@@ -1966,6 +1967,39 @@ const recordModerationEvents = async (events: AuditEvent[]): Promise<void> => {
     }
 };
 
+/** What an admin decides about addresses in doubt (lib/doubts.ts): "fine", "off" with its reason, or "" to undo. */
+const decideAddresses = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned) {
+        logger.debug(`decideAddresses - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+    if (!isModuleEnabled("admin", req.hostname)) {
+        logger.info(`decideAddresses - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+    const eventHeader = await parseAuthHeader(req, "decideAddresses", true, true, true);
+    if (eventHeader.status !== "success") return res.status(401).send({"status": eventHeader.status, "message": eventHeader.message});
+    setAuthCookie(res, eventHeader.authkey);
+
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number) : [];
+    if (ids.length == 0 || ids.length > 500 || ids.some((id: number) => !Number.isInteger(id) || id <= 0)) return res.status(400).send({"status": "error", "message": "Between 1 and 500 addresses"});
+    const decision = req.body.decision;
+    if (decision !== "fine" && decision !== "off" && decision !== "") return res.status(400).send({"status": "error", "message": "Not a decision"});
+    const reason = typeof req.body.reason == "string" ? req.body.reason.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+    if (decision == "off" && reason == "") return res.status(400).send({"status": "error", "message": "A reason is needed, they will see it"});
+
+    const changed = await decideDoubts(ids, decision, reason);
+    await recordModerationEvents(changed.map(({ id, hex, field, value }) => ({
+        eventtype: moderationEventType(field, value), origintable: "registered", originid: String(id), actor: eventHeader.pubkey, source: "admin", tenant: req.hostname,
+        pubkey: hex, ip: reqInfo.ip, previous_value: value == 1 ? 0 : 1, new_value: value, reason: reason || (decision == "" ? "Decision undone" : ""),
+    })));
+    logger.info(`decideAddresses - ${changed.length} of ${ids.length} addresses, ${decision || "undone"} |`, reqInfo.ip);
+    if (changed.length == 0) return res.status(409).send({"status": "error", "message": "Nothing changed. Somebody may have decided already, reload the page"});
+    return res.status(200).send({"status": "success", "message": `${changed.length} changed`, "ids": changed.map(change => change.id)});
+};
+
 /**
  * Applies one moderation action to several records at once.
  *
@@ -2269,6 +2303,7 @@ const bulkModerateRecords = async (req: Request, res: Response): Promise<Respons
         await recordModerationEvents(events);
 
         if (table === "mediafiles" && servingFields.includes(field)) void purgeUnservableByIds([...updated]);
+        if (table === "registered" && updated.size > 0) await clearAddressCache(await dbMultiSelect(["username", "domain"], table, `id IN (${[...updated].map(() => "?").join(",")})`, [...updated], false) as { username: string, domain: string }[]);
 
         // Same cache refresh updateDBRecord does for the ips table.
         if (table === "ips") {
@@ -2583,7 +2618,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
     return res.status(result.status == "success" ? 200 : 502).send(result);
 };
 
-export { dismissReports,    serverStatus,
+export { decideAddresses, dismissReports,    serverStatus,
             serverInsights, relayStorage, findPeople,
             getModerationVideoPreview,
             applyCloudflareRules,

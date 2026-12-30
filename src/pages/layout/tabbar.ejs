@@ -15,7 +15,7 @@
 	const places = {
 		home: { label: "Home", href: "/", icon: "home", on: true },
 		dashboard: { label: "Dashboard", href: "/dashboard", icon: "gauge", on: tabAdmin },
-		moderation: { label: "Moderation", href: "/dashboard/moderation", icon: "flag", on: tabAdmin && files },
+		moderation: { label: "Check files", href: "/dashboard/moderation", icon: "check-circle", on: tabAdmin && files },
 		gallery: { label: "Gallery", href: "/gallery", icon: "image", on: files },
 		media: { label: "Upload", href: "/media", icon: "upload", on: files },
 		register: { label: "Register", href: "/register", icon: "user-plus", on: names && !tabLoggedIn },

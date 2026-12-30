@@ -3,11 +3,11 @@ import fs from "fs";
 import { logger } from "../lib/logger.js";
 import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
-import { generateAuthToken, generateOTC, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
+import { generateAuthToken, generateOTC, getOffPasswordUser, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
 import { findEvent } from "../lib/nostr/core.js";
-import { hasAccount, LISTED_ROW, PENDING_ROW } from "../lib/accounts.js";
+import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
 import { blurColor } from "../lib/frontend/blur-color.js";
 import { withoutBanned } from "./media.js";
@@ -23,14 +23,14 @@ import { getClientInfo, isIpAllowed } from "../lib/security/ips.js";
 import { configStore, getModules, getConfig, getTenants, hasTenantOverride, isModuleEnabled, isOwnHost } from "../lib/config/core.js";
 import path from "path";
 import { getDomains } from "../lib/domains.js";
-import { isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
+import { PUBKEY_REFUSED, isNIP98Valid, signatureProblem } from "../lib/nostr/NIP98.js";
 import { DirectoryActivity, sitemapPages } from "../interfaces/frontend.js";
 import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
 import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readEvent, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
 import { isSettingsOpen } from "../lib/settings-lock.js";
 import { countDoubts, readDoubts } from "../lib/doubts.js";
-import { reasonWords, signWords } from "../lib/frontend/doubts.js";
+import { doubtCards } from "../lib/frontend/doubts.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -185,11 +185,10 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     const doubtsOn = getConfig(null, ["security", "doubts", "enabled"]) != false;
     if (section == "doubts") {
         const { run, rows } = await readDoubts();
-        const families = [...new Set(rows.map(row => row.family).filter(name => name != ""))].map(name => {
-            const members = rows.filter(row => row.family == name).reverse();
-            return { name: members[0].name, rows: members, why: members[0].signs.map(sign => signWords[sign]) };
-        }).sort((a, b) => b.rows.length - a.rows.length);
-        res.locals.doubts = { on: doubtsOn, run, families, alone: rows.filter(row => row.family == "").map(row => ({ ...row, why: row.reasons.map(reasonWords) })) };
+        const people = [...new Set(rows.flatMap(row => row.reasons.flatMap(reason => reason.code == "reports" ? reason.people : [])))];
+        const profiles = await readProfiles(people);
+        res.locals.doubts = { on: doubtsOn, run };
+        res.locals.dashboardProps = { ...res.locals.dashboardProps, ...doubtCards(rows, profiles) };
         res.locals.fmt = accountFormat;
     }
     // What waits in each place: the reported files, and the ones nobody has reviewed.
@@ -1462,7 +1461,8 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     if (req.body.pubkey != undefined){
         const signed = await isNIP98Valid(req.body, req, false, false, true);
         canLogin = signed.status === "success";
-        if (!canLogin) loginMessage = signatureProblem(signed.message);
+        // The key is proved before this one is said.
+        if (!canLogin) loginMessage = (signed.message == PUBKEY_REFUSED && !await isPubkeyBanned(req.body.pubkey) && await offMessage(req.body.pubkey)) || signatureProblem(signed.message);
         // A key without an address signs in to look after its files.
         else if (!await hasAccount(req.body.pubkey) && !await hasFiles(req.body.pubkey, req.hostname)) {
             canLogin = false;
@@ -1472,7 +1472,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
     if (req.body.username != undefined && req.body.password != undefined){
         const loginPubkey = await getPasswordUser(req.body.username, req.body.password, false);
         canLogin = loginPubkey != "";
-        if (canLogin) {req.body.pubkey = loginPubkey} else {loginMessage = "Invalid username or password"}
+        if (canLogin) {req.body.pubkey = loginPubkey} else {loginMessage = await offMessage(await getOffPasswordUser(req.body.username, req.body.password)) || "Invalid username or password"}
     }
     // Whoever has just registered: the key proved itself then, in this same session.
     if (req.body.registered === true && !canLogin){
@@ -1491,7 +1491,7 @@ const frontendLogin = async (req: Request, res: Response): Promise<Response> => 
             const row = await dbMultiSelect(["id"], "registered", "hex = ? and active = 1 and pendingotc = 1", [req.body.pubkey], true);
             if (row.length > 0) await dbUpdate("registered", {"pendingotc": 0}, ["hex", "active"], [req.body.pubkey, 1]);
             canLogin = await isPubkeyValid(req.body.pubkey, false);
-            if (!canLogin) {loginMessage = "Invalid one-time code"}
+            if (!canLogin) {loginMessage = (!await isPubkeyBanned(result) && await offMessage(result)) || "Invalid one-time code"}
         }
     } 
     if (!canLogin) {

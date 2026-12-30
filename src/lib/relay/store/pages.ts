@@ -343,35 +343,43 @@ const followLists = (store: StoreEnv, deadline: number, keys: string[]): { key: 
 const LAST_NOTES = 60;
 const CROWD = 10;
 const MAX_LISTS = 1000;
+const REPORTS_DAYS = 365;
 
-/** What others say of these keys, and how their last notes look (lib/doubtrules.ts). */
+/** What others say of these keys, and how their last notes look (lib/doubtrules.ts). Reports count for a year. */
 const accountSigns = (store: StoreEnv, deadline: number, keys: string[]): AccountSigns => {
 	const wanted = new Set(keys);
-	const signs: AccountSigns = { reports: [], mutes: [], notes: [], abouts: [] };
-	for (const event of askStore(store, deadline, { kinds: [1984], "#p": keys }, MAX_LISTS)) {
+	const signs: AccountSigns = { reports: [], mutes: [], notes: [], profiles: [] };
+	const since = Math.floor(Date.now() / 1000) - REPORTS_DAYS * 24 * 60 * 60;
+	for (const event of askStore(store, deadline, { kinds: [1984], "#p": keys, since }, MAX_LISTS)) {
 		// The ones of a file are about the file.
 		if (event.tags.some(tag => tag[0] == "x")) continue;
-		for (const tag of event.tags) if (tag[0] == "p" && wanted.has(tag[1])) signs.reports.push({ by: event.pubkey, about: tag[1], type: tag[2] || "" });
+		// About a note, the reason goes with the note.
+		const type = event.tags.find(tag => (tag[0] == "e" || tag[0] == "p") && tag[2] && !/[:/]/.test(tag[2]))?.[2] || "";
+		for (const key of namedKeys(event)) if (wanted.has(key)) signs.reports.push({ by: event.pubkey, about: key, type: type.toLowerCase(), at: event.created_at });
 	}
 	for (const event of askStore(store, deadline, { kinds: [10000], "#p": keys }, MAX_LISTS)) {
 		for (const key of namedKeys(event)) if (wanted.has(key)) signs.mutes.push({ by: event.pubkey, about: key });
 	}
 	for (const event of askStore(store, deadline, { kinds: [0], authors: keys }, keys.length * 2)) {
 		try {
-			const about = JSON.parse(event.content)?.about;
-			if (typeof about == "string" && about.trim() != "") signs.abouts.push({ key: event.pubkey, text: about.slice(0, 300) });
+			const { about, bot } = JSON.parse(event.content) || {};
+			signs.profiles.push({ key: event.pubkey, about: typeof about == "string" ? about.slice(0, 300) : "", bot: bot === true });
 		} catch { /* not a profile */ }
 	}
 	for (const key of keys) {
 		const notes = askStore(store, deadline, { kinds: [1], authors: [key] }, LAST_NOTES);
 		if (notes.length == 0) continue;
 		// Links, mentions and numbers change in a text that is the same.
-		const times = new Map<string, number>();
+		const times = new Map<string, { count: number, text: string }>();
 		for (const note of notes) {
 			const text = note.content.toLowerCase().replace(/(https?:\/\/|nostr:)\S+/g, "").replace(/[^\p{L}]+/gu, " ").trim().slice(0, 120);
-			if (text.length > 15) times.set(text, (times.get(text) || 0) + 1);
+			if (text.length <= 15) continue;
+			const seen = times.get(text) || { count: 0, text: note.content.slice(0, 200) };
+			seen.count++;
+			times.set(text, seen);
 		}
-		signs.notes.push({ key, count: notes.length, same: Math.max(0, ...times.values()), crowd: notes.filter(note => namedKeys(note).length >= CROWD).length });
+		const most = [...times.values()].reduce((a, b) => b.count > a.count ? b : a, { count: 0, text: "" });
+		signs.notes.push({ key, count: notes.length, same: most.count, crowd: notes.filter(note => namedKeys(note).length >= CROWD).length, text: most.text });
 	}
 	return signs;
 };

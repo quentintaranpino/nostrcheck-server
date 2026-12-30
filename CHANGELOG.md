@@ -15,17 +15,20 @@
 - Include the LMDB folder, `data/relay-lmdb`, in your backups. The updater copies it too with `--backup-db`.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
-### Addresses in doubt
+### Check people
 
-Spammers and robots also want an address with your name on it. Once a day the server looks at all of them, the old ones too, and Dashboard > In doubt shows the ones worth a look, each with its reasons.
+Spammers and robots also want an address with your name on it. Once a day the server looks at all of them, the old ones too, and Dashboard > Check people shows the ones worth a look, each with its reasons.
 
-- It finds accounts made by the same hand and shows them together, as one decision. Names with the same words or the same pattern, registered like clockwork, or with the same text in their profiles.
-- Of the rest it looks at what they do. The same note again and again, notes that mention a crowd, and reports for spam, impersonation, malware or illegal content.
+- It finds accounts made by the same hand and shows them together, as one decision. Names with the same pattern one after another, registered like clockwork, or with the same text in their profiles. It compares with what chance gives, so a busy day is not a robot.
+- Of the rest it looks at what they do. The same note again and again, notes that mention a crowd, and reports of the last year for spam, impersonation, malware or illegal content. You see who reported it, when, and one of the notes.
 - Only the reports of people you trust count. Trust starts at the admins, goes on to who they follow, and then to whoever at least five of those follow. There is no central list and nothing to set up, it works on any server.
-- Being muted never counts alone. Admins, checked users, the ones who paid and the ones your admins follow are never in doubt.
-- Nobody is switched off. You decide, and one click says they are fine for good.
-- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients.
-- You can turn it off in Settings > Security.
+- Being muted never counts alone. Admins and the ones they follow are never in doubt, and a robot that says so in its profile can repeat itself.
+- Nothing happens until you decide. "They are fine" takes them off the list, and they only come back if people you trust report them later. "Switch off" stops the address, asks for a reason, and leaves unticked the ones with notes or files here. Every decision can be undone for 30 days.
+- Whoever has an address switched off sees the reason and who to write to when they sign in. Before, it only said that the signature was not accepted.
+- It remembers the ones you switched off, so the next ones from the same hand are easier to see.
+- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients. You can turn it off in Settings > Security, and what it suspected is deleted.
+- Moderation is now called Check files.
+- An address switched off with others at once stops working right away. It went on for some minutes.
 
 ### The relay moves to LMDB
 

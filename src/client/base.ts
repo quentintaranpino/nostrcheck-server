@@ -42,7 +42,6 @@ if (keyBox) import('./lib/account-key.js').then(m => m.mountAccountKey(document,
 if (document.querySelector('[data-auth]')) import('./behaviors/auth.js').then(m => m.initAuth()).catch(e => console.error('auth page script failed', e));
 if (document.querySelector('[data-adm-side]')) import('./behaviors/admin.js').then(m => m.initAdmin()).catch(e => console.error('admin shell script failed', e));
 if (document.querySelector('[data-settings]')) import('./behaviors/settings.js').then(m => m.initSettings()).catch(e => console.error('settings page script failed', e));
-if (document.querySelector('[data-doubts]')) import('./behaviors/doubts.js').then(m => m.initDoubts()).catch(e => console.error('doubts page script failed', e));
 const gate = document.querySelector<HTMLElement>('[data-settings-gate]');
 if (gate) import('./lib/settings-confirm.js').then(m => m.wireConfirm(gate, () => location.reload())).catch(e => console.error('settings confirm script failed', e));
 if (document.querySelector('[data-connect]')) import('./behaviors/connect.js').then(m => m.initConnect()).catch(e => console.error('connect script failed', e));

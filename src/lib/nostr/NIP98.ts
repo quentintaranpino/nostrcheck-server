@@ -13,6 +13,9 @@ import { initRedis } from "../redis/client.js";
 
 const redisCore = await initRedis(0, false);
 
+// The signature is good, but the key is banned, switched off or not from here.
+const PUBKEY_REFUSED = "Auth header pubkey is not valid";
+
 /**
  * Parses the authorization Nostr header (NIP98) and checks if it is valid. Visit for more information:
  * https://github.com/nostr-protocol/nips/blob/master/98.md
@@ -171,7 +174,7 @@ const isNIP98Valid = async (authevent: Event, req: Request, checkAdminPrivileges
     // This is not from NIP98 spec, check local pubkey validation
 	if (await isPubkeyValid(authevent.pubkey, checkAdminPrivileges, checkRegistered, checkActive) == false) {
 		logger.debug(`isNIP98Valid - Auth header pubkey is not valid: ${authevent.pubkey}`, "|", getClientInfo(req).ip);
-		return {status: "error", message: "Auth header pubkey is not valid", authkey: "", pubkey: "", kind: 0};
+		return {status: "error", message: PUBKEY_REFUSED, authkey: "", pubkey: "", kind: 0};
 	}
 
 	// Anti-replay: reject if the same event.id was already used within the allowed window
@@ -191,4 +194,4 @@ const signatureProblem = (message: string): string => /created_at|timestamp/i.te
 	? "The date and time of your device are not right, so the signature was refused. Set them to automatic and try again."
 	: "Your signature was not accepted. Try again.";
 
-export { isNIP98Valid, signatureProblem };
+export { PUBKEY_REFUSED, isNIP98Valid, signatureProblem };

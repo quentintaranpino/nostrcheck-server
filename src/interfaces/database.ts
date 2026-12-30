@@ -801,18 +801,28 @@ interface DoubtsTableStructure extends RowDataPacket {
 	family: string;
 	signs: string;
 	reasons: string;
+	gone: string;
+	notes: string;
+	decision: string;
+	why: string;
+	decidedat: string;
 	lookedat: string;
 	_indexes?: string[];
 }
 
-// Addresses somebody should look at (lib/doubts.ts), written again on each look.
-// originid is the id of the registered row, reasons is JSON.
+// Addresses somebody should look at (lib/doubts.ts), written again on each look, and what was
+// decided. originid is the id of the registered row, reasons is JSON, decision is DoubtDecision.
 const doubtsTableFields: DoubtsTableStructure = {
 	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
 	originid: "int(11) NOT NULL",
-	family: "varchar(64) NOT NULL DEFAULT ''",
+	family: "int(11) NOT NULL DEFAULT 0",
 	signs: "varchar(100) NOT NULL DEFAULT ''",
 	reasons: "TEXT",
+	gone: "int(11) NOT NULL DEFAULT 0",
+	notes: "int(11) NOT NULL DEFAULT 0",
+	decision: "varchar(10) NOT NULL DEFAULT ''",
+	why: "varchar(300) NOT NULL DEFAULT ''",
+	decidedat: "bigint(20) NOT NULL DEFAULT 0",
 	lookedat: "bigint(20) NOT NULL DEFAULT 0",
 	_indexes: [
 		"UNIQUE INDEX idx_originid (originid)",

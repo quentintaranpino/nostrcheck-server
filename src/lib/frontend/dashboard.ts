@@ -124,8 +124,8 @@ const dashboardSections: DashSection[] = [
 	{ slug: "payments", label: "Transactions", group: "", icon: "card", module: "payments" },
 	{ slug: "logs", label: "Logs", group: "", icon: "list", module: "logger" },
 	{ slug: "users", label: "Users", group: "People", icon: "users", module: "nostraddress" },
-	// Not a table: families and reasons, drawn by the server (components/admin/doubts.ejs).
-	{ slug: "doubts", label: "In doubt", group: "People", icon: "scale", module: "nostraddress" },
+	// Not a table: the addresses in doubt (lib/doubts.ts), drawn by the "people" island.
+	{ slug: "doubts", label: "Check people", group: "People", icon: "check-circle", module: "nostraddress" },
 	{ slug: "invites", label: "Invites", group: "People", icon: "user-plus", module: "register" },
 	{ slug: "domains", label: "Domains", group: "People", icon: "globe", module: "domains" },
 	{ slug: "lightning", label: "Lightning redirects", group: "People", icon: "bolt", module: "lightning" },
@@ -133,7 +133,7 @@ const dashboardSections: DashSection[] = [
 	{ slug: "filetypes", label: "File types", group: "Files", icon: "file", module: "media" },
 	{ slug: "reports", label: "Reports", group: "Files", icon: "flag", module: "media" },
 	// Not a table: the queue of files to review, drawn by the "moderation" island.
-	{ slug: "moderation", label: "Moderation", group: "Files", icon: "eye", module: "media" },
+	{ slug: "moderation", label: "Check files", group: "Files", icon: "check-circle", module: "media" },
 	{ slug: "relay", label: "Events", group: "Relay", icon: "message", module: "relay" },
 	{ slug: "connections", label: "Connections", group: "Relay", icon: "network", module: "relay" },
 	{ slug: "security", label: "IP addresses", group: "Safety", icon: "shield", module: "security" },

@@ -1,4 +1,6 @@
 import { dbMultiSelect } from "./database/core.js";
+import { getConfig } from "./config/core.js";
+import { hextoNpub } from "./nostr/NIP19.js";
 import { PENDING_PAYMENT } from "./payments/ledger.js";
 
 // Rows of `registered` waiting for their one-time code or their payment. Anyone can
@@ -20,4 +22,18 @@ const LISTED_ROW = `(active = 1 AND hex NOT IN (${bannedHexes("registered")}) AN
 const hasAccount = async (hex: string): Promise<boolean> =>
 	!!hex && (await dbMultiSelect(["id"], "registered", `hex = ? and not ${PENDING_ROW}`, [hex], true)).length > 0;
 
-export { LISTED_ROW, PENDING_ROW, hasAccount };
+/**
+ * Why somebody whose address was switched off can't sign in, and who to ask. Only for whoever
+ * has just proved to be that person.
+ * @returns "" when none of the addresses of the key is off.
+ */
+const offMessage = async (hex: string): Promise<string> => {
+	if (!hex) return "";
+	const [row] = await dbMultiSelect(["registered.username AS username", "registered.domain AS domain", "doubts.why AS why"],
+		"registered LEFT JOIN doubts ON doubts.originid = registered.id AND doubts.decision = 'off'", `registered.hex = ? AND registered.active = 0 AND NOT ${PENDING_ROW}`, [hex], true);
+	if (!row) return "";
+	const contact = String(getConfig(null, ["server", "legal", "email"]) || "") || await hextoNpub(String(getConfig(null, ["server", "pubkey"]) || ""));
+	return `${row.username}@${row.domain} is switched off.${row.why ? ` The reason given is "${row.why}".` : ""}${contact ? ` If this is a mistake, write to ${contact}.` : ""}`;
+};
+
+export { LISTED_ROW, PENDING_ROW, hasAccount, offMessage };
