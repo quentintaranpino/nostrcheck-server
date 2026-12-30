@@ -8,6 +8,7 @@ const security: SettingSection = {
 			{ key: "security.maxDefaultRequestMinute", type: "number", label: "Requests per minute", global: true, min: 1, placeholder: "300", help: "Too low locks you out too." },
 			{ key: "security.media.maxUploadsMinute", type: "number", label: "Uploads per minute", global: true, placeholder: "10" },
 			{ key: "security.register.maxRegisterDay", type: "number", label: "Registrations per day", global: true, placeholder: "2" },
+			{ key: "security.register.maxFreeRegisterMonth", type: "number", label: "Free addresses per month", global: true, min: 0, placeholder: "5", help: "For each connection, on domains that don't charge. 0 for no limit." },
 			{ key: "security.relay.maxMessageMinute", type: "number", label: "Relay messages per minute", global: true, placeholder: "600" },
 		],
 	}, {

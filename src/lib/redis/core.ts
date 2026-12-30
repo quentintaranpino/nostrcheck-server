@@ -312,6 +312,39 @@ class RedisService {
     return `durable:${this.instancePrefix}:${key}`;
   }
 
+  // Counter that lives windowMs from its first increment, and how long it has left.
+  public async durableIncrement(key: string, windowMs: number): Promise<{ count: number, left: number } | null> {
+    try {
+      const script = "local n = redis.call('INCR', KEYS[1]) " +
+        "if redis.call('PTTL', KEYS[1]) < 0 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end " +
+        "return { n, redis.call('PTTL', KEYS[1]) }";
+      const [count, left] = await this.client.eval(script, { keys: [this.durableKey(key)], arguments: [String(windowMs)] }) as number[];
+      return { count: Number(count), left: Number(left) };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  // One less, never under zero nor on a counter that has ended.
+  public async durableDecrement(key: string): Promise<boolean> {
+    try {
+      const script = "if tonumber(redis.call('GET', KEYS[1]) or '0') > 0 then redis.call('DECR', KEYS[1]) end return 1";
+      await this.client.eval(script, { keys: [this.durableKey(key)], arguments: [] });
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  public async durableDel(key: string): Promise<boolean> {
+    try {
+      await this.client.del(this.durableKey(key));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
   // onlyNew keeps the score of a member already there (ZADD NX).
   public async durableZAdd(key: string, members: { score: number, value: string }[], onlyNew: boolean = false): Promise<boolean> {
     if (members.length == 0) return true;

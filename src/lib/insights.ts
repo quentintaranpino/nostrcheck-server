@@ -8,6 +8,7 @@ import { lastKnown } from "./lastknown.js";
 import { getImportState } from "./relay/store/autoimport.js";
 import { isServingFromStore, isStoreOnly } from "./relay/store/shadow.js";
 import { readLastReceived } from "./relay/webevents.js";
+import { countStopped } from "./security/keptlimits.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
 // operator otherwise goes looking for by hand. One reading serves every
@@ -23,6 +24,9 @@ const TOP_SHARE = 0.25;
 // A relay with this many events a day that gets none for these minutes has a problem.
 const BUSY_RELAY = 1000;
 const QUIET_MIN = 30;
+
+// More connections than these stopped by the registration limits in a day: people, and not a robot.
+const STOPPED = 5;
 
 // A figure as the overview draws it: the value, a line under it, and whether it needs attention.
 interface Insight {
@@ -105,6 +109,17 @@ const uploadInsights = async (): Promise<Insights> => {
 	return out;
 };
 
+const registerInsights = async (): Promise<Insights> => {
+	if (!isModuleEnabled("register", "")) return {};
+	const stopped = await countStopped();
+	return { registerStopped: {
+		value: stopped,
+		sub: stopped == 0 ? "nobody reached the limit" : `${plural(stopped, "connection", "connections")} over the limit`,
+		state: stopped >= STOPPED ? "bad" : undefined,
+		href: "/settings/security",
+	} };
+};
+
 const reviewInsights = async (): Promise<Insights> => {
 	const out: Insights = {};
 	const pending = await dbMultiSelect(["COUNT(*) AS n", "SUM(date >= NOW() - INTERVAL 1 DAY) AS today", "MIN(date) AS oldest"], "mediafiles", `active = '1' AND checked <> 1 AND NOT ${banned}`, [], true);
@@ -184,7 +199,7 @@ const storeInsights = (): Insights => {
 };
 
 const readInsights = async (): Promise<Insights> => {
-	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights()]);
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights(), registerInsights()]);
 	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 

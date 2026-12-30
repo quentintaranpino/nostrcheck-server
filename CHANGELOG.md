@@ -166,6 +166,7 @@ How it works:
 
 - IPv6 addresses are banned by network.
 - Limits for searches, video conversions, one-time codes and registrations.
+- The registration limits survive a restart, and there is a new one: 5 free addresses for each connection in 30 days (`security.register.maxFreeRegisterMonth`, 0 for no limit). The overview says how many connections they stopped, and warns when there are many.
 - Tenants keep their own settings and module switches, and secrets don't travel between them.
 - No known high or critical advisories in the dependencies the server runs.
 

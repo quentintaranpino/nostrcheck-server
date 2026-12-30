@@ -418,6 +418,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 		{
 			label: "People", module: "nostraddress", metrics: [
 				{ key: "users", label: "Users", section: "users", on: "People and files", source: count("nostraddress", "checked", 12) },
+				{ key: "register-stopped", label: "Registrations stopped, 24 h", also: ["users"], source: insight("registerStopped") },
 				{ key: "domains", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
 			],
 		},

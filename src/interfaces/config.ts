@@ -284,6 +284,8 @@ const defaultConfig = {
 		},
 		"register" : {
 			"maxRegisterDay": 2,
+			// Free addresses each connection can register in 30 days, 0 for no limit.
+			"maxFreeRegisterMonth": 5,
 		},
 		"relay" : {
 			"maxMessageMinute": 600,

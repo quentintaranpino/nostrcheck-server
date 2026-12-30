@@ -1,3 +1,5 @@
+import { Store } from "express-rate-limit";
+
 interface IpInfo {
     ip: string;
     reqcount: number;
@@ -8,4 +10,10 @@ interface IpInfo {
     pubkey?: string;
 } 
 
-export { IpInfo };
+// What a limit can have besides its numbers: where it counts and who is told the connection it stops.
+interface LimitExtras {
+    store?: Store;
+    stopped?: (connection: string) => unknown;
+}
+
+export { IpInfo, LimitExtras };
