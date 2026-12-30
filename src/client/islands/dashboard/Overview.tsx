@@ -18,6 +18,7 @@ const ASKS: { key: string; say: (figure: Figure) => string; href?: string; alway
 	{ key: 'errors', say: figure => `${figure.main} ${figure.main == '1' ? 'error' : 'different errors'} in the log` },
 	{ key: 'relay-quiet', say: figure => `No events for ${figure.main} minutes` },
 	{ key: 'register-stopped', say: figure => `${figure.main} connections could not register, the limit may be too low` },
+	{ key: 'doubts', say: figure => `${figure.main} ${figure.main == '1' ? 'address or group' : 'addresses or groups'} in doubt`, always: true },
 	{ key: 'restarts', say: figure => `${figure.main} restarts in 24 h` },
 	{ key: 'ai-failed', say: figure => `The classifier failed on ${figure.main} files`, href: '/dashboard/logs' },
 	{ key: 'top-uploader', say: figure => `One key uploaded ${figure.main} files` },

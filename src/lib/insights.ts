@@ -8,6 +8,7 @@ import { lastKnown } from "./lastknown.js";
 import { getImportState } from "./relay/store/autoimport.js";
 import { isServingFromStore, isStoreOnly } from "./relay/store/shadow.js";
 import { readLastReceived } from "./relay/webevents.js";
+import { countDoubts } from "./doubts.js";
 import { countStopped } from "./security/keptlimits.js";
 
 // What the dashboard overview shows beyond the counters: the figures an
@@ -120,6 +121,16 @@ const registerInsights = async (): Promise<Insights> => {
 	} };
 };
 
+const doubtInsights = async (): Promise<Insights> => {
+	if (!isModuleEnabled("nostraddress", "") || getConfig(null, ["security", "doubts", "enabled"]) == false) return {};
+	const { families, alone } = await countDoubts();
+	return { doubts: {
+		value: families + alone,
+		sub: families == 0 ? "" : `${plural(families, "group", "groups")} made by the same hand`,
+		href: "/dashboard/doubts",
+	} };
+};
+
 const reviewInsights = async (): Promise<Insights> => {
 	const out: Insights = {};
 	const pending = await dbMultiSelect(["COUNT(*) AS n", "SUM(date >= NOW() - INTERVAL 1 DAY) AS today", "MIN(date) AS oldest"], "mediafiles", `active = '1' AND checked <> 1 AND NOT ${banned}`, [], true);
@@ -199,7 +210,7 @@ const storeInsights = (): Insights => {
 };
 
 const readInsights = async (): Promise<Insights> => {
-	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights(), registerInsights()]);
+	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights(), registerInsights(), doubtInsights()]);
 	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
 };
 

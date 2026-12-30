@@ -124,6 +124,8 @@ const dashboardSections: DashSection[] = [
 	{ slug: "payments", label: "Transactions", group: "", icon: "card", module: "payments" },
 	{ slug: "logs", label: "Logs", group: "", icon: "list", module: "logger" },
 	{ slug: "users", label: "Users", group: "People", icon: "users", module: "nostraddress" },
+	// Not a table: families and reasons, drawn by the server (components/admin/doubts.ejs).
+	{ slug: "doubts", label: "In doubt", group: "People", icon: "scale", module: "nostraddress" },
 	{ slug: "invites", label: "Invites", group: "People", icon: "user-plus", module: "register" },
 	{ slug: "domains", label: "Domains", group: "People", icon: "globe", module: "domains" },
 	{ slug: "lightning", label: "Lightning redirects", group: "People", icon: "bolt", module: "lightning" },
@@ -418,6 +420,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 		{
 			label: "People", module: "nostraddress", metrics: [
 				{ key: "users", label: "Users", section: "users", on: "People and files", source: count("nostraddress", "checked", 12) },
+				{ key: "doubts", label: "Addresses in doubt", source: insight("doubts") },
 				{ key: "register-stopped", label: "Registrations stopped, 24 h", also: ["users"], source: insight("registerStopped") },
 				{ key: "domains", label: "Domains", section: "domains", source: count("domains", "id", 12, "count", "total") },
 			],
@@ -520,6 +523,7 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
 	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
 	if (slug == "visits") return { visits: true };
+	if (slug == "doubts") return { doubts: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };
 };

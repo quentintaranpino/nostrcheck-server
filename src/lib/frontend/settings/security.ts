@@ -12,6 +12,11 @@ const security: SettingSection = {
 			{ key: "security.relay.maxMessageMinute", type: "number", label: "Relay messages per minute", global: true, placeholder: "600" },
 		],
 	}, {
+		label: "Addresses",
+		fields: [
+			{ key: "security.doubts.enabled", type: "checkbox", label: "Look for addresses in doubt", global: true, help: "Once a day. It only shows them to you, nobody is switched off." },
+		],
+	}, {
 		label: "Cloudflare",
 		fields: [
 			{ key: "security.cloudflare.enabled", type: "checkbox", label: "Block banned IPs at Cloudflare", global: true, help: "Before they reach this server." },

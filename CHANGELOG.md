@@ -15,6 +15,18 @@
 - Include the LMDB folder, `data/relay-lmdb`, in your backups. The updater copies it too with `--backup-db`.
 - Plugins you had switched on are off after the update: the ones that come with the server have new names and settings. Turn them on again in Settings > Plugins. Your own plugins keep working.
 
+### Addresses in doubt
+
+Spammers and robots also want an address with your name on it. Once a day the server looks at all of them, the old ones too, and Dashboard > In doubt shows the ones worth a look, each with its reasons.
+
+- It finds accounts made by the same hand and shows them together, as one decision. Names with the same words or the same pattern, registered like clockwork, or with the same text in their profiles.
+- Of the rest it looks at what they do. The same note again and again, notes that mention a crowd, and reports for spam, impersonation, malware or illegal content.
+- Only the reports of people you trust count. Trust starts at the admins, goes on to who they follow, and then to whoever at least five of those follow. There is no central list and nothing to set up, it works on any server.
+- Being muted never counts alone. Admins, checked users, the ones who paid and the ones your admins follow are never in doubt.
+- Nobody is switched off. You decide, and one click says they are fine for good.
+- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients.
+- You can turn it off in Settings > Security.
+
 ### The relay moves to LMDB
 
 The biggest change of this version. The relay keeps its events in a store of its own, LMDB, made for reading fast. On a relay with 7 million events:

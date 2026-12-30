@@ -795,6 +795,33 @@ const pageVisitsTableFields: PageVisitsTableStructure = {
 	},
 };
 
+interface DoubtsTableStructure extends RowDataPacket {
+	id: string;
+	originid: string;
+	family: string;
+	signs: string;
+	reasons: string;
+	lookedat: string;
+	_indexes?: string[];
+}
+
+// Addresses somebody should look at (lib/doubts.ts), written again on each look.
+// originid is the id of the registered row, reasons is JSON.
+const doubtsTableFields: DoubtsTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	originid: "int(11) NOT NULL",
+	family: "varchar(64) NOT NULL DEFAULT ''",
+	signs: "varchar(100) NOT NULL DEFAULT ''",
+	reasons: "TEXT",
+	lookedat: "bigint(20) NOT NULL DEFAULT 0",
+	_indexes: [
+		"UNIQUE INDEX idx_originid (originid)",
+	],
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 //If you add a new field that is substituting an old one, add it here
 const newFieldcompatibility = [
 	{ newfield: 'newFieldname', oldField: 'oldFiedName' },
@@ -818,6 +845,7 @@ const newFieldcompatibility = [
 	{"storagequota": storageQuotaTableFields},
 	{"mediadownloads": mediaDownloadsTableFields},
 	{"pagevisits": pageVisitsTableFields},
+	{"doubts": doubtsTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},
 	{"userprefs": userPreferencesTableFields},

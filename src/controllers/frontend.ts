@@ -29,6 +29,8 @@ import { readOpenReports } from "../lib/reports.js";
 import { lastKnown } from "../lib/lastknown.js";
 import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdrawn, readEvent, readLastActivity, readNotes, readProfiles } from "../lib/relay/webevents.js";
 import { isSettingsOpen } from "../lib/settings-lock.js";
+import { countDoubts, readDoubts } from "../lib/doubts.js";
+import { reasonWords, signWords } from "../lib/frontend/doubts.js";
 import { readVisits, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -180,13 +182,24 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         res.locals.fmt = accountFormat;
         res.locals.topOf = (list: { files: number }[]) => chartTop(Math.max(0, ...list.map(bar => bar.files)));
     }
+    const doubtsOn = getConfig(null, ["security", "doubts", "enabled"]) != false;
+    if (section == "doubts") {
+        const { run, rows } = await readDoubts();
+        const families = [...new Set(rows.map(row => row.family).filter(name => name != ""))].map(name => {
+            const members = rows.filter(row => row.family == name).reverse();
+            return { name: members[0].name, rows: members, why: members[0].signs.map(sign => signWords[sign]) };
+        }).sort((a, b) => b.rows.length - a.rows.length);
+        res.locals.doubts = { on: doubtsOn, run, families, alone: rows.filter(row => row.family == "").map(row => ({ ...row, why: row.reasons.map(reasonWords) })) };
+        res.locals.fmt = accountFormat;
+    }
     // What waits in each place: the reported files, and the ones nobody has reviewed.
     const media = modules.includes("media");
-    const [reported, unreviewed] = await Promise.all([
+    const [reported, unreviewed, doubts] = await Promise.all([
         media ? lastKnown("open reports", () => readOpenReports().then(open => open.files.size)) : 0,
         media ? lastKnown("pending files", () => dbCountPendingOverview().then(pending => pending.total)) : 0,
+        doubtsOn && modules.includes("nostraddress") ? lastKnown("doubts", () => countDoubts().then(found => found.families + found.alone)) : 0,
     ]);
-    res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: unreviewed });
+    res.locals.adminNav = dashboardNav(section, modules, { reports: reported, moderation: unreviewed, doubts });
     res.locals.noindex = true;
     res.render("dashboard.ejs", {request: req});
 };

@@ -284,6 +284,25 @@
 .nc-visits-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--space-6) var(--space-7); }
 .nc-visits-lists tbody th { overflow-wrap: anywhere; }
 
+/* In doubt: a row for each decision. */
+.nc-doubts { max-width: 60rem; }
+.nc-doubts-run { max-width: 68ch; margin: 0 0 var(--space-6); color: var(--ink-muted); text-wrap: pretty; }
+.nc-doubts section + section { margin-top: var(--space-7); }
+.nc-doubts h2 { margin: 0 0 var(--space-3); font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); font-weight: 600; }
+.nc-doubts h3 { margin: 0 0 var(--space-1); font-family: var(--font-ui); font-stretch: normal; letter-spacing: normal; font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.nc-doubts ul { margin: 0; padding: 0; list-style: none; }
+.nc-doubts-list > li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--border-subtle); }
+.nc-doubts-list > li:last-child { border-bottom: 1px solid var(--border-subtle); }
+.nc-doubts-list .nc-button { flex: none; }
+.nc-doubts-what { min-width: 0; flex: 1; }
+.nc-doubts-when { margin: var(--space-1) 0 0; color: var(--ink-muted); font-size: var(--text-sm); }
+.nc-doubts summary { display: inline-block; padding: var(--space-2) 0; cursor: pointer; font-size: var(--text-sm); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
+.nc-doubts-names { columns: 15rem; column-gap: var(--space-5); font-size: var(--text-sm); }
+.nc-doubts-names li { overflow-wrap: anywhere; }
+.nc-af-dialog { max-width: 30rem; }
+.nc-af-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.nc-doubts-names a { display: inline-block; padding: var(--space-1) 0; }
+
 /* ── Trend ─────────────────────────────────────────────────── */
 .nc-trend { --plot: 110px; container-type: inline-size; margin: 0 0 var(--space-5); padding: var(--space-4) 0; border-block: 1px solid var(--border-subtle); }
 .nc-strip + .nc-trend { padding-top: 0; border-top: 0; }

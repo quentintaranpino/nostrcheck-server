@@ -38,6 +38,10 @@ const startServer = async () => {
     app.use(countVisits);
     startVisits();
 
+    // Once a day, the addresses somebody should look at.
+    const { startDoubts } = await import("./lib/doubts.js");
+    startDoubts();
+
     // Migration from 0.5.0.
     const { migrateDBLocalpath } = await import("./controllers/config.js");
     migrateDBLocalpath().catch(error => console.error("migrateDBLocalpath - Error:", error));

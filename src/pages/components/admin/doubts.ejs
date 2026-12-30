@@ -1,0 +1,63 @@
+<%#
+	/dashboard/doubts: the addresses somebody should look at (lib/doubts.ts), the ones
+	made by the same hand together. Data: loadDashboardPage (controllers/frontend.ts).
+	The buttons work with behaviors/doubts.ts.
+-%>
+<%
+	const { count, day } = locals.fmt;
+	const { run, families, alone, on } = locals.doubts;
+	const address = (row) => row.name + '@' + row.domain;
+	const days = (rows) => {
+		const first = day(Math.min(...rows.map(row => row.at))), last = day(Math.max(...rows.map(row => row.at)));
+		return first == last ? first : first + ' to ' + last;
+	};
+	const userLink = (row) => '/dashboard/users?f=1&q=' + encodeURIComponent(row.name);
+-%>
+<div class="nc-doubts" data-doubts>
+	<% if (!on) { -%>
+	<p class="nc-set-note">This is off. You can turn it on in <a href="/settings/security">Settings</a>.</p>
+	<% } else if (!run) { -%>
+	<p class="nc-set-note">The first look is about ten minutes after the server starts.</p>
+	<% } else { -%>
+	<p class="nc-doubts-run"><%= count(run.accounts) %> addresses looked at on <%= day(run.at) %>. <% if (run.followed == 0) { %>This time only at how they registered, the relay of this server does not have who your admins follow.<% } else { %>Trust starts at <%= run.admins == 1 ? 'your admin' : 'your ' + count(run.admins) + ' admins' %>, goes on to the <%= count(run.followed) %> people they follow<% if (run.known > 0) { %>, and then to the <%= count(run.known) %> that at least five of those follow<% } %>.<% } %></p>
+	<p class="nc-doubts-none"<% if (families.length + alone.length > 0) { %> hidden<% } %>>Nobody in doubt.</p>
+	<% if (families.length) { -%>
+	<section aria-labelledby="doubts-families">
+		<h2 id="doubts-families">Made by the same hand</h2>
+		<ul class="nc-doubts-list">
+			<% for (const family of families) { -%>
+			<li data-ids="<%= family.rows.map(row => row.id).join(',') %>">
+				<div class="nc-doubts-what">
+					<h3><%= family.name %> and <%= count(family.rows.length - 1) %> more</h3>
+					<ul class="nc-doubts-why"><% for (const why of family.why) { %><li><%= why %></li><% } %></ul>
+					<p class="nc-doubts-when">Registered <%= days(family.rows) %></p>
+					<details>
+						<summary>See the <%= count(family.rows.length) %></summary>
+						<ul class="nc-doubts-names"><% for (const row of family.rows) { %><li><a href="<%= userLink(row) %>"><%= address(row) %></a></li><% } %></ul>
+					</details>
+				</div>
+				<button type="button" class="nc-button nc-button-small" data-fine>They are fine</button>
+			</li>
+			<% } -%>
+		</ul>
+	</section>
+	<% } -%>
+	<% if (alone.length) { -%>
+	<section aria-labelledby="doubts-alone">
+		<h2 id="doubts-alone">For what they do</h2>
+		<ul class="nc-doubts-list">
+			<% for (const row of alone) { -%>
+			<li data-ids="<%= row.id %>">
+				<div class="nc-doubts-what">
+					<h3><a href="<%= userLink(row) %>"><%= address(row) %></a></h3>
+					<ul class="nc-doubts-why"><% for (const why of row.why) { %><li><%= why %></li><% } %></ul>
+					<p class="nc-doubts-when">Registered <%= day(row.at) %></p>
+				</div>
+				<button type="button" class="nc-button nc-button-small" data-fine aria-label="<%= row.name %> is fine">It is fine</button>
+			</li>
+			<% } -%>
+		</ul>
+	</section>
+	<% } -%>
+	<% } -%>
+</div>

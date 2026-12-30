@@ -290,6 +290,10 @@ const defaultConfig = {
 		"relay" : {
 			"maxMessageMinute": 600,
 		},
+		// Once a day, which addresses look like spam or made by a robot (lib/doubts.ts).
+		"doubts" : {
+			"enabled": true,
+		},
 		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).
 		"cloudflare" : {
 			"enabled": false,
