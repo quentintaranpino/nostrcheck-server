@@ -298,6 +298,7 @@
 .nc-people-why { display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .nc-people-dialog .nc-people-why { margin: 0; padding: 0; list-style: none; }
 .nc-people-why blockquote { display: -webkit-box; margin: var(--space-2) 0 0; overflow: hidden; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--bg); font-size: var(--text-sm); -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.nc-people-opinion { padding-top: var(--space-2); border-top: 1px dashed var(--border); font-size: var(--text-sm); }
 .nc-people-by { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); font-size: var(--text-sm); }
 .nc-people-by a { padding: var(--space-1) 0; }
 .nc-people-names, .nc-people-when { margin: 0; color: var(--ink-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }

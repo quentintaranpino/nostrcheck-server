@@ -13,6 +13,7 @@ import { parseAuthHeader} from "../lib/authorization.js";
 import { hextoNpub, normalizePubkey } from "../lib/nostr/NIP19.js";
 import { clearAddressCache } from "../lib/nostr/NIP05.js";
 import { decideDoubts } from "../lib/doubts.js";
+import { askModel, readOpinions } from "../lib/moderation/llm.js";
 import { dayKey } from "../lib/frontend/account.js";
 import { dropPendingCount, findModerationTarget, dbCountModuleData, dbCountTableRows, dbCountMonthModuleData, dbCountBucketModuleData, dbSelectModuleData, dbSelectMediaModerationData, dbCountMediaModeration, dbSelectMediaModerationFacets, dbSelectNotificationStatusBulk, parseMediaModerationFacets, mediaModerationFacetTag } from "../lib/admin.js";
 import { formatAccountNumber, getBalance, getUnpaidTransactionsBalance, releaseTransaction } from "../lib/payments/core.js";
@@ -1917,7 +1918,9 @@ const getMediaModerationData = async (req: Request, res: Response): Promise<Resp
             }
         }
 
+        const opinions = await readOpinions(data.rows.map(row => Number(row.id)));
         for (const row of data.rows) {
+            row.opinion = opinions.get(Number(row.id)) || "";
             row.notification = notifications[String(row.id)] || null;
             row.reports = open.files.get(Number(row.id)) || null;
         }
@@ -1965,6 +1968,28 @@ const recordModerationEvents = async (events: AuditEvent[]): Promise<void> => {
     } catch (error) {
         logger.error(`recordModerationEvents - Could not record ${events[0].eventtype} on ${events.length} record(s) of ${events[0].origintable}: ${error}`);
     }
+};
+
+/** Asks the AI model of the settings something easy, to see if it answers. */
+const tryModel = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned) {
+        logger.debug(`tryModel - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+    if (!isModuleEnabled("admin", req.hostname)) {
+        logger.info(`tryModel - Attempt to access a non-active module: admin | IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+    const eventHeader = await parseAuthHeader(req, "tryModel", true, true, true);
+    if (eventHeader.status !== "success") return res.status(401).send({"status": eventHeader.status, "message": eventHeader.message});
+    setAuthCookie(res, eventHeader.authkey);
+
+    const started = Date.now();
+    const { answer, problem } = await askModel("Say spam when the text is advertising and person when it isn't.", ["person", "spam"], "Good morning, I am going for a walk with my dog.");
+    if (answer == "") return res.status(502).send({"status": "error", "message": problem});
+    return res.status(200).send({"status": "success", "message": `It answers in ${((Date.now() - started) / 1000).toFixed(1)} seconds${answer == "person" ? "" : ", but not what was expected"}`});
 };
 
 /** What an admin decides about addresses in doubt (lib/doubts.ts): "fine", "off" with its reason, or "" to undo. */
@@ -2618,7 +2643,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
     return res.status(result.status == "success" ? 200 : 502).send(result);
 };
 
-export { decideAddresses, dismissReports,    serverStatus,
+export { tryModel, decideAddresses, dismissReports,    serverStatus,
             serverInsights, relayStorage, findPeople,
             getModerationVideoPreview,
             applyCloudflareRules,

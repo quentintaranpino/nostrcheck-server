@@ -1,6 +1,9 @@
-import type { SettingSection } from "./types.js";
+import type { SettingGroup, SettingSection } from "./types.js";
 
-const media: SettingSection = {
+// The inspector of before, made for one provider: only for whoever still uses it.
+const isOld = (config: any): boolean => config?.media?.mediainspector?.type == "remote";
+
+const media = (config: any): SettingSection => ({
 	groups: [{
 		fields: [
 			{ key: "media.returnURL", type: "text", label: "Return URL", placeholder: "https://example.com/media", help: "Start of the links given after an upload. Empty: this server." },
@@ -51,7 +54,7 @@ const media: SettingSection = {
 			{ key: "media.mediainspector.enabled", type: "checkbox", label: "Inspect uploads", help: "A model looks at each upload for unsafe content." },
 			{
 				key: "media.mediainspector.type", type: "choice", label: "Where the model runs",
-				options: [{ value: "local", label: "This server" }, { value: "remote", label: "Another server" }],
+				options: [{ value: "local", label: "This server" }, { value: "llm", label: "An AI model by API" }, ...(isOld(config) ? [{ value: "remote", label: "Another inspector" }] : [])],
 				when: { key: "media.mediainspector.enabled", is: true },
 			},
 		],
@@ -66,12 +69,21 @@ const media: SettingSection = {
 			},
 		],
 	}, {
+		when: { key: "media.mediainspector.type", is: "llm" },
+		fields: [
+			{
+				key: "media.mediainspector.llm.guide", type: "textarea", label: "What the model is asked", required: true, rows: 5,
+				help: "Uploads are sent to it, smaller and without metadata.",
+				more: "Of a video it sees 12 moments. The address and the key of the model are in Security. Without an answer the file waits for you.",
+			},
+		],
+	}, ...(isOld(config) ? [{
 		when: { key: "media.mediainspector.type", is: "remote" },
 		fields: [
 			{ key: "media.mediainspector.remote.endpoint", type: "text", label: "Inspector URL" },
 			{ key: "media.mediainspector.remote.apikey", type: "password", label: "API key" },
 		],
-	}],
-};
+	} satisfies SettingGroup] : [])],
+});
 
 export { media };

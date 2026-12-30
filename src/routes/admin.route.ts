@@ -15,6 +15,7 @@ import {
     resetUserPassword,
     updateDBRecord,
     decideAddresses,
+    tryModel,
     insertDBRecord,
     updateSettings,
     getModuleData,
@@ -77,6 +78,7 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.post(`${base}/deleteobject`, limiter(), cors(adminCORS), express.json(), deleteBannedObject);
     app.post(`${base}/deleteobjects`, limiter(), cors(adminCORS), express.json(), deleteBannedObjectsBulk);
     app.post(`${base}/recategorizeban`, limiter(), cors(adminCORS), express.json(), recategorizeBans);
+    app.post(`${base}/trymodel`, limiter(), cors(adminCORS), needSettingsOpen, tryModel);
     app.post(`${base}/cloudflarewaf`, limiter(), cors(adminCORS), needSettingsOpen, applyCloudflareRules);
 
     // Update settings

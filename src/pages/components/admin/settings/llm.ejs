@@ -1,0 +1,12 @@
+<%# The button that asks the AI model something, to see if it answers (behaviors/settings.ts). -%>
+<% if (!domain) { -%>
+<div class="nc-set-row">
+	<div class="nc-set-what">
+		<span class="nc-set-label">Does it answer?</span>
+		<p class="nc-set-desc">Asks it something with the settings that are saved.</p>
+	</div>
+	<div class="nc-set-control">
+		<button type="button" class="nc-button nc-button-small" data-llm-try>Try it</button>
+	</div>
+</div>
+<% } -%>

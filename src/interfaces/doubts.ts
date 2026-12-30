@@ -33,6 +33,23 @@ type DoubtReason =
 
 type FamilySign = "about" | "numbered" | "random" | "clock" | "words" | "rush";
 
+// In words, for the admin and for the AI model.
+const signWords: Record<FamilySign, string> = {
+	about: "The same text in their profiles",
+	numbered: "The same name with another number",
+	random: "Random letters that start the same way",
+	clock: "Registered like clockwork, always the same time apart",
+	words: "Names made of the same words",
+	rush: "Many with the same kind of name, minutes apart",
+};
+
+const reasonNames: Record<DoubtReason["code"], string> = {
+	reports: "Reported by people the admin trusts",
+	mutes: "Muted by people the admin trusts",
+	same: "The same note again and again",
+	crowd: "Notes that mention a crowd",
+};
+
 // Accounts that look made by the same hand, each with what gives it away.
 interface Family {
 	members: { account: DoubtAccount; signs: FamilySign[] }[];
@@ -76,6 +93,10 @@ interface DoubtRow {
 	decision: DoubtDecision;
 	why: string;
 	decidedAt: number;
+	// What the AI model said, "" when it wasn't asked. `asked` is about what.
+	verdict: string;
+	opinion: string;
+	asked: string;
 }
 
-export { AccountSigns, DoubtAccount, DoubtReason, FamilySign, Family, Doubt, DoubtRow, DoubtRun, DoubtDecision };
+export { AccountSigns, DoubtAccount, DoubtReason, FamilySign, Family, Doubt, DoubtRow, DoubtRun, DoubtDecision, signWords, reasonNames };

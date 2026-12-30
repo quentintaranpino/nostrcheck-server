@@ -806,6 +806,9 @@ interface DoubtsTableStructure extends RowDataPacket {
 	decision: string;
 	why: string;
 	decidedat: string;
+	verdict: string;
+	opinion: string;
+	asked: string;
 	lookedat: string;
 	_indexes?: string[];
 }
@@ -823,6 +826,9 @@ const doubtsTableFields: DoubtsTableStructure = {
 	decision: "varchar(10) NOT NULL DEFAULT ''",
 	why: "varchar(300) NOT NULL DEFAULT ''",
 	decidedat: "bigint(20) NOT NULL DEFAULT 0",
+	verdict: "varchar(20) NOT NULL DEFAULT ''",
+	opinion: "varchar(300) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''",
+	asked: "varchar(64) NOT NULL DEFAULT ''",
 	lookedat: "bigint(20) NOT NULL DEFAULT 0",
 	_indexes: [
 		"UNIQUE INDEX idx_originid (originid)",

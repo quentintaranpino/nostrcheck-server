@@ -1,4 +1,5 @@
-import { AccountSigns, Doubt, DoubtAccount, DoubtDecision, DoubtRow, DoubtRun, FamilySign } from "../interfaces/doubts.js";
+import crypto from "crypto";
+import { AccountSigns, Doubt, DoubtAccount, DoubtDecision, DoubtRow, DoubtRun, FamilySign, reasonNames, signWords } from "../interfaces/doubts.js";
 import { HEX64 } from "../interfaces/nostr.js";
 import { LISTED_ROW, PENDING_ROW } from "./accounts.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
@@ -6,7 +7,9 @@ import { connect, dbMultiSelect, dbSelect, dbUpdateByIds, dbUpsert } from "./dat
 import { buildTrust, findDoubts } from "./doubtrules.js";
 import { logger } from "./logger.js";
 import { clearAddressCache } from "./nostr/NIP05.js";
-import { isServingFromStore, readRelayStore } from "./relay/store/shadow.js";
+import { askModel, isModelSet } from "./moderation/llm.js";
+import { readProfiles } from "./relay/webevents.js";
+import { isServingFromStore, queryRelayStore, readRelayStore } from "./relay/store/shadow.js";
 
 // Looks over the addresses once a day, the old ones too, and keeps the ones in doubt for the
 // dashboard. The reading goes in small bites on the threads of the web pages. What an admin
@@ -18,6 +21,7 @@ const FIRST_MS = 10 * 60 * 1000;
 const BITE = 50;
 
 let looking = false;
+let asking = false;
 
 const inBites = <T>(items: T[]): T[][] => Array.from({ length: Math.ceil(items.length / BITE) }, (_, i) => items.slice(i * BITE, (i + 1) * BITE));
 
@@ -116,7 +120,10 @@ const startDoubts = (): void => {
 	const next = async (): Promise<void> => {
 		if (!isModuleEnabled("nostraddress", "")) return;
 		if (getConfig(null, ["security", "doubts", "enabled"]) == false) await forget();
-		else if (Date.now() - ((await lastRun())?.at || 0) * 1000 >= DAY_MS) await lookForDoubts();
+		else {
+			if (Date.now() - ((await lastRun())?.at || 0) * 1000 >= DAY_MS) await lookForDoubts();
+			if (getConfig(null, ["security", "doubts", "type"]) == "llm") await askAboutDoubts();
+		}
 	};
 	setTimeout(next, FIRST_MS).unref();
 	setInterval(next, 60 * 60 * 1000).unref();
@@ -132,7 +139,7 @@ const DECIDED_DAYS = 30;
 const readDoubts = async (): Promise<{ run: DoubtRun | null; rows: DoubtRow[] }> => {
 	const [run, rows] = await Promise.all([lastRun(), dbMultiSelect(
 		["registered.id AS id", "LOWER(registered.hex) AS hex", "registered.username AS username", "registered.domain AS domain", "UNIX_TIMESTAMP(registered.date) AS at",
-			"doubts.family AS family", "doubts.signs AS signs", "doubts.reasons AS reasons", "doubts.gone AS gone", "doubts.notes AS notes", "doubts.decision AS decision", "doubts.why AS why", "doubts.decidedat AS decidedat",
+			"doubts.family AS family", "doubts.signs AS signs", "doubts.reasons AS reasons", "doubts.gone AS gone", "doubts.notes AS notes", "doubts.decision AS decision", "doubts.why AS why", "doubts.decidedat AS decidedat", "doubts.verdict AS verdict", "doubts.opinion AS opinion", "doubts.asked AS asked",
 			"(SELECT COUNT(*) FROM mediafiles WHERE mediafiles.pubkey = registered.hex) AS files"],
 		JOINED, `(${WAITING}) OR (${DECIDED} AND doubts.decidedat > ?) ORDER BY registered.date DESC`, [Math.floor(Date.now() / 1000) - DECIDED_DAYS * DAY_MS / 1000], false)]);
 	return { run, rows: rows.map(row => ({
@@ -140,7 +147,58 @@ const readDoubts = async (): Promise<{ run: DoubtRun | null; rows: DoubtRow[] }>
 		family: Number(row.family) || 0, signs: String(row.signs).split(",").filter(Boolean) as FamilySign[], reasons: JSON.parse(String(row.reasons || "[]")),
 		gone: Number(row.gone) || 0, notes: Number(row.notes) || 0, files: Number(row.files) || 0,
 		decision: String(row.decision) as DoubtDecision, why: String(row.why), decidedAt: Number(row.decidedat) || 0,
+		verdict: String(row.verdict), opinion: String(row.opinion), asked: String(row.asked),
 	})) };
+};
+
+const VERDICTS = ["person", "robot", "spam", "scam", "impersonation", "unsure"];
+const ASKED_MEMBERS = 20;
+const ASKED_NOTES = 10;
+// The model is down or out of questions: the rest waits for the next hour.
+const MOST_FAILED = 3;
+
+/** What the model reads of a group, or of one alone: only what is public. */
+const describe = async (rows: DoubtRow[]): Promise<string> => {
+	const some = rows.slice(0, ASKED_MEMBERS);
+	const profiles = await readProfiles(some.map(row => row.hex));
+	const people = some.map(row => `Address ${row.name}@${row.domain}, registered ${new Date(row.at * 1000).toISOString().slice(0, 16)}. Profile ${(profiles.get(row.hex) || "none").slice(0, 500)}`);
+	const answer = isServingFromStore() ? await queryRelayStore([{ kinds: [1], authors: some.map(row => row.hex), limit: ASKED_NOTES }], ASKED_NOTES) : null;
+	const notes = answer?.status == "success" ? answer.events.map(event => `Note ${event.content.slice(0, 300)}`) : [];
+	return [`${rows.length} ${rows.length == 1 ? "address" : "addresses that look made by the same hand"}.`, `Why they are in doubt. ${[...new Set(rows.flatMap(row => [...row.signs.map(sign => signWords[sign]), ...row.reasons.map(reason => reasonNames[reason.code])]))].join(". ")}.`, ...people, ...notes].join("\n");
+};
+
+/** Asks the AI model about the ones in doubt, once while nothing changes. It is an opinion for the admin, it decides nothing. */
+const askAboutDoubts = async (): Promise<void> => {
+	if (asking || !isModelSet()) return;
+	asking = true;
+	try {
+		const guide = String(getConfig(null, ["security", "doubts", "guide"]) || "");
+		const groups = new Map<string, DoubtRow[]>();
+		for (const row of (await readDoubts()).rows) if (row.decision == "") {
+			const key = row.family > 0 ? `g${row.family}` : `a${row.id}`;
+			groups.set(key, [...groups.get(key) || [], row]);
+		}
+		const pool = await connect("doubts");
+		let failed = 0, answered = 0;
+		for (const [key, rows] of groups) {
+			const reported = rows.length == 1 ? rows[0].reasons.map(reason => `${reason.code}${reason.code == "reports" ? reason.at : ""}`) : [];
+			const about = crypto.createHash("sha256").update(JSON.stringify([key, reported, guide, getConfig(null, ["security", "llm", "model"])])).digest("hex");
+			const known = rows.find(row => row.asked == about);
+			const said = known ? { answer: known.verdict, why: known.opinion } : await askModel(guide, VERDICTS, await describe(rows));
+			if (said.answer == "") {
+				if (++failed >= MOST_FAILED) break;
+				continue;
+			}
+			if (!known) answered++;
+			const rest = rows.filter(row => row.asked != about).map(row => row.id);
+			if (rest.length > 0) await pool.query("UPDATE doubts SET verdict = ?, opinion = ?, asked = ? WHERE originid IN (?)", [said.answer, said.why, about, rest]);
+		}
+		if (answered + failed > 0) logger.info(`askAboutDoubts - ${answered} answered, ${failed} without an answer`);
+	} catch (error) {
+		logger.error(`askAboutDoubts - Could not ask the model: ${error}`);
+	} finally {
+		asking = false;
+	}
 };
 
 /** How many decisions wait: a family is one. */

@@ -1,6 +1,7 @@
 import fastq, { queueAsPromised } from "fastq";
 import { remoteEngineClassify } from "./remote.js";
 import { localEngineClassify } from "./local.js";
+import { llmEngineClassify } from "./llm.js";
 import { getFilePath } from "../storage/core.js";
 import { emptyModerationCategory, ModerationCategory, ModerationJob } from "../../interfaces/moderation.js";
 import { logger } from "../logger.js";
@@ -33,6 +34,8 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
     if (getConfig(task.tenant, ["media", "mediainspector", "type"]) === "local") {
         const filePath: string = await getFilePath(taskData[0].filename);
         result = await localEngineClassify(filePath, task.tenant);
+    } else if (getConfig(task.tenant, ["media", "mediainspector", "type"]) === "llm") {
+        result = await llmEngineClassify(await getFilePath(taskData[0].filename), task.tenant);
     } else {
         result = await remoteEngineClassify(
             getFileUrl(taskData[0].filename, undefined, ""),
@@ -85,7 +88,7 @@ async function moderationWorker(task: ModerationJob): Promise<ModerationCategory
             new_value: checkedValue,
             action: checkedValue === "1" ? "record approved" : heldBy != "" ? `record left unchecked, ${heldBy == "tor guest" ? "Tor guest upload" : HELD_REASON}` : "record left unchecked",
             reason: result.description || "",
-            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
+            details: {code: result.code, description: result.description, engine: getConfig(task.tenant, ["media", "mediainspector", "type"]) || "", ...(result.why ? {why: result.why} : {}), ...(heldBy != "" ? {heldBy} : {}), ...(hold.from != 0 ? {contagionFrom: hold.from} : {})},
         });
     }
 

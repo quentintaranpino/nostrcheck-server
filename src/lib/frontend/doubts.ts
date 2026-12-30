@@ -1,4 +1,4 @@
-import type { DoubtDecision, DoubtReason, DoubtRow, FamilySign } from "../../interfaces/doubts.js";
+import { DoubtDecision, DoubtReason, DoubtRow, signWords } from "../../interfaces/doubts.js";
 import { accountFormat } from "./account.js";
 
 // How /dashboard/doubts says why (islands/people).
@@ -29,6 +29,8 @@ interface DoubtCard {
 	// The ones of a group, or one alone.
 	group: boolean;
 	why: CardReason[];
+	// What the AI model said, "" when it wasn't asked.
+	opinion: string;
 	when: string;
 	members: CardMember[];
 }
@@ -42,13 +44,19 @@ interface DecidedCard {
 	at: string;
 }
 
-const signWords: Record<FamilySign, string> = {
-	about: "The same text in their profiles",
-	numbered: "The same name with another number",
-	random: "Random letters that start the same way",
-	clock: "Registered like clockwork, always the same time apart",
-	words: "Names made of the same words",
-	rush: "Many with the same kind of name, minutes apart",
+const verdictWords: Record<string, string> = {
+	person: "a normal person",
+	robot: "a robot that does no harm",
+	spam: "spam",
+	scam: "a scam",
+	impersonation: "somebody who pretends to be another",
+};
+
+const opinionOf = (rows: DoubtRow[]): string => {
+	const asked = rows.find(row => row.verdict != "");
+	if (!asked) return "";
+	const said = verdictWords[asked.verdict] ? `The AI model thinks it is ${verdictWords[asked.verdict]}` : "The AI model is not sure";
+	return asked.opinion == "" ? said : `${said}. ${asked.opinion}`;
 };
 
 const { day } = accountFormat;
@@ -95,7 +103,7 @@ const doubtCards = (rows: DoubtRow[], profiles: Map<string, string>): { cards: D
 		if (members[0].gone > 0) why.push({ text: `${members[0].gone} more like ${members.length == 1 ? "it" : "them"} ${members[0].gone == 1 ? "is" : "are"} already switched off or banned`, by: [], quote: "" });
 		if (members[0].family == 0) why.push(...members[0].reasons.map(reason => reasonWords(reason, profiles)));
 		return {
-			key, name: members[0].name, group: members[0].family > 0, why, when: datesOf(members),
+			key, name: members[0].name, group: members[0].family > 0, why, opinion: opinionOf(members), when: datesOf(members),
 			members: members.map(row => ({
 				id: row.id, address: `${row.name}@${row.domain}`, href: `/u/${row.hex}`, at: day(row.at),
 				uses: [row.notes > 0 ? plural(row.notes, "note") : "", row.files > 0 ? plural(row.files, "file") : ""].filter(Boolean).join(", "),

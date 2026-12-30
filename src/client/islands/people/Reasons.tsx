@@ -1,7 +1,7 @@
 import type { CardReason } from '../../../lib/frontend/doubts.js';
 
-/** Why somebody is in doubt: who reported it, and one of its notes as it wrote it. */
-const Reasons = ({ why }: { why: CardReason[] }) => (
+/** Why somebody is in doubt: who reported it, one of its notes as it wrote it, and what the AI model thinks. */
+const Reasons = ({ why, opinion }: { why: CardReason[]; opinion: string }) => (
 	<ul class="nc-people-why">
 		{why.map(reason => (
 			<li key={reason.text}>
@@ -10,6 +10,7 @@ const Reasons = ({ why }: { why: CardReason[] }) => (
 				{reason.quote != '' && <blockquote>{reason.quote}</blockquote>}
 			</li>
 		))}
+		{opinion != '' && <li class="nc-people-opinion">{opinion}</li>}
 	</ul>
 );
 

@@ -86,7 +86,7 @@ const People = ({ first, before }: PeopleProps) => {
 									<h2>{card.group ? card.name : <a href={card.members[0].href} target="_blank" rel="noopener">{card.members[0].address}</a>}</h2>
 									{card.group && <span>{many(card.members.length)}</span>}
 								</div>
-								<Reasons why={card.why} />
+								<Reasons why={card.why} opinion={card.opinion} />
 								{card.group && card.members.length > 1 && <p class="nc-people-names">{card.members.slice(1, 1 + SAMPLE).map(member => member.address.split('@')[0]).join(', ')}{card.members.length > 1 + SAMPLE ? ` and ${(card.members.length - 1 - SAMPLE).toLocaleString('en')} more` : ''}</p>}
 								<p class="nc-people-when">Registered {card.when}{card.group ? used > 0 ? `. ${used.toLocaleString('en')} ${used == 1 ? 'has' : 'have'} notes or files here` : '. None has notes or files here' : card.members[0].uses != '' ? `. It has ${card.members[0].uses} here` : ''}</p>
 								<div class="nc-people-acts">

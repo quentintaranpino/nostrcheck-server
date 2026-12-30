@@ -4,7 +4,7 @@
  * is the "settings" island.
  */
 import { el } from '../lib/dom.js';
-import { refusal } from '../lib/dash-api.js';
+import { postJson, refusal } from '../lib/dash-api.js';
 import { initReveal } from '../lib/reveal.js';
 import { settingsFetch } from '../lib/settings-confirm.js';
 import { toast } from '../lib/toast.js';
@@ -77,6 +77,17 @@ const initWaf = (root: HTMLElement): void => {
 	});
 };
 
+const initModel = (root: HTMLElement): void => {
+	const button = root.querySelector<HTMLButtonElement>('[data-llm-try]');
+	button?.addEventListener('click', async () => {
+		button.disabled = true;
+		const balloon = toast('Asking the model…', { tone: 'busy' });
+		const { ok, message } = await postJson('/api/v2/admin/trymodel', {}, settingsFetch);
+		balloon.update(message, ok ? 'ok' : 'bad');
+		button.disabled = false;
+	});
+};
+
 /**
  * Wires the settings page.
  */
@@ -91,6 +102,7 @@ const initSettings = (): void => {
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);
+	initModel(root);
 
 	// Its colours and samples are more code than the rest of the page: fetched by whoever opens it.
 	const appearance = root.querySelector<HTMLElement>('[data-section="appearance"]');

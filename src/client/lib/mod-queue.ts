@@ -37,6 +37,8 @@ interface ModRow {
 	notification: ModNotification | null;
 	// The reports of the file nobody has handled yet.
 	reports: ModReports | null;
+	// What an AI model said of it, "" when none did.
+	opinion: string;
 }
 
 interface ModReports { count: number; types: string[]; texts: string[]; since: number }
@@ -139,6 +141,7 @@ const toRow = (raw: Record<string, unknown>): ModRow => {
 			? { id: Number(notification.id) || 0, status: String(notification.status), attempts: Number(notification.attempts) || 0, lasterror: String(notification.lasterror ?? '') }
 			: null,
 		reports: toReports(raw.reports),
+		opinion: String(raw.opinion ?? ''),
 	};
 };
 

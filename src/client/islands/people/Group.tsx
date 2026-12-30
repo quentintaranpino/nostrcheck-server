@@ -33,7 +33,7 @@ const Group = ({ card, ticked, busy, paused, onDecide, onClose }: GroupProps) =>
 				<button type="button" class="nc-btn" onClick={onClose}>Close</button>
 			</div>
 			<div class="nc-dialog-body">
-				<Reasons why={card.why} />
+				<Reasons why={card.why} opinion={card.opinion} />
 				{ticked.length < all && <p class="nc-people-when">The ones with notes or files here are not ticked, somebody may be using them.</p>}
 				<div class="nc-people-pick">
 					<span>{ids.length.toLocaleString('en')} of {all.toLocaleString('en')} ticked</span>

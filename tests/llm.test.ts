@@ -1,0 +1,114 @@
+import { createServer, Server } from "http";
+import { AddressInfo } from "net";
+import sharp from "sharp";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { settings, redis } = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, redis: { count: 0 } }));
+vi.mock("../src/lib/config/core.js", () => ({ getConfig: (_: string | null, keys: string[]) => settings[keys.join(".")] }));
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ durableIncrement: async () => ({ count: ++redis.count, left: 1000 }) }) }));
+vi.mock("../src/lib/media.js", () => ({ extractVideoFrames: async () => [] }));
+
+vi.mock("../src/lib/database/core.js", () => ({ dbMultiSelect: async () => [
+	{ originid: "7", payload: JSON.stringify({ details: { description: "SAFE" } }) },
+	{ originid: "7", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
+	{ originid: "8", payload: JSON.stringify({ details: { description: "UNSAFE", why: "Blood" } }) },
+	{ originid: "8", payload: JSON.stringify({ details: { description: "SAFE" } }) },
+	{ originid: "9", payload: "broken" },
+] }));
+
+import { askModel, chatUrl, llmEngineClassify, readAnswer, readOpinions, spread } from "../src/lib/moderation/llm.js";
+
+type Asked = { url: string; key: string; body: { model: string; messages: { role: string; content: string | { type: string; text?: string; image_url?: { url: string } }[] }[] } };
+
+describe("the AI model by API", () => {
+	let server: Server;
+	let says = "";
+	let status = 200;
+	let asked: Asked[] = [];
+	beforeAll(async () => {
+		server = createServer((req, res) => {
+			let body = "";
+			req.on("data", part => body += part).on("end", () => {
+				asked.push({ url: String(req.url), key: String(req.headers.authorization || ""), body: JSON.parse(body) });
+				res.writeHead(status, { "Content-Type": "application/json", ...(status == 302 ? { Location: "http://127.0.0.1:1/" } : {}) });
+				res.end(JSON.stringify({ choices: [{ message: { content: says } }] }));
+			});
+		});
+		await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+	});
+	afterAll(() => { server.close(); });
+	beforeEach(() => {
+		asked = []; status = 200; redis.count = 0;
+		settings["security.llm.endpoint"] = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+		settings["security.llm.model"] = "a-model";
+		settings["security.llm.apikey"] = "a-key";
+		settings["security.llm.dailyLimit"] = 3;
+	});
+
+	it("asks in the chat format, with what strangers wrote apart from the rules", async () => {
+		says = '{"answer": "spam", "why": "It sells  things"}';
+		expect(await askModel("The guide", ["person", "spam"], "Buy now")).toEqual({ answer: "spam", why: "It sells things", problem: "" });
+		const [{ url, key, body }] = asked;
+		expect([url, key, body.model]).toEqual(["/v1/chat/completions", "Bearer a-key", "a-model"]);
+		expect(body.messages[0].content).toContain("The guide");
+		expect(body.messages[0].content).not.toContain("Buy now");
+		expect(body.messages[1].content).toContain("Buy now");
+	});
+	it("takes no answer out of the list", async () => {
+		for (const text of ["It is fine", '{"answer": "delete everything"}', "", '{"answer": 1']) {
+			says = text; redis.count = 0;
+			expect((await askModel("x", ["person", "spam"], "x")).answer).toBe("");
+		}
+	});
+	it("reads the last answer of the ones that think out loud", () => {
+		expect(readAnswer('<think>maybe {"answer":"person"}</think> {"answer":"SPAM","why":"x"}', ["person", "spam"])).toEqual({ answer: "spam", why: "x" });
+	});
+	it("stops at the questions of the day", async () => {
+		says = '{"answer": "spam"}';
+		const answers = [];
+		for (let i = 0; i < 4; i++) answers.push((await askModel("x", ["spam"], "x")).answer);
+		expect(answers).toEqual(["spam", "spam", "spam", ""]);
+		expect(asked.length).toBe(3);
+	});
+	it("says why there is no answer, and doesn't follow to another place", async () => {
+		status = 500;
+		expect((await askModel("x", ["spam"], "x")).problem).toContain("500");
+		status = 302;
+		expect((await askModel("x", ["spam"], "x")).problem).toContain("reached");
+		settings["security.llm.model"] = "";
+		expect((await askModel("x", ["spam"], "x")).problem).toContain("missing");
+	});
+	it("can be at home, not where clouds keep their keys, and outside only with https", async () => {
+		expect(await chatUrl("http://192.168.1.5:11434/v1/")).toBe("http://192.168.1.5:11434/v1/chat/completions");
+		expect(await chatUrl("https://1.1.1.1/v1/chat/completions")).toBe("https://1.1.1.1/v1/chat/completions");
+		expect(await chatUrl("http://1.1.1.1/v1")).toBe("");
+		expect(await chatUrl("http://169.254.169.254/latest")).toBe("");
+		expect(await chatUrl("file:///etc/passwd")).toBe("");
+		expect(await chatUrl("nothing")).toBe("");
+	});
+	it("looks at a file, smaller, and without an answer it stays unknown", async () => {
+		const file = path.join(os.tmpdir(), `llm-${process.pid}.png`);
+		await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#0a0" } }).png().toFile(file);
+		says = '{"answer": "UNSAFE", "why": "Too green"}';
+		expect(await llmEngineClassify(file, "")).toEqual({ code: "2", description: "UNSAFE", why: "Too green" });
+		const parts = asked[0].body.messages[1].content;
+		const image = Array.isArray(parts) ? String(parts[1].image_url?.url) : "";
+		const { width, format } = await sharp(Buffer.from(image.split(",")[1], "base64")).metadata();
+		expect([width, format]).toEqual([768, "jpeg"]);
+		says = "I can't help with that";
+		expect((await llmEngineClassify(file, "")).code).toBe("99");
+		expect((await llmEngineClassify("/nowhere.mp4", "")).code).toBe("99");
+		fs.rmSync(file);
+	});
+	it("remembers what it said of a file until another engine looks", async () => {
+		expect([...await readOpinions([7, 8, 9])]).toEqual([[7, "UNSAFE. Blood"]]);
+		expect((await readOpinions([])).size).toBe(0);
+	});
+	it("takes moments from the first to the last", () => {
+		expect(spread([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 4)).toEqual([0, 3, 6, 9]);
+		expect(spread([1, 2], 4)).toEqual([1, 2]);
+	});
+});

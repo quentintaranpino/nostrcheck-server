@@ -142,6 +142,7 @@ const Viewer = ({ row, position, first, last, single = false, cover = false, bus
 					{row.reports.texts.length > 0 ? row.reports.texts.map(text => <blockquote key={text}>{text}</blockquote>) : <span>Without a comment.</span>}
 				</div>}
 				<p class="nc-mod-says">{stateWords(row)}{row.banned == 1 && row.bancategory != '' ? ` Category: ${row.bancategory}.` : ''}</p>
+				{row.opinion != '' && <p class="nc-mod-says">The AI model says {row.opinion}</p>}
 				<div class="nc-mod-switches">
 					{toggle('checked', 'Checked', 'Space', 'Reviewed: the file can be listed')}
 					{toggle('nsfw', 'NSFW', 'N', 'Checked and kept out of the public listings. Still reachable by direct URL.')}

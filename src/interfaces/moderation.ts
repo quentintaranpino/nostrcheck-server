@@ -14,6 +14,15 @@ const emptyModerationCategory: ModerationCategory = {
 interface ModerationCategory {
     code: string;
     description: string;
+    // What an AI model said of it, in one sentence.
+    why?: string;
+}
+
+interface ModelAnswer {
+    // "" when there is none, and why in `problem`.
+    answer: string;
+    why: string;
+    problem: string;
 }
 
 interface ModerationJob {
@@ -22,4 +31,4 @@ interface ModerationJob {
     tenant: string;
 }
 
-export { moderationCategories, ModerationCategory, emptyModerationCategory, ModerationJob };
+export { moderationCategories, ModerationCategory, emptyModerationCategory, ModerationJob, ModelAnswer };
