@@ -11,9 +11,10 @@
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
 	const icons = asset('icons.svg');
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
-	// Without Nostr addresses it is an account for what the server has.
+	// What the server has on. Without Nostr addresses it is an account for the rest.
 	const named = hasModule('nostraddress'), relay = hasModule('relay'), files = hasModule('media');
-	const gets = named ? 'Nostr address' : relay && files ? 'relay and file hosting' : relay ? 'Nostr relay' : files ? 'file hosting' : 'account';
+	const has = [named && 'Nostr address', relay && (named || files ? 'relay' : 'Nostr relay'), files && 'file hosting'].filter(Boolean);
+	const gets = has.length > 1 ? has.slice(0, -1).join(', ') + ' and ' + has[has.length - 1] : has[0] || 'account';
 	const net = homeMesh(String(locals.siteName || locals.serverHost), []);
 -%>
 	<body data-section="identity">
@@ -37,7 +38,7 @@
 
 				<dl class="nc-reg-get">
 					<% if (named) { %><div><dt>Easy to find</dt><dd>People type your address in any app, not your key</dd></div><% } %>
-					<% if (!named && relay) { %><div><dt>Your notes</dt><dd>Our relay keeps them and hands them to your apps</dd></div><% } %>
+					<% if (relay) { %><div><dt>Your notes</dt><dd>Our relay keeps them and hands them to your apps</dd></div><% } %>
 					<% if (files) { %><div><dt>Your files</dt><dd><%= locals.quotaGb ? locals.quotaGb + ' GB for pictures and videos' : 'A place for pictures and videos' %>, with your own gallery</dd></div><% } %>
 					<% if (named && hasModule('lightning')) { %><div><dt>Zaps</dt><dd>They arrive at the same address, in your Lightning wallet</dd></div><% } %>
 					<div><dt>No strings</dt><dd>Your key and your followers stay with you if you leave</dd></div>
