@@ -70,10 +70,14 @@
 
 			<section class="nc-pf-panel<% if (lastFiles.length > 0) { %> nc-pf-with-side<% } %>" id="nostrNotes" role="tabpanel" aria-labelledby="tab-nostrNotes">
 				<div class="nc-pf-main">
-					<ol class="nc-pf-notes" data-note-group data-pf-notes></ol>
-					<p class="nc-pf-state" data-pf-notes-state aria-live="polite"></p>
+					<div class="nc-switcher nc-pf-show" role="group" aria-label="What to show">
+						<button type="button" data-nl-show="notes" aria-pressed="true">Notes</button>
+						<button type="button" data-nl-show="all" aria-pressed="false">Notes and replies</button>
+					</div>
+					<ol class="nc-pf-notes" data-note-group data-nl-list></ol>
+					<p class="nc-pf-state" data-nl-state aria-live="polite"></p>
 					<noscript><p class="nc-pf-state">Notes come from Nostr relays and need JavaScript.</p></noscript>
-					<div class="nc-pf-sentinel" data-pf-notes-more></div>
+					<div class="nc-pf-sentinel" data-nl-more></div>
 				</div>
 				<% if (lastFiles.length > 0) { -%>
 				<aside class="nc-pf-side" aria-labelledby="pf-side-title">

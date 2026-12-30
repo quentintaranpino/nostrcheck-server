@@ -1,13 +1,14 @@
 import { Request, Response } from "express";
 import fs from "fs";
 import { logger } from "../lib/logger.js";
-import { createSlots, execWithTimeout, markdownToHtml } from "../lib/utils.js";
+import { createSlots, customBlockHtml, execWithTimeout, markdownToHtml } from "../lib/utils.js";
 import { dbMultiSelect, dbSelect, dbUpdate} from "../lib/database/core.js";
 import { generateAuthToken, generateOTC, getOffPasswordUser, isPubkeyAllowed, isPubkeyBanned, isPubkeyValid, getPasswordHashes, getPasswordUser, verifyOTC } from "../lib/authorization.js";
 import { countPubkeyFiles, generateSitemap, getResource, isAutoLoginEnabled, replaceTokens, setAuthCookie } from "../lib/frontend.js";
 import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
 import { findEvent, findEvents } from "../lib/nostr/core.js";
 import { NoteOf, buildThread, getParentId, getRootId } from "../lib/nostr/thread.js";
+import { sizeText } from "../lib/frontend/size.js";
 import { shortNote } from "../lib/frontend/notetext.js";
 import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
 import { quotaSettings } from "../lib/quota.js";
@@ -205,6 +206,13 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     res.render("dashboard.ejs", {request: req});
 };
 
+// How many files are stored and what they take, in words, for whoever changes where they are kept.
+const storedFiles = async (): Promise<string> => {
+    const total = await homeFeedCache("settings:files", 600, async () => (await dbMultiSelect(["COUNT(*) AS files", "COALESCE(SUM(filesize), 0) AS bytes"], "mediafiles", "active = '1'", [], true))[0]).catch(() => null);
+    const files = Number(total?.files) || 0;
+    return files == 0 ? "" : `${files.toLocaleString("en")} ${files == 1 ? "file" : "files"} (${sizeText(Number(total?.bytes) || 0)})`;
+};
+
 /**
  * Renders a section of the settings area.
  * @param req - The request object. `?domain=` picks the tenant whose overrides are edited.
@@ -259,6 +267,7 @@ const loadSettingsPage = async (req: Request, res: Response, version: string, se
         own: key => domain != null && hasTenantOverride(domain, key.split(".")),
         picturesVersion: siteImagesVersion(domain || ""),
         uploaded: key => hasUploadedImage(key, domain),
+        files: await storedFiles(),
     });
 
     // Set auth cookie
@@ -477,11 +486,12 @@ const readThread = async (event: Event, host: string, far: boolean) => {
         title: note.kind == 30023 ? String(note.tags.find(tag => tag[0] == "title")?.[1] ?? "") : "",
         ...shortNote(note.content),
     });
-    return { up: thread.up.map(note => note && card(note)), down: down.map(row => ({ ...card(row.note), depth: row.depth })), total: thread.down.length, waits: !far };
+    return { up: thread.up.map(note => note && card(note)), down: down.map(row => ({ ...card(row.note), depth: row.depth, rails: row.rails, opens: row.opens })), total: thread.down.length, waits: !far };
 };
 
 /**
  * The conversation of a note with what other relays have, as a piece of its page: /n/<link>/thread.
+ * With ?own=1 only what this server has, which takes no time.
  */
 const getNoteThread = async (req: Request, res: Response): Promise<Response | void> => {
 
@@ -494,7 +504,7 @@ const getNoteThread = async (req: Request, res: Response): Promise<Response | vo
     if (!found) return res.status(404).send({ status: "error", message: "Note not found" });
 
     res.setHeader("X-Robots-Tag", "noindex");
-    return res.render("components/thread.ejs", { request: req, part: "all", thread: await readThread(found.event, req.hostname, true) });
+    return res.render("components/thread.ejs", { request: req, part: "all", thread: await readThread(found.event, req.hostname, req.query.own != "1") });
 };
 
 /**
@@ -773,7 +783,8 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.homeStats = stats;
     res.locals.homeMedia = recentMedia;
     res.locals.homeSections = look.homeSections;
-    res.locals.homeText = look.homeSections.includes("text") ? markdownToHtml(String(getConfig(req.hostname, ["appearance", "homeText"]) || "")) : "";
+    const blockText = String(getConfig(req.hostname, ["appearance", "homeBlockText"]) || "").trim();
+    res.locals.homeBlock = look.homeSections.includes("custom") && blockText != "" ? customBlockHtml(blockText, String(getConfig(req.hostname, ["appearance", "homeBlockLayout"]) || "")) : "";
     res.locals.homePopular = look.homeSections.includes("popular") && isModuleEnabled("media", req.hostname) ? await popularPublicMedia(req) : [];
     res.locals.homeHours = hours;
     res.locals.homeUsers = recentUsers;

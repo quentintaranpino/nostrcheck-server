@@ -10,7 +10,7 @@ type ThemeTokens = { hue: number; accentDark: string; accentLight: string };
 type Vars = { [name: string]: string };
 type SectionName = "media" | "relay" | "identity" | "pay";
 
-type HomeSection = "connect" | "text" | "relay" | "files" | "popular" | "notes" | "people";
+type HomeSection = "connect" | "custom" | "relay" | "files" | "popular" | "notes" | "people";
 
 // The appearance settings the tokens come from, already valid.
 type Look = {
@@ -98,7 +98,7 @@ const LOOK_OPTIONS = {
 	directoryOrder: ["active", "new"],
 } as const;
 const LOOK_SWITCHES = ["sectionColors", "galleryHours"] as const;
-const HOME_SECTIONS: readonly string[] = ["connect", "text", "relay", "files", "popular", "notes", "people"];
+const HOME_SECTIONS: readonly string[] = ["connect", "custom", "relay", "files", "popular", "notes", "people"];
 
 // The sections as tokens.css has them: the stroke, and the same colour as an
 // accent, dark enough in light mode for text and for a button. Lightness, chroma, hue.

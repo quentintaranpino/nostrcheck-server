@@ -1,0 +1,7 @@
+/* What a list shows, out of two or three: links that say aria-current or buttons that say aria-pressed. */
+.nc-switcher { display: flex; width: fit-content; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.nc-switcher > * { padding: var(--space-1) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--ink-muted); font: inherit; font-size: var(--text-sm); text-decoration: none; cursor: pointer; }
+.nc-switcher > :hover { color: var(--ink); }
+.nc-switcher > :is([aria-current], [aria-pressed="true"]) { border-color: var(--accent); background: var(--bg); color: var(--ink); font-weight: 600; }
+.nc-switcher > :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 640px) { .nc-switcher > * { padding-block: var(--space-2); } }

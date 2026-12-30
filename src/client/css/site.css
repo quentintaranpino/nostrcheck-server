@@ -16,6 +16,7 @@
 @import "./components/dialog.css";
 @import "./components/balloon.css";
 @import "./components/button.css";
+@import "./components/switcher.css";
 @import "./components/viewer.css";
 @import "./components/note-view.css";
 @import "./components/thread.css";

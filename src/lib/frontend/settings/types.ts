@@ -18,6 +18,8 @@ interface SettingOption {
 	help?: string;
 	// cards: name of the drawing, styled as .nc-choice-art[data-art="<name>"]
 	art?: string;
+	// order: id of the group with its settings (SettingGroup.dialog), opened from its row.
+	edit?: string;
 }
 
 // The setting is there only while another one has (or hasn't) one of these values.
@@ -30,7 +32,10 @@ interface When {
 
 interface SettingNote {
 	tone: "danger" | "warning" | "info";
+	// {files}: how many files there are and what they take.
 	text: string;
+	// Only while its field has a change without saving.
+	edited?: boolean;
 }
 
 // What a value is, to say it in words under the control (words.ts).
@@ -65,6 +70,8 @@ interface Setting {
 	// color: a few to start from.
 	swatches?: string[];
 	rows?: number;
+	// markdown: the setting that says how it goes, for the preview.
+	layout?: string;
 	// file: the picture in use, its size, and whether it goes on a dark ground.
 	preview?: { src: string; width: number; height: number; dark?: boolean };
 	// file: what it says while nothing is uploaded, when the default isn't enough.
@@ -82,6 +89,8 @@ interface SettingGroup {
 	label?: string;
 	// Part of the group before it: a smaller title.
 	inner?: boolean;
+	// Its fields go in a dialog, opened from the option of an "order" that names its id.
+	dialog?: boolean;
 	id?: string;
 	help?: string;
 	when?: When;

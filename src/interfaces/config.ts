@@ -1,4 +1,4 @@
-import { DEFAULT_HOME_TEXT } from "../lib/frontend/hometext.js";
+import { DEFAULT_BLOCK } from "../lib/frontend/customblock.js";
 
 
 interface Modules {
@@ -431,10 +431,11 @@ const defaultConfig = {
 		"galleryLayout": "rows",
 		// A line above the files of each hour
 		"galleryHours": true,
-		// What the home page has under its cover, in order: connect, text, relay, files, popular, notes, people
+		// What the home page has under its cover, in order: connect, custom, relay, files, popular, notes, people
 		"homeSections": ["connect", "files", "notes", "people"],
-		// Markdown
-		"homeText": DEFAULT_HOME_TEXT,
+		// The custom block, in markdown. It goes in one column, center, right or left (its pictures) or columns
+		"homeBlockText": DEFAULT_BLOCK,
+		"homeBlockLayout": "one",
 		// list, or cards
 		"relayLayout": "list",
 		// new, or active (the ones people answer, share or like today)

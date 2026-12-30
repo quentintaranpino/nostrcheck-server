@@ -212,7 +212,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 
 	// Page of one note. The ones this relay lacks are looked for on others.
 	app.get("/n/:param1", limiter(60), (req, res) => { loadNotePage(req, res, version); });
-	app.get("/n/:param1/thread", limiter(60), getNoteThread);
+	app.get("/n/:param1/thread", limiter(120), getNoteThread);
 
 	// Serve dynamic resources with multi-tenant and fallback logic
 	app.get("/static/resources/:filename", limiter(), loadResource);

@@ -104,6 +104,11 @@ const initSettings = (): void => {
 	initLists(root);
 	initOrders(root);
 	initMarkdown(root);
+	for (const dialog of root.querySelectorAll<HTMLDialogElement>('[data-set-dialog]')) {
+		dialog.addEventListener('click', event => {
+			if (event.target == dialog || (event.target instanceof Element && event.target.closest('[data-dialog-close]'))) dialog.close();
+		});
+	}
 	initFileTags(root);
 	initPlugins(root);
 	initWaf(root);

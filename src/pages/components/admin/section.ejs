@@ -33,12 +33,25 @@
 	<%- include('./settings/plugin', { group, domain }) -%>
 	<% continue; } -%>
 	<div class="nc-set-cluster"<% if (group.conditions) { %> data-when="<%= group.conditions %>"<% } %><%= group.hidden ? " hidden" : "" %>>
+		<% if (group.dialog) { -%>
+		<dialog class="nc-dialog nc-set-dialog" id="<%= group.id %>" aria-labelledby="<%= group.id %>-title" data-set-dialog>
+			<div class="nc-dialog-head">
+				<h2 id="<%= group.id %>-title"><%= group.label %></h2>
+				<button type="button" class="nc-btn" data-dialog-close>Done</button>
+			</div>
+			<div class="nc-dialog-body">
+				<% for (const field of group.fields) { -%><%- include('./field', { field }) -%><% } -%>
+				<p class="nc-plg-pending">Not saved yet. Press Done, then apply the changes at the bottom of the page.</p>
+			</div>
+		</dialog>
+		<% } else { -%>
 		<% if (group.label && group.inner) { %><h3 class="nc-set-inner"><%= group.label %></h3><% } else if (group.label) { %><h2 class="nc-set-group"<% if (group.id) { %> id="<%= group.id %>"<% } %>><%= group.label %></h2><% } %>
 		<% if (group.help) { %><p class="<%= group.inner ? 'nc-set-inner-help' : 'nc-set-lede' %>"><%= group.help %></p><% } %>
 		<% for (const field of group.fields) { -%>
 		<%- include('./field', { field }) -%>
 		<% } -%>
 		<% if (group.partial) { -%><%- include(`./settings/${group.partial}`, { group, domain }) -%><% } -%>
+		<% } -%>
 	</div>
 	<% } -%>
 </section>

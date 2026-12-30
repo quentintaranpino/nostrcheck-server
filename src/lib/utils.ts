@@ -5,7 +5,7 @@ import fs from "fs";
 import ffmpeg from "fluent-ffmpeg";
 import { randomBytes } from "crypto";
 import MarkdownIt from "markdown-it";
-import { MARKDOWN } from "./frontend/hometext.js";
+import { MARKDOWN, blockHtml } from "./frontend/customblock.js";
 import { getConfig } from "./config/core.js";
 import os from "os";
 
@@ -30,6 +30,16 @@ const markdownToHtml = (text:string) : string => {
 		logger.error(`markdownToHtml - Error parsing markdown to html: ${err}`);
         return "";
     }
+}
+
+/** The block of the home page as HTML (lib/frontend/customblock.ts). */
+const customBlockHtml = (text: string, layout: string): string => {
+	try {
+		return blockHtml(new MarkdownIt(MARKDOWN), text, layout);
+	} catch (err) {
+		logger.error(`customBlockHtml - Error parsing markdown to html: ${err}`);
+		return "";
+	}
 }
 
 const generateQRCode = async (text: string, firstText: string, secondText: string, type: 'image' | 'video'): Promise<{ buffer: Buffer; type: 'image/webp' | 'video/mp4' }> => {
@@ -353,7 +363,8 @@ const createSlots = (size: number): Slots => {
 
 export { format,
 		createSlots,
-		markdownToHtml, 
+		markdownToHtml,
+		customBlockHtml, 
 		generateQRCode, 
 		getNewDate, 
 		isBase64, 

@@ -12,7 +12,7 @@ const parse = (node: HTMLElement): NoteItem | null => {
 };
 
 const open = async (group: HTMLElement, item: HTMLElement): Promise<void> => {
-	const nodes = [...group.querySelectorAll<HTMLElement>('[data-note-item]')];
+	const nodes = [...group.querySelectorAll<HTMLElement>('[data-note-item]:not([hidden])')];
 	const notes = nodes.map(parse);
 	const list = notes.filter((n): n is NoteItem => !!n);
 	const current = parse(item);

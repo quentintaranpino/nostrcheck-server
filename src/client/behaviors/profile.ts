@@ -4,26 +4,18 @@
  * Nostr relays:
  *   header - kind 0 (name, picture, banner, about, website, lud16), kind 3
  *            (following) and the relay count;
- *   notes  - kind 1, newest first, 20 at a time on scroll, opening in the
- *            shared note viewer (data-note-group);
+ *   notes  - kind 1, with or without the replies (lib/note-list.ts);
  *   files  - the public gallery island for this key;
  *   relays - kind 10002 / 10050 with NIP-11 info and reachability, read only.
  * A visitor can follow the key, signing with their extension (lib/follow.ts).
  * The owner manages all of it on /account; here they only get a link there.
  */
-import type { NoteItem } from '../lib/note-viewer.js';
-import { el } from '../lib/dom.js';
 import { paintProfile } from '../lib/profile-head.js';
-import { packCards } from '../lib/masonry.js';
-import { fillMentions, renderBody } from '../lib/note-body.js';
-import { COUNT_RELAYS, DEFAULT_RELAYS, clean, countFollowers, countFollowing, countNotes, newest, now, query, safeUrl, signer, type Kind0, type NostrEvent } from '../lib/nostr.js';
+import { mountNoteList } from '../lib/note-list.js';
+import { COUNT_RELAYS, DEFAULT_RELAYS, clean, countFollowers, countFollowing, countNotes, newest, safeUrl, signer, type Kind0 } from '../lib/nostr.js';
 import { follows, readList, setFollow } from '../lib/follow.js';
-import { waiting } from '../lib/skeleton.js';
 import { wireTabs } from '../lib/tabs.js';
 import { fetchRelayList, mountRelayList } from '../lib/relay-list.js';
-
-const PAGE = 20;
-const MAX_MEDIA = 4;
 
 const initProfile = (): void => {
 	const root = document.querySelector<HTMLElement>('[data-profile]');
@@ -156,79 +148,15 @@ const initProfile = (): void => {
 
 	// ── Notes ──────────────────────────────────────────────────────────
 	const startNotes = (): void => {
-		const list = $('[data-pf-notes]');
-		const state = $('[data-pf-notes-state]');
-		const sentinel = $('[data-pf-notes-more]');
-		if (!list || !state || !sentinel) return;
-		packCards(list, 16);
-		let until = now() + 60;
-		let loading = false;
-		let done = false;
-		const seen = new Set<string>();
-
-		const item = (event: NostrEvent): HTMLLIElement => {
-			const text = String(event.content || '');
-			const li = el('li', 'nc-pf-note');
-			li.dataset.noteItem = '';
-			const data: NoteItem = { event_id: event.id, pubkey: event.pubkey, created_at: event.created_at, content: text, kind: event.kind, tags: event.tags, authorName: clean(profile.display_name, 64) || clean(profile.name, 64) || username, authorPicture: safeUrl(profile.picture) };
-			li.dataset.event = JSON.stringify(data);
-			const body = el('div', 'nc-pf-note-text');
-			body.append(renderBody(text.trim().replace(/\n{3,}/g, '\n\n')));
-			const media = body.querySelector('.nc-nv-media');
-			if (media) {
-				// Here a picture opens the note, like the rest of it, and only the first ones show.
-				const all = [...media.children];
-				for (const extra of all.slice(MAX_MEDIA)) extra.remove();
-				for (const link of media.querySelectorAll('a')) { const box = el('div', link.className); box.append(...link.childNodes); link.replaceWith(box); }
-				for (const img of media.querySelectorAll('img')) img.addEventListener('error', () => img.parentElement?.remove());
-				for (const video of media.querySelectorAll('video')) video.addEventListener('click', event => event.stopPropagation());
-				if (all.length > MAX_MEDIA) media.append(el('span', 'nc-pf-note-more', `+${all.length - MAX_MEDIA}`));
-				media.remove();
-			}
-			if (body.textContent?.trim()) li.append(body);
-			if (media) li.append(media);
-			fillMentions(li);
-			const meta = el('p', 'nc-pf-note-meta');
-			const time = el('time', '', new Date(event.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }));
-			time.dateTime = new Date(event.created_at * 1000).toISOString();
-			const open = el('button', 'nc-note-open');
-			open.type = 'button';
-			open.dataset.noteOpen = '';
-			open.setAttribute('aria-label', `Open this note, ${time.textContent}`);
-			open.append(time);
-			meta.append(open);
-			if (event.tags.some(t => t[0] == 'e')) meta.append(el('span', '', 'Reply'));
-			li.append(meta);
-			return li;
-		};
-
-		// Where the author writes (their relay list), plus the usual ones.
-		let sources: string[] = [];
-		const more = async (): Promise<void> => {
-			if (loading || done) return;
-			loading = true;
-			const arrived = waiting(list, 'note', seen.size ? 1 : 4, { state, text: 'Loading notes from relays…' });
-			if (!sources.length) {
-				const { relays } = await relayList;
-				sources = [...new Set([...relays.filter(r => r.write).map(r => r.url).slice(0, 8), ...readRelays()])];
-			}
-			const events = (await query(sources, { kinds: [1], authors: [pubkey], until, limit: PAGE })).filter(e => e.pubkey == pubkey && !seen.has(e.id));
-			arrived();
-			if (events.length == 0) {
-				done = true;
-				state.textContent = seen.size ? 'No more notes.' : 'No notes found on these relays.';
-				loading = false;
-				return;
-			}
-			for (const event of events) { seen.add(event.id); list.append(item(event)); }
-			until = events[events.length - 1].created_at - 1;
-			state.textContent = '';
-			loading = false;
-			// Still on screen after a short page: keep going.
-			if (sentinel.getBoundingClientRect().top < window.innerHeight + 400) more();
-		};
-		new IntersectionObserver(entries => { if (entries[0].isIntersecting) more(); }, { rootMargin: '800px' }).observe(sentinel);
-		more();
+		const panel = document.getElementById('nostrNotes');
+		if (!panel) return;
+		mountNoteList(panel, {
+			pubkey,
+			own: serverRelay,
+			// Where the author writes (their relay list), plus the usual ones.
+			relays: async () => [...new Set([...await writeRelays(), ...readRelays()])],
+			author: () => ({ authorName: clean(profile.display_name, 64) || clean(profile.name, 64) || username, authorPicture: safeUrl(profile.picture) }),
+		});
 	};
 
 	// ── Relays (read only) ─────────────────────────────────────────────

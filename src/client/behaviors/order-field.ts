@@ -5,7 +5,7 @@
 import { el, icon, iconButton } from '../lib/dom.js';
 import { listItems } from '../lib/settings-values.js';
 
-interface Option { value: string; label: string; help?: string }
+interface Option { value: string; label: string; help?: string; edit?: string }
 
 const attach = (root: HTMLElement): void => {
 	const kept = root.querySelector<HTMLInputElement>('input[name]');
@@ -83,7 +83,14 @@ const attach = (root: HTMLElement): void => {
 			grip.addEventListener('lostpointercapture', end, { once: true });
 		});
 
-		row.append(grip, text, on, up, down);
+		const edit = option.edit ? document.getElementById(option.edit) : null;
+		const open = el('button', 'nc-linkbutton nc-order-edit', edit ? 'Edit' : '');
+		open.type = 'button';
+		open.hidden = !edit;
+		open.setAttribute('aria-label', `Edit ${option.label}`);
+		open.addEventListener('click', () => { if (edit instanceof HTMLDialogElement) edit.showModal(); });
+
+		row.append(grip, text, open, on, up, down);
 		rowOf.set(option.value, row);
 		onOf.set(option.value, on);
 	}

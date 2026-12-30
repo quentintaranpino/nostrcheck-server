@@ -18,6 +18,8 @@ interface SettingsContext {
 	picturesVersion?: string;
 	// Whether the scope being edited uploaded its own picture for a key.
 	uploaded?: (key: string) => boolean;
+	// The files that are stored, in words, for the notes that name them. "" without any.
+	files?: string;
 }
 
 interface FieldView extends Setting {
@@ -97,6 +99,8 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, contex
 		globalValue: secret ? "" : globalValue,
 		options,
 		...(setting.preview ? { preview: { ...setting.preview, src: setting.preview.src + (query ? `?${query}` : "") } } : {}),
+		// Without files there is nothing to warn about.
+		...(setting.note?.text.includes("{files}") ? { note: context.files ? { ...setting.note, text: setting.note.text.replace("{files}", context.files) } : undefined } : {}),
 		locked: context.domain != null && setting.global == true,
 		inheritable,
 		own,

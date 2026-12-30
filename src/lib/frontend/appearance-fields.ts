@@ -1,13 +1,15 @@
 // What can be set about how the site looks: the fields of the settings page and
 // the themes to start from. Plain data, read by the server (validation) and by
 // the browser (settings page, preview), so no imports with side effects.
-import { DEFAULT_HOME_TEXT } from "./hometext.js";
+import { DEFAULT_BLOCK } from "./customblock.js";
 import { DEFAULT_ACCENT_HEX, DEFAULT_LOOK, LOOK_OPTIONS, readLook, sectionHex, type Look } from "./theme.js";
 
 interface AppearanceOption {
 	value: string;
 	label: string;
 	help?: string;
+	// order: the group with its settings, opened from its row.
+	edit?: string;
 }
 
 interface AppearanceField {
@@ -16,7 +18,7 @@ interface AppearanceField {
 	type: "switch" | "color" | "choice" | "text" | "file" | "order" | "markdown";
 	label: string;
 	help: string;
-	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Home page" | "Gallery" | "Directory" | "Relay";
+	group: "Theme" | "Colors" | "Style" | "Name and logo" | "Home cover" | "Home page" | "Custom block" | "Gallery" | "Directory" | "Relay";
 	options?: AppearanceOption[];
 	default: string | boolean | string[];
 	// The color in use while the field is empty.
@@ -119,7 +121,7 @@ const appearanceFields: AppearanceField[] = [
 		key: "appearance.homeSections", type: "order", group: "Home page", label: "What goes under the cover", help: "Drag them or use the arrows to change the order.",
 		options: [
 			{ value: "connect", label: "Connect your client", help: "The addresses of the relay and the file hosting, ready to copy" },
-			{ value: "text", label: "Your text", help: "What you write below. It starts with what Nostr is" },
+			{ value: "custom", label: "Custom block", help: "Your own text and pictures. It comes with what Nostr is", edit: "custom-block" },
 			{ value: "relay", label: "The relay today", help: "What arrived in the last 24 hours, by the hour" },
 			{ value: "files", label: "Recent files", help: "The latest public ones" },
 			{ value: "popular", label: "Most seen files", help: "The public ones with more downloads in the last 7 days" },
@@ -127,7 +129,11 @@ const appearanceFields: AppearanceField[] = [
 			{ value: "people", label: "New people", help: "The latest to get an address" },
 		], default: DEFAULT_LOOK.homeSections,
 	},
-	{ key: "appearance.homeText", type: "markdown", group: "Home page", label: "Your text", help: "It shows while \"Your text\" is on above.", default: DEFAULT_HOME_TEXT },
+	{
+		key: "appearance.homeBlockLayout", type: "choice", group: "Custom block", label: "How it goes", help: "",
+		options: [{ value: "one", label: "One column" }, { value: "center", label: "Centered" }, { value: "right", label: "Pictures right" }, { value: "left", label: "Pictures left" }, { value: "columns", label: "Columns", help: "One for each title" }], default: "one",
+	},
+	{ key: "appearance.homeBlockText", type: "markdown", group: "Custom block", label: "What it says", help: "Empty, nothing shows.", default: DEFAULT_BLOCK },
 	{
 		key: "appearance.galleryLayout", type: "choice", group: "Gallery", label: "Files", help: "In the gallery and in profiles.",
 		options: [{ value: "rows", label: "Rows", help: "Each file in its shape" }, { value: "grid", label: "Grid", help: "All square" }, { value: "columns", label: "Columns", help: "Same width, their own height" }], default: DEFAULT_LOOK.galleryLayout,

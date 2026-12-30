@@ -8,11 +8,12 @@ interface Thread { up: HTMLElement; down: HTMLElement; replies: number }
 
 /**
  * @param id - The note, by its id or its link.
+ * @param own - Only with what this server has, which comes at once.
  * @returns What it answers and what answers it, or null when it can't be read.
  */
-const loadThread = async (id: string): Promise<Thread | null> => {
+const loadThread = async (id: string, own: boolean = false): Promise<Thread | null> => {
 	try {
-		const response = await fetch(`/n/${id}/thread`);
+		const response = await fetch(`/n/${id}/thread${own ? '?own=1' : ''}`);
 		if (!response.ok) return null;
 		const page = new DOMParser().parseFromString(await response.text(), 'text/html');
 		const up = page.querySelector<HTMLElement>('[data-thread-up]');
@@ -26,3 +27,4 @@ const loadThread = async (id: string): Promise<Thread | null> => {
 const fillThread = (...parts: HTMLElement[]): void => fillProfiles(parts.flatMap(part => [...part.querySelectorAll<HTMLElement>('[data-profile="missing"]')]));
 
 export { fillThread, loadThread };
+export type { Thread };

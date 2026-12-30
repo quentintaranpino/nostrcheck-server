@@ -6,7 +6,8 @@
 	const ago = s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + ' min' : s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d';
 	const name = row.name || row.pubkey.slice(0, 10) + '…' + row.pubkey.slice(-4);
 -%>
-<li class="nc-th"<% if (row.depth) { %> data-depth="<%= row.depth %>"<% } %> data-hex="<%= row.pubkey %>"<% if (!row.name || !row.picture) { %> data-profile="missing"<% } %>>
+<li class="nc-th"<% if (row.depth) { %> data-depth="<%= row.depth %>"<% } %><% if (row.opens) { %> data-opens<% } %> data-hex="<%= row.pubkey %>"<% if (!row.name || !row.picture) { %> data-profile="missing"<% } %>>
+	<% for (const level of row.rails || []) { %><i class="nc-th-rail" data-level="<%= level %>"></i><% } -%>
 	<span class="nc-person-avatar" aria-hidden="true"><%- robot(row.pubkey) %><% if (row.picture) { %><img src="<%= row.picture %>" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><% } %></span>
 	<div class="nc-th-what">
 		<p class="nc-th-meta"><a href="/u/<%= row.pubkey %>" data-field="name"><%= name %></a><% if (row.own && row.depth !== undefined) { %><span class="nc-th-same">Author</span><% } %><a class="nc-th-open" href="/n/<%= row.id %>#note" data-thread-open aria-label="Open the note of <%= name %>, <%= ago %>"><time datetime="<%= new Date(row.created_at * 1000).toISOString() %>"><%= ago %></time></a></p>

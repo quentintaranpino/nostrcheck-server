@@ -1,6 +1,7 @@
 /* A conversation (pages/components/thread.ejs), on the page of a note and in its popup. */
 .nc-th-list { margin: 0; padding: 0; list-style: none; }
-.nc-th { --face: 40px; position: relative; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-3); }
+/* --in: how far in it goes, --mid: the middle of a face, where the lines go. */
+.nc-th { --face: 40px; --step: 0; --jump: 0px; --in: calc(var(--step) * var(--jump)); --mid: calc(var(--face) / 2 - 1px); position: relative; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); gap: var(--space-3); padding-block: var(--space-3); padding-left: var(--in); }
 .nc-th .nc-person-avatar { z-index: 1; width: var(--face); height: var(--face); }
 .nc-th-what { min-width: 0; }
 .nc-th-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
@@ -19,21 +20,28 @@
 .nc-th-gone p { align-self: center; margin: 0; font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-th-gone .nc-person-avatar { border: 1px dashed var(--border); background: none; }
 
-/* What it answers: a line that comes down to the note. */
-.nc-th-up .nc-th::before, .nc-th-middle::before { content: ""; position: absolute; top: calc(var(--space-3) + 40px); bottom: calc(-1 * var(--space-3)); left: 19px; width: 1px; background: var(--border); }
+/* What it answers: a line from each face to the next one, without touching them. */
+.nc-th-up .nc-th::before, .nc-th-middle::before { content: ""; position: absolute; top: calc(var(--space-3) + 40px + 6px); bottom: calc(6px - var(--space-3)); left: 19px; width: 2px; border-radius: 2px; background: var(--border-subtle); }
 .nc-th-up .nc-th-text { -webkit-line-clamp: 3; }
 .nc-th-middle { position: relative; padding: var(--space-1) 0; }
-.nc-th-middle::before { top: 0; }
+.nc-th-middle::before { top: 6px; }
 .nc-th-middle summary { width: fit-content; margin-left: calc(40px + var(--space-3)); padding-block: var(--space-2); font-size: var(--text-sm); color: var(--ink-muted); cursor: pointer; }
 .nc-th-middle summary:hover { color: var(--ink); }
 
 /* What answers it: each level a step in. */
 .nc-th-down { margin-top: var(--space-6); scroll-margin-top: calc(68px + var(--space-4)); }
 .nc-th-down h2 { margin: 0 0 var(--space-2); font-family: var(--font-ui); font-stretch: normal; letter-spacing: var(--tracking-snug); font-size: var(--text-lg); }
-.nc-th-down .nc-th { --face: 32px; margin-left: calc(var(--step, 0) * (32px + var(--space-3))); }
+.nc-th-down .nc-th { --face: 32px; --jump: calc(32px + var(--space-3)); }
 .nc-th[data-depth="1"] { --step: 1; }
 .nc-th[data-depth="2"] { --step: 2; }
 .nc-th[data-depth="3"] { --step: 3; }
 .nc-th-down .nc-th:not([data-depth]):not(:first-child) { border-top: 1px solid var(--border-subtle); }
+/* From a note with answers down to them, and in each one a turn into its face. */
+.nc-th-down .nc-th[data-opens]::before { content: ""; position: absolute; top: calc(var(--space-3) + var(--face) + 4px); bottom: 0; left: calc(var(--in) + var(--mid)); width: 2px; background: var(--border-subtle); }
+.nc-th-down .nc-th[data-depth]::after { content: ""; position: absolute; top: 0; left: calc(var(--in) - var(--jump) + var(--mid)); width: calc(var(--jump) - var(--mid) - 4px); height: calc(var(--space-3) + var(--face) / 2); border: solid var(--border-subtle); border-width: 0 0 2px 2px; border-bottom-left-radius: 12px; pointer-events: none; }
+.nc-th-rail { position: absolute; top: 0; bottom: 0; left: calc(var(--level) * var(--jump) + var(--mid)); width: 2px; background: var(--border-subtle); }
+.nc-th-rail[data-level="0"] { --level: 0; }
+.nc-th-rail[data-level="1"] { --level: 1; }
+.nc-th-rail[data-level="2"] { --level: 2; }
 .nc-th-note { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--ink-muted); }
-@media (max-width: 480px) { .nc-th-down .nc-th { margin-left: calc(var(--step, 0) * var(--space-4)); } }
+@media (max-width: 480px) { .nc-th-down .nc-th { --face: 28px; --jump: 24px; gap: var(--space-2); } }

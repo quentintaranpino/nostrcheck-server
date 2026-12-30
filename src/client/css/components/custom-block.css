@@ -1,0 +1,16 @@
+/* The custom block of the home page (lib/frontend/customblock.ts), there and in its preview. It goes
+   by its own width, so the preview turns into one column like a phone does. */
+.nc-custom { container-type: inline-size; }
+.nc-block > :first-child, .nc-block-columns > div > :first-child, .nc-block[data-layout="right"] > div > :first-child, .nc-block[data-layout="left"] > div > :first-child { margin-top: 0; }
+.nc-block img { display: block; border-radius: var(--radius-md); }
+.nc-block[data-layout="one"] { max-width: 68ch; }
+.nc-block[data-layout="center"] { max-width: 60ch; margin-inline: auto; text-align: center; }
+.nc-block[data-layout="center"] img { margin-inline: auto; }
+.nc-block:is([data-layout="right"], [data-layout="left"]), .nc-block-columns { display: grid; gap: var(--space-5) var(--space-7); }
+.nc-block-columns:not(:first-child) { margin-top: var(--space-5); }
+.nc-block:is([data-layout="right"], [data-layout="left"]) img { width: 100%; }
+@container (min-width: 32rem) {
+	.nc-block:is([data-layout="right"], [data-layout="left"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+	.nc-block[data-layout="left"] > :last-child { order: -1; }
+	.nc-block-columns { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+}

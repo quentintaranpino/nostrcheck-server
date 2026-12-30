@@ -1,4 +1,5 @@
 /* Home: the key-centred network hero and the sections under it. Loaded only by /. */
+@import "./components/custom-block.css";
 @import "./components/nostr-add.css";
 @import "./components/bars.css";
 .nc-home a:not(.nc-button, .nc-file, svg a) {
@@ -213,7 +214,7 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
    stands apart from the hero; the two strips sit closer together. */
 .nc-home-section { padding-top: var(--space-7); }
 .nc-hero + .nc-home-section { padding-top: var(--space-8); }
-.nc-home-text { max-width: 68ch; margin-inline: 0; }
+.nc-custom { max-width: none; }
 .nc-today p { margin: 0 0 var(--space-4); color: var(--ink-muted); }
 .nc-today strong { color: var(--ink); font-variant-numeric: tabular-nums; }
 .nc-today .nc-bars { --bar: var(--line-relay); }

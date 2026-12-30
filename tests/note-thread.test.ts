@@ -15,7 +15,10 @@ describe("the conversation of a note", () => {
 		const thread = buildThread(all[2], all);
 		expect(ids(thread.up)).toEqual([1, 2]);
 		expect(thread.down.map(row => [Number(row.note.id), row.depth])).toEqual([[4, 0], [5, 0], [6, 1]]);
-		expect(buildThread(all[0], all).down.map(row => Number(row.note.id))).toEqual([2, 3, 4, 5, 6, 7]);
+		const down = buildThread(all[0], all).down;
+		expect(down.map(row => Number(row.note.id))).toEqual([2, 3, 4, 5, 6, 7]);
+		// 3 has 4 and 5 under it, so its line goes by 4 and turns into 5.
+		expect(down.map(row => [row.depth, row.rails, row.opens])).toEqual([[0, [], true], [1, [], true], [2, [1], false], [2, [], true], [3, [], false], [0, [], false]]);
 	});
 
 	test("a note nobody has leaves its place", () => {

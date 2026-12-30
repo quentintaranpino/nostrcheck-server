@@ -113,7 +113,8 @@ How it works:
 - Visitors get no cookies. Only signing in sets them.
 - Settings are a mode of their own: another bar, and your key confirms it's you before they open and to save.
 - Lists in the settings (relays, hashtags, languages) are added to and removed from one by one, no more commas.
-- The home page can show your own text, written in markdown with a preview (it starts with what Nostr is), and the most seen files of the week.
+- The notes of a public profile can be seen with or without the replies, and a note opened anywhere comes with its conversation.
+- The home page can show a block of your own, with text and pictures in several layouts and a preview (it comes with what Nostr is), and the most seen files of the week.
 - The cover of the home page shows how each option looks, and you choose what goes under it and in which order, also a new one with the relay today (Settings > Appearance).
 - The notes of the relay in a list or in cards, the latest first or the active ones, that people answer, share or like today (Settings > Appearance).
 - A note opened over a page has the same as its own page: open it in your app, copy its link, and the note it answers opens there too.

@@ -39,7 +39,7 @@
 		<% } else if (type == "number") { -%>
 		<input type="number" class="nc-input" name="<%= key %>" id="<%= key %>" value="<%= value %>" placeholder="<%= field.placeholder || '' %>" inputmode="decimal" step="any" min="<%= field.min ?? 0 %>"<% if (field.max !== undefined) { %> max="<%= field.max %>"<% } %> aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>
 		<% } else if (type == "textarea" || type == "markdown") { -%>
-		<textarea class="nc-input nc-set-textarea"<%= type == "markdown" ? " data-markdown" : "" %> name="<%= key %>" id="<%= key %>" rows="<%= field.rows || (type == 'markdown' ? 16 : 3) %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>
+		<textarea class="nc-input nc-set-textarea"<% if (type == "markdown") { %> data-markdown="<%= field.layout || '' %>"<% } %> name="<%= key %>" id="<%= key %>" rows="<%= field.rows || (type == 'markdown' ? 16 : 3) %>" placeholder="<%= field.placeholder || '' %>" aria-describedby="<%= described %>"<%= field.needed ? " required" : "" %><%= off %>>
 <%= value %></textarea>
 		<% } else if (secret) { -%>
 		<div class="nc-input-group">
@@ -100,6 +100,6 @@
 			<span class="nc-set-edited" data-edited hidden>Edited</span>
 		</p>
 		<p class="nc-set-problem" id="problem-<%= key %>" data-problem role="status"></p>
-		<% if (field.note) { %><p class="nc-set-note" data-tone="<%= field.note.tone %>"><%= field.note.text %></p><% } %>
+		<% if (field.note) { %><p class="nc-set-note" data-tone="<%= field.note.tone %>"<%= field.note.edited ? " data-late" : "" %>><%= field.note.text %></p><% } %>
 	</div>
 </div>

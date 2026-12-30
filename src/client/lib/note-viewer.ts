@@ -14,7 +14,7 @@ import { el, iconButton, relative, robotNode } from './dom.js';
 import { copyButton } from './copy-button.js';
 import { fillMentions, hasMedia, npubOf, renderBody, safe, shortNpub } from './note-body.js';
 import { loadProfiles } from './profiles.js';
-import { fillThread, loadThread } from './thread.js';
+import { fillThread, loadThread, type Thread } from './thread.js';
 
 interface NoteItem {
 	event_id: string;
@@ -37,6 +37,10 @@ const tagsOf = (item: NoteItem): string[][] => {
 	return Array.isArray(raw) ? raw.filter(Array.isArray).map(t => t.map(v => String(v ?? ''))) : [];
 };
 
+// Before asking for the conversation of a note, and how much is seen of the one over it.
+const SETTLE_MS = 150;
+const PEEK = 72;
+
 // ── The dialog, built once ─────────────────────────────────────
 let dialog: HTMLDialogElement | null = null;
 let position: HTMLElement;
@@ -55,8 +59,6 @@ let viewing = -1;
 let trail: { items: NoteItem[], at: number }[] = [];
 // Whether the details are unfolded: kept while stepping and for the next note opened.
 let unfolded = false;
-// Whether the conversation is open: then also the one of the next note.
-let talking = false;
 
 const fact = (label: string, value: string | Node, copyValue = ''): HTMLElement => {
 	const row = el('div', 'nc-view-fact');
@@ -130,12 +132,7 @@ const show = (index: number): void => {
 	above.replaceChildren();
 	below.replaceChildren();
 	(body.parentElement || body).scrollTop = 0;
-	if (talking) converse(item); else {
-		const open = el('button', 'nc-button', 'See the conversation');
-		open.type = 'button';
-		open.addEventListener('click', () => { talking = true; converse(item); });
-		below.append(open);
-	}
+	converse(item);
 
 	const hashtags = [...new Set(tags.filter(t => t[0] == 't' && t[1]).map(t => '#' + t[1]))];
 	const published = item.created_at ? `${new Date(item.created_at * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${relative(item.created_at)}` : '';
@@ -160,7 +157,7 @@ const show = (index: number): void => {
 	app.href = `nostr:${nevent || noteId}`;
 	const copy = copyButton('Copy the link', `${location.origin}/n/${noteId || item.event_id}`, 'nc-button');
 	copy.append(el('span', '', 'Copy the link'));
-	const open = el('a', 'nc-button', 'Its page');
+	const open = el('a', 'nc-button', 'Full page');
 	open.href = page;
 	act.replaceChildren(app, copy, open);
 	back.hidden = trail.length == 0;
@@ -186,21 +183,42 @@ const follow = async (link: HTMLAnchorElement): Promise<void> => {
 	finally { dialog?.removeAttribute('aria-busy'); }
 };
 
-// What the note answers goes over it and what answers it under it, as on its page.
+// What the note answers goes over it and what answers it under it, as on its page. First with what
+// this server has, then with what other relays add.
 const converse = async (item: NoteItem): Promise<void> => {
-	const wait = el('p', 'nc-th-note', 'Asking the relays…');
-	wait.setAttribute('role', 'status');
-	below.replaceChildren(wait);
-	const thread = await loadThread(item.event_id);
-	if (items[viewing] != item) return;
-	if (!thread) { wait.textContent = 'The conversation could not be read. Try again in a moment.'; return; }
+	const here = (): boolean => items[viewing] == item;
 	const scroll = body.parentElement as HTMLElement;
-	const before = who.getBoundingClientRect().top;
-	above.replaceChildren(thread.up);
-	below.replaceChildren(thread.down);
-	// The end of the note before stays in sight, so it is seen that there is more above.
-	scroll.scrollTop += who.getBoundingClientRect().top - before - 72;
-	fillThread(above, below);
+	const wait = el('p', 'nc-th-note', 'Looking for the conversation…');
+	wait.setAttribute('role', 'status');
+	below.append(wait);
+	// Whoever goes by with the arrows doesn't ask for every one.
+	await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+	if (!here()) return;
+
+	const put = (thread: Thread): void => {
+		const [had, before] = [above.childElementCount > 0 && above.offsetHeight > 0, who.getBoundingClientRect().top];
+		const opened = above.querySelector('details')?.open;
+		above.replaceChildren(thread.up);
+		below.replaceChildren(thread.down);
+		const details = above.querySelector('details');
+		if (details && opened) details.open = true;
+		// The note stays where it was. The end of the one before is seen, so it is known that there is more above.
+		scroll.scrollTop += who.getBoundingClientRect().top - before - (!had && above.offsetHeight > 0 ? PEEK : 0);
+		fillThread(above, below);
+	};
+	let whole = false;
+	const near = loadThread(item.event_id, true).then(thread => {
+		if (!thread || whole || !here()) return;
+		put(thread);
+		const asking = below.querySelector<HTMLElement>('[data-thread-wait]');
+		if (asking) asking.hidden = false;
+	});
+	const thread = await loadThread(item.event_id);
+	if (thread) whole = true; else await near;
+	if (!here()) return;
+	if (thread) put(thread);
+	else if (below.contains(wait)) wait.textContent = 'The conversation could not be read. Try again in a moment.';
+	else below.querySelector('[data-thread-wait]')?.remove();
 };
 
 const goBack = (): void => {
@@ -248,7 +266,7 @@ const build = (): void => {
 	prev.addEventListener('click', () => step(-1));
 	next.addEventListener('click', () => step(1));
 	close.addEventListener('click', () => dialog?.close());
-	dialog.addEventListener('close', () => { body.replaceChildren(); above.replaceChildren(); below.replaceChildren(); viewing = -1; trail = []; talking = false; });
+	dialog.addEventListener('close', () => { body.replaceChildren(); above.replaceChildren(); below.replaceChildren(); viewing = -1; trail = []; });
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });
 	dialog.addEventListener('keydown', event => {
 		if (event.key == 'ArrowLeft') { event.preventDefault(); step(-1); }

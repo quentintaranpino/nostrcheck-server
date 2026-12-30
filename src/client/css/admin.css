@@ -1,3 +1,4 @@
+@import "./components/custom-block.css";
 /* The admin area: its shell (top bar, side bar, main column) and the settings
    pages inside it. Loaded on top of site.css by every page that includes
    layout/admin-nav. A working surface: one column of rows on hairline rules,
@@ -415,7 +416,7 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 :is([data-kind="order"], [data-kind="markdown"]) .nc-set-control { max-width: none; margin-top: var(--space-3); }
 .nc-order > [hidden] { display: none; }
 .nc-order-rows { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
-.nc-order-rows li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 36px 36px; align-items: center; min-height: 56px; padding-right: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
+.nc-order-rows li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto 36px 36px; align-items: center; min-height: 56px; padding-right: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); }
 .nc-order-rows li[data-moving] { border-color: var(--accent); background: var(--surface); }
 .nc-order-rows li[data-off] b { color: var(--ink-muted); }
 .nc-order-grip { display: grid; place-items: center; align-self: stretch; color: var(--ink-muted); cursor: grab; touch-action: none; }
@@ -431,7 +432,17 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 .nc-order-move:disabled { opacity: 0.3; cursor: default; }
 .nc-order-move:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* A text with format (behaviors/markdown-field.ts). */
+/* The settings of a group in a dialog, opened from its row (section.ejs). */
+.nc-set-dialog { width: min(76rem, calc(100vw - var(--space-6))); }
+.nc-set-dialog .nc-set-row:first-of-type { border-top: 0; padding-top: 0; }
+.nc-set-dialog [data-kind="choice"].nc-set-row { display: block; }
+.nc-set-dialog [data-kind="choice"] .nc-set-control { max-width: none; margin-top: var(--space-3); }
+.nc-set-dialog:has([data-edited]:not([hidden])) .nc-plg-pending { display: block; }
+.nc-order-edit { padding: var(--space-2); }
+
+/* A text with format and how it will look (behaviors/markdown-field.ts). */
+.nc-md { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.nc-md-write { display: flex; flex-direction: column; }
 .nc-md-bar { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--border); border-bottom: 0; border-radius: var(--radius-md) var(--radius-md) 0 0; background: var(--bg); }
 .nc-md-bar button { min-width: 36px; min-height: 32px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .nc-md-bar button[title="Bold"] { font-weight: 700; }
@@ -439,11 +450,22 @@ input:placeholder-shown ~ .nc-set-reveal { display: none; }
 .nc-md-bar button:hover:not(:disabled) { background: var(--surface); }
 .nc-md-bar button:disabled { opacity: 0.35; cursor: default; }
 .nc-md-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.nc-md-bar .nc-md-see { margin-left: auto; font-weight: 600; }
-.nc-md-bar + .nc-set-textarea { width: 100%; border-radius: 0 0 var(--radius-md) var(--radius-md); }
-.nc-md-look { min-height: 16rem; max-width: none; padding: var(--space-5); border: 1px solid var(--border); border-radius: 0 0 var(--radius-md) var(--radius-md); background: var(--bg); }
-.nc-md-look[hidden] { display: none; }
-@media (max-width: 860px) { .nc-md-bar button { min-height: 44px; } }
+.nc-md-bar + .nc-set-textarea { flex: 1; width: 100%; min-height: 22rem; resize: vertical; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.nc-md-state { margin: var(--space-2) 0 0 !important; color: var(--ink-muted); }
+.nc-md-state:empty { display: none; }
+.nc-md-look { max-width: none; max-height: 34rem; overflow-y: auto; padding: var(--space-5); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg); }
+@media (max-width: 860px) { .nc-md { grid-template-columns: minmax(0, 1fr); } .nc-md-bar button { min-width: 0; min-height: 44px; padding: 0 var(--space-2); } .nc-md-bar + .nc-set-textarea { min-height: 16rem; } }
+[data-field="appearance.homeBlockLayout"] .nc-choice { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+[data-field="appearance.homeBlockLayout"] .nc-choice-art { display: grid; padding: var(--space-2); }
+[data-field="appearance.homeBlockLayout"] .nc-choice-art::after { content: ""; background: var(--ink); mask: var(--block) center / contain no-repeat; }
+.nc-choice-art[data-art="one"] { --block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 52'%3E%3Crect x='4' y='6' width='34' height='5' rx='1' opacity='1'/%3E%3Crect x='4' y='16' width='64' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='22' width='60' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='28' width='62' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='37' width='40' height='3' rx='1' opacity='0.45'/%3E%3C/svg%3E"); }
+.nc-choice-art[data-art="center"] { --block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 52'%3E%3Crect x='31' y='6' width='34' height='5' rx='1' opacity='1'/%3E%3Crect x='18' y='16' width='60' height='3' rx='1' opacity='0.45'/%3E%3Crect x='21' y='22' width='54' height='3' rx='1' opacity='0.45'/%3E%3Crect x='19' y='28' width='58' height='3' rx='1' opacity='0.45'/%3E%3Crect x='30' y='37' width='36' height='3' rx='1' opacity='0.45'/%3E%3C/svg%3E"); }
+.nc-choice-art[data-art="right"] { --block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 52'%3E%3Crect x='4' y='6' width='28' height='5' rx='1' opacity='1'/%3E%3Crect x='4' y='16' width='40' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='22' width='37' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='28' width='40' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='34' width='30' height='3' rx='1' opacity='0.45'/%3E%3Crect x='54' y='6' width='38' height='38' rx='1' opacity='0.3'/%3E%3C/svg%3E"); }
+.nc-choice-art[data-art="left"] { --block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 52'%3E%3Crect x='52' y='6' width='28' height='5' rx='1' opacity='1'/%3E%3Crect x='52' y='16' width='40' height='3' rx='1' opacity='0.45'/%3E%3Crect x='52' y='22' width='37' height='3' rx='1' opacity='0.45'/%3E%3Crect x='52' y='28' width='40' height='3' rx='1' opacity='0.45'/%3E%3Crect x='52' y='34' width='30' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='6' width='38' height='38' rx='1' opacity='0.3'/%3E%3C/svg%3E"); }
+.nc-choice-art[data-art="columns"] { --block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 52'%3E%3Crect x='4' y='6' width='20' height='5' rx='1' opacity='1'/%3E%3Crect x='4' y='16' width='26' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='22' width='24' height='3' rx='1' opacity='0.45'/%3E%3Crect x='4' y='28' width='26' height='3' rx='1' opacity='0.45'/%3E%3Crect x='36' y='6' width='18' height='5' rx='1' opacity='1'/%3E%3Crect x='36' y='16' width='25' height='3' rx='1' opacity='0.45'/%3E%3Crect x='36' y='22' width='26' height='3' rx='1' opacity='0.45'/%3E%3Crect x='36' y='28' width='20' height='3' rx='1' opacity='0.45'/%3E%3Crect x='68' y='6' width='21' height='5' rx='1' opacity='1'/%3E%3Crect x='68' y='16' width='24' height='3' rx='1' opacity='0.45'/%3E%3Crect x='68' y='22' width='25' height='3' rx='1' opacity='0.45'/%3E%3Crect x='68' y='28' width='22' height='3' rx='1' opacity='0.45'/%3E%3C/svg%3E"); }
+/* A note for whoever is changing it. */
+.nc-set-note[data-late] { display: none; }
+.nc-set-row:has([data-edited]:not([hidden])) .nc-set-note[data-late] { display: block; }
 
 /* A list: what is in it, one by one, and a box to add (behaviors/list-field.ts). */
 .nc-list { display: grid; gap: var(--space-2); }

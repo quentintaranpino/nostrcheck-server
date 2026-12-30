@@ -12,6 +12,10 @@
 .nc-n-author:hover .nc-n-name { text-decoration: underline; text-underline-offset: 3px; }
 .nc-n-npub { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--ink-muted); }
 .nc-n article { scroll-margin-top: calc(68px + var(--space-5)); }
+/* After the notes it answers, its face goes under theirs and its text under their text. */
+.nc-n [data-thread-up]:not([hidden]) + article { padding-top: var(--space-3); }
+.nc-n [data-thread-up]:not([hidden]) + article .nc-n-author .nc-person-avatar { width: 40px; height: 40px; }
+@media (min-width: 640px) { .nc-n [data-thread-up]:not([hidden]) + article > :not(.nc-n-head) { margin-left: calc(40px + var(--space-3)); } }
 /* What few look at, before a text that can be long. */
 .nc-n-tools { position: relative; display: flow-root; margin-top: var(--space-2); font-size: var(--text-sm); }
 .nc-n-tools > a { position: absolute; top: 0; right: 0; display: inline-flex; align-items: center; gap: var(--space-1); padding-block: var(--space-2); color: var(--ink); text-underline-offset: 3px; }

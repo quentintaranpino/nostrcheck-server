@@ -86,6 +86,8 @@
 
 /* ── Notes ─────────────────────────────────────────────────── */
 .nc-pf-notes { list-style: none; margin: 0; padding: 0; }
+.nc-pf-notes > [hidden] { display: none; }
+.nc-pf-show { margin-bottom: var(--space-4); }
 /* Cards in as many columns as fit, packed by lib/masonry.ts. */
 .nc-pf-notes[data-packed] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); grid-auto-rows: 1px; column-gap: var(--space-4); }
 .nc-pf-notes[data-packed] > li { align-self: start; min-width: 0; }
