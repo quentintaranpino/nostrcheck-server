@@ -304,13 +304,15 @@ const defaultConfig = {
 			"enabled": true,
 			// local: the rules of this server. llm: an AI model also gives its opinion of the ones they find.
 			"type": "local",
+			// Asked too, up to five: this relay alone knows little of most people. Some large ones limit how much one address can read, these take it.
+			"relays": ["wss://relay.ditto.pub", "wss://relay.primal.net", "wss://relay.nos.social", "wss://purplepag.es"],
 			"llm" : {
 				"endpoint": "",
 				"model": "",
 				"apikey": "",
 				// Questions a day, 0 for no limit.
 				"dailyLimit": 100,
-				"guide": "You help the admin of a Nostr server with addresses that may be spam or made by a robot. Read the profile and the notes and decide by yourself, the notice of the rule is only a hint. Say person for somebody who talks about different things, also when they write a lot, greet every day, share links or talk about bitcoin. Say robot for something automatic that does no harm, like a clock, news or prices, and for many empty addresses with names made by a machine. Say spam for the same advertising again and again, scam when they want to take money or keys, impersonation when they pretend to be somebody known, and unsure when there is not enough to say.",
+				"guide": "You help the admin of a Nostr server with addresses that may be spam or made by a robot. You get a summary of what the server found and counted, their profiles and some notes. Weigh all of it and decide by yourself, a rule can be wrong. Say person for somebody who talks about different things, also when they write a lot, greet every day, share links or talk about bitcoin. Say robot for something automatic that does no harm, like a clock, news or prices, and for addresses made by the same hand, like many empty ones with names made by a machine, or invented people registered together with pictures from the same generator. Say spam for the same advertising again and again, scam when they want to take money or keys, impersonation when they pretend to be somebody known, and unsure when there is not enough to say.",
 			},
 		},
 		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).

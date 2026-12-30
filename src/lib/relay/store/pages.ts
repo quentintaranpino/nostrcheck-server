@@ -6,8 +6,8 @@
 import { Event, Filter } from "nostr-tools";
 
 import { AccountSigns } from "../../../interfaces/doubts.js";
-import { HEX64 } from "../../../interfaces/nostr.js";
 import { StoreDB, StoreEnv, StoreListItem, StoreListQuery, StoreListResult, StoreQueryOptions, StoreRecordHeader, StoreReportRow, StoreWebEvent } from "../../../interfaces/relaystore.js";
+import { LAST_NOTES, namedKeys, newestOfEach, signsFrom } from "../../accountsigns.js";
 import { META_SEQ, getStoreCount, readCounter } from "./env.js";
 import { caKey, idKey, isHex64, kcKey, pkcKey, pkcPrefix, readTsSeq, reverseRange, seqKey } from "./keys.js";
 import { queryEvents } from "./query.js";
@@ -324,9 +324,6 @@ const listReports = (store: StoreEnv, deadline: number, skip: string[]): StoreRe
 const findNotes = (store: StoreEnv, deadline: number, text: string, limit: number, hidden: StoreQueryOptions): Event[] =>
 	queryEvents(store, [{ kinds: [1], search: text, limit }], limit, { ...hidden, budgetMs: deadline - Date.now(), searchMaxScanned: Infinity }).events;
 
-/** The keys a list names, once each. */
-const namedKeys = (event: Event): string[] => [...new Set(event.tags.filter(tag => tag[0] == "p" && HEX64.test(tag[1] || "")).map(tag => tag[1]))];
-
 const askStore = (store: StoreEnv, deadline: number, filter: Filter, limit: number): Event[] => {
 	const answer = queryEvents(store, [{ ...filter, limit }], limit, { budgetMs: Math.max(1, deadline - Date.now()) });
 	if (answer.timedOut) throw new OutOfTime();
@@ -334,54 +331,21 @@ const askStore = (store: StoreEnv, deadline: number, filter: Filter, limit: numb
 };
 
 /** Who each of these keys follows. */
-const followLists = (store: StoreEnv, deadline: number, keys: string[]): { key: string, follows: string[] }[] => {
-	const lists = new Map<string, Event>();
-	for (const event of askStore(store, deadline, { kinds: [3], authors: keys }, keys.length * 2)) if ((lists.get(event.pubkey)?.created_at || 0) < event.created_at) lists.set(event.pubkey, event);
-	return [...lists.values()].map(event => ({ key: event.pubkey, follows: namedKeys(event) }));
-};
+const followLists = (store: StoreEnv, deadline: number, keys: string[]): { key: string, follows: string[], at: number }[] =>
+	newestOfEach(askStore(store, deadline, { kinds: [3], authors: keys }, keys.length * 2)).map(event => ({ key: event.pubkey, follows: namedKeys(event), at: event.created_at }));
 
-const LAST_NOTES = 60;
-const CROWD = 10;
 const MAX_LISTS = 1000;
 const REPORTS_DAYS = 365;
 
 /** What others say of these keys, and how their last notes look (lib/doubtrules.ts). Reports count for a year. */
 const accountSigns = (store: StoreEnv, deadline: number, keys: string[]): AccountSigns => {
-	const wanted = new Set(keys);
-	const signs: AccountSigns = { reports: [], mutes: [], notes: [], profiles: [] };
 	const since = Math.floor(Date.now() / 1000) - REPORTS_DAYS * 24 * 60 * 60;
-	for (const event of askStore(store, deadline, { kinds: [1984], "#p": keys, since }, MAX_LISTS)) {
-		// The ones of a file are about the file.
-		if (event.tags.some(tag => tag[0] == "x")) continue;
-		// About a note, the reason goes with the note.
-		const type = event.tags.find(tag => (tag[0] == "e" || tag[0] == "p") && tag[2] && !/[:/]/.test(tag[2]))?.[2] || "";
-		for (const key of namedKeys(event)) if (wanted.has(key)) signs.reports.push({ by: event.pubkey, about: key, type: type.toLowerCase(), at: event.created_at });
-	}
-	for (const event of askStore(store, deadline, { kinds: [10000], "#p": keys }, MAX_LISTS)) {
-		for (const key of namedKeys(event)) if (wanted.has(key)) signs.mutes.push({ by: event.pubkey, about: key });
-	}
-	for (const event of askStore(store, deadline, { kinds: [0], authors: keys }, keys.length * 2)) {
-		try {
-			const { about, bot } = JSON.parse(event.content) || {};
-			signs.profiles.push({ key: event.pubkey, about: typeof about == "string" ? about.slice(0, 300) : "", bot: bot === true });
-		} catch { /* not a profile */ }
-	}
-	for (const key of keys) {
-		const notes = askStore(store, deadline, { kinds: [1], authors: [key] }, LAST_NOTES);
-		if (notes.length == 0) continue;
-		// Links, mentions and numbers change in a text that is the same.
-		const times = new Map<string, { count: number, text: string }>();
-		for (const note of notes) {
-			const text = note.content.toLowerCase().replace(/(https?:\/\/|nostr:)\S+/g, "").replace(/[^\p{L}]+/gu, " ").trim().slice(0, 120);
-			if (text.length <= 15) continue;
-			const seen = times.get(text) || { count: 0, text: note.content.slice(0, 200) };
-			seen.count++;
-			times.set(text, seen);
-		}
-		const most = [...times.values()].reduce((a, b) => b.count > a.count ? b : a, { count: 0, text: "" });
-		signs.notes.push({ key, count: notes.length, same: most.count, crowd: notes.filter(note => namedKeys(note).length >= CROWD).length, text: most.text });
-	}
-	return signs;
+	return signsFrom([
+		...askStore(store, deadline, { kinds: [1984], "#p": keys, since }, MAX_LISTS),
+		...askStore(store, deadline, { kinds: [10000], "#p": keys }, MAX_LISTS),
+		...askStore(store, deadline, { kinds: [0], authors: keys }, keys.length * 2),
+		...keys.flatMap(key => askStore(store, deadline, { kinds: [1], authors: [key] }, LAST_NOTES)),
+	], keys);
 };
 
 const pageReads = { followLists, accountSigns, countKinds, newestOf, countHours, countSince, countReceived, lastReceived, listEvents, listReports, findNotes };

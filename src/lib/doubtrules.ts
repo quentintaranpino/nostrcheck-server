@@ -1,3 +1,5 @@
+import { Event } from "nostr-tools";
+import { plainText } from "./accountsigns.js";
 import { AccountSigns, Doubt, DoubtAccount, DoubtReason, DoubtRow, Family, FamilySign, signWords } from "../interfaces/doubts.js";
 
 /**
@@ -46,14 +48,14 @@ const LONG_ABOUT = 40;
 const MIN_ABOUT = 12;
 const WRITES = 5;
 
-type Trust = { roots: Set<string>; followed: Set<string>; known: Set<string> };
+type Trust = { roots: Set<string>; followed: Set<string>; known: Set<string>; followers: Map<string, number> };
 
 /** Who the server trusts, from the follow lists of its admins and of the ones they follow. */
 const buildTrust = (roots: string[], lists: Map<string, string[]>): Trust => {
 	const followed = new Set(roots.flatMap(root => lists.get(root) || []));
 	const times = new Map<string, number>();
 	for (const key of followed) for (const other of new Set(lists.get(key) || [])) if (other != key) times.set(other, (times.get(other) || 0) + 1);
-	return { roots: new Set(roots), followed, known: new Set([...times].filter(([, n]) => n >= KNOWN_FROM).map(([key]) => key)) };
+	return { roots: new Set(roots), followed, known: new Set([...times].filter(([, n]) => n >= KNOWN_FROM).map(([key]) => key)), followers: times };
 };
 
 const weigh = (trust: Trust, key: string): number => trust.roots.has(key) || trust.followed.has(key) ? 2 : trust.known.has(key) ? 1 : 0;
@@ -69,8 +71,11 @@ const gather = <T>(items: T[], keyOf: (item: T) => string): Map<string, T[]> => 
 	return groups;
 };
 
-/** What the accounts did, each on its own. Only the ones over the line come back. */
-const judge = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust): Map<number, DoubtReason[]> => {
+/**
+ * What the accounts did, each on its own. Only the ones over the line come back.
+ * @param line - Points to come back with, instead of the ones that make a doubt.
+ */
+const judge = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust, line?: number): Map<number, DoubtReason[]> => {
 	const reports = gather(signs.reports, report => report.about);
 	const mutes = gather(signs.mutes, mute => mute.about);
 	const notes = new Map(signs.notes.map(one => [one.key, one]));
@@ -114,7 +119,7 @@ const judge = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust): Map
 			reasons.push({ code: "mutes", people: muted });
 		}
 
-		if (points >= (trust.known.has(key) ? DOUBT_KNOWN : DOUBT)) doubts.set(id, reasons);
+		if (points >= (line ?? (trust.known.has(key) ? DOUBT_KNOWN : DOUBT))) doubts.set(id, reasons);
 	}
 	return doubts;
 };
@@ -264,11 +269,11 @@ const findDoubts = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust)
 	const doubts = new Map<number, Doubt>();
 	for (const { members } of findFamilies(accounts, signs, trust)) {
 		const gone = members.filter(({ account }) => account.gone).length;
-		for (const { account, signs: why } of members) if (!account.gone) doubts.set(account.id, { id: account.id, family: members[0].account.id, signs: why, reasons: judged.get(account.id) || [], gone, notes: notes.get(account.key) || 0 });
+		for (const { account, signs: why } of members) if (!account.gone) doubts.set(account.id, { id: account.id, family: members[0].account.id, signs: why, reasons: judged.get(account.id) || [], gone, notes: notes.get(account.key) || 0, followers: trust.followers.get(account.key) || 0 });
 	}
 	for (const { id, key } of accounts) {
 		const reasons = judged.get(id);
-		if (reasons && !doubts.has(id)) doubts.set(id, { id, family: 0, signs: [], reasons, gone: 0, notes: notes.get(key) || 0 });
+		if (reasons && !doubts.has(id)) doubts.set(id, { id, family: 0, signs: [], reasons, gone: 0, notes: notes.get(key) || 0, followers: trust.followers.get(key) || 0 });
 	}
 	return [...doubts.values()];
 };
@@ -276,6 +281,7 @@ const findDoubts = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust)
 // It has to fit in a small model: many come with room for 4,000 tokens, thinking included.
 const DESCRIBED_MEMBERS = 12;
 const DESCRIBED_NOTES = 8;
+const TOGETHER = 10 * 60;
 
 const reasonFact = (reason: DoubtReason): string => {
 	if (reason.code == "reports") return `${reason.people.length} trusted people reported it for ${reason.types.join(", ")}`;
@@ -284,22 +290,97 @@ const reasonFact = (reason: DoubtReason): string => {
 	return `${reason.count} of its notes mention a crowd`;
 };
 
+/** The most common one, and how many times. */
+const mostOf = (items: string[]): { what: string, times: number } => {
+	const times = new Map<string, number>();
+	for (const item of items) if (item != "") times.set(item, (times.get(item) || 0) + 1);
+	return [...times].reduce((most, [what, n]) => n > most.times ? { what, times: n } : most, { what: "", times: 0 });
+};
+
+const dayOf = (at: number): string => new Date(at * 1000).toISOString().slice(0, 16).replace("T", " ");
+
+const fieldsOf = (content: string | undefined): { [field: string]: string } => {
+	try {
+		return Object.fromEntries(Object.entries(JSON.parse(content || "{}") || {}).filter((entry): entry is [string, string] => typeof entry[1] == "string"));
+	} catch {
+		return {};
+	}
+};
+
+const hostOf = (url: string): string => {
+	try { return new URL(url).hostname; } catch { return ""; }
+};
+
+type DescribedRow = Pick<DoubtRow, "name" | "domain" | "hex" | "at" | "signs" | "reasons" | "gone" | "followers" | "files">;
+
+/** What can be counted of a group, or of one alone, in short sentences. */
+const countFacts = (rows: DescribedRow[], profiles: Map<string, string>, notes: Event[] | null): string[] => {
+	const facts: string[] = [];
+	const isGroup = rows.length > 1;
+	const dates = rows.map(row => row.at).sort((a, b) => a - b);
+	if (isGroup) {
+		facts.push(`Registered between ${dayOf(dates[0])} and ${dayOf(dates[dates.length - 1])}`);
+		const together = Math.max(...dates.map(from => dates.filter(at => at >= from && at < from + TOGETHER).length));
+		if (together > 1) facts.push(`${together} of them in the same ten minutes`);
+	}
+	const known = rows.map(row => ({ row, fields: fieldsOf(profiles.get(row.hex)) })).filter(({ row }) => profiles.has(row.hex));
+	facts.push(isGroup ? `${known.length} have a public profile` : known.length == 1 ? "It has a public profile" : "It has no public profile");
+	const others = known.map(({ row, fields }) => (fields.nip05 || "").toLowerCase() == `${row.name}@${row.domain}`.toLowerCase() ? "" : (fields.nip05 || "").split("@").pop() || "").filter(Boolean);
+	if (isGroup) {
+		const about = mostOf(known.map(({ fields }) => plain(fields.about || "")));
+		if (about.times > 1) facts.push(`${about.times} say the same about themselves`);
+		const picture = mostOf(known.map(({ fields }) => hostOf(fields.picture || "")));
+		if (picture.times > 1) facts.push(`${picture.times} have a picture from ${picture.what}`);
+		const other = mostOf(others);
+		if (other.times > 1) facts.push(`${other.times} say their address is at ${other.what} and not here`);
+	} else if (others.length > 0) facts.push(`Its profile says its address is at ${others[0]} and not here`);
+
+	if (notes != null) {
+		if (notes.length == 0) facts.push(isGroup ? "None has written a note" : "It has not written a note");
+		else {
+			const times = notes.map(note => note.created_at);
+			const writers = new Set(notes.map(note => note.pubkey)).size;
+			const texts = new Set(notes.map(note => plainText(note.content))).size;
+			const having = (is: (note: Event) => boolean): number => notes.filter(is).length;
+			if (isGroup) facts.push(`${writers} have written notes`);
+			facts.push(`The last ${notes.length} notes are from ${dayOf(Math.min(...times))} to ${dayOf(Math.max(...times))}, with ${texts} different texts. ${having(note => /https?:\/\//.test(note.content))} have links and ${having(note => note.tags.some(tag => tag[0] == "e"))} answer somebody`);
+		}
+	}
+	const followers = rows.reduce((all, row) => all + row.followers, 0);
+	facts.push(followers == 0 ? "Nobody the admin trusts follows " + (isGroup ? "them" : "it") : `${followers} people the admin trusts follow ${isGroup ? "them" : "it"}`);
+	const files = rows.reduce((all, row) => all + row.files, 0);
+	if (files > 0) facts.push(`${files} files uploaded here`);
+	if (rows[0].gone > 0) facts.push(`The admin already switched off ${rows[0].gone} like them`);
+	return facts;
+};
+
+/** Some notes that are not the same, the most repeated first. */
+const someNotes = (notes: Event[]): string[] => {
+	const texts = new Map<string, { content: string, times: number }>();
+	for (const { content } of notes) {
+		const seen = texts.get(plainText(content));
+		if (seen) seen.times++; else texts.set(plainText(content), { content, times: 1 });
+	}
+	return [...texts.values()].sort((a, b) => b.times - a.times).slice(0, DESCRIBED_NOTES)
+		.map(({ content, times }) => `Note${times > 1 ? `, written ${times} times` : ""}. ${content.slice(0, 250)}`);
+};
+
 /**
- * What an AI model reads of a group, or of one alone: only what is public.
+ * What an AI model reads of a group, or of one alone: a summary of what was found and only what is public.
  * @param profiles - Their kind 0 content, by key.
- * @param notes - Some of the last ones, null when they can't be read.
+ * @param notes - The last ones of all of them, null when they can't be read.
  */
-const describeDoubt = (rows: Pick<DoubtRow, "name" | "domain" | "hex" | "at" | "signs" | "reasons">[], profiles: Map<string, string>, notes: string[] | null): string => {
+const describeDoubt = (rows: DescribedRow[], profiles: Map<string, string>, notes: Event[] | null): string => {
 	const some = rows.slice(0, DESCRIBED_MEMBERS);
-	const facts = [...new Set(rows.flatMap(row => [...row.signs.map(sign => signWords[sign]), ...(rows.length == 1 ? row.reasons.map(reasonFact) : [])]))];
+	const found = [...new Set(rows.flatMap(row => [...row.signs.map(sign => signWords[sign]), ...(rows.length == 1 ? row.reasons.map(reasonFact) : [])]))];
 	return [
-		rows.length == 1 ? "One address." : `${rows.length} addresses${rows.length > some.length ? `, these are ${some.length} of them` : ""}.`,
-		`A simple rule noticed this, and it can be wrong. ${facts.join(". ")}.`,
-		...some.map(row => `Address ${row.name}@${row.domain}, registered ${new Date(row.at * 1000).toISOString().slice(0, 16)}. Profile ${(profiles.get(row.hex) || "none").slice(0, 300)}`),
-		...(notes == null ? [] : notes.length == 0 ? ["They have no notes here."] : ["Some of the last notes."]),
-		...(notes || []).map(note => `Note ${note.slice(0, 250)}`),
+		rows.length == 1 ? "One address." : `${rows.length} addresses${rows.length > some.length ? `, ${some.length} of them are below` : ""}.`,
+		`Why the rules of the server noticed, they can be wrong. ${found.join(". ")}.`,
+		`What the server counted. ${countFacts(rows, profiles, notes).join(". ")}.`,
+		...some.map(row => `Address ${row.name}@${row.domain}, registered ${dayOf(row.at)}. Profile ${(profiles.get(row.hex) || "none").slice(0, 300)}`),
+		...someNotes(notes || []),
 	].join("\n");
 };
 
-export { DESCRIBED_MEMBERS, DESCRIBED_NOTES, describeDoubt, buildTrust, findDoubts, findFamilies, judge };
+export { describeDoubt, buildTrust, findDoubts, findFamilies, judge };
 export type { Trust };

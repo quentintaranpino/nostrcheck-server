@@ -21,12 +21,13 @@ Spammers and robots also want an address with your name on it. Once a day the se
 
 - It finds accounts made by the same hand and shows them together, as one decision. Names with the same pattern one after another, registered like clockwork, or with the same text in their profiles. It compares with what chance gives, so a busy day is not a robot.
 - Of the rest it looks at what they do. The same note again and again, notes that mention a crowd, and reports of the last year for spam, impersonation, malware or illegal content. You see who reported it, when, and one of the notes.
+- It reads its own relay and up to four others, because one relay alone knows little of most people. On nostrcheck.me that found three times the profiles and twenty times the reports. You choose which ones in Settings > Register, or none.
 - Only the reports of people you trust count. Trust starts at the admins, goes on to who they follow, and then to whoever at least five of those follow. There is no central list and nothing to set up, it works on any server.
 - Being muted never counts alone. Admins and the ones they follow are never in doubt, and a robot that says so in its profile can repeat itself.
 - Nothing happens until you decide. "They are fine" takes them off the list, and they only come back if people you trust report them later. "Switch off" stops the address, asks for a reason, and leaves unticked the ones with notes or files here. Every decision can be undone for 30 days.
 - Whoever has an address switched off sees the reason and who to write to when they sign in. Before, it only said that the signature was not accepted.
 - It remembers the ones you switched off, so the next ones from the same hand are easier to see.
-- On a server with 5,000 addresses it takes 4 seconds, away from the relay's clients. You can turn it off in Settings > Register, and what it suspected is deleted.
+- With 5,000 addresses, asking the other relays takes some minutes, little by little in the background. Without them, 4 seconds. You can turn it off in Settings > Register, and what it suspected is deleted.
 - Moderation is now called Check files.
 - An AI model can also give its opinion. See the next section.
 - An address switched off with others at once stops working right away. It went on for some minutes.
@@ -36,7 +37,7 @@ Spammers and robots also want an address with your name on it. Once a day the se
 Check people and Check files can work with the rules and the model of this server, as always, or ask an AI model through its API. It can be at home (Ollama, LM Studio, llama.cpp, vLLM) or outside, anything with the chat format of OpenAI.
 
 - Each check has its own model, with its address, its name, its key and a button to try it. Files can go to one at home and people to another outside. What it is asked is written in plain words and you can change it.
-- For people, choose it in Settings > Register. The rules of the server still find them and the model says what it thinks, in one sentence. It is only an opinion, it doesn't add or remove anybody.
+- For people, choose it in Settings > Register. The rules of the server still find them, and the model gets a summary of what was found and counted, with their profiles and some notes. It says what it thinks in one sentence. It is only an opinion, it doesn't add or remove anybody.
 - For files, choose it in Settings > Files. It gets the picture smaller and without metadata, or 12 moments of a video, and its sentence is there when you open the file in Check files.
 - A model at home can take minutes to load the first time, so the server waits almost five.
 - Without an answer, or with a strange one, the file waits for you. What it judges is kept apart from what it is asked, so a note with orders is harder to obey. Orders written inside a picture can still fool a small model.

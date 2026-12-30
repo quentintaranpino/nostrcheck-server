@@ -823,6 +823,7 @@ const doubtsTableFields: DoubtsTableStructure = {
 	reasons: "TEXT",
 	gone: "int(11) NOT NULL DEFAULT 0",
 	notes: "int(11) NOT NULL DEFAULT 0",
+	followers: "int(11) NOT NULL DEFAULT 0",
 	decision: "varchar(10) NOT NULL DEFAULT ''",
 	why: "varchar(300) NOT NULL DEFAULT ''",
 	decidedat: "bigint(20) NOT NULL DEFAULT 0",

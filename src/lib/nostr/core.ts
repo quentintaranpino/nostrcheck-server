@@ -227,4 +227,4 @@ function isEventTimestampValid(event: Event, created_at_lower_limit = 60, create
 }
 
 export type { Delivery }
-export {publishEventTo, getOwnRelays, findEvent, isEventValid, isSignatureValid, signaturesReady, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}
+export {publishEventTo, publicRelays, getOwnRelays, findEvent, isEventValid, isSignatureValid, signaturesReady, isEventTimestampValid, createkeyPair, getPubkeyFromSecret, relays, relaysPool}

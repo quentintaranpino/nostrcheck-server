@@ -29,8 +29,12 @@ const register: SectionDefinition = config => ({
 				help: "The model only gives its opinion of the ones the rules find.",
 				when: { key: "security.doubts.enabled", is: true },
 			},
+			{
+				key: "security.doubts.relays", type: "list", label: "Other relays to look at", global: true, placeholder: "wss://relay.ditto.pub", help: "Up to five, separated by commas. Empty: only the relay of this server.",
+				when: { key: "security.doubts.enabled", is: true },
+			},
 		],
-	}, modelGroup("security.doubts.llm", { key: "security.doubts.type", is: "llm" }, { help: "It gets the names, their public profiles and some public notes." }, true),
+	}, modelGroup("security.doubts.llm", { key: "security.doubts.type", is: "llm" }, { help: "It gets a summary of what was found, the public profiles and some public notes." }, true),
 	...(offers(config).length ? [{
 		label: "Nostr lists of your users",
 		help: "Offered when they register and once in their account. Their list only changes when they sign it.",

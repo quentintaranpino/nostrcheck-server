@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { Event } from "nostr-tools";
+import { joinSigns, signsFrom } from "../src/lib/accountsigns.js";
 import { buildTrust, findDoubts, describeDoubt } from "../src/lib/doubtrules.js";
 import { AccountSigns, DoubtAccount } from "../src/interfaces/doubts.js";
 
@@ -13,7 +15,7 @@ const ADMIN = key(999);
 const friends = Array.from({ length: 10 }, (_, i) => key(1000 + i));
 const trust = buildTrust([ADMIN], new Map([[ADMIN, friends], ...friends.map(friend => [friend, [key(2000), key(2001)]] as [string, string[]])]));
 const report = (by: string, about: number, type: string = "spam", at: number = START) => ({ by, about: key(about), type, at });
-const note = (id: number, count: number, same: number, crowd: number) => ({ key: key(id), count, same, crowd, text: "Buy now" });
+const note = (id: number, count: number, same: number, crowd: number) => ({ key: key(id), count, same, crowd, text: "Buy now", at: START });
 
 describe("addresses in doubt, for what they do", () => {
 	const one = [account(1, "somebody")];
@@ -143,22 +145,60 @@ describe("accounts made by the same hand", () => {
 });
 
 describe("what an AI model reads", () => {
-	const row = (name: string, over = {}) => ({ name, domain: "nc.test", hex: name, at: 1796313600, signs: [], reasons: [], ...over });
-	it("gets facts of one alone, and that the rule can be wrong", () => {
-		const text = describeDoubt([row("bob", { reasons: [{ code: "same", count: 48, of: 60, text: "Buy" }] })], new Map([["bob", "I am Bob"]]), ["Buy", "x".repeat(900)]);
-		expect(text).toContain("it can be wrong. 48 of its last 60 notes are the same one.");
-		expect(text).toContain("Profile I am Bob");
-		expect(text).toContain("Note Buy");
+	const row = (name: string, over = {}) => ({ name, domain: "nc.test", hex: name, at: 1796313600, signs: [], reasons: [], gone: 0, followers: 0, files: 0, ...over });
+	const wrote = (pubkey: string, content: string, tags: string[][] = [], at: number = START): Event => ({ id: `${pubkey}${content}${at}`, pubkey, kind: 1, content, tags, created_at: at, sig: "" });
+
+	it("gets a summary of one alone, and that the rules can be wrong", () => {
+		const notes = [...Array.from({ length: 48 }, (_, i) => wrote("bob", `Buy my course now, today only https://a.com/${i}`, [], START + i)), wrote("bob", "Good morning to everybody here", [["e", key(1)]]), wrote("bob", "x".repeat(900))];
+		const text = describeDoubt([row("bob", { followers: 3, reasons: [{ code: "same", count: 48, of: 50, text: "Buy" }] })], new Map([["bob", "{\"about\":\"I am Bob\"}"]]), notes);
+		expect(text).toContain("they can be wrong. 48 of its last 50 notes are the same one.");
+		expect(text).toContain("with 3 different texts. 48 have links and 1 answer somebody");
+		expect(text).toContain("3 people the admin trusts follow it");
+		expect(text).toContain("Note, written 48 times. Buy my course");
+		expect(text).toContain("I am Bob");
 		expect(text).not.toContain("x".repeat(251));
+	});
+	it("sees what a group of invented people has in common", () => {
+		const names = ["tff-1a", "tff-2b", "tff-3c"];
+		const profile = (name: string): string => JSON.stringify({ name, about: `About ${name}`, nip05: `${name}@other.test`, picture: `https://robohash.org/${name}` });
+		const text = describeDoubt(names.map((name, i) => row(name, { signs: ["random"], at: 1796313600 + i * 60, gone: 2 })), new Map(names.map(name => [name, profile(name)])), []);
+		expect(text).toContain("3 of them in the same ten minutes");
+		expect(text).toContain("3 have a picture from robohash.org");
+		expect(text).toContain("3 say their address is at other.test and not here");
+		expect(text).toContain("None has written a note");
+		expect(text).toContain("already switched off 2 like them");
+		expect(text).not.toContain("say the same about themselves");
 	});
 	it("gets some of a big group, short enough for a small model", () => {
 		const names = Array.from({ length: 105 }, (_, i) => row(`name${i}`, { signs: ["clock"] }));
-		const text = describeDoubt(names, new Map(names.map(one => [one.hex, "p".repeat(2000)])), Array.from({ length: 8 }, () => "n".repeat(2000)));
-		expect(text).toContain("105 addresses, these are 12 of them.");
+		const text = describeDoubt(names, new Map(names.map(one => [one.hex, "p".repeat(2000)])), Array.from({ length: 8 }, (_, i) => wrote("name1", "abcdefgh"[i].repeat(2000))));
+		expect(text).toContain("105 addresses, 12 of them are below.");
 		expect(text.length).toBeLessThan(8000);
 	});
-	it("says apart that there are no notes and that they can't be read", () => {
-		expect(describeDoubt([row("a")], new Map(), [])).toContain("no notes here");
-		expect(describeDoubt([row("a")], new Map(), null)).not.toContain("notes");
+	it("says when there are no notes, and nothing when they can't be read", () => {
+		expect(describeDoubt([row("a")], new Map(), [])).toContain("It has not written a note");
+		expect(describeDoubt([row("a")], new Map(), null)).not.toContain("note");
+	});
+	it("a profile can't break it", () => {
+		for (const content of ["broken", "null", "[]", "{\"picture\":5,\"nip05\":{}}", "{\"picture\":\"no address\"}"]) expect(describeDoubt([row("a"), row("b")], new Map([["a", content]]), [])).toContain("1 have a public profile");
+	});
+});
+
+describe("what two places know", () => {
+	const event = (kind: number, by: number, content: string, tags: string[][] = [], at: number = START): Event => ({ id: `${kind}${by}${content}${at}`, pubkey: key(by), kind, content, tags, created_at: at, sig: "" });
+
+	it("leaves out what is about somebody else", () => {
+		const found = signsFrom([event(0, 2, "{}"), event(1, 2, "Hello"), event(1984, 3, "", [["p", key(2), "spam"]]), event(1984, 3, "", [["p", key(1), "spam"], ["x", key(9)]])], [key(1)]);
+		expect(found).toEqual(signs());
+	});
+	it("counts a report once, and keeps the newest profile and the most notes", () => {
+		const reported = event(1984, 3, "", [["p", key(1), "Spam"]]);
+		const one = signsFrom([reported, event(0, 1, "{\"about\":\"old\"}"), event(1, 1, "One")], [key(1)]);
+		const other = signsFrom([reported, event(0, 1, "{\"about\":\"new\"}", [], START + 9), event(1, 1, "Two"), event(1, 1, "Three")], [key(1)]);
+		for (const all of [joinSigns(one, other), joinSigns(other, one)]) {
+			expect(all.reports).toEqual([{ by: key(3), about: key(1), type: "spam", at: START }]);
+			expect(all.profiles.map(profile => profile.about)).toEqual(["new"]);
+			expect(all.notes.map(notes => notes.count)).toEqual([2]);
+		}
 	});
 });

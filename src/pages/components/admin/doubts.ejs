@@ -11,7 +11,7 @@
 <% } else if (!run) { -%>
 <p class="nc-set-note">The first look is about ten minutes after the server starts.</p>
 <% } else { -%>
-<p class="nc-people-run"><%= count(run.accounts) %> addresses looked at on <%= day(run.at) %>. <% if (run.followed == 0) { %>This time only at how they registered, the relay of this server does not have who your admins follow.<% } else { %>Trust starts at <%= run.admins == 1 ? 'your admin' : 'your ' + count(run.admins) + ' admins' %>, goes on to the <%= count(run.followed) %> people they follow<% if (run.known > 0) { %>, and then to the <%= count(run.known) %> that at least five of those follow<% } %>.<% } %></p>
+<p class="nc-people-run"><%= count(run.accounts) %> addresses looked at on <%= day(run.at) %>. <% if (run.followed == 0) { %>This time only at how they registered, the relay of this server does not have who your admins follow.<% } else { %>Trust starts at <%= run.admins == 1 ? 'your admin' : 'your ' + count(run.admins) + ' admins' %>, goes on to the <%= count(run.followed) %> people they follow<% if (run.known > 0) { %>, and then to the <%= count(run.known) %> that at least five of those follow<% } %>.<% } %><% if (run.relays) { %> It also read <%= run.relays == 1 ? 'another relay' : count(run.relays) + ' other relays' %>.<% } %></p>
 <div data-island="people" data-props="<%= JSON.stringify({ cards: locals.dashboardProps.cards, decided: locals.dashboardProps.decided }) %>">
 	<noscript><p class="nc-set-note" data-tone="warning">The dashboard needs JavaScript.</p></noscript>
 </div>

@@ -5,8 +5,8 @@ interface AccountSigns {
 	reports: { by: string; about: string; type: string; at: number }[];
 	mutes: { by: string; about: string }[];
 	// The last notes of each key: how many, how many say the same (one of them in `text`), how many name a crowd.
-	notes: { key: string; count: number; same: number; crowd: number; text: string }[];
-	profiles: { key: string; about: string; bot: boolean }[];
+	notes: { key: string; count: number; same: number; crowd: number; text: string; at: number }[];
+	profiles: { key: string; about: string; bot: boolean; at: number }[];
 }
 
 interface DoubtAccount {
@@ -56,8 +56,10 @@ interface Doubt {
 	reasons: DoubtReason[];
 	// How many like it are switched off or banned.
 	gone: number;
-	// How many notes of it the relay has, up to the ones that were read.
+	// How many notes of it there are, up to the ones that were read.
 	notes: number;
+	// How many of the people the admins follow also follow it.
+	followers: number;
 }
 
 interface DoubtRun {
@@ -66,6 +68,8 @@ interface DoubtRun {
 	admins: number;
 	followed: number;
 	known: number;
+	// Other relays that answered until the end.
+	relays?: number;
 }
 
 type DoubtDecision = "" | "fine" | "off";
@@ -82,6 +86,7 @@ interface DoubtRow {
 	reasons: DoubtReason[];
 	gone: number;
 	notes: number;
+	followers: number;
 	files: number;
 	decision: DoubtDecision;
 	why: string;
