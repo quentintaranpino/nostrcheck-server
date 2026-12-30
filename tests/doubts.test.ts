@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTrust, findDoubts } from "../src/lib/doubtrules.js";
+import { buildTrust, findDoubts, describeDoubt } from "../src/lib/doubtrules.js";
 import { AccountSigns, DoubtAccount } from "../src/interfaces/doubts.js";
 
 const HOUR = 3600;
@@ -139,5 +139,26 @@ describe("accounts made by the same hand", () => {
 	});
 	it("ordinary people of a busy day are not one", () => {
 		expect(sizes(named(["maria", "john84", "peter1990", "lucy", "satoshi21", "oldman", "kim2000"], HOUR))).toEqual([]);
+	});
+});
+
+describe("what an AI model reads", () => {
+	const row = (name: string, over = {}) => ({ name, domain: "nc.test", hex: name, at: 1796313600, signs: [], reasons: [], ...over });
+	it("gets facts of one alone, and that the rule can be wrong", () => {
+		const text = describeDoubt([row("bob", { reasons: [{ code: "same", count: 48, of: 60, text: "Buy" }] })], new Map([["bob", "I am Bob"]]), ["Buy", "x".repeat(900)]);
+		expect(text).toContain("it can be wrong. 48 of its last 60 notes are the same one.");
+		expect(text).toContain("Profile I am Bob");
+		expect(text).toContain("Note Buy");
+		expect(text).not.toContain("x".repeat(251));
+	});
+	it("gets some of a big group, short enough for a small model", () => {
+		const names = Array.from({ length: 105 }, (_, i) => row(`name${i}`, { signs: ["clock"] }));
+		const text = describeDoubt(names, new Map(names.map(one => [one.hex, "p".repeat(2000)])), Array.from({ length: 8 }, () => "n".repeat(2000)));
+		expect(text).toContain("105 addresses, these are 12 of them.");
+		expect(text.length).toBeLessThan(8000);
+	});
+	it("says apart that there are no notes and that they can't be read", () => {
+		expect(describeDoubt([row("a")], new Map(), [])).toContain("no notes here");
+		expect(describeDoubt([row("a")], new Map(), null)).not.toContain("notes");
 	});
 });

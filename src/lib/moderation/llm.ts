@@ -15,7 +15,8 @@ import { isPublicUrl } from "../security/urls.js";
 // format of OpenAI (/chat/completions). What it judges was written by strangers, so its answer
 // is one of a closed list or nothing.
 
-const TIMEOUT_MS = 90 * 1000;
+// A model at home can take minutes to load the first time, and giving up makes it start again.
+const TIMEOUT_MS = 280 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MOST_WHY = 200;
 const SIDE = 768;

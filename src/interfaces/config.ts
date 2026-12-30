@@ -310,7 +310,7 @@ const defaultConfig = {
 				"apikey": "",
 				// Questions a day, 0 for no limit.
 				"dailyLimit": 100,
-				"guide": "You help the admin of a Nostr server to look at addresses that may be spam or made by a robot. Say spam for repeated advertising, scam when they want to take money or keys, impersonation when they pretend to be somebody known, robot for an automatic account that does no harm, person for somebody normal, and unsure when there is not enough to say.",
+				"guide": "You help the admin of a Nostr server with addresses that may be spam or made by a robot. Read the profile and the notes and decide by yourself, the notice of the rule is only a hint. Say person for somebody who talks about different things, also when they write a lot, greet every day, share links or talk about bitcoin. Say robot for something automatic that does no harm, like a clock, news or prices, and for many empty addresses with names made by a machine. Say spam for the same advertising again and again, scam when they want to take money or keys, impersonation when they pretend to be somebody known, and unsure when there is not enough to say.",
 			},
 		},
 		// Active IP bans mirrored to a Cloudflare account IP list (lib/security/cloudflare.ts).

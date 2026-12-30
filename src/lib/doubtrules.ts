@@ -1,4 +1,4 @@
-import { AccountSigns, Doubt, DoubtAccount, DoubtReason, Family, FamilySign } from "../interfaces/doubts.js";
+import { AccountSigns, Doubt, DoubtAccount, DoubtReason, DoubtRow, Family, FamilySign, signWords } from "../interfaces/doubts.js";
 
 /**
  * Which addresses somebody should look at, and why. Nothing here switches anyone off.
@@ -273,5 +273,33 @@ const findDoubts = (accounts: DoubtAccount[], signs: AccountSigns, trust: Trust)
 	return [...doubts.values()];
 };
 
-export { buildTrust, findDoubts, findFamilies, judge };
+// It has to fit in a small model: many come with room for 4,000 tokens, thinking included.
+const DESCRIBED_MEMBERS = 12;
+const DESCRIBED_NOTES = 8;
+
+const reasonFact = (reason: DoubtReason): string => {
+	if (reason.code == "reports") return `${reason.people.length} trusted people reported it for ${reason.types.join(", ")}`;
+	if (reason.code == "mutes") return `${reason.people} trusted people muted it`;
+	if (reason.code == "same") return `${reason.count} of its last ${reason.of} notes are the same one`;
+	return `${reason.count} of its notes mention a crowd`;
+};
+
+/**
+ * What an AI model reads of a group, or of one alone: only what is public.
+ * @param profiles - Their kind 0 content, by key.
+ * @param notes - Some of the last ones, null when they can't be read.
+ */
+const describeDoubt = (rows: Pick<DoubtRow, "name" | "domain" | "hex" | "at" | "signs" | "reasons">[], profiles: Map<string, string>, notes: string[] | null): string => {
+	const some = rows.slice(0, DESCRIBED_MEMBERS);
+	const facts = [...new Set(rows.flatMap(row => [...row.signs.map(sign => signWords[sign]), ...(rows.length == 1 ? row.reasons.map(reasonFact) : [])]))];
+	return [
+		rows.length == 1 ? "One address." : `${rows.length} addresses${rows.length > some.length ? `, these are ${some.length} of them` : ""}.`,
+		`A simple rule noticed this, and it can be wrong. ${facts.join(". ")}.`,
+		...some.map(row => `Address ${row.name}@${row.domain}, registered ${new Date(row.at * 1000).toISOString().slice(0, 16)}. Profile ${(profiles.get(row.hex) || "none").slice(0, 300)}`),
+		...(notes == null ? [] : notes.length == 0 ? ["They have no notes here."] : ["Some of the last notes."]),
+		...(notes || []).map(note => `Note ${note.slice(0, 250)}`),
+	].join("\n");
+};
+
+export { DESCRIBED_MEMBERS, DESCRIBED_NOTES, describeDoubt, buildTrust, findDoubts, findFamilies, judge };
 export type { Trust };

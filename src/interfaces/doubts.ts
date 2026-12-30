@@ -43,13 +43,6 @@ const signWords: Record<FamilySign, string> = {
 	rush: "Many with the same kind of name, minutes apart",
 };
 
-const reasonNames: Record<DoubtReason["code"], string> = {
-	reports: "Reported by people the admin trusts",
-	mutes: "Muted by people the admin trusts",
-	same: "The same note again and again",
-	crowd: "Notes that mention a crowd",
-};
-
 // Accounts that look made by the same hand, each with what gives it away.
 interface Family {
 	members: { account: DoubtAccount; signs: FamilySign[] }[];
@@ -99,4 +92,4 @@ interface DoubtRow {
 	asked: string;
 }
 
-export { AccountSigns, DoubtAccount, DoubtReason, FamilySign, Family, Doubt, DoubtRow, DoubtRun, DoubtDecision, signWords, reasonNames };
+export { AccountSigns, DoubtAccount, DoubtReason, FamilySign, Family, Doubt, DoubtRow, DoubtRun, DoubtDecision, signWords };

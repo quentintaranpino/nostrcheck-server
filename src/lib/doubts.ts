@@ -1,10 +1,10 @@
 import crypto from "crypto";
-import { AccountSigns, Doubt, DoubtAccount, DoubtDecision, DoubtRow, DoubtRun, FamilySign, reasonNames, signWords } from "../interfaces/doubts.js";
+import { AccountSigns, Doubt, DoubtAccount, DoubtDecision, DoubtRow, DoubtRun, FamilySign } from "../interfaces/doubts.js";
 import { HEX64 } from "../interfaces/nostr.js";
 import { LISTED_ROW, PENDING_ROW } from "./accounts.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { connect, dbMultiSelect, dbSelect, dbUpdateByIds, dbUpsert } from "./database/core.js";
-import { buildTrust, findDoubts } from "./doubtrules.js";
+import { buildTrust, findDoubts, DESCRIBED_MEMBERS, DESCRIBED_NOTES, describeDoubt } from "./doubtrules.js";
 import { logger } from "./logger.js";
 import { clearAddressCache } from "./nostr/NIP05.js";
 import { askModel, isModelSet, modelOf } from "./moderation/llm.js";
@@ -152,19 +152,14 @@ const readDoubts = async (): Promise<{ run: DoubtRun | null; rows: DoubtRow[] }>
 };
 
 const VERDICTS = ["person", "robot", "spam", "scam", "impersonation", "unsure"];
-const ASKED_MEMBERS = 20;
-const ASKED_NOTES = 10;
 // The model is down or out of questions: the rest waits for the next hour.
 const MOST_FAILED = 3;
 
-/** What the model reads of a group, or of one alone: only what is public. */
 const describe = async (rows: DoubtRow[]): Promise<string> => {
-	const some = rows.slice(0, ASKED_MEMBERS);
-	const profiles = await readProfiles(some.map(row => row.hex));
-	const people = some.map(row => `Address ${row.name}@${row.domain}, registered ${new Date(row.at * 1000).toISOString().slice(0, 16)}. Profile ${(profiles.get(row.hex) || "none").slice(0, 500)}`);
-	const answer = isServingFromStore() ? await queryRelayStore([{ kinds: [1], authors: some.map(row => row.hex), limit: ASKED_NOTES }], ASKED_NOTES) : null;
-	const notes = answer?.status == "success" ? answer.events.map(event => `Note ${event.content.slice(0, 300)}`) : [];
-	return [`${rows.length} ${rows.length == 1 ? "address" : "addresses that look made by the same hand"}.`, `Why they are in doubt. ${[...new Set(rows.flatMap(row => [...row.signs.map(sign => signWords[sign]), ...row.reasons.map(reason => reasonNames[reason.code])]))].join(". ")}.`, ...people, ...notes].join("\n");
+	const some = rows.slice(0, DESCRIBED_MEMBERS).map(row => row.hex);
+	const profiles = await readProfiles(some);
+	const answer = isServingFromStore() ? await queryRelayStore([{ kinds: [1], authors: some, limit: DESCRIBED_NOTES }], DESCRIBED_NOTES) : null;
+	return describeDoubt(rows, profiles, answer?.status == "success" ? answer.events.map(event => event.content) : null);
 };
 
 /** Asks the AI model about the ones in doubt, once while nothing changes. It is an opinion for the admin, it decides nothing. */
