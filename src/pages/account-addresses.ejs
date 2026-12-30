@@ -31,7 +31,7 @@
 								<% if (acct.payments && a.balance) { %><span class="nc-acct-num"><%= sats(a.balance) %></span><% } %>
 							</span>
 						</div>
-						<% if (a.unpaid) { -%>
+						<% if (a.unpaid && isPageShown('register', request.hostname)) { -%>
 						<a class="nc-button nc-button-primary nc-acct-addr-pay" href="/register?domain=<%= encodeURIComponent(a.domain) %>&amp;name=<%= encodeURIComponent(a.username) %>&amp;pay=1" aria-label="Pay <%= sats(a.unpaid) %> for <%= full %>">Pay <%= sats(a.unpaid) %></a>
 						<% } else { -%>
 						<%- include('./components/copy', { value: full, label: 'Copy ' + full }) %>
@@ -45,7 +45,7 @@
 				<% } -%>
 			</section>
 
-			<% if (hasModule('register') && (locals.offers || []).length) { %><%- include('./components/address-offers', { offers: locals.offers, name: locals.offerName, offerText: locals.offerText }) %><% } %>
+			<% if (isPageShown('register', request.hostname) && hasModule('nostraddress') && (locals.offers || []).length) { %><%- include('./components/address-offers', { offers: locals.offers, name: locals.offerName, offerText: locals.offerText }) %><% } %>
 
 			<% if (lightningOn) { -%>
 			<section class="nc-acct-section" aria-labelledby="acct-lightning" data-acct-lightning>

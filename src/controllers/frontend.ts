@@ -9,6 +9,8 @@ import { hextoNpub, npubToHex, parseEventLink } from "../lib/nostr/NIP19.js";
 import { findEvent, findEvents } from "../lib/nostr/core.js";
 import { NoteOf, buildThread, getParentId, getRootId } from "../lib/nostr/thread.js";
 import { sizeText } from "../lib/frontend/size.js";
+import { defaultConfig } from "../interfaces/config.js";
+import { GUIDES, getGuide } from "../lib/frontend/docs.js";
 import { getReady, getReadyBy } from "../lib/readynotes.js";
 import { shortNote } from "../lib/frontend/notetext.js";
 import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
@@ -368,7 +370,7 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     // A key without an address here has a profile too: the notes, the viewer and the search link to it.
     const banned = await isPubkeyBanned(identifier);
     const registered = metadata.usernames.length > 0;
-    if (!registered && !req.params.param1 && isModuleEnabled("register", req.hostname)) return loadRegisterPage(req,res,version);
+    if (!registered && !req.params.param1 && isPageShown("register", req.hostname)) return loadRegisterPage(req,res,version);
     // Whoever moderates has to see who it is; for the rest there is nobody here.
     if (!registered && banned && req.session.allowed != true) return loadNotFoundPage(req, res);
     res.locals.bannedNotice = banned && req.session.allowed == true;
@@ -814,7 +816,7 @@ const loadHomePage = async (req: Request, res: Response, version:string): Promis
     res.locals.homeUsers = recentUsers;
     res.locals.homeNotes = visibleNotes(recentNotes, req.hostname);
     const lightningEnabled = isModuleEnabled("payments", req.hostname);
-    res.locals.homeFlags = { media: mediaEnabled, relay: relayEnabled, register: registerEnabled, lightning: lightningEnabled };
+    res.locals.homeFlags = { media: mediaEnabled, relay: relayEnabled, register: registerEnabled, address: registerEnabled && isModuleEnabled("nostraddress", req.hostname), lightning: lightningEnabled };
 
     // Connectable endpoints (relay WS, NIP-96 upload, Blossom CDN) for power
     // users to paste into their Nostr client. Shown with copy buttons.
@@ -849,7 +851,12 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
         return res.status(403).send({ "status": "error", "message": "Module is not enabled" });
     }
 
-    if (!isPageShown("docs", req.hostname)) return loadNotFoundPage(req, res);
+    // With its page off it is still there for the admins: the settings link to it.
+    await noteAllowed(req);
+    if (!isPageShown("docs", req.hostname) && req.session.allowed != true) return loadNotFoundPage(req, res);
+
+    const guide = req.params.guide ? await getGuide(req.params.guide) : null;
+    if (req.params.guide && !guide) return loadNotFoundPage(req, res);
 
     logger.info(`loadDocsPage - GET /api/${version}/docs`, "|", getClientInfo(req).ip);
 
@@ -866,6 +873,16 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     res.locals.description = replaceTokens(req.hostname, getConfig(req.hostname, ["appearance", "pages", page, "description"]));
     res.locals.noindex = getConfig(req.hostname, ["appearance", "pages", page, "noindex"]);
     res.locals.socialImage = getConfig(req.hostname, ["appearance", "pages", page, "socialImage"]) || getConfig(req.hostname, ["appearance", "socialImage"]);
+
+    res.locals.docsGuides = GUIDES;
+    if (guide) {
+        res.locals.guide = guide;
+        res.locals.title = `${guide.label} — ${res.locals.siteName}`;
+        // The same on every server: search engines have it from the repository.
+        res.locals.noindex = true;
+        setAuthCookie(res, req.cookies.authkey);
+        return res.render("guide.ejs", { request: req });
+    }
 
     // Specific locals
     res.locals.serverPubkey = await hextoNpub(getConfig(req.hostname, ["server", "pubkey"]));
@@ -940,9 +957,6 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
     // Set auth cookie
     setAuthCookie(res, req.cookies.authkey);
 
-    // Check admin privileges. Only for information, never used for authorization
-    await noteAllowed(req);
-
     // Pass the data to the template using res.locals
     res.render("documentation.ejs", { request: req });
 };
@@ -962,7 +976,7 @@ const loadGalleryPage = async (req: Request, res: Response, version:string): Pro
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
-	if (!isModuleEnabled("media", req.hostname)) return loadNotFoundPage(req, res);
+	if (!isPageShown("gallery", req.hostname)) return loadNotFoundPage(req, res);
 
 	logger.info(`loadGalleryPage - GET /api/${version}/gallery`, "|", getClientInfo(req).ip);
 
@@ -1127,6 +1141,8 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
+	if (!isPageShown("directory", req.hostname)) return loadNotFoundPage(req, res);
+
 	logger.info(`loadDirectoryPage - GET /api/${version}/directory`, "|", getClientInfo(req).ip);
 
     // Active modules
@@ -1212,7 +1228,7 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
-	if (!isModuleEnabled("register", req.hostname)) return loadNotFoundPage(req, res);
+	if (!isPageShown("register", req.hostname)) return loadNotFoundPage(req, res);
 
 	logger.info(`loadRegisterPage - GET /api/${version}/register`, "|", getClientInfo(req).ip);
 
@@ -1236,7 +1252,10 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     // Check admin privileges. Only for information, never used for authorization
     await noteAllowed(req);
 
-    // What an address gives here, and how many have one.
+    // Its title is about the address, unless they wrote their own.
+    if (!isModuleEnabled("nostraddress", req.hostname) && getConfig(req.hostname, ["appearance", "pages", page, "title"]) == defaultConfig.appearance.pages.register.title) res.locals.title = `Register — ${res.locals.siteName}`;
+
+    // What an account gives here, and how many have one.
     const quota = quotaSettings();
     res.locals.quotaGb = quota.enabled ? quota.registeredGB : 0;
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) && getConfig(req.hostname, ["register", "offerRelay"]) !== false ? getRelayUrl(req.hostname) : "";
@@ -1337,6 +1356,8 @@ const loadCdnPage = async (req: Request, res: Response, version:string): Promise
         logger.info(`loadCdnPage - Attempt to access a non-active module: frontend | IP:`, getClientInfo(req).ip);
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
+
+    if (!isPageShown("cdn", req.hostname)) return loadNotFoundPage(req, res);
 
     logger.info(`loadCdnPage - GET /api/${version}/cdn`, "|", getClientInfo(req).ip);
 
@@ -1511,7 +1532,7 @@ const loadRelayPage = async (req: Request, res: Response, version:string): Promi
         return res.status(403).send({"status": "error", "message": "Module is not enabled"});
     }
 
-    if (!isModuleEnabled("relay", req.hostname)) return loadNotFoundPage(req, res);
+    if (!isPageShown("relay", req.hostname)) return loadNotFoundPage(req, res);
 
     logger.info(`loadRelayPage - GET /api/${version}/relay`, "|", getClientInfo(req).ip);
 
@@ -1794,9 +1815,8 @@ const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
 
 // Whether a page of the sitemap answers on this domain.
 const isSitePage = (path: string, host: string): boolean => {
-    const module = { "/register": "register", "/gallery": "media", "/media": "media", "/relay": "relay" }[path];
-    if (module) return isModuleEnabled(module, host);
-    return path == "/documentation" ? isPageShown("docs", host) : path == "/tools" ? isPageShown("tools", host) : true;
+    const names: { [path: string]: string } = { "/media": "cdn", "/documentation": "docs" };
+    return isPageShown(names[path] || path.slice(1), host);
 };
 
 const loadSitemap = async (req: Request, res: Response): Promise<void> => {

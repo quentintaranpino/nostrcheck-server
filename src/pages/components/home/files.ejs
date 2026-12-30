@@ -6,7 +6,7 @@
 <section class="nc-home-section nc-recent" aria-labelledby="files-title">
 	<div class="nc-section-head nc-section-head-row">
 		<h2 id="files-title">Recent files</h2>
-		<a href="/gallery" class="nc-more">Open the gallery</a>
+		<% if (isPageShown('gallery', request.hostname)) { %><a href="/gallery" class="nc-more">Open the gallery</a><% } %>
 	</div>
 	<%- include('../recent-files', { files: locals.homeMedia }); %>
 </section>

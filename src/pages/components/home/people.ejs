@@ -3,11 +3,11 @@
 	const flags = locals.homeFlags || {};
 	const hub = locals.siteName || locals.serverHost;
 -%>
-<% if (flags.register && locals.homeUsers && locals.homeUsers.length) { -%>
+<% if (flags.address && locals.homeUsers && locals.homeUsers.length) { -%>
 <section class="nc-home-section nc-newcomers" aria-labelledby="users-title">
 	<div class="nc-section-head nc-section-head-row">
 		<h2 id="users-title">New on <%= hub %></h2>
-		<a href="/directory" class="nc-more">Open the directory</a>
+		<% if (isPageShown('directory', request.hostname)) { %><a href="/directory" class="nc-more">Open the directory</a><% } %>
 	</div>
 	<ul class="nc-people">
 		<% for (const u of locals.homeUsers.slice(0, 12)) { const title = u.name || u.username; -%>

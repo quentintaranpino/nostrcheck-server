@@ -70,11 +70,13 @@
 			<% if (!loggedIn) { -%>
 			<p class="nc-up-note" data-up-guest data-up-part>
 				Uploads are signed with a <a href="https://nostr.net/#nip-07-browser-extensions" target="_blank" rel="noopener noreferrer">Nostr browser extension</a>.
-				<a href="/login">Sign in</a> or <a href="/register">register</a> to manage your files later.
+				<a href="/login">Sign in</a><% if (isPageShown('register', request.hostname)) { %> or <a href="/register">register</a><% } %> to manage your files later.
 			</p>
+			<% if (isPageShown('register', request.hostname)) { -%>
 			<p class="nc-up-note" data-up-after data-up-part hidden>
 				Don't have an account? <a href="/register">Register</a> to manage the files you just uploaded.
 			</p>
+			<% } -%>
 			<% } -%>
 			<p class="nc-up-note nc-up-tos" data-up-part>By uploading you agree to the <a href="/tos">terms of service</a>.</p>
 
@@ -82,7 +84,7 @@
 			<section class="nc-up-recent" aria-labelledby="up-recent-title">
 				<div class="nc-section-head nc-section-head-row">
 					<h2 id="up-recent-title">Uploaded here lately</h2>
-					<a href="/gallery" class="nc-more">Open the gallery</a>
+					<% if (isPageShown('gallery', request.hostname)) { %><a href="/gallery" class="nc-more">Open the gallery</a><% } %>
 				</div>
 				<%- include('./components/recent-files', { files: locals.homeMedia }); %>
 			</section>

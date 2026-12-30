@@ -17,7 +17,7 @@
 <section class="nc-home-section nc-notes" data-line="relay" aria-labelledby="notes-title">
 	<div class="nc-section-head nc-section-head-row">
 		<h2 id="notes-title">Recent notes</h2>
-		<a href="/relay" class="nc-more">Open the relay</a>
+		<% if (isPageShown('relay', request.hostname)) { %><a href="/relay" class="nc-more">Open the relay</a><% } %>
 	</div>
 	<ol class="nc-note-list" data-note-group>
 		<% for (const n of notes) { const pk = String(n.pubkey || ''); const body = shape(String(n.content || '')); -%>

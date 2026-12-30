@@ -174,7 +174,7 @@ body:has(.nc-hero-cover) { overflow-x: clip; }
 	flex-wrap: wrap;
 	gap: var(--space-1) var(--space-5);
 }
-.nc-home .nc-mesh-legend a {
+.nc-home .nc-mesh-legend li > :is(a, span) {
 	display: flex;
 	align-items: baseline;
 	gap: var(--space-2);

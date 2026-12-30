@@ -117,7 +117,7 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 	});
 
 	// Documentation
-	app.get([`/api/${version}/documentation`, `/documentation`], limiter(), async (req, res) => {
+	app.get([`/api/${version}/documentation`, `/documentation`, `/documentation/:guide`], limiter(), async (req, res) => {
 		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
 		loadDocsPage(req,res,version);
 	});

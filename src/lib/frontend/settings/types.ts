@@ -36,6 +36,7 @@ interface SettingNote {
 	text: string;
 	// Only while its field has a change without saving. "on": and that change turns it on.
 	edited?: boolean | "on";
+	when?: When;
 }
 
 // Asked before it is saved with this value.
@@ -89,8 +90,6 @@ interface Setting {
 	// file: what can be chosen. PNG, JPG and WebP if not said.
 	accept?: string;
 	when?: When;
-	// A switch that is off and can't be used while this other one is off. What it had stays for later.
-	needs?: string;
 	// Slug of the section with the rest of its settings, linked from here.
 	page?: string;
 	// What it is while the config holds nothing for it: the default of a plugin's setting.

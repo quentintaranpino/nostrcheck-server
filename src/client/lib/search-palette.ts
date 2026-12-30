@@ -209,6 +209,8 @@ const build = (): void => {
 	results.setAttribute('role', 'listbox');
 	footer = el('a', 'nc-pal-footer', 'Browse the directory');
 	footer.href = '/directory';
+	// The search link goes there too, unless the site has no directory.
+	footer.hidden = !document.querySelector('[data-search][href="/directory"], [data-search-tab][href="/directory"]');
 	dialog.append(field, results, footer);
 	document.body.append(dialog);
 
@@ -220,7 +222,7 @@ const build = (): void => {
 			event.preventDefault();
 			const current = options()[activeIndex()];
 			if (current) current.click();
-			else if (input.value.trim()) footer.click();
+			else if (input.value.trim() && !footer.hidden) footer.click();
 		}
 	});
 	dialog.addEventListener('click', event => { if (event.target == dialog) dialog?.close(); });

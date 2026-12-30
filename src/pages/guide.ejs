@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+	<%- include('./layout/head', { styles: ['docs.css'] }); %>
+	<body>
+		<%- include('./layout/nav', { active: 'documentation' }); %>
+		<main id="main" class="nc-main nc-docs" data-docs>
+			<%# A file of docs/ (lib/frontend/docs.ts). behaviors/docs.ts marks the chapter in view. -%>
+			<div class="nc-docs-layout">
+				<nav class="nc-docs-toc" aria-label="Documentation">
+					<details open data-docs-toc>
+						<summary>Documentation</summary>
+						<ol>
+							<li><a href="/documentation">This server</a></li>
+						</ol>
+						<% for (const group of docsGuides) { -%>
+						<p class="nc-docs-toc-group"><%= group.label %></p>
+						<ol>
+							<% for (const page of group.pages) { const here = page.name == guide.name; -%>
+							<li><a href="/documentation/<%= page.name %>"<% if (here) { %> aria-current="page"<% } %>><%= page.label %></a><% if (here && guide.parts.length > 1) { %>
+								<ol>
+									<% for (const part of guide.parts) { %><li><a href="#<%= part.id %>" data-docs-link="<%= part.id %>"><%= part.label %></a></li><% } %>
+								</ol><% } %></li>
+							<% } -%>
+						</ol>
+						<% } -%>
+					</details>
+				</nav>
+				<div class="nc-prose nc-docs-guide"><%- guide.html %></div>
+			</div>
+		</main>
+		<%- include('./layout/foot'); %>
+	</body>
+</html>

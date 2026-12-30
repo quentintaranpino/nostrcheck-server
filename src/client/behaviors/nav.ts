@@ -30,7 +30,7 @@ const initNav = (): void => {
 	// The search palette (lib/search-palette.ts), fetched on first use. Without
 	// JavaScript the search link and the forms still go to the directory.
 	const openSearch = (q = ''): void => {
-		import('../lib/search-palette.js').then(mod => mod.openSearch(q)).catch(() => { location.href = '/directory'; });
+		import('../lib/search-palette.js').then(mod => mod.openSearch(q)).catch(() => { location.href = document.querySelector<HTMLAnchorElement>('[data-search]')?.href || '/'; });
 	};
 
 	// The Ctrl/Cmd+K hint has to be true. "/" works too, outside a field.

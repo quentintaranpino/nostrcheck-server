@@ -25,7 +25,8 @@
 	const showBalance = !!acct.payments;
 	const connect = locals.connect;
 	const active = addresses.find(a => a.active);
-	const own = active ? active.username + '@' + active.domain : '';
+	// Of no use on a profile while the server doesn't answer for it.
+	const own = active && hasModule('nostraddress') ? active.username + '@' + active.domain : '';
 	const dates = addresses.map(a => a.registered).filter(Boolean);
 	const since = dates.length ? new Date(Math.min(...dates) * 1000).toLocaleDateString('en', { year: 'numeric', month: 'long' }) : '';
 	const hue = parseInt(String(acct.pubkey || '0').slice(0, 6), 16) % 360;
@@ -65,7 +66,7 @@
 			<div class="nc-acct-notice nc-acct-owed">
 				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg>
 				<div><p><strong><%= full %> is waiting for your payment.</strong></p><p class="nc-acct-notice-sub"><% if (left > 0) { %>We keep it for you for <%= left > 7200 ? Math.floor(left / 3600) + ' more hours' : left > 3600 ? 'one more hour' : 'less than an hour' %>. <% } %>It works as soon as you pay.</p></div>
-				<div class="nc-acct-actions"><a class="nc-button nc-button-small nc-button-primary" href="/register?domain=<%= encodeURIComponent(a.domain) %>&amp;name=<%= encodeURIComponent(a.username) %>&amp;pay=1" aria-label="Pay <%= sats(a.unpaid) %> for <%= full %>">Pay <%= sats(a.unpaid) %></a></div>
+				<% if (isPageShown('register', request.hostname)) { %><div class="nc-acct-actions"><a class="nc-button nc-button-small nc-button-primary" href="/register?domain=<%= encodeURIComponent(a.domain) %>&amp;name=<%= encodeURIComponent(a.username) %>&amp;pay=1" aria-label="Pay <%= sats(a.unpaid) %> for <%= full %>">Pay <%= sats(a.unpaid) %></a></div><% } %>
 			</div>
 			<% } -%>
 
@@ -116,7 +117,7 @@
 					<% const full = offers.length > 0 && !!plan && plan.tone != 'ok'; -%>
 					<div class="nc-acct-actions">
 						<% if (storage.files) { %><a class="nc-button<% if (!full) { %> nc-button-primary<% } %>" href="/account/files">Manage files</a><% } %>
-						<a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media" data-upload-open>Upload</a>
+						<% if (isPageShown('cdn', request.hostname)) { %><a class="nc-button<% if (!storage.files) { %> nc-button-primary<% } %>" href="/media" data-upload-open>Upload</a><% } %>
 						<% if (offers.length) { %><button type="button" class="nc-button <%= full ? 'nc-button-primary' : 'nc-button-tint' %>" data-space-open aria-controls="acct-space" aria-expanded="false"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#storage-plus"/></svg>Get more space</button><% } %>
 					</div>
 				</div>
@@ -236,7 +237,7 @@
 			</section>
 			<% } -%>
 
-			<% if (!addresses.length && hasModule('register')) { -%>
+			<% if (!addresses.length && isPageShown('register', request.hostname) && hasModule('nostraddress')) { -%>
 			<section class="nc-acct-section" aria-labelledby="acct-address">
 				<div class="nc-acct-head"><h2 id="acct-address">Your address</h2></div>
 				<%- include('./components/account-no-address'); %>

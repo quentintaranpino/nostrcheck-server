@@ -78,11 +78,12 @@
 
 				<label class="nc-check nc-auth-remember"><input type="checkbox" data-auth-remember> Stay signed in on this device for 30 days</label>
 
-				<% if ((locals.activeModules || []).some(mod => mod.name == 'register')) { %><div class="nc-auth-foot nc-auth-new">
+				<% if (isPageShown('register', request.hostname)) { %><% const named = (locals.activeModules || []).some(mod => mod.name == 'nostraddress'); -%>
+				<div class="nc-auth-foot nc-auth-new">
 					<h2>New to Nostr?</h2>
-					<p>We make you a key and an address. It takes a minute.</p>
+					<p>We make you a key and an <%= named ? 'address' : 'account here' %>. It takes a minute.</p>
 					<a class="nc-button nc-auth-go" href="/register?new=1">Create my account</a>
-					<p><a href="/register">I have a key, I only want an address</a></p>
+					<p><a href="/register">I have a key, I only want an <%= named ? 'address' : 'account here' %></a></p>
 				</div><% } %>
 			</section>
 		</main>

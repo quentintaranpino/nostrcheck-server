@@ -48,6 +48,9 @@ const initRegister = (root: HTMLElement): void => {
 	let pubkey = '';
 	let own: OwnKey | null = null;
 	let address = '';
+	// The server gives names, and no Nostr addresses with them.
+	const nameOnly = root.dataset.noAddress != undefined;
+	const called = (name: string): string => nameOnly ? name : `${name}@${domain()}`;
 	// Its key stays in this browser until they sign out.
 	let kept = false;
 	let polling = 0;
@@ -135,12 +138,12 @@ const initRegister = (root: HTMLElement): void => {
 			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString('en')} sats` : '';
 			const free = data.available === true;
 			sats = free && price > 0 ? price : 0;
-			if (data.waiting === true) { setHint(`${name}@${domain()} waits for your payment. Taking another name lets it go.`, 'ok'); return; }
+			if (data.waiting === true) { setHint(`${called(name)} waits for your payment. Taking another name lets it go.`, 'ok'); return; }
 			taken = !free && !data.reason;
-			if (!free) refused = data.reason ? String(data.reason) : `${name}@${domain()} is taken.`;
-			if (free) setHint(`${name}@${domain()} is available${cost}`, 'ok');
+			if (!free) refused = data.reason ? String(data.reason) : `${called(name)} is taken.`;
+			if (free) setHint(`${called(name)} is available${cost}`, 'ok');
 			else if (data.reason) setHint(String(data.reason), 'warn');
-			else setHint(`${name}@${domain()} is taken`, 'bad');
+			else setHint(`${called(name)} is taken`, 'bad');
 		} catch { if (ticket == pending) setHint('Could not check right now.', 'warn'); }
 	};
 	let timer = 0;
@@ -270,6 +273,8 @@ const initRegister = (root: HTMLElement): void => {
 	const publishFirst = async (active: boolean, lists: boolean): Promise<boolean> => {
 		const key = own;
 		if (!key) return false;
+		// Its profile went out without an address, and there is none to add.
+		if (nameOnly && !lists) return listsOut ?? false;
 		const [{ firstLists, firstProfile, withAddress }, { DEFAULT_RELAYS, publish }, { readLatest }] = await Promise.all([import('../lib/new-key.js'), import('../lib/nostr.js'), import('../lib/replaceable.js')]);
 		const relays = [...new Set([...(ourRelay ? [ourRelay] : []), ...DEFAULT_RELAYS])];
 		const name = address.split('@')[0];
@@ -278,7 +283,7 @@ const initRegister = (root: HTMLElement): void => {
 		const before = current?.events.get(0) || null;
 		// Nobody answered: a bare one would go over theirs.
 		if (current && !before && !current.sure) return false;
-		const events = [before ? withAddress(before, address) : firstProfile(name, active ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
+		const events = [before ? withAddress(before, address) : firstProfile(name, active && !nameOnly ? address : ''), ...(lists ? firstLists(ourRelay, ourFiles) : [])];
 		return (await Promise.all(events.map(event => publish(relays, key.sign(event)))))[0];
 	};
 	let listsOut: Promise<boolean> | null = null;
@@ -292,13 +297,13 @@ const initRegister = (root: HTMLElement): void => {
 		for (const button of all<HTMLButtonElement>('[data-reg-copy-address]')) button.dataset.copy = address;
 		window.removeEventListener('beforeunload', warnLeaving);
 		show('done');
-		if (outcome) outcome.textContent = 'Your address is active.';
+		if (outcome) outcome.textContent = `Your ${nameOnly ? 'account' : 'address'} is active.`;
 		const isNew = !!own;
 		const newKey = find('[data-reg-newkey]'), lists = find('[data-reg-lists]');
 		if (newKey) newKey.hidden = !isNew;
 		const where = find('[data-reg-where]');
 		if (where) where.textContent = kept ? 'Your key stays in this browser until you sign out. Keep your own copy too.' : 'Your key is still in this tab. It goes away when you leave.';
-		if (lists) lists.hidden = isNew;
+		if (lists) lists.hidden = isNew || lists.dataset.nothing != undefined;
 		if (!isNew) await offerLists();
 		const [signedIn, published] = await Promise.all([
 			postJson('/login', { registered: true, key: pubkey }).then(data => data.status == 'success'),
@@ -307,10 +312,10 @@ const initRegister = (root: HTMLElement): void => {
 		if (enter && signedIn) { enter.href = '/account'; enter.textContent = 'Go to your account'; }
 		const password = find('[data-reg-password]');
 		if (password) password.hidden = !signedIn;
-		if (outcome) outcome.textContent = ['Your address is active', signedIn ? ' and you are signed in.' : '.',
-			published ? ' Your new account is on Nostr, with this name and address on its profile.' : '',
-			published === false ? ' No relay took your profile, so add the address to it in your app.' : '',
-			isNew && published === null ? ' Nothing was published, so add the address to your profile in your app.' : ''].join('');
+		if (outcome) outcome.textContent = [`Your ${nameOnly ? 'account' : 'address'} is active`, signedIn ? ' and you are signed in.' : '.',
+			published ? ` Your new account is on Nostr, with this name${nameOnly ? '' : ' and address'} on its profile.` : '',
+			published === false ? nameOnly ? ' No relay took your profile, so write it in your app.' : ' No relay took your profile, so add the address to it in your app.' : '',
+			isNew && published === null && !nameOnly ? ' Nothing was published, so add the address to your profile in your app.' : ''].join('');
 	};
 	const offerLists = async (): Promise<void> => {
 		const keptSigner = import('../lib/kept-key.js').then(m => m.keptKey(pubkey)).then(key => { if (key) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) }); return !!key; });
@@ -440,7 +445,7 @@ const initRegister = (root: HTMLElement): void => {
 		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
 
 		address = `${username}@${dom}`;
-		for (const label of all('[data-reg-address]')) label.textContent = address;
+		for (const label of all('[data-reg-address]')) label.textContent = called(username);
 		if (data.otc == true) {
 			const from = find('[data-reg-from]');
 			if (from) from.textContent = String(data.otc_from || '');

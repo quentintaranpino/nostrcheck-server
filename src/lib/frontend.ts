@@ -68,7 +68,7 @@ const isAutoLoginEnabled = async (req : Request, res: Response): Promise<boolean
         "</div>" +
 
         "<h5 class='mt-3 mb-2'>Documentation</h5>" +
-        "<p>It is highly recommended to review the <a href='https://github.com/quentintaranpino/nostrcheck-server/wiki' target='_blank'>project documentation</a> " +
+        "<p>It is highly recommended to review the <a href='/documentation/getting-started' target='_blank'>project documentation</a> " +
         "before proceeding with further server configuration steps.</p>" +
       
         "";

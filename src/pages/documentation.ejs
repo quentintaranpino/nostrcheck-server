@@ -16,7 +16,6 @@
 		{ id: 'LUD-06', url: 'https://github.com/lnurl/luds/blob/luds/06.md', desc: 'payRequest base' },
 		{ id: 'LUD-16', url: 'https://github.com/lnurl/luds/blob/luds/16.md', desc: 'Lightning addresses (name@server)' },
 	] : [];
-	const WIKI = 'https://github.com/quentintaranpino/nostrcheck-server/wiki';
 	const REPO = 'https://github.com/quentintaranpino/nostrcheck-server';
 
 	// Each endpoint: its service line, what it speaks, the URL to copy, what it
@@ -42,6 +41,7 @@
 		nips.length && { id: 'nips', label: 'Supported NIPs', count: nips.length },
 		buds.length && { id: 'buds', label: 'Supported BUDs', count: buds.length },
 		luds.length && { id: 'lightning', label: 'Lightning', count: luds.length },
+		{ id: 'guides', label: 'Guides', count: docsGuides.flatMap(group => group.pages).length },
 		{ id: 'selfhost', label: 'Self-host', count: 0 },
 	].filter(Boolean);
 
@@ -104,13 +104,13 @@
 
 					<section id="api" class="nc-docs-section" aria-labelledby="api-title">
 						<h2 id="api-title">Active modules<a class="nc-docs-anchor" href="#api" aria-label="Link to Active modules">#</a></h2>
-						<p class="nc-docs-intro">What is turned on here. Each name opens its chapter of the API in the wiki.</p>
+						<p class="nc-docs-intro">What is turned on here. Each name opens its chapter of the API.</p>
 						<table class="nc-docs-modules">
 							<thead><tr><th scope="col">Module</th><th scope="col">Path</th><th scope="col">Methods</th><th scope="col">Description</th></tr></thead>
 							<tbody>
 								<% for (const mod of modules) { const anchor = (mod.name || '').toLowerCase(); -%>
 								<tr>
-									<td class="nc-docs-mod-name"><a href="<%= WIKI %>/API-Documentation#<%= anchor %>" target="_blank" rel="noopener"><%= mod.name %><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#external"/></svg></a></td>
+									<td class="nc-docs-mod-name"><a href="/documentation/api#<%= anchor %>"><%= mod.name %></a></td>
 									<td><code><%= mod.path %></code></td>
 									<td class="nc-docs-methods"><% for (const m of (mod.methods || [])) { %><span class="nc-docs-method" data-tone="<%= methodTone(m) %>"><%= m %></span><% } %></td>
 									<td class="nc-docs-mod-desc"><%= moduleWords[mod.name]?.[1] || mod.description %></td>
@@ -118,12 +118,6 @@
 								<% } -%>
 							</tbody>
 						</table>
-						<p class="nc-docs-more">
-							More on the <a href="<%= WIKI %>" target="_blank" rel="noopener">wiki</a>:
-							<a href="<%= WIKI %>/Configuration" target="_blank" rel="noopener">Configuration</a> ·
-							<a href="<%= WIKI %>/Multi-tenancy" target="_blank" rel="noopener">Multi-tenancy</a> ·
-							<a href="<%= WIKI %>/Plugins" target="_blank" rel="noopener">Plugins</a>
-						</p>
 					</section>
 
 					<% if (nips.length) { -%>
@@ -161,6 +155,19 @@
 						</ul>
 					</section>
 					<% } -%>
+
+					<section id="guides" class="nc-docs-section" aria-labelledby="guides-title">
+						<h2 id="guides-title">Guides<a class="nc-docs-anchor" href="#guides" aria-label="Link to Guides">#</a></h2>
+						<p class="nc-docs-intro">How to run this software and build on it.</p>
+						<div class="nc-docs-guides">
+							<% for (const group of docsGuides) { -%>
+							<div>
+								<h3><%= group.label %></h3>
+								<ul><% for (const page of group.pages) { %><li><a href="/documentation/<%= page.name %>"><%= page.label %></a></li><% } %></ul>
+							</div>
+							<% } -%>
+						</div>
+					</section>
 
 					<section id="selfhost" class="nc-docs-section nc-docs-selfhost" aria-labelledby="selfhost-title">
 						<h2 id="selfhost-title"><svg class="nc-docs-software" viewBox="0 14 64 46" aria-hidden="true"><path d="M1.5 24H11.5L22.5 35 11.5 46H1.5L12.5 35Z"/><path transform="rotate(-45)" d="M-22.63 45.96h48.8v15.56h-48.8Z"/></svg>Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>

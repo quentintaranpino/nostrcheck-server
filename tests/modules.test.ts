@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { configStore, defaultConfig } from "../src/interfaces/config.js";
-import { getModules, isModuleEnabled } from "../src/lib/config/core.js";
+import { getModules, isModuleEnabled, isPageShown } from "../src/lib/config/core.js";
 
 describe("the modules that are on", () => {
 	beforeAll(() => {
@@ -12,12 +12,17 @@ describe("the modules that are on", () => {
 		expect(getModules(null, true).map(module => module.name).sort()).toEqual(["admin", "domains", "logger", "security", "verify"]);
 	});
 
-	test("nobody registers a name while the addresses are off", () => {
-		const modules = configStore.global!.server.availableModules as any;
+	test("people can register without addresses, and a page goes with its modules or by itself", () => {
+		const { server, appearance } = configStore.global as any;
+		const modules = server.availableModules;
 		modules.register.enabled = true;
-		expect(isModuleEnabled("register", "")).toBe(false);
-		modules.nostraddress.enabled = true;
 		expect(isModuleEnabled("register", "")).toBe(true);
-		expect(modules.security.enabled).toBe(false);
+		expect(isPageShown("register", "")).toBe(true);
+		expect(isPageShown("directory", "")).toBe(false);
+		modules.nostraddress.enabled = true;
+		expect(isPageShown("directory", "")).toBe(true);
+		appearance.pages.register.enabled = false;
+		expect(isPageShown("register", "")).toBe(false);
+		expect(isModuleEnabled("register", "")).toBe(true);
 	});
 });

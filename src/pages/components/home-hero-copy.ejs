@@ -8,7 +8,7 @@
 	const loggedIn = !!(request.session && request.session.identifier);
 	const isAdmin = loggedIn && request.session.allowed == true;
 	const hub = locals.siteName || locals.serverHost;
-	const runs = [flags.relay && 'a relay', flags.media && 'file hosting', flags.register && 'Nostr addresses'].filter(Boolean);
+	const runs = [flags.relay && 'a relay', flags.media && 'file hosting', flags.address && 'Nostr addresses'].filter(Boolean);
 	const runsText = runs.length > 1 ? runs.slice(0, -1).join(', ') + ' and ' + runs[runs.length - 1] : (runs[0] || 'Nostr services');
 -%>
 <div class="nc-hero-copy">
@@ -18,7 +18,7 @@
 	<p class="nc-hero-sub"><%= locals.pageSubtitle || (runsText.charAt(0).toUpperCase() + runsText.slice(1) + ' on ' + hub + '. Open source; run your own.') %></p>
 	<% if (locals.intro && locals.intro.trim()) { %><p class="nc-hero-intro"><%= locals.intro %></p><% } %>
 
-	<% if (flags.register && !loggedIn) { -%>
+	<% const joins = !loggedIn && isPageShown('register', request.hostname); if (joins && flags.address) { -%>
 	<form class="nc-claim-form nc-hero-claim" action="/api/v2/register" method="get" data-claim>
 		<label class="nc-sr" for="claim-name">Username</label>
 		<input id="claim-name" name="name" type="text" placeholder="yourname" autocomplete="off" spellcheck="false" maxlength="64" required>
@@ -28,6 +28,8 @@
 		<button class="nc-button nc-button-primary" type="submit" disabled>Claim</button>
 	</form>
 	<p class="nc-claim-status" data-claim-status aria-live="polite"></p>
+	<% } else if (joins) { -%>
+	<div class="nc-hero-actions"><a class="nc-button nc-button-primary" href="/register">Create your account</a></div>
 	<% } else if (loggedIn) { -%>
 	<div class="nc-hero-actions">
 		<% if (isAdmin) { %><a class="nc-button nc-button-primary" href="/dashboard">Dashboard</a><% } %>

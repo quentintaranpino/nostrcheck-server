@@ -333,8 +333,12 @@ const getModules = (domain: string | null = null, onlyActive : boolean): Module[
   return modules;
 };
 
-/** Whether a page that a site can do without (docs, tools) is there. */
-const isPageShown = (page: string, tenant: string): boolean => getConfig(tenant, ["appearance", "pages", page, "enabled"]) !== false;
+// What each page shows comes from these.
+const PAGE_MODULES: { [page: string]: string[] } = { gallery: ["media"], cdn: ["media"], relay: ["relay"], register: ["register"], directory: ["register", "nostraddress"] };
+
+/** Whether a page is there: its modules are on, and the site didn't take it out. */
+const isPageShown = (page: string, tenant: string): boolean =>
+  getConfig(tenant, ["appearance", "pages", page, "enabled"]) !== false && (PAGE_MODULES[page] || []).every(name => isModuleEnabled(name, tenant));
 
 const isModuleEnabled = (moduleName: string, tenant: string): boolean => {
   return getModules(tenant, true).some((m) => m.name === moduleName);

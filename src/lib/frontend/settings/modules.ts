@@ -9,7 +9,10 @@ const SHOWN = ["media", "nostraddress", "register", "relay", "lightning", "payme
 const PAGES: { [name: string]: string } = { media: "media", register: "register", relay: "relay", payments: "payments", frontend: "appearance" };
 
 const MORE: { [name: string]: Partial<Setting> } = {
-	register: { needs: "server.availableModules.nostraddress.enabled" },
+	register: { note: {
+		tone: "info", text: "Without Nostr addresses, people get an account but not an address.",
+		when: { key: "server.availableModules.nostraddress.enabled", is: false },
+	} },
 	relay: { note: { tone: "info", text: "To start, the relay needs the server restarted.", edited: "on" } },
 	payments: { ask: {
 		value: "false", title: "Turn payments off?", go: "Turn off",

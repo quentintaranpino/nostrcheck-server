@@ -53,8 +53,6 @@ const read = (field: Field): string => {
 	const control = field.controls[0];
 	if (field.kind == 'choice') return field.controls.find((item): item is HTMLInputElement => item instanceof HTMLInputElement && item.checked)?.value || '';
 	if (!control) return field.row.dataset.initial || '';
-	// Off for as long as what it needs is: this is what it goes back to.
-	if (field.row.dataset.waiting != undefined) return field.row.dataset.waiting;
 	if (control instanceof HTMLInputElement && control.type == 'checkbox') return String(control.checked);
 	if (control instanceof HTMLInputElement && control.type == 'file') {
 		if (control.files && control.files.length > 0) return control.files[0].name;
@@ -71,7 +69,6 @@ const announce = (field: Field): void => {
 };
 
 const put = (field: Field, value: string): void => {
-	if (field.row.dataset.waiting != undefined) { field.row.dataset.waiting = value; return; }
 	for (const control of field.controls) {
 		if (control instanceof HTMLInputElement && control.type == 'radio') control.checked = control.value == value;
 		else if (control instanceof HTMLInputElement && control.type == 'checkbox') control.checked = value == 'true';
@@ -314,16 +311,6 @@ const setText = (el: HTMLElement | null, text: string): void => { if (el && el.t
 // What each snippet becomes, from the list of the Pages section.
 const snippets = (): { [path: string]: string } => JSON.parse(form()?.querySelector<HTMLElement>('[data-snippets]')?.dataset.snippets || '{}');
 
-// A switch that can't be used while another one is off.
-const holdBack = (field: Field, wait: boolean): void => {
-	const { row, controls: [control] } = field;
-	if (!(control instanceof HTMLInputElement) || wait == (row.dataset.waiting != undefined)) return;
-	const value = read(field);
-	if (wait) row.dataset.waiting = value; else delete row.dataset.waiting;
-	control.checked = !wait && value == 'true';
-	control.disabled = wait;
-};
-
 const paintRow = (field: Field, change: Change | undefined, failed: boolean, values: { [path: string]: string }): void => {
 	const { row } = field;
 	if (row.dataset.reads) setText(row.querySelector<HTMLElement>('[data-words]'), inWords(row.dataset.reads as Reads, read(field), values));
@@ -374,7 +361,6 @@ const paint = (failed: Set<string> = new Set()): Change[] => {
 		const hidden = hiddenBy(el) != '';
 		if (el.hidden != hidden) el.hidden = hidden;
 	}
-	for (const field of fields()) if (field.row.dataset.needs) holdBack(field, valueOf(field.row.dataset.needs) != 'true');
 	const changes = pendingChanges();
 	const values = snippets();
 	for (const field of fields()) paintRow(field, changes.find(change => change.name == field.name), failed.has(field.name), values);

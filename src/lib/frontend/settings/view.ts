@@ -25,7 +25,7 @@ interface SettingsContext {
 }
 
 interface FieldView extends Setting {
-	// Its page of the wiki.
+	// Where the documentation explains it.
 	docs: string;
 	helpId: string;
 	// Text of the value, "true" / "false" for a switch. Always empty for a secret.
@@ -43,8 +43,9 @@ interface FieldView extends Setting {
 	// A picture: whether the one in use was uploaded here.
 	uploaded: boolean;
 	hidden: boolean;
-	// What it needs is off.
-	waiting: boolean;
+	// When its note is there, and whether it is not now.
+	noteConditions: string;
+	noteHidden: boolean;
 	conditions: string;
 	needed: boolean;
 	// What the value means (words.ts).
@@ -81,7 +82,7 @@ const shown = (setting: Setting, value: unknown): string => {
 
 const pathValue = (config: any, key: string): unknown => key.split(".").reduce((at, part) => at?.[part], config);
 
-const fieldView = (setting: Setting, conditions: string, hidden: boolean, waiting: boolean, context: SettingsContext, snippets: { [path: string]: string }): FieldView => {
+const fieldView = (setting: Setting, conditions: string, hidden: boolean, context: SettingsContext, snippets: { [path: string]: string }): Omit<FieldView, "noteConditions" | "noteHidden"> => {
 	const secret = setting.type == "password";
 	const global = pathValue(context.config, setting.key) ?? setting.fallback;
 	const stored = setting.global ? undefined : context.read(setting.key);
@@ -117,7 +118,6 @@ const fieldView = (setting: Setting, conditions: string, hidden: boolean, waitin
 		globalStored: secret && globalValue != "",
 		uploaded: setting.type == "file" && context.uploaded?.(setting.key) == true,
 		hidden,
-		waiting,
 		conditions,
 		needed: setting.type == "number" ? setting.required !== false : setting.required == true,
 		words: secret ? "" : inWords(setting.reads, value, snippets),
@@ -162,7 +162,12 @@ const settingsView = (context: SettingsContext): SectionView[] => {
 					conditions: conditions.length > 0 ? JSON.stringify(conditions) : "",
 					fields: group.fields.map(field => {
 						const all = conditionsFor([group.when, field.when], groups);
-						return fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, field.needs != undefined && read(field.needs) != "true", context, snippets);
+						const noted = conditionsFor([field.note?.when], groups);
+						return {
+							...fieldView(field, all.length > 0 ? JSON.stringify(all) : "", failing(all, read) != null, context, snippets),
+							noteConditions: noted.length > 0 ? JSON.stringify(noted) : "",
+							noteHidden: failing(noted, read) != null,
+						};
 					}),
 				};
 			}),

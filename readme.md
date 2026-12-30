@@ -126,7 +126,7 @@ It pulls the latest code, rebuilds and restarts the service. Configuration, data
 git clone https://github.com/quentintaranpino/nostrcheck-server.git && cd nostrcheck-server && sudo docker compose up -d
 ```
 
-The app is published on `127.0.0.1:3000` only: put a reverse proxy with TLS in front of it ([how](https://github.com/quentintaranpino/nostrcheck-server/wiki/Reverse-proxy)); `compose.yml` says how to open the port instead. The container runs as the unprivileged user `node` (uid 1000); `compose.yml` hands `files/`, `config/`, `logs/` and `data/relay-lmdb/` over to it on start, also when they were created by an older, root-running image. With plain `docker run`, do that yourself: `sudo chown -R 1000:1000 files config logs data/relay-lmdb`.
+The app is published on `127.0.0.1:3000` only: put a reverse proxy with TLS in front of it ([how](docs/reverse-proxy.md)); `compose.yml` says how to open the port instead. The container runs as the unprivileged user `node` (uid 1000); `compose.yml` hands `files/`, `config/`, `logs/` and `data/relay-lmdb/` over to it on start, also when they were created by an older, root-running image. With plain `docker run`, do that yourself: `sudo chown -R 1000:1000 files config logs data/relay-lmdb`.
 
 To update a docker install:
 
@@ -149,22 +149,22 @@ Without it (and with Docker) a new server starts open, so that you can set it up
 5. In the same page change **Environment** to Production and restart the server. Production needs HTTPS: without it nobody can sign in.
 6. The relay, payments and plugins start turned off. Turn on what you want in Settings > Modules, and the plugins in Settings > Plugins.
 
-The same with more detail, and what to do if you lock yourself out, is in [Getting started](https://github.com/quentintaranpino/nostrcheck-server/wiki/Getting-started).
+The same with more detail, and what to do if you lock yourself out, is in [Getting started](docs/getting-started.md).
 
 ## Documentation
 
-Your server has its own API docs at `/documentation`. The rest is in the [wiki](https://github.com/quentintaranpino/nostrcheck-server/wiki):
+Your server shows all of it at `/documentation`, for the version you have. The same is in the [docs](docs/README.md) folder:
 
-- [Getting started](https://github.com/quentintaranpino/nostrcheck-server/wiki/Getting-started)
-- [Updating](https://github.com/quentintaranpino/nostrcheck-server/wiki/Updating) and [backups](https://github.com/quentintaranpino/nostrcheck-server/wiki/Backups)
-- [Reverse proxy, HTTPS and Cloudflare](https://github.com/quentintaranpino/nostrcheck-server/wiki/Reverse-proxy)
+- [Getting started](docs/getting-started.md)
+- [Updating](docs/updating.md) and [backups](docs/backups.md)
+- [Reverse proxy, HTTPS and Cloudflare](docs/reverse-proxy.md)
 
-- [Configuration](https://github.com/quentintaranpino/nostrcheck-server/wiki/Configuration)
-- [Registration and invites](https://github.com/quentintaranpino/nostrcheck-server/wiki/Registration), [file hosting](https://github.com/quentintaranpino/nostrcheck-server/wiki/File-hosting), [relay](https://github.com/quentintaranpino/nostrcheck-server/wiki/Relay) and [payments](https://github.com/quentintaranpino/nostrcheck-server/wiki/Payments)
-- [Moderation](https://github.com/quentintaranpino/nostrcheck-server/wiki/Moderation) and [notifications](https://github.com/quentintaranpino/nostrcheck-server/wiki/Notifications)
-- [Several domains](https://github.com/quentintaranpino/nostrcheck-server/wiki/Multi-tenancy)
-- [Plugins](https://github.com/quentintaranpino/nostrcheck-server/wiki/Plugins)
-- [API](https://github.com/quentintaranpino/nostrcheck-server/wiki/API-Documentation)
+- [Configuration](docs/configuration.md)
+- [Registration and invites](docs/registration.md), [file hosting](docs/file-hosting.md), [relay](docs/relay.md) and [payments](docs/payments.md)
+- [Moderation](docs/moderation.md) and [notifications](docs/notifications.md)
+- [Several domains](docs/multi-tenancy.md)
+- [Plugins](docs/plugins.md)
+- [API](docs/api.md)
 
 ## Screenshots
 

@@ -10,7 +10,7 @@
 	const acctRelay = (locals.activeModules || []).some(mod => mod.name == 'relay');
 	const mainAttrs = {
 		'data-pubkey': acctNow.pubkey,
-		'data-addresses': JSON.stringify((acctNow.addresses || []).map(a => a.username + '@' + a.domain)),
+		'data-addresses': JSON.stringify(((locals.activeModules || []).some(mod => mod.name == 'nostraddress') ? acctNow.addresses || [] : []).map(a => a.username + '@' + a.domain)),
 		'data-server-relay': acctRelay ? (locals.serverRelay || 'wss://' + locals.serverHost + '/relay') : '',
 		...(locals.attrs || {}),
 	};

@@ -14,7 +14,7 @@
 		"/media": `Free file hosting for Nostr: upload images, videos and files to ${brandName} and use the link in any app. Works with Blossom.`,
 		"/directory": `Find people on Nostr: everyone with an address on ${brandName}, with their profile, notes and files.`,
 		"/relay": `The public Nostr relay of ${brandName}: its address, how to add it to your apps, the NIPs it supports and the latest notes.`,
-		"/register": `Get your Nostr address (NIP-05) on ${brandName}: a name people can read and remember instead of a long key.`,
+		"/register": !(locals.activeModules || []).some(mod => mod.name == "nostraddress") ? `Create an account on ${brandName} with your Nostr key.` : `Get your Nostr address (NIP-05) on ${brandName}: a name people can read and remember instead of a long key.`,
 		"/login": `Sign in to ${brandName} with your Nostr key.`,
 		"/tools": `Free Nostr key converter: npub, nsec, hex, note and nevent. Decode events, look into files and test relays, all in your browser.`,
 		"/documentation": `How to use ${brandName} from your app: Blossom uploads, Nostr addresses, the relay, and every NIP and BUD it supports.`,
@@ -36,11 +36,11 @@
 		"@type": "WebSite",
 		"name": brandName,
 		"url": `${urlBase}/`,
-		"potentialAction": {
+		...(isPageShown("directory", request.hostname) ? { "potentialAction": {
 			"@type": "SearchAction",
 			"target": `${urlBase}/directory?q={search_term_string}`,
 			"query-input": "required name=search_term_string"
-		}
+		} } : {})
 	};
 	// A page can add its own node (profile: ProfilePage + Person) next to the site.
 	const jsonLd = JSON.stringify(locals.jsonLdExtra

@@ -11,19 +11,20 @@
 	const tabLoggedIn = !!(request.session && request.session.identifier);
 	const tabAdmin = tabLoggedIn && request.session.allowed == true;
 	const tabActive = locals.active || "";
-	const files = tabModule("media"), names = tabModule("register"), relay = tabModule("relay");
+	const isShown = (page) => isPageShown(page, request.hostname);
+	const files = tabModule("media");
 	const places = {
 		home: { label: "Home", href: "/", icon: "home", on: true },
 		dashboard: { label: "Dashboard", href: "/dashboard", icon: "gauge", on: tabAdmin },
 		moderation: { label: "Check files", href: "/dashboard/moderation", icon: "check-circle", on: tabAdmin && files },
-		gallery: { label: "Gallery", href: "/gallery", icon: "image", on: files },
-		media: { label: "Upload", href: "/media", icon: "upload", on: files },
-		register: { label: "Register", href: "/register", icon: "user-plus", on: names && !tabLoggedIn },
-		search: { label: "Search", href: "/directory", icon: "search", on: names || files || relay },
-		directory: { label: "Directory", href: "/directory", icon: "users", on: names },
-		relay: { label: "Relay", href: "/relay", icon: "relay", on: relay },
-		documentation: { label: "Docs", href: "/documentation", icon: "file", on: isPageShown("docs", request.hostname) },
-		tools: { label: "Tools", href: "/tools", icon: "grid", on: isPageShown("tools", request.hostname) },
+		gallery: { label: "Gallery", href: "/gallery", icon: "image", on: isShown("gallery") },
+		media: { label: "Upload", href: "/media", icon: "upload", on: isShown("cdn") },
+		register: { label: "Register", href: "/register", icon: "user-plus", on: isShown("register") && !tabLoggedIn },
+		search: { label: "Search", href: isShown("directory") ? "/directory" : "/", icon: "search", on: tabModule("register") || files || tabModule("relay") },
+		directory: { label: "Directory", href: "/directory", icon: "users", on: isShown("directory") },
+		relay: { label: "Relay", href: "/relay", icon: "relay", on: isShown("relay") },
+		documentation: { label: "Docs", href: "/documentation", icon: "file", on: isShown("docs") },
+		tools: { label: "Tools", href: "/tools", icon: "grid", on: isShown("tools") },
 		account: { label: "Account", href: "/account", icon: "user", on: tabLoggedIn },
 		login: { label: "Sign in", href: "/login", icon: "user", on: !tabLoggedIn },
 		settings: { label: "Settings", href: "/settings", icon: "sliders", on: tabAdmin },
@@ -31,7 +32,7 @@
 	// The filled one is what most people come to do. Without files, the relay takes the place of the gallery.
 	const isOn = (key) => places[key].on;
 	const main = isOn("register") ? "register" : "media";
-	const tabs = (tabAdmin ? ["dashboard", main, files ? "moderation" : "search", "account"] : [files ? "gallery" : "relay", main, "search", tabLoggedIn ? "account" : "login"]).filter(isOn);
+	const tabs = (tabAdmin ? ["dashboard", main, files ? "moderation" : "search", "account"] : [isOn("gallery") ? "gallery" : "relay", main, "search", tabLoggedIn ? "account" : "login"]).filter(isOn);
 	const more = ["home", "search", "gallery", "media", "directory", "relay", "documentation", "tools", "settings"].filter(key => isOn(key) && !tabs.includes(key));
 -%>
 <nav class="nc-tabbar" aria-label="App">

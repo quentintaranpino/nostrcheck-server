@@ -1,52 +1,53 @@
-// Where the wiki explains a setting, for the ones that need more than a sentence.
+// Where the documentation (docs/, lib/frontend/docs.ts) explains a setting, for the ones that need more than a sentence.
 
-const WIKI = "https://github.com/quentintaranpino/nostrcheck-server/wiki";
-
-// Page of the wiki, and the chapter in it, of each section of the settings.
+// Page, and the chapter in it, of each section of the settings.
 const SECTIONS: { [slug: string]: string } = {
-	server: "Configuration#server",
-	modules: "Configuration#modules",
-	database: "Configuration#database-and-redis",
-	logging: "Configuration#logs",
-	appearance: "Configuration#appearance-and-pages",
-	pages: "Configuration#appearance-and-pages",
-	register: "Registration",
-	media: "File-hosting",
-	storage: "Configuration#storage",
-	relay: "Relay",
-	payments: "Payments",
-	plugins: "Plugins",
-	security: "Configuration#security",
-	notifications: "Notifications",
+	server: "configuration#server",
+	modules: "configuration#modules",
+	database: "configuration#database-and-redis",
+	logging: "configuration#logs",
+	appearance: "configuration#appearance-and-pages",
+	pages: "configuration#appearance-and-pages",
+	register: "registration",
+	media: "file-hosting",
+	storage: "configuration#storage",
+	relay: "relay",
+	payments: "payments",
+	plugins: "plugins",
+	security: "configuration#security",
+	notifications: "notifications",
 };
 
 const SETTINGS: { [key: string]: string } = {
-	"autoLogin": "Getting-started#first-steps",
-	"multiTenancy": "Multi-tenancy",
-	"environment": "Reverse-proxy",
-	"server.updateSource": "Updating",
-	"register.requireinvite": "Registration#by-invitation",
-	"media.useCDNPrefix": "File-hosting#the-cdn-name",
-	"media.reports.enabled": "Moderation#reports",
-	"media.quota.enabled": "File-hosting#storage-limit",
-	"media.mediainspector.enabled": "Moderation#the-model-that-looks-at-files",
-	"storage.type": "File-hosting#on-s3",
-	"relay.workers": "Relay#the-relay-is-slow-or-uses-too-much",
-	"relay.limitation.auth_required": "Relay#who-can-use-it",
-	"payments.paymentProvider": "Payments#connecting-a-wallet",
-	"payments.satoshi.registerMaxSatoshi": "Payments#prices",
-	"payments.satoshi.balanceMaxSatoshi": "Payments#balance",
-	"security.cloudflare.enabled": "Reverse-proxy#cloudflare",
-	"notifications.webhook.url": "Notifications#a-webhook",
-	"logger.sendDM": "Notifications#errors-by-dm",
+	"autoLogin": "getting-started#first-steps",
+	"multiTenancy": "multi-tenancy",
+	"environment": "reverse-proxy",
+	"server.updateSource": "updating",
+	"register.requireinvite": "registration#by-invitation",
+	"media.useCDNPrefix": "file-hosting#the-cdn-name",
+	"media.reports.enabled": "moderation#reports",
+	"media.quota.enabled": "file-hosting#storage-limit",
+	"security.doubts.enabled": "moderation#checking-people",
+	"media.mediainspector.type": "moderation#a-second-opinion-from-an-ai",
+	"security.doubts.type": "moderation#a-second-opinion-from-an-ai",
+	"media.mediainspector.enabled": "moderation#the-model-that-looks-at-files",
+	"storage.type": "file-hosting#on-s3",
+	"relay.workers": "relay#the-relay-is-slow-or-uses-too-much",
+	"relay.limitation.auth_required": "relay#who-can-use-it",
+	"payments.paymentProvider": "payments#connecting-a-wallet",
+	"payments.satoshi.registerMaxSatoshi": "payments#prices",
+	"payments.satoshi.balanceMaxSatoshi": "payments#balance",
+	"security.cloudflare.enabled": "reverse-proxy#cloudflare",
+	"notifications.webhook.url": "notifications#a-webhook",
+	"logger.sendDM": "notifications#errors-by-dm",
 };
 
-const linkTo = (page: string | undefined): string => page ? `${WIKI}/${page}` : "";
+const linkTo = (page: string | undefined): string => page ? `/documentation/${page}` : "";
 
-/** Address of what the wiki says of a section, "" without it. */
+/** Address of what the documentation says of a section, "" without it. */
 const sectionDocs = (slug: string): string => linkTo(SECTIONS[slug]);
 
 /** The same of a setting. */
 const settingDocs = (key: string): string => linkTo(SETTINGS[key]);
 
-export { SETTINGS, WIKI, sectionDocs, settingDocs };
+export { SECTIONS, SETTINGS, sectionDocs, settingDocs };

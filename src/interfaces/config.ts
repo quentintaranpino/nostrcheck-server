@@ -457,15 +457,18 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false,
 			},
-			"register": { 	"title": "Get a Nostr address (NIP-05) — {server.host}",
+			"register": { 	"enabled": true,
+							"title": "Get a Nostr address (NIP-05) — {server.host}",
 							"description": "",
 							"noindex": false
 			},
-			"gallery":  {	"title": "Nostr gallery: images and videos — {server.host}",
+			"gallery":  {	"enabled": true,
+							"title": "Nostr gallery: images and videos — {server.host}",
 							"description": "",
 							"noindex": false
 			},
-			"directory": { 	"title": "Nostr directory: people and their addresses — {server.host}",
+			"directory": { 	"enabled": true,
+							"title": "Nostr directory: people and their addresses — {server.host}",
 							"description": "",
 							"noindex": false
 			},
@@ -503,11 +506,13 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
-			"cdn":     { 	"title": "Nostr file hosting: upload images and videos — {server.host}",
+			"cdn":     { 	"enabled": true,
+							"title": "Nostr file hosting: upload images and videos — {server.host}",
 							"description": "",
 							"noindex": false
 			},
-			"relay":     { 	"title": "Nostr relay and its latest notes — {server.host}",
+			"relay":     { 	"enabled": true,
+							"title": "Nostr relay and its latest notes — {server.host}",
 							"description": "",
 							"noindex": false,
 							"pageTitle" : "",

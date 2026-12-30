@@ -9,8 +9,11 @@ const OWN_WORDS = ["profile"];
 // Never indexed.
 const PRIVATE = ["dashboard", "settings"];
 
-// The ones a site can do without. The others go with their module.
-const CAN_GO = ["docs", "tools"];
+// The ones a site can do without, and what goes on without it.
+const CAN_GO: { [page: string]: string } = {
+	register: "Apps can still register people.", gallery: "The files stay where they are.", cdn: "Apps can still upload.",
+	directory: "The addresses go on working.", relay: "The relay goes on working.", docs: "You still see them from here.", tools: "",
+};
 
 // Only some pages have these.
 const EXTRAS: { [field: string]: Omit<Setting, "key"> } = {
@@ -33,7 +36,7 @@ const pages = (config: any): SettingSection => {
 			const label = NAMES[page] || page.charAt(0).toUpperCase() + page.slice(1);
 			const key = (field: string): string => `appearance.pages.${page}.${field}`;
 			const fields: Setting[] = [];
-			if (CAN_GO.includes(page)) fields.push({ key: key("enabled"), type: "checkbox", label: `Show the ${label} page`, help: "Off, it leaves the menu and its address answers not found.", fallback: true });
+			if (page in CAN_GO) fields.push({ key: key("enabled"), type: "checkbox", label: `Show the ${label} page`, help: `Off, nobody finds it on the site. ${CAN_GO[page]}`.trim(), fallback: true });
 			if (!OWN_WORDS.includes(page)) fields.push(
 				{ key: key("title"), type: "text", reads: "snippets", label: "Title", placeholder: `${label} - {server.host}` },
 				{ key: key("description"), type: "text", reads: "snippets", label: "Description" });

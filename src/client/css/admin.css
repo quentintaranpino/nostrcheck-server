@@ -182,7 +182,6 @@
 [data-section="modules"] .nc-set-label::before { content: ""; position: absolute; inset: 0; }
 [data-section="modules"] :is(.nc-set-page, .nc-linkbutton) { position: relative; }
 [data-section="modules"] :is(.nc-set-key, .nc-set-switch-text) { display: none; }
-[data-section="modules"] .nc-set-row[data-waiting] .nc-set-label { cursor: not-allowed; }
 /* The switch at the side, and what is said about it under everything. */
 [data-section="modules"] .nc-set-row { row-gap: 0; }
 [data-section="modules"] .nc-set-what { grid-row: 1 / span 3; }

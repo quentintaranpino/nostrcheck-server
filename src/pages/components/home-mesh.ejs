@@ -15,11 +15,12 @@
 	const stats = locals.homeStats || {};
 	const hub = locals.siteName || locals.serverHost;
 	const fmt = (n) => Number(n || 0).toLocaleString('en');
+	const linkOf = (page, href) => isPageShown(page, request.hostname) ? href : '';
 	const services = [
-		flags.relay && { key: 'relay', proto: 'Relay', name: 'Relay', figure: fmt(stats.eventsTotal), unit: 'events', href: '/relay' },
-		flags.media && { key: 'media', proto: 'Blossom', name: 'Files', figure: fmt(stats.files), unit: '', href: '/gallery' },
-		flags.register && { key: 'identity', proto: 'Nostr address', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: '/directory' },
-		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: isPageShown('docs', request.hostname) ? '/documentation#lightning' : '/account' },
+		flags.relay && { key: 'relay', proto: 'Relay', name: 'Relay', figure: fmt(stats.eventsTotal), unit: 'events', href: linkOf('relay', '/relay') },
+		flags.media && { key: 'media', proto: 'Blossom', name: 'Files', figure: fmt(stats.files), unit: '', href: linkOf('gallery', '/gallery') },
+		flags.address && { key: 'identity', proto: 'Nostr address', name: 'Identity', figure: fmt(stats.users), unit: 'addresses', href: linkOf('directory', '/directory') },
+		flags.lightning && { key: 'pay', proto: 'Lightning', name: 'Payments', figure: 'Lightning', unit: '', href: linkOf('docs', '/documentation#lightning') },
 	].filter(Boolean);
 
 	// lib/frontend/mesh.ts: worked out once for each site.
@@ -82,7 +83,7 @@
 	<% if (services.length) { -%>
 	<ul class="nc-mesh-legend" aria-label="Services on <%= hub %>">
 		<% for (const s of services) { -%>
-		<li><a href="<%= s.href %>" data-line="<%= s.key %>"><span class="nc-mesh-swatch" aria-hidden="true"></span><span class="nc-mesh-name"><%= s.name %></span><span class="nc-mesh-fig"><%= s.figure %></span><% if (s.unit) { %><span class="nc-mesh-unit"><%= s.unit %></span><% } %></a></li>
+		<li><<%- s.href ? `a href="${s.href}"` : 'span' %> data-line="<%= s.key %>"><span class="nc-mesh-swatch" aria-hidden="true"></span><span class="nc-mesh-name"><%= s.name %></span><span class="nc-mesh-fig"><%= s.figure %></span><% if (s.unit) { %><span class="nc-mesh-unit"><%= s.unit %></span><% } %></<%= s.href ? 'a' : 'span' %>></li>
 		<% } -%>
 	</ul>
 	<% } -%>

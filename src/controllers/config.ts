@@ -55,7 +55,7 @@ const checkConfigNecessaryKeys = async () : Promise<void> => {
 		console.error("|  Execute: nano config/local.json                           |")
 		console.error(" ------------------------------------------------------------ ")
 		console.error(" For more information visit:")
-		console.error(" https://github.com/quentintaranpino/nostrcheck-server/wiki/Configuration")
+		console.error(" https://github.com/quentintaranpino/nostrcheck-server/blob/main/docs/configuration.md")
 		console.error(" ")
 		console.error(" Missing fields: ");
 		missingFields.forEach((field) => {

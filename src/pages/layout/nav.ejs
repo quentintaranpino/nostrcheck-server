@@ -3,19 +3,20 @@
 	                            full   - true where the page takes the whole window
 -%>
 <%
-	// Each link needs its module.
+	// A page the site took out, or with its module off, has no link.
+	const isShown = (page) => isPageShown(page, request.hostname);
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
 	const loggedIn = !!(request.session && request.session.identifier);
 	const isAdmin = loggedIn && request.session.allowed == true;
 	const current = locals.active || "";
 	const icons = asset('icons.svg');
 	const navItems = [
-		{ label: "Gallery", href: "/gallery", page: "gallery", line: "media", on: hasModule("media") },
-		{ label: "Upload", href: "/media", page: "media", line: "media", on: hasModule("media") },
-		{ label: "Directory", href: "/directory", page: "directory", line: "identity", on: hasModule("register") },
-		{ label: "Relay", href: "/relay", page: "relay", line: "relay", on: hasModule("relay") },
-		{ label: "Docs", href: "/documentation", page: "documentation", on: isPageShown("docs", request.hostname) },
-		{ label: "Tools", href: "/tools", page: "tools", on: isPageShown("tools", request.hostname) },
+		{ label: "Gallery", href: "/gallery", page: "gallery", line: "media", on: isShown("gallery") },
+		{ label: "Upload", href: "/media", page: "media", line: "media", on: isShown("cdn") },
+		{ label: "Directory", href: "/directory", page: "directory", line: "identity", on: isShown("directory") },
+		{ label: "Relay", href: "/relay", page: "relay", line: "relay", on: isShown("relay") },
+		{ label: "Docs", href: "/documentation", page: "documentation", on: isShown("docs") },
+		{ label: "Tools", href: "/tools", page: "tools", on: isShown("tools") },
 	].filter(item => item.on);
 -%>
 <a href="#main" class="nc-skip">Skip to content</a>
@@ -38,7 +39,7 @@
 			</button>
 
 			<% if (hasModule("register") || hasModule("media") || hasModule("relay")) { -%>
-			<a href="/directory" class="nc-nav-search" data-search aria-label="Search people, files and notes">
+			<a href="<%= isShown("directory") ? "/directory" : "/" %>" class="nc-nav-search" data-search aria-label="Search people, files and notes">
 				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#search"/></svg>
 				<kbd>Ctrl K</kbd>
 			</a>
@@ -46,7 +47,7 @@
 
 			<% if (!loggedIn) { -%>
 			<a href="/login" class="nc-nav-link"<% if (current == "login") { %> aria-current="page"<% } %>>Sign in</a>
-			<% if (hasModule("register")) { %><a href="/register" class="nc-nav-cta">Register</a><% } %>
+			<% if (isShown("register")) { %><a href="/register" class="nc-nav-cta">Register</a><% } %>
 			<% } else { -%>
 			<details class="nc-nav-acct" data-menu>
 				<summary aria-label="Account<%= locals.navAvatar && locals.navAvatar.name ? ', ' + locals.navAvatar.name : '' %>">
@@ -76,7 +77,7 @@
 					<div class="nc-nav-menu-sep"></div>
 					<% if (!loggedIn) { -%>
 					<a href="/login">Sign in</a>
-					<% if (hasModule("register")) { %><a href="/register">Register</a><% } %>
+					<% if (isShown("register")) { %><a href="/register">Register</a><% } %>
 					<% } else { -%>
 					<a href="/account"<% if (current == "account") { %> aria-current="page"<% } %>>Account</a>
 					<% if (isAdmin) { -%>

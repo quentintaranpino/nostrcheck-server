@@ -13,7 +13,7 @@
 						Only files that passed moderation appear here.
 					</p>
 				</div>
-				<a class="nc-button nc-button-primary" href="/media" data-upload-open><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#upload"/></svg>Upload</a>
+				<% if (isPageShown('cdn', request.hostname)) { %><a class="nc-button nc-button-primary" href="/media" data-upload-open><svg class="nc-icon" aria-hidden="true"><use href="<%= asset('icons.svg') %>#upload"/></svg>Upload</a><% } %>
 			</header>
 
 			<%- include('./components/gallery', { path: '/api/v2/media/listpublic', first: locals.gallery }); %>

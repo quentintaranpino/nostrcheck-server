@@ -382,10 +382,13 @@ const initAccountFiles = (): void => {
 					empty.append(all);
 				} else {
 					empty.append(el('p', '', 'No files yet. What you upload with this key, here or from a Nostr client, shows up here.'));
-					const upload = el('a', 'nc-button nc-button-primary', 'Upload a file');
-					upload.href = '/media';
-					upload.dataset.uploadOpen = '';
-					empty.append(upload);
+					// Without the button of the page there is nowhere to upload from.
+					if (document.querySelector('[data-upload-open]')) {
+						const upload = el('a', 'nc-button nc-button-primary', 'Upload a file');
+						upload.href = '/media';
+						upload.dataset.uploadOpen = '';
+						empty.append(upload);
+					}
 				}
 				state.append(empty);
 			} else if (isFiltered(view.filter)) state.textContent = `${total.toLocaleString('en')} ${total == 1 ? 'file matches' : 'files match'}.`;

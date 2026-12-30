@@ -2,7 +2,7 @@
 <html lang="en">
 	<%- include('./layout/head', { styles: ['auth.css'] }); %>
 <%
-	// Register a Nostr address. behaviors/auth.ts does the work, against the
+	// Register a name, with its Nostr address if the server gives them. behaviors/auth.ts does the work, against the
 	// same endpoints as before: GET /api/v2/domains, GET /api/v2/register/available
 	// (availability and price), POST /api/v2/register (NIP-98 signed with the
 	// extension or with a key made here, which never leaves the browser),
@@ -11,14 +11,17 @@
 	// ?name= and ?domain= prefill the form (the home claim widget sends them).
 	const icons = asset('icons.svg');
 	const hasModule = (name) => (locals.activeModules || []).some(mod => mod.name == name);
+	// Without Nostr addresses it is an account for what the server has.
+	const named = hasModule('nostraddress'), relay = hasModule('relay'), files = hasModule('media');
+	const gets = named ? 'Nostr address' : relay && files ? 'relay and file hosting' : relay ? 'Nostr relay' : files ? 'file hosting' : 'account';
 	const net = homeMesh(String(locals.siteName || locals.serverHost), []);
 -%>
 	<body data-section="identity">
 		<%- include('./layout/nav', { active: 'register' }); %>
-		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>" data-files="<%= locals.blossomUrl || '' %>" data-session="<%= locals.sessionKey || '' %>"<% if (locals.payNow) { %> data-pay-now<% } %>>
+		<main id="main" class="nc-main nc-auth" data-auth="register" data-relay="<%= locals.relayUrl || '' %>" data-files="<%= locals.blossomUrl || '' %>" data-session="<%= locals.sessionKey || '' %>"<% if (!named) { %> data-no-address<% } %><% if (locals.payNow) { %> data-pay-now<% } %>>
 			<section class="nc-auth-intro" data-reg-intro>
-				<h1>Get your <span class="nc-auth-accent">Nostr address</span></h1>
-				<p class="nc-auth-lede">A name people can read and remember, instead of a long key.<% if (locals.registeredCount >= 50) { %> <strong><%= Number(locals.registeredCount).toLocaleString('en') %></strong> people already have one here.<% } %></p>
+				<h1>Get your <span class="nc-auth-accent"><%= gets %></span></h1>
+				<p class="nc-auth-lede"><%= named ? 'A name people can read and remember, instead of a long key.' : `An account on ${locals.siteName || locals.serverHost}, with your Nostr key.` %><% if (locals.registeredCount >= 50) { %> <strong><%= Number(locals.registeredCount).toLocaleString('en') %></strong> people already have <%= named ? 'one' : 'an account' %> here.<% } %></p>
 
 				<%# The name being typed, in place of the key, on the network of the home. %>
 				<figure class="nc-reg-plate" aria-label="How people will see you">
@@ -27,15 +30,16 @@
 						<% for (const p of net.nodes) { if (p.x < 600 || p.x > 1070 || p.y < 40 || p.y > 290) continue; %><circle cx="<%= p.x %>" cy="<%= p.y %>" r="2.2"/><% } %>
 					</svg>
 					<p class="nc-reg-key nc-mono" data-reg-sample-key>npub1x7k2w8q5m3r9t6y4u0p2s7d5f8g3h6j9k0l4z7x5c8v3b6n2m9qj4sd</p>
-					<p class="nc-reg-name"><span data-reg-sample-name>yourname</span><span class="nc-reg-at" data-reg-sample-domain>@<%= locals.serverHost %></span></p>
-					<p class="nc-reg-check"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg>Shown next to your name in Nostr apps</p>
+					<p class="nc-reg-name"><span data-reg-sample-name>yourname</span><% if (named) { %><span class="nc-reg-at" data-reg-sample-domain>@<%= locals.serverHost %></span><% } %></p>
+					<p class="nc-reg-check"><svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#<%= named ? 'at' : 'user' %>"/></svg><%= named ? 'Shown next to your name in Nostr apps' : 'Your name here' %></p>
 					<span class="nc-person-avatar nc-reg-robot" aria-hidden="true" data-reg-robot><%- robot('yourname') %></span>
 				</figure>
 
 				<dl class="nc-reg-get">
-					<div><dt>Easy to find</dt><dd>People type your address in any app, not your key</dd></div>
-					<% if (hasModule('media')) { %><div><dt>Your files</dt><dd><%= locals.quotaGb ? locals.quotaGb + ' GB for pictures and videos' : 'A place for pictures and videos' %>, with your own gallery</dd></div><% } %>
-					<% if (hasModule('lightning')) { %><div><dt>Zaps</dt><dd>They arrive at the same address, in your Lightning wallet</dd></div><% } %>
+					<% if (named) { %><div><dt>Easy to find</dt><dd>People type your address in any app, not your key</dd></div><% } %>
+					<% if (!named && relay) { %><div><dt>Your notes</dt><dd>Our relay keeps them and hands them to your apps</dd></div><% } %>
+					<% if (files) { %><div><dt>Your files</dt><dd><%= locals.quotaGb ? locals.quotaGb + ' GB for pictures and videos' : 'A place for pictures and videos' %>, with your own gallery</dd></div><% } %>
+					<% if (named && hasModule('lightning')) { %><div><dt>Zaps</dt><dd>They arrive at the same address, in your Lightning wallet</dd></div><% } %>
 					<div><dt>No strings</dt><dd>Your key and your followers stay with you if you leave</dd></div>
 				</dl>
 			</section>
@@ -46,10 +50,10 @@
 
 				<form data-reg-screen="start" novalidate>
 					<div class="nc-field">
-						<span class="nc-field-label" id="reg-name-label">Address</span>
+						<span class="nc-field-label" id="reg-name-label"><%= named ? 'Address' : 'Username' %></span>
 						<div class="nc-input-group" role="group" aria-labelledby="reg-name-label">
 							<input id="reg-name" class="nc-input" type="text" placeholder="yourname" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" aria-label="Username" aria-describedby="reg-name-hint">
-							<span class="nc-input-addon">@</span>
+							<span class="nc-input-addon"><%= named ? '@' : 'on' %></span>
 							<select id="reg-domain" class="nc-select nc-input" aria-label="Domain"><option value="<%= locals.serverHost %>"><%= locals.serverHost %></option></select>
 						</div>
 						<p class="nc-field-hint" id="reg-name-hint" data-reg-hint aria-live="polite">Letters, numbers, dashes and underscores.</p>
@@ -59,7 +63,7 @@
 					<div class="nc-field" data-reg-invite hidden>
 						<label for="reg-invite">Invitation code</label>
 						<input id="reg-invite" class="nc-input nc-mono" type="text" autocomplete="off" spellcheck="false">
-						<p class="nc-field-hint">This domain is by invitation. <a href="/directory" data-reg-invite-who>Anyone with an address on it</a> can give you a code.</p>
+						<p class="nc-field-hint">This domain is by invitation. <% if (isPageShown('directory', request.hostname)) { %><a href="/directory" data-reg-invite-who>Anyone with an address on it</a><% } else { %>Anyone with an account on it<% } %> can give you a code.</p>
 					</div>
 
 					<%# Sent here to make an account: that question is answered. -%>
@@ -69,8 +73,8 @@
 						<button type="button" class="nc-linkbutton nc-reg-back" data-reg-has>I already have a key</button>
 					</div>
 					<% } %><fieldset class="nc-reg-ways" data-reg-ways<% if (fresh) { %> hidden<% } %>>
-						<% if (locals.sessionKey) { %><legend>Whose address is it?</legend>
-						<button type="button" class="nc-reg-way" data-reg-way="session" data-main><b>Mine, for the account I'm signed in with</b><small>Same key, one more address. No code needed.</small></button>
+						<% if (locals.sessionKey) { %><legend>Whose <%= named ? 'address' : 'account' %> is it?</legend>
+						<button type="button" class="nc-reg-way" data-reg-way="session" data-main><b>Mine, for the account I'm signed in with</b><small>Same key, one more <%= named ? 'address' : 'name' %>. No code needed.</small></button>
 						<% } else { %><legend>Do you already use Nostr?</legend><% } %>
 						<button type="button" class="nc-reg-way" data-reg-way="ext"<% if (!locals.sessionKey) { %> data-main<% } %> hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="key"><b>Yes, I have a key in an app</b><small>We send a code to your Nostr messages.</small></button>
@@ -133,7 +137,7 @@
 					<label class="nc-check nc-reg-tick"><input type="checkbox" checked data-reg-keep><span>Keep it in this browser until I sign out. Untick it on a shared computer</span></label>
 					<details class="nc-reg-more">
 						<summary>What we publish for your new account</summary>
-						<p>Your name and address on a profile, a list of relays and another for private messages, so apps can find you and codes can reach you<% if (locals.relayUrl || locals.blossomUrl) { %>. <%= locals.relayUrl && locals.blossomUrl ? 'Our relay and our file hosting are' : locals.relayUrl ? 'Our relay is' : 'Our file hosting is' %> on them from the start, and you can change it later<% } %>. Your key signs all of it here, in your browser.</p>
+						<p>Your name<%= named ? ' and address' : '' %> on a profile, a list of relays and another for private messages, so apps can find you and codes can reach you<% if (locals.relayUrl || locals.blossomUrl) { %>. <%= locals.relayUrl && locals.blossomUrl ? 'Our relay and our file hosting are' : locals.relayUrl ? 'Our relay is' : 'Our file hosting is' %> on them from the start, and you can change it later<% } %>. Your key signs all of it here, in your browser.</p>
 						<label class="nc-check nc-reg-tick"><input type="checkbox" checked data-reg-publish><span>Publish them for me</span></label>
 					</details>
 					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-finish disabled>Register</button>
@@ -196,12 +200,12 @@
 						<button type="button" class="nc-button nc-auth-go" data-reg-copykey>Copy the key again</button>
 					</div>
 
-					<div data-reg-lists hidden>
+					<div data-reg-lists<% if (!named && !locals.relayUrl && !locals.blossomUrl) { %> data-nothing<% } %> hidden>
 						<h3>Add to your Nostr profile and lists</h3>
 						<p data-reg-sign>What you already have on them stays. Your extension asks you before each one.</p>
 						<p data-reg-byhand hidden>This browser can't sign for you. Copy each one and add it in your Nostr app.</p>
 						<ul class="nc-reg-adds">
-							<li><span>Your address</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="address" data-value="" aria-label="Add your address to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code data-reg-address></code><%- include('./components/copy', { value: '', label: 'Copy your address', attrs: 'data-reg-copy-address' }) %></span></li>
+							<% if (named) { %><li><span>Your address</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="address" data-value="" aria-label="Add your address to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code data-reg-address></code><%- include('./components/copy', { value: '', label: 'Copy your address', attrs: 'data-reg-copy-address' }) %></span></li><% } %>
 							<% if (locals.relayUrl) { %><li><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="relay" data-value="<%= locals.relayUrl %>" aria-label="Add our relay to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.relayUrl %></code><%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the address of our relay' }) %></span></li><% } %>
 							<% if (locals.blossomUrl) { %><li><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>" aria-label="Add our file hosting to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.blossomUrl %></code><%- include('./components/copy', { value: locals.blossomUrl, label: 'Copy the address of our file hosting' }) %></span></li><% } %>
 						</ul>
