@@ -158,13 +158,15 @@ Your server shows all of it at `/documentation`, for the version you have. The s
 - [Getting started](docs/getting-started.md)
 - [Updating](docs/updating.md) and [backups](docs/backups.md)
 - [Reverse proxy, HTTPS and Cloudflare](docs/reverse-proxy.md)
-
 - [Configuration](docs/configuration.md)
+
+- [Your site](docs/your-site.md) and the [dashboard](docs/dashboard.md)
 - [Registration and invites](docs/registration.md), [file hosting](docs/file-hosting.md), [relay](docs/relay.md) and [payments](docs/payments.md)
 - [Moderation](docs/moderation.md) and [notifications](docs/notifications.md)
 - [Several domains](docs/multi-tenancy.md)
 - [Plugins](docs/plugins.md)
-- [API](docs/api.md)
+
+- [Names from your app](docs/names.md) and the [API](docs/api.md)
 
 ## Screenshots
 
