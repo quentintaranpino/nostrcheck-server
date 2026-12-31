@@ -7,7 +7,7 @@ import { checkEvent } from '../../lib/event-check.js';
 import { hashFile } from '../../lib/hash-file.js';
 import { giveKey } from '../../lib/key-handoff.js';
 import { detectAndConvert } from '../../lib/keyconvert.js';
-import { kindName } from '../../lib/event-kinds.js';
+import { kindName } from '../../../lib/frontend/event-kinds.js';
 import { isAddress, keyOfAddress } from '../../lib/nip05.js';
 import { readFilter, relayUrl } from '../../lib/relay-tools.js';
 import type { NostrEvent } from '../../lib/nostr.js';

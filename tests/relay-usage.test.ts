@@ -6,11 +6,11 @@ vi.mock("../src/lib/relay/bans.js", () => ({}));
 const query = vi.fn(async () => [[]]);
 vi.mock("../src/lib/database/core.js", () => ({ connect: async () => ({ query }), dbMultiSelect: vi.fn(async () => []) }));
 
-import { REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageReasons } from "../src/lib/frontend/usage.js";
+import { REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageReasons } from "../src/lib/frontend/usage.js";
 import type { UsageRow } from "../src/lib/frontend/usage.js";
 import { defaultConfig } from "../src/interfaces/config.js";
 import { sectionOf } from "../src/lib/frontend/settings/index.js";
-import { flushUsage, noteConnection, noteMessage, noteReply } from "../src/lib/relay/usage.js";
+import { flushUsage, noteConnection, noteEvent, noteMessage, noteReply } from "../src/lib/relay/usage.js";
 
 describe("who connects to the relay", () => {
 	it("goes by the robot, the site and the app, in that order", () => {
@@ -92,6 +92,15 @@ describe("what the page says", () => {
 		expect(older).toMatchObject({ code: "older", normal: true, messages: 50 });
 		expect(filters).toMatchObject({ code: "filters", messages: 10, connections: 4, app: "A browser", share: 0.8 });
 	});
+	it("adds up the data by kind of event, and leaves the apps alone", () => {
+		const sent = [row("live", "29333", 900), row("sent", "29333", 30), row("asked", "1", 400), row("live", "1", 100), row("sent", "1", 5), row("live", "Others", 1)];
+		expect(usageEvents([...rows, ...sent])).toEqual([
+			{ name: "Kind 29333", passing: true, sent: 30, live: 900, asked: 0, total: 900 },
+			{ name: "Note (kind 1)", passing: false, sent: 5, live: 100, asked: 400, total: 500 },
+			{ name: "Others", passing: false, sent: 0, live: 1, asked: 0, total: 1 },
+		]);
+		expect(usageApps([...rows, ...sent])).toEqual(usageApps(rows));
+	});
 	it("draws the refused without what is normal", () => {
 		const bars = usageBars(rows, "refused", "30d", new Date(2026, 11, 31, 12));
 		expect(bars[bars.length - 1].files).toBe(10);
@@ -118,6 +127,8 @@ describe("counting a connection", () => {
 		noteReply(socket, ["NOTICE", "error: message too large"], true);
 		noteReply(socket, ["EVENT", "a", {}]);
 		noteReply(socket, "[\"CLOSED\"]");
+		noteEvent(1, 300, "asked");
+		noteEvent(1, 200, "live");
 		raw.bytesWritten = 1150;
 		(socket as unknown as EventEmitter).emit("close");
 		await flushUsage();
@@ -127,6 +138,7 @@ describe("counting a connection", () => {
 			"connections Amethyst": 1, "messages Amethyst": 1, "bytes Amethyst": 1000,
 			"refused filters Amethyst": 2, "hit filters Amethyst": 1, "refused tags Amethyst": 1, "hit tags Amethyst": 1,
 			"refused message Amethyst": 1, "hit message Amethyst": 1,
+			"live 1": 200, "asked 1": 300, "sent 1": 2,
 		});
 		await flushUsage();
 		expect(query).toHaveBeenCalledTimes(1);

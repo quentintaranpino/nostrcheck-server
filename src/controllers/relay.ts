@@ -20,7 +20,7 @@ import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
-import { noteMessage } from "../lib/relay/usage.js";
+import { noteEvent, noteMessage } from "../lib/relay/usage.js";
 import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "../lib/nostr/NIP77.js";
 import { handleCount } from "../lib/nostr/NIP45.js";
@@ -1509,7 +1509,9 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       socket.terminate();
       return;
     }
-    socket.send(`["EVENT",${JSON.stringify(subId)},${getLiveEventJson(event)}]`);
+    const text = `["EVENT",${JSON.stringify(subId)},${getLiveEventJson(event)}]`;
+    noteEvent(event.kind, text.length, "live");
+    socket.send(text);
   };
   if (type === "REQ") {
     const listener = (event: MetadataEvent): void => {
@@ -1620,6 +1622,7 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       sentIds.add(event.id);
       sent++;
       const text = `${head}${storedTexts.get(event.id) ?? JSON.stringify(event)}]`;
+      noteEvent(event.kind, text.length, "asked");
       group.push(text);
       groupSize += text.length;
       if (group.length < SEND_GROUP_EVENTS && groupSize < SEND_GROUP_SIZE) continue;

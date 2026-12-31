@@ -4,7 +4,7 @@
 -%>
 <%
 	const { count, day, bytes } = locals.fmt;
-	const { connections, data, refused, apps, moreApps, reasons, normal, messages, since } = locals.usage;
+	const { connections, data, refused, apps, moreApps, reasons, normal, messages, since, events, moreEvents, allEvents } = locals.usage;
 	const every = locals.ranges.find(r => r.key == locals.range).every;
 	const sum = (bars) => bars.reduce((all, bar) => all + bar.files, 0);
 	const some = (n, one, many) => count(n) + ' ' + (n == 1 ? one : many);
@@ -49,6 +49,22 @@
 		<p class="nc-acct-note">Nobody has connected in this period yet.</p>
 		<% } -%>
 	</section>
+	<% if (events.length) { -%>
+	<section class="nc-usage-part" aria-labelledby="usage-events">
+		<h2 id="usage-events">What takes the data</h2>
+		<div class="nc-usage-scroll">
+			<table class="nc-acs-table nc-usage-events">
+				<thead><tr><th scope="col">Events</th><th scope="col">Times sent</th><th scope="col">As they arrive</th><th scope="col">In answers</th><th scope="col" class="nc-acs-share">Share</th></tr></thead>
+				<tbody>
+					<% for (const event of events) { -%>
+					<tr><th scope="row"><%= event.name %><% if (event.passing) { %><span class="nc-usage-help">It only passes by, nobody keeps it.</span><% } %></th><td><%= count(event.sent) %></td><td><%= bytes(event.live) %></td><td><%= bytes(event.asked) %></td><td class="nc-acs-share"><span class="nc-acs-meter" aria-hidden="true"><i style="inline-size: <%= share(event.total, allEvents) %>%"></i></span><span class="nc-acs-pct"><%= said(event.total, allEvents) %></span></td></tr>
+					<% } -%>
+				</tbody>
+			</table>
+		</div>
+		<p class="nc-acct-note"><% if (moreEvents > 0) { %>And <%= some(moreEvents, 'more kind', 'more kinds') %>. <% } %>An event counts once for each connection that gets it. Sizes are before compressing, so they add up to more than the data served.</p>
+	</section>
+	<% } -%>
 	<section class="nc-usage-part" aria-labelledby="usage-refused">
 		<h2 id="usage-refused">Refused per <%= every %></h2>
 		<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(allRefused, 'message', 'messages') %></span><% if (allRefused && messages) { %><span class="nc-acct-usage-of"><%= said(allRefused, messages) %> of what came in</span><% } %></p>

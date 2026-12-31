@@ -17,11 +17,15 @@ const TIDY_MS = 24 * 60 * 60 * 1000;
 const KEEP_DAYS = 400;
 // Anyone can write the app they say they are: past this many in a day the rest go as one.
 const MAX_APPS = 200;
+// The same with the kinds of event, that go from 0 to 65535.
+const MAX_KINDS = 300;
 
 type Open = { app: string; raw: Socket | undefined; counted: number; hits: Set<string> };
 
 let pending = new Map<string, number>();
-let today = { day: "", apps: new Set<string>() };
+let today = { day: "", apps: new Set<string>(), kinds: new Set<number>() };
+// By kind of event: characters sent live and in answers, and events. Apart, there are thousands a second.
+let events = new Map<number, { live: number; asked: number; sent: number }>();
 const open = new Map<ExtendedWebSocket, Open>();
 
 const add = (kind: UsageKind, name: string, amount: number = 1): void => {
@@ -29,10 +33,14 @@ const add = (kind: UsageKind, name: string, amount: number = 1): void => {
 	pending.set(key, (pending.get(key) || 0) + amount);
 };
 
+const startDay = (): void => {
+	const day = dayKey(new Date());
+	if (today.day != day) today = { day, apps: new Set(), kinds: new Set() };
+};
+
 /** The app as it is counted today. */
 const countedApp = (app: string): string => {
-	const day = dayKey(new Date());
-	if (today.day != day) today = { day, apps: new Set() };
+	startDay();
 	if (!today.apps.has(app) && today.apps.size >= MAX_APPS) return OTHER_APPS;
 	today.apps.add(app);
 	return app;
@@ -84,9 +92,33 @@ const noteReply = (socket: ExtendedWebSocket, payload: unknown, notices: boolean
 	add("hit", name);
 };
 
+/**
+ * Counts an event sent to a client.
+ * @param how - "live" as it arrives, "asked" in the answer to a question.
+ * @param size - Characters, before compressing.
+ */
+const noteEvent = (kind: number, size: number, how: "live" | "asked"): void => {
+	let counts = events.get(kind);
+	if (!counts) events.set(kind, counts = { live: 0, asked: 0, sent: 0 });
+	counts[how] += size;
+	counts.sent++;
+};
+
+const countEvents = (): void => {
+	startDay();
+	const batch = events;
+	events = new Map();
+	for (const [kind, counts] of batch) {
+		const known = today.kinds.has(kind) || today.kinds.size < MAX_KINDS;
+		if (known) today.kinds.add(kind);
+		for (const how of ["live", "asked", "sent"] as const) if (counts[how] > 0) add(how, known ? String(kind) : OTHER_APPS, counts[how]);
+	}
+};
+
 /** Writes what is waiting. What can't be written waits for the next time. */
 const flushUsage = async (): Promise<void> => {
 	for (const connection of open.values()) countBytes(connection);
+	countEvents();
 	if (pending.size == 0) return;
 	const batch = [...pending];
 	pending = new Map();
@@ -135,4 +167,4 @@ const usageSince = async (): Promise<string> => {
 	return String(rows?.[0]?.date || "");
 };
 
-export { flushUsage, noteConnection, noteMessage, noteReply, readUsage, startUsage, usageSince };
+export { flushUsage, noteConnection, noteEvent, noteMessage, noteReply, readUsage, startUsage, usageSince };

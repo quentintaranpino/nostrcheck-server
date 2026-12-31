@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { kindName } from '../../lib/event-kinds.js';
+import { kindName } from '../../../lib/frontend/event-kinds.js';
 import type { NostrEvent } from '../../lib/nostr.js';
 import { askRelay, lookAtRelay, relayUrl, sendEvent } from '../../lib/relay-tools.js';
 import type { Answer, RelayCard } from '../../lib/relay-tools.js';

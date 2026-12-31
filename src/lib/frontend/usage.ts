@@ -1,15 +1,18 @@
 import type { AccountUploads } from "../../interfaces/account.js";
 import { chartTop, uploadsByRange } from "./account.js";
 import type { Range } from "./account.js";
+import { kindName } from "./event-kinds.js";
 
 // What the relay counts (lib/relay/usage.ts) and how Dashboard > Usage says it. No
 // database here, so it can be tested.
 
 // "connections", "messages" and "bytes" are by app. "refused" and "hit" are "code app":
-// the messages refused, and the connections that got at least one.
-type UsageKind = "connections" | "messages" | "bytes" | "refused" | "hit";
+// the messages refused, and the connections that got at least one. "live", "asked" and "sent"
+// are by kind of event: characters sent as they arrive, the ones of answers, and how many events.
+type UsageKind = "connections" | "messages" | "bytes" | "refused" | "hit" | "live" | "asked" | "sent";
 type UsageRow = { day: string; kind: UsageKind; name: string; amount: number };
 type UsageApp = { name: string; connections: number; messages: number; bytes: number; refused: number };
+type UsageEvent = { name: string; passing: boolean; sent: number; live: number; asked: number; total: number };
 type Refusal = {
 	code: string;
 	match: RegExp;
@@ -95,8 +98,8 @@ const usageApps = (rows: UsageRow[]): UsageApp[] => {
 		return row;
 	};
 	for (const row of rows) {
-		if (row.kind == "hit") continue;
-		if (row.kind != "refused") { appRow(row.name)[row.kind] += row.amount; continue; }
+		if (row.kind == "connections" || row.kind == "messages" || row.kind == "bytes") appRow(row.name)[row.kind] += row.amount;
+		if (row.kind != "refused") continue;
 		const [code, app] = splitName(row.name);
 		if (!isNormal(code)) appRow(app).refused += row.amount;
 	}
@@ -123,6 +126,21 @@ const usageReasons = (rows: UsageRow[]): UsageReason[] => {
 	}).sort((a, b) => b.messages - a.messages);
 };
 
+/** Which events take the data, the most first. */
+const usageEvents = (rows: UsageRow[]): UsageEvent[] => {
+	const events = new Map<string, UsageEvent>();
+	for (const row of rows) {
+		if (row.kind != "live" && row.kind != "asked" && row.kind != "sent") continue;
+		const kind = Number(row.name);
+		const known = Number.isInteger(kind);
+		const event = events.get(row.name) || { name: known ? kindName(kind) : row.name, passing: kind >= 20000 && kind < 30000, sent: 0, live: 0, asked: 0, total: 0 };
+		events.set(row.name, event);
+		event[row.kind] += row.amount;
+		if (row.kind != "sent") event.total += row.amount;
+	}
+	return [...events.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+};
+
 /** Bars of one kind. For "bytes" the height is the bytes. */
 const usageBars = (rows: UsageRow[], kind: UsageKind, range: Range, now: Date): AccountUploads[] => uploadsByRange(
 	rows.filter(row => row.kind == kind && (kind != "refused" || !isNormal(splitName(row.name)[0]))).map(row => ({ day: row.day, files: row.amount, bytes: 0 })), range, now);
@@ -133,5 +151,5 @@ const bytesTop = (max: number): number => {
 	return chartTop(max / unit) * unit;
 };
 
-export { OTHER_APPS, REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageReasons };
-export type { UsageApp, UsageKind, UsageReason, UsageRow };
+export { OTHER_APPS, REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageReasons };
+export type { UsageApp, UsageEvent, UsageKind, UsageReason, UsageRow };
