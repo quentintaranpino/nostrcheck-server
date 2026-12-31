@@ -288,6 +288,8 @@ const defaultConfig = {
 		// Whether people are offered to add them to their Nostr lists, when they register and once in the account.
 		"offerRelay": true,
 		"offerFiles": true,
+		// AI assistants can ask at /mcp if a name is free. They never register.
+		"assistants": true,
 		// What nostr.json says (NIP-05), and the names nobody can take.
 		"addresses" : {
 			// The relays each person writes to, from their own list.

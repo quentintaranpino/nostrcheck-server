@@ -82,6 +82,19 @@ curl 'https://example.com/.well-known/nostr.json?name=maria'
 { "names": { "maria": "<public key in hex>" } }
 ```
 
+## From an AI assistant
+
+Add `https://example.com/mcp` as a connector to your assistant (MCP, Streamable HTTP). It needs no account and no key.
+
+| Tool | What it says |
+|---|---|
+| `check_name` | Whether a name is free on each domain, its price, and the link to register it. |
+| `list_domains` | The domains, how long a name can be, prices, storage and whether an invitation is needed. |
+| `look_up_address` | The public key behind an address of this server. |
+| `convert_key` | A public key from npub to hex and back, and what an nprofile, note or nevent has inside. |
+
+It only looks. Registering needs the signature of the person, so the assistant gives them the link to finish it. A private key is refused.
+
 ## Good to know
 
 - Each key can have one name on each domain.

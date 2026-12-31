@@ -40,4 +40,12 @@ const offMessage = async (hex: string): Promise<string> => {
 	return `${row.username}@${row.domain} is switched off.${row.why ? ` The reason given is "${row.why}".` : ""}${contact ? ` If this is a mistake, write to ${contact}.` : ""}`;
 };
 
-export { LISTED_ROW, PENDING_ROW, accountDomains, hasAccount, offMessage };
+/** The key a name has on a domain, "" when nobody has it. */
+const getAddressKey = async (name: string, domain: string): Promise<string> => {
+	// registered.username is latin1: a name outside it can't be registered, and
+	// comparing it there is a collation error rather than a miss.
+	if (/[^\x20-\xFF]/.test(name)) return "";
+	return (await dbMultiSelect(["hex"], "registered", `username = ? and domain = ? and ${LISTED_ROW}`, [name, domain]))[0]?.hex?.toLowerCase() || "";
+};
+
+export { LISTED_ROW, PENDING_ROW, accountDomains, getAddressKey, hasAccount, offMessage };

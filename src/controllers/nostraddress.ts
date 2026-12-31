@@ -1,6 +1,5 @@
 import { Request, Response } from "express";
 
-import { dbMultiSelect } from "../lib/database/core.js";
 import { logger } from "../lib/logger.js";
 import { nostrAddressResult } from "../interfaces/register.js";
 import { ResultMessagev2 } from "../interfaces/server.js";
@@ -9,7 +8,7 @@ import { getConfig, getRelayUrl, isModuleEnabled } from "../lib/config/core.js";
 import { initRedis } from "../lib/redis/client.js";
 import { addressCacheKey, getAddressRelays } from "../lib/nostr/NIP05.js";
 import { normalizePubkey } from "../lib/nostr/NIP19.js";
-import { LISTED_ROW } from "../lib/accounts.js";
+import { getAddressKey } from "../lib/accounts.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -61,10 +60,8 @@ const getNostraddress = async (req: Request, res: Response): Promise<Response> =
 		return res.status(200).send(await getAddressDocument(name, cached, servername));
 	}
 
-	// registered.username is latin1: a name outside it can't be registered, and
-	// comparing it there is a collation error rather than a miss.
-	const pubkey = /[^\x20-\xFF]/.test(name) ? undefined : (await dbMultiSelect(["hex"],"registered", `username = ? and domain = ? and ${LISTED_ROW}`, [name, servername]))[0]?.hex?.toLowerCase();
-	if (pubkey == undefined) {
+	const pubkey = await getAddressKey(name, servername);
+	if (pubkey == "") {
 		logger.info(`getNostraddress - ${name} is not found on ${servername}`, reqInfo.ip);
 		const result: ResultMessagev2 = {
 			status: "error",

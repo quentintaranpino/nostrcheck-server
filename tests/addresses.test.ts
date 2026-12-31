@@ -4,8 +4,7 @@ import { nip19 } from "nostr-tools";
 const state = vi.hoisted(() => ({ config: {} as any, relayOn: true, known: [] as string[] }));
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({ get: async () => null, set: async () => {}, del: async () => {} }) }));
-vi.mock("../src/lib/database/core.js", () => ({ dbMultiSelect: async () => [{ hex: "ab".repeat(32) }] }));
-vi.mock("../src/lib/accounts.js", () => ({ LISTED_ROW: "active = 1" }));
+vi.mock("../src/lib/accounts.js", () => ({ getAddressKey: async () => "ab".repeat(32) }));
 vi.mock("../src/lib/security/ips.js", () => ({ isIpAllowed: async () => ({ banned: false, ip: "127.0.0.1" }) }));
 vi.mock("../src/lib/nostr/NIP05.js", () => ({ addressCacheKey: () => "key", getAddressRelays: async () => [...state.known] }));
 vi.mock("../src/lib/config/core.js", () => ({

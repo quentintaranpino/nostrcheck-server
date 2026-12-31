@@ -25,6 +25,7 @@ const SETTINGS: { [key: string]: string } = {
 	"environment": "reverse-proxy",
 	"server.updateSource": "updating",
 	"register.requireinvite": "registration#by-invitation",
+	"register.assistants": "names#from-an-ai-assistant",
 	"media.useCDNPrefix": "file-hosting#the-cdn-name",
 	"media.reports.enabled": "moderation#reports",
 	"media.quota.enabled": "file-hosting#storage-limit",

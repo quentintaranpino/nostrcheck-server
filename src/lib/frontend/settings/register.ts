@@ -19,6 +19,7 @@ const register: SectionDefinition = config => ({
 			{ key: "register.minPasswordLength", type: "number", label: "Shortest password" },
 			{ key: "register.requireinvite", type: "checkbox", label: "By invitation only", help: "Registering asks for an invite code." },
 			{ key: "register.invitesPerUser", type: "number", label: "Invites per user", min: 0, help: "With the one above on, how many each user can make from their account. 0: only admins." },
+			{ key: "register.assistants", type: "checkbox", label: "Answer AI assistants", help: "They can ask if a name is free and what it costs. Registering is still up to the person." },
 		],
 	}, {
 		label: "Check people",

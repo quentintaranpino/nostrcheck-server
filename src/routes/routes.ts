@@ -13,6 +13,7 @@ import { loadPaymentsEndpoint } from "./payments.route.js";
 import { loadPluginsEndpoint } from "./plugins.route.js";
 import { loadRelayRoutes } from "./relay.route.js";
 import { loadUserEndpoint } from "./user.route.js";
+import { loadMcpEndpoint } from "./mcp.route.js";
 import { Server } from "http";
 import { getModules, isModuleEnabled } from "../lib/config/core.js";
 import { limiter } from "../lib/security/core.js";
@@ -74,6 +75,7 @@ const loadAPI = async (app: Application, version:string, httpServer: Server): Pr
 const loadAPIs = async (app: Application, httpServer: Server) => {
 	await loadAPI(app, "v1", httpServer);
 	await loadAPI(app, "v2", httpServer);
+	await loadMcpEndpoint(app);
 
 	// Nothing answered. A person on the site gets a page; clients, the API and
 	// the cdn. and relay. hosts keep the plain 404.

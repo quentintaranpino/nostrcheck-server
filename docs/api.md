@@ -187,7 +187,7 @@ curl 'https://example.com/.well-known/nostr.json?name=quentin'
 
 ## Register
 
-Step by step, with an example that signs, in [Names from your app](names.md). `GET /openapi.json` describes these endpoints for the programs that read it.
+Step by step, with an example that signs, in [Names from your app](names.md). `GET /openapi.json` describes these endpoints for the programs that read it, and AI assistants can ask at [`/mcp`](names.md#from-an-ai-assistant).
 
 ### GET /api/v2/register/available
 

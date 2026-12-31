@@ -80,6 +80,7 @@ See [Registration](registration.md).
 | `register.offerRelay`, `register.offerFiles` | `true` | Offers new users to add your relay and your file hosting to their Nostr lists. |
 | `register.addresses.relays` | `true` | An address also says the relays of its person. |
 | `register.addresses.ownRelay` | `false` | Says yours for the ones without a list. |
+| `register.assistants` | `true` | AI assistants can ask at `/mcp` whether a name is free and what it costs. |
 | `register.addresses.domainKey` | empty | Key of `_@example.com`, npub or hex. Empty: the key of the server. |
 | `register.addresses.reserved` | `admin`, `support`... | Names nobody can register. |
 

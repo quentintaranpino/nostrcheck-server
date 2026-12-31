@@ -16,7 +16,7 @@ import { isIpAllowed } from "../lib/security/ips.js";
 import { getConfig, isModuleEnabled } from "../lib/config/core.js";
 import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { asSentence } from "../lib/plugins/manifest.js";
-import { priceOf } from "../lib/offers.js";
+import { checkName } from "../lib/offers.js";
 import { getDomains } from "../lib/domains.js";
 import { notePrice } from "../lib/visits.js";
 import { registerSpec } from "../lib/openapi.js";
@@ -391,26 +391,8 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 		return res.status(400).send({status: "error", available: false, reason: "Username not provided"});
 	}
 
-	// Character set must match the registerform server-side rule.
-	if (!/^[a-z0-9_-]+$/.test(name)) {
-		return res.status(200).send({status: "success", available: false, reason: "Invalid characters"});
-	}
-
-	if (isReservedName(name, domain)) {
-		return res.status(200).send({status: "success", available: false, reason: "Reserved"});
-	}
-
-	// Per-domain length limits 
-	const minLen = Number(getConfig(domain, ["register","minUsernameLength"]) || 1);
-	const maxLen = Number(getConfig(domain, ["register","maxUsernameLength"]) || 64);
-	if (name.length < minLen) {
-		return res.status(200).send({status: "success", available: false, reason: `Too short (min ${minLen})`});
-	}
-	if (name.length > maxLen) {
-		return res.status(200).send({status: "success", available: false, reason: `Too long (max ${maxLen})`});
-	}
-
-	const available = await isUsernameAvailable(name, domain);
+	const { available, reason, price } = await checkName(name, domain);
+	if (reason) return res.status(200).send({status: "success", available, reason});
 
 	// Not taken for who is registering it: its invoice waits for them.
 	if (!available) {
@@ -418,16 +400,6 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 		const keys = [req.session?.identifier, registering && registering.until > Date.now() ? registering.key : ""];
 		for (const key of keys) {
 			if (key && await getUnpaidRegistration(key, domain, name)) return res.status(200).send({status: "success", available: false, waiting: true});
-		}
-	}
-
-	let price: number | null = null;
-	const maxSats = Number(getConfig(domain, ["payments", "satoshi", "registerMaxSatoshi"]) || 0);
-	if (isModuleEnabled("payments", domain) && maxSats > 0) {
-		try {
-			price = priceOf(domain, name.length);
-		} catch (e) {
-			logger.error(`checkUsernameAvailable - calculateSatoshi failed for ${name}@${domain}`, e);
 		}
 	}
 
