@@ -311,6 +311,7 @@ How it works:
 - Searching notes and profiles goes by words, in any order, with or without accents and with the last one half written, over the whole history and in a few milliseconds. The words of the events you already have are indexed in the background after the update, and take about 10% of what the store does.
 - Cloudflare Workers share one address, so each site using them has its own message limit.
 - A badly written message gets its answer and the connection stays open. It used to be closed, with everything the app had asked for.
+- A question whose dates are the wrong way round gets no events, instead of closing the subscription with the good ones in it.
 - New installs take events with up to 2000 tags and 65536 characters, with 200 subscriptions per connection of up to 100 filters each. It was 500, 20000, 10 and 20, and that left out who follows more than 500 people and part of what Amethyst asks. Existing ones keep the value in Settings.
 - Closing or replacing a subscription while it is being answered no longer leaves the old one open.
 - Events the relay already has are answered before checking the signature, and with OK true as NIP-01 says.

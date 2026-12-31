@@ -68,9 +68,8 @@ const validateFilter = (filter: unknown): boolean => {
     if (!filter || typeof filter !== 'object') return false;
     const result = NIP01_Filter.safeParse(filter);
     if (!result.success) return false;
-    if (result.data.since && result.data.until && result.data.since > result.data.until) {
-      return false;
-    }
+    // A since after its until matches nothing and that is its answer: refused, it took the good
+    // filters of the same REQ with it.
 
     // matchFilter reads every key that starts with #, whatever its length: all of them have to
     // be lists of strings, or it throws in the middle of a broadcast.

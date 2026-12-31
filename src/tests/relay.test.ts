@@ -361,6 +361,23 @@ describe("Core protocol (Tier 1)", () => {
     ws.close();
   });
 
+  test("A filter whose since is after its until matches nothing and leaves the others alone", async () => {
+    const ws = await openSocket();
+    await authenticateIfRequired(ws, sk);
+    const now = Math.floor(Date.now() / 1000);
+
+    ws.send(JSON.stringify(["REQ", "nothing", { kinds: [1], since: now, until: now - 60 }]));
+    const first = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[1] === "nothing");
+    expect(first[0]).toBe("EOSE");
+
+    ws.send(JSON.stringify(["REQ", "both", { kinds: [1], since: now, until: now - 60 }, { kinds: [1], limit: 1 }]));
+    await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "EVENT" && m[1] === "both");
+    ws.send(JSON.stringify(["COUNT", "count", { kinds: [1], since: now, until: now - 60 }]));
+    const count = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "COUNT" && m[1] === "count");
+    expect(count[2].count).toBe(0);
+    ws.close();
+  });
+
   test("A badly written REQ or EVENT gets its own answer and the connection goes on", async () => {
     const ws = await openSocket();
     await authenticateIfRequired(ws, sk);
