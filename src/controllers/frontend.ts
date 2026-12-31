@@ -393,7 +393,8 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     const address = registered ? `${main.username}@${main.domain}` : `${npub.slice(0, 14)}…${npub.slice(-6)}`;
     const shown = card.name || (registered ? main.username : address);
     // A banned key keeps its page reachable for appeals, but out of search results. Neither do they list keys from elsewhere.
-    if (banned || !registered) res.locals.noindex = true;
+    // And nobody looks for a page with nothing in it: no profile, note or file ever got here.
+    if (banned || !registered || (activity != null && !activity.last.has(identifier))) res.locals.noindex = true;
     res.locals.title = `${shown}${shown != address ? ` (${address})` : ""} — ${res.locals.siteName}`;
     res.locals.description = card.about
         || `${shown} on ${res.locals.siteName}: ${registered ? `Nostr address ${address}, ` : ""}${metadata.hostedFiles} hosted files.`;
@@ -1182,7 +1183,7 @@ const loadDirectoryPage = async (req: Request, res: Response, version:string): P
     res.render("directory.ejs", {request: req});
 };
 
-const loadToolsPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
+const loadToolsPage = async (req: Request, res: Response, version:string, page: "tools" | "converter" = "tools"): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
 	const reqInfo = await isIpAllowed(req);
@@ -1197,16 +1198,18 @@ const loadToolsPage = async (req: Request, res: Response, version:string): Promi
 		return res.status(403).send({"status": "error", "message": "Module is not enabled"});
 	}
 
-	if (!isPageShown("tools", req.hostname)) return loadNotFoundPage(req, res);
+	if (!isPageShown(page, req.hostname)) {
+		if (page == "converter" && isPageShown("tools", req.hostname)) return res.redirect("/tools");
+		return loadNotFoundPage(req, res);
+	}
 
-	logger.info(`loadToolsPage - GET /api/${version}/tools`, "|", getClientInfo(req).ip);
+	logger.info(`loadToolsPage - GET /api/${version}/${page}`, "|", getClientInfo(req).ip);
 
     // Active modules
     const activeModules = getModules(req.hostname,true);
     res.locals.activeModules = activeModules; 
 
     // General locals
-    const page = "tools"
     res.locals.version = getConfig(req.hostname, ["version"]);
     res.locals.serverHost = getConfig(req.hostname, ["server", "host"]);
     res.locals.siteName = getConfig(req.hostname, ["appearance", "siteName"]) || res.locals.serverHost;
@@ -1222,7 +1225,12 @@ const loadToolsPage = async (req: Request, res: Response, version:string): Promi
     await noteAllowed(req);
 
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) ? getRelayUrl(req.hostname) : "";
-    res.render("tools.ejs", {request: req});
+    if (page == "converter") {
+        // Search engines know it with the slash.
+        res.locals.canonicalPath = "/converter/";
+        res.locals.jsonLdExtra = { "@type": "WebApplication", "name": "npub to hex converter", "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any", "offers": { "@type": "Offer", "price": 0, "priceCurrency": "EUR" } };
+    }
+    res.render(`${page}.ejs`, {request: req});
 };
 
 const loadRegisterPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
@@ -1811,24 +1819,30 @@ const loadTheme = async (req: Request, res: Response): Promise<void> => {
     res.send(siteLook(req.hostname).css);
 };
 
-// Public profiles of the addresses on this domain, newest first, banned keys left
-// out. Built at most once an hour per host.
+// Public profiles of the addresses on this domain with something to see (the last active
+// first and since when), banned keys left out. Built at most once an hour per host.
 const SITEMAP_PROFILES_MAX = 20000;
 const sitemapProfiles = new Map<string, { at: number, pages: typeof sitemapPages }>();
 const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
     const cached = sitemapProfiles.get(host);
     if (cached && Date.now() - cached.at < 3600_000) return cached.pages;
+    const known = await getActivity();
     const rows = await dbMultiSelect(["username", "hex"], "registered",
         `domain = ? AND ${LISTED_ROW} AND username <> '' ORDER BY id DESC LIMIT ${SITEMAP_PROFILES_MAX}`, [host], false);
-    const pages: typeof sitemapPages = rows.map((row: any) => ({ path: `/u/${encodeURIComponent(row.username)}`, lastmod: "", changefreq: "weekly", priority: 0.3 }));
-    sitemapProfiles.set(host, { at: Date.now(), pages });
+    const now = Date.now() / 1000;
+    const pages = rows.map((row: any) => ({ username: String(row.username), last: known?.last.get(String(row.hex)) || 0 }))
+        .filter(profile => !known || profile.last > 0)
+        .sort((a, b) => b.last - a.last)
+        .map((profile): typeof sitemapPages[number] => ({ path: `/u/${encodeURIComponent(profile.username)}`, lastmod: profile.last > 0 ? new Date(Math.min(profile.last, now) * 1000).toISOString().slice(0, 10) : "", changefreq: "weekly", priority: 0.3 }));
+    // Not known yet who is active, right after a start: everyone, and asked again next time.
+    if (known) sitemapProfiles.set(host, { at: Date.now(), pages });
     return pages;
 };
 
 // Whether a page of the sitemap answers on this domain.
 const isSitePage = (path: string, host: string): boolean => {
     if (path == "/documentation/names") return isPageShown("docs", host) && isModuleEnabled("register", host);
-    const names: { [path: string]: string } = { "/media": "cdn", "/documentation": "docs" };
+    const names: { [path: string]: string } = { "/media": "cdn", "/documentation": "docs", "/converter/": "converter" };
     return isPageShown(names[path] || path.slice(1), host);
 };
 

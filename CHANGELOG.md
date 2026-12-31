@@ -260,6 +260,8 @@ How it works:
 - Terms, Privacy and Legal run on a new layout with no third-party requests.
 - Register form: availability and price show as you type, and the invite code field also appears on servers with a single domain.
 - Login returns to the page you came from, and refuses an nsec typed by mistake before it leaves the browser.
+- `/converter` is a page again, for who looks for an npub to hex converter, with the rest at `/tools`.
+- The sitemap lists only the profiles with something to see, the last active first and with their date. The empty ones stay out of search engines.
 - SEO: `robots.txt`, structured data, alt texts and the site's own name in link previews.
 - Smaller header, cacheable theme and no flash when loading in dark mode. Alerts can be closed by hand.
 

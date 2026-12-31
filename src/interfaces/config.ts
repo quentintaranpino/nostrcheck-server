@@ -489,6 +489,11 @@ const defaultConfig = {
 							"description": "",
 							"noindex": false
 			},
+			"converter": { 	"enabled": true,
+							"title": "npub to hex converter, free Nostr key converter — {server.host}",
+							"description": "",
+							"noindex": false
+			},
 			"dashboard": { 	"title": "Dashboard — {server.host}",
 							"description": "",
 							"noindex": true

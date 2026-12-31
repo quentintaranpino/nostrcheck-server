@@ -100,9 +100,10 @@ const KeyResult = ({ raw, relay, onOpen }: { raw: string; relay: string; onOpen:
 
 /**
  * The tools page: one box for everything on the left, what comes out of it on the
- * right. Relays are only asked with a button.
+ * right. Relays are only asked with a button. With `keys` it is the converter: the
+ * same box, showing only what it does with a key.
  */
-const Workbench = ({ relay, register }: { relay: string; register: boolean }) => {
+const Workbench = ({ relay, register, keys }: { relay: string; register: boolean; keys: boolean }) => {
 	const [blocked, setBlocked] = useState(false);
 	const [raw, setRaw] = useState('');
 	const [pair, setPair] = useState<Pair | null>(null);
@@ -139,6 +140,7 @@ const Workbench = ({ relay, register }: { relay: string; register: boolean }) =>
 	const open = (event: NostrEvent): void => { type(JSON.stringify(event, null, 2)); box.current?.scrollIntoView({ block: 'center' }); };
 	const exampleFilter = (): void => type(JSON.stringify({ kinds: [1], limit: 10 }));
 	const exampleKey = (): void => type(nip19.npubEncode(getPublicKey(generateSecretKey())));
+	const exampleHex = (): void => type(getPublicKey(generateSecretKey()));
 	const exampleEvent = (): void => type(JSON.stringify(finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [], content: 'Change a letter here and see' }, generateSecretKey()), null, 2));
 
 	// The addresses of the old tabs: /tools#generate and the rest.
@@ -161,10 +163,10 @@ const Workbench = ({ relay, register }: { relay: string; register: boolean }) =>
 				onDragOver={e => { e.preventDefault(); setOver(true); }}
 				onDragLeave={e => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(false); }}
 				onDrop={e => { e.preventDefault(); setOver(false); const dropped = e.dataTransfer?.files[0]; if (dropped) take(dropped); else type(e.dataTransfer?.getData('text') || ''); }}>
-				<label class="nc-sr" for="tool-input">A key, an event, a filter, a link or a relay</label>
+				<label class="nc-sr" for="tool-input">{keys ? 'A key' : 'A key, an event, a filter, a link or a relay'}</label>
 				<textarea id="tool-input" ref={box} value={raw} rows={isEvent ? 16 : 5} placeholder="Paste a key: npub, nsec or hex" onInput={e => type(e.currentTarget.value)} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck={false} />
 				<div class="nc-tool-bar">
-					<button type="button" class="nc-button nc-button-small" onClick={() => file.current?.click()}><Icon name="file" />Choose a file</button>
+					{!keys && <button type="button" class="nc-button nc-button-small" onClick={() => file.current?.click()}><Icon name="file" />Choose a file</button>}
 					<button type="button" class="nc-button nc-button-small" onClick={generate}><Icon name="key" />New keypair</button>
 					{!empty && <button type="button" class="nc-linkbutton nc-tool-clear" onClick={() => { clear(); box.current?.focus(); }}>Clear</button>}
 				</div>
@@ -198,7 +200,15 @@ const Workbench = ({ relay, register }: { relay: string; register: boolean }) =>
 				{filter && <Result title="A filter"><p class="nc-tool-text">Asks a relay for the events that fit, 200 at most.</p><Query filter={filter} relay={relay} button="Run it" onOpen={open} /></Result>}
 				{text != '' && url == '' && !filter && (isEvent ? <EventResult raw={text} relay={relay} /> : isAddress(text) ? <AddressResult address={text} relay={relay} onOpen={open} /> : <KeyResult raw={text} relay={relay} onOpen={open} />)}
 
-				{empty && (
+				{empty && keys && (
+					<dl class="nc-tool-takes">
+						<div><dt><Icon name="key" />npub</dt><dd>Gives its hex.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleKey}>Try one<span class="nc-sr"> npub</span></button></dd></div>
+						<div><dt><Icon name="key" />hex</dt><dd>Gives its npub.</dd><dd><button type="button" class="nc-linkbutton" onClick={exampleHex}>Try one<span class="nc-sr"> hex key</span></button></dd></div>
+						<div><dt><Icon name="key" />nsec</dt><dd>Gives its npub and both in hex.</dd><dd></dd></div>
+						<div><dt><Icon name="at" />name@domain</dt><dd>The key behind a Nostr address.</dd><dd></dd></div>
+					</dl>
+				)}
+				{empty && !keys && (
 					<>
 					<p class="nc-tool-text nc-tool-also">The box takes more than keys. A relay is only asked when you press its button.</p>
 					<dl class="nc-tool-takes">

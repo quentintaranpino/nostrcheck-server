@@ -36,7 +36,7 @@ type VisitRow = { day: string; kind: VisitKind; name: string; visits: number };
 
 // First part of the address => how the dashboard calls it. Anything else is not counted.
 const PAGES: Record<string, string> = {
-	"": "Home", gallery: "Gallery", public: "Gallery", directory: "Directory", relay: "Relay", tools: "Tools",
+	"": "Home", gallery: "Gallery", public: "Gallery", directory: "Directory", relay: "Relay", tools: "Tools", converter: "Converter",
 	documentation: "Docs", register: "Register", login: "Sign in", account: "Account", u: "Profiles", profile: "Profiles",
 	tos: "Terms", privacy: "Privacy", legal: "Legal",
 };

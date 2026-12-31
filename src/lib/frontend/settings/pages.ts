@@ -1,9 +1,7 @@
 import type { Setting, SettingSection } from "./types.js";
 
-const NAMES: { [page: string]: string } = { home: "Home", login: "Login", register: "Register", gallery: "Gallery", directory: "Directory", tools: "Tools", dashboard: "Dashboard", settings: "Settings", docs: "Docs", tos: "Terms of Service", privacy: "Privacy", legal: "Legal", profile: "Profile", cdn: "Upload", relay: "Relay" };
+const NAMES: { [page: string]: string } = { home: "Home", login: "Login", register: "Register", gallery: "Gallery", directory: "Directory", tools: "Tools", converter: "Converter", dashboard: "Dashboard", settings: "Settings", docs: "Docs", tos: "Terms of Service", privacy: "Privacy", legal: "Legal", profile: "Profile", cdn: "Upload", relay: "Relay" };
 
-// /converter only redirects to /tools now; its entry stays in old configs.
-const SKIP = ["converter"];
 // A profile takes its title and description from the person, whatever is written here.
 const OWN_WORDS = ["profile"];
 // Never indexed.
@@ -12,7 +10,7 @@ const PRIVATE = ["dashboard", "settings"];
 // The ones a site can do without, and what goes on without it.
 const CAN_GO: { [page: string]: string } = {
 	register: "Apps can still register people.", gallery: "The files stay where they are.", cdn: "Apps can still upload.",
-	directory: "The addresses go on working.", relay: "The relay goes on working.", docs: "You still see them from here.", tools: "",
+	directory: "The addresses go on working.", relay: "The relay goes on working.", docs: "You still see them from here.", tools: "", converter: "Its address takes to Tools.",
 };
 
 // Only some pages have these.
@@ -25,7 +23,7 @@ const EXTRAS: { [field: string]: Omit<Setting, "key"> } = {
 // One group per page of the config, so a page added there gets its fields here.
 const pages = (config: any): SettingSection => {
 	const stored = config?.appearance?.pages || {};
-	const list = Object.keys(stored).filter(page => !SKIP.includes(page) && stored[page] != null && typeof stored[page] == "object");
+	const list = Object.keys(stored).filter(page => stored[page] != null && typeof stored[page] == "object");
 	return {
 		help: "How each page shows in search results, and the ones you can do without.",
 		jump: true,

@@ -17,12 +17,13 @@
 		"/register": !(locals.activeModules || []).some(mod => mod.name == "nostraddress") ? `Create an account on ${brandName} with your Nostr key.` : `Get your Nostr address (NIP-05) on ${brandName}: a name people can read and remember instead of a long key.`,
 		"/login": `Sign in to ${brandName} with your Nostr key.`,
 		"/tools": `Free Nostr key converter: npub, nsec, hex, note and nevent. Decode events, look into files and test relays, all in your browser.`,
+		"/converter": `Turn an npub into hex, a hex key into npub and an nsec into its public key. Free, and your keys never leave your browser.`,
 		"/documentation": `How to use ${brandName} from your app: Blossom uploads, Nostr addresses, the relay, and every NIP and BUD it supports.`,
 		"/tos": `Terms of service of ${brandName}.`,
 		"/privacy": `Privacy policy of ${brandName}.`,
 		"/legal": `Legal notice of ${brandName}.`,
 	};
-	const pageDescription = locals.description || about[String(request.path || "").replace(/^\/api\/v2/, "")] || `Your key is the centre. ${brandName} is one of your servers: Nostr relay, file hosting and addresses. Open source.`;
+	const pageDescription = locals.description || about[String(request.path || "").replace(/^\/api\/v2/, "").replace(/(.)\/$/, "$1")] || `Your key is the centre. ${brandName} is one of your servers: Nostr relay, file hosting and addresses. Open source.`;
 	const proto = (request.headers['x-forwarded-proto'] || request.protocol || 'https');
 	const urlBase = `${proto}://${serverHost}`;
 	// Canonical without the query string, so ?ref=, filters and cursors don't

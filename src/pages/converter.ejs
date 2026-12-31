@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+	<%- include('./layout/head', { styles: ['tools.css'], islands: ['tools'] }); %>
+	<body>
+		<%- include('./layout/nav', { active: 'tools' }); %>
+		<main id="main" class="nc-main">
+			<header class="nc-tools-head">
+				<h1>npub to hex converter</h1>
+				<p class="nc-tools-lede">Paste an npub, a hex key or an nsec and get it in every form. It all happens in your browser, your keys never leave it.</p>
+			</header>
+
+			<%# The box of /tools, only for keys. The text under it is for who comes from a search. -%>
+			<div data-island="tools" data-props='<%- JSON.stringify({ keys: true, relay: locals.relayUrl || "", register: isPageShown("register", request.hostname) }).replace(/</g, "\\u003c").replace(/'/g, "&#39;") %>'>
+				<noscript><p class="nc-tool-muted">The converter runs in your browser and needs JavaScript.</p></noscript>
+			</div>
+
+			<section class="nc-conv-part" aria-labelledby="conv-forms">
+				<h2 id="conv-forms">What each one is</h2>
+				<dl class="nc-conv-forms">
+					<div><dt>npub</dt><dd>Your public key, made to be shared. People find you with it. It starts with <code>npub1</code>.</dd></div>
+					<div><dt>hex</dt><dd>The same key as programs write it: 64 characters, from 0 to 9 and from a to f. Relays and many settings ask for this one.</dd></div>
+					<div><dt>nsec</dt><dd>Your secret key. Whoever has it is you, so never give it to anybody. It starts with <code>nsec1</code>.</dd></div>
+					<div><dt>nprofile</dt><dd>A public key with the relays where that person writes, so apps know where to look.</dd></div>
+					<div><dt>note, nevent</dt><dd>These aren't keys but links to a note. Inside there is its id, also in hex.</dd></div>
+				</dl>
+			</section>
+
+			<section class="nc-conv-part" aria-labelledby="conv-asked">
+				<h2 id="conv-asked">Good to know</h2>
+				<div class="nc-conv-asked">
+					<div><h3>Do npub and hex change anything?</h3><p>No. They are the same key written in two ways, and you can go from one to the other as often as you want.</p></div>
+					<div><h3>Can I get my nsec from my npub?</h3><p>No, and nobody else can either. From the secret key comes the public one, never the other way round.</p></div>
+					<div><h3>Is it safe to paste my nsec?</h3><p>This page doesn't send it anywhere. Even so, paste it only when you really need to, and never on a site you don't trust.</p></div>
+				</div>
+			</section>
+
+			<% if (isPageShown('tools', request.hostname)) { -%>
+			<section class="nc-conv-part nc-conv-more" aria-labelledby="conv-more">
+				<div>
+					<h2 id="conv-more">There is more in Tools</h2>
+					<p>See if an event is really signed by its author, ask any relay, test how fast it answers or get the hash of a file.</p>
+				</div>
+				<a class="nc-button nc-button-primary" href="/tools">Open Tools</a>
+			</section>
+			<% } -%>
+		</main>
+		<%- include('./layout/foot'); %>
+	</body>
+</html>

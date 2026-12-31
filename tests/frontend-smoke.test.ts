@@ -100,12 +100,21 @@ describe.each(HOSTS)("frontend smoke on %s", (host) => {
 		expect(res.body).toMatch(/html\[data-theme="light"\] \{ --accent: #[0-9a-f]{6}; \}/);
 	}, 20000);
 
-	it("/converter moved to /tools for good", async () => {
-		for (const path of ["/converter", "/api/v2/converter"]) {
+	it("/converter has one address for search engines, and takes to the tools", async () => {
+		for (const path of ["/converter", "/converter/", "/api/v2/converter"]) {
 			const res = await get(path, host);
-			expect(res.status).toBe(301);
-			expect(res.headers.location).toBe("/tools");
+			expect(res.status).toBe(200);
+			expect(res.body).toMatch(/<link rel="canonical" href="[^"]+\/converter\/">/);
+			expect(res.body).toContain("<h1>npub to hex converter</h1>");
+			expect(res.body).toContain('href="/tools">Open Tools</a>');
 		}
+	}, 20000);
+
+	it("the sitemap has the pages that are shown and the profiles with something in them", async () => {
+		const res = await get("/sitemap.xml", host);
+		expect(res.status).toBe(200);
+		expect(res.body).toContain("/converter/</loc>");
+		for (const [profile] of res.body.matchAll(/<url>(?:(?!<\/url>)[^])*\/u\/(?:(?!<\/url>)[^])*<\/url>/g)) expect(profile).toMatch(/<lastmod>\d{4}-\d\d-\d\d<\/lastmod>/);
 	}, 20000);
 
 });

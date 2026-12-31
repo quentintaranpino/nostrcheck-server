@@ -47,7 +47,7 @@ New settings and tables are added by themselves. The server may stop once and st
 
 **Turn your plugins on again.** The ones that come with the server have new names and settings, so they are off after the update. They are in Settings > Plugins. The ones you wrote keep working, see [Plugins](plugins.md#plugins-written-before-080).
 
-**Check the links to your server.** `/converter` is now `/tools`, and redirects there. If you wrote rules for your proxy by hand, compare them with [Reverse proxy](reverse-proxy.md).
+**Check the links to your server.** `/converter` is still there, and the rest of the tools are at `/tools`. If you wrote rules for your proxy by hand, compare them with [Reverse proxy](reverse-proxy.md).
 
 **Registrations nobody paid.** The ones waiting for more than a day are deleted. Paid ones, and accounts with balance, stay.
 

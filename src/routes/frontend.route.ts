@@ -146,9 +146,10 @@ export const loadFrontendEndpoint = async (app: Application, version: string): P
 		loadToolsPage(req,res,version);
 	});
 
-	// The converter grew into a set of tools; keep the old address working.
-	app.get([`/api/${version}/converter`, `/converter`], limiter(), (_req, res) => {
-		res.redirect(301, "/tools");
+	// Converter: the box of the tools, only for keys
+	app.get([`/api/${version}/converter`, `/converter`], limiter(), async (req, res) => {
+		if (await isAutoLoginEnabled(req,res)){logger.info("Autologin enabled.  Showing alert on frontend", "|", getClientInfo(req).ip)}
+		loadToolsPage(req,res,version,"converter");
 	});
 
 	// Dashboard: the overview, then one table per URL.

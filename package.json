@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.8.0.0252",
+  "version": "0.8.0.0253",
   "description": "Your own Nostr server with addresses, file hosting, a relay and Lightning payments.",
   "exports": "./index.js",
   "type": "module",

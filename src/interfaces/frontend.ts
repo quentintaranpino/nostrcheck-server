@@ -60,6 +60,11 @@ const sitemapPages: Page[] = [
 		priority: 0.5
 	},
 	{
+		path: "/converter/",
+		changefreq: "monthly",
+		priority: 0.8
+	},
+	{
 		path: "/privacy",
 		changefreq: "weekly",
 		priority: 0.5

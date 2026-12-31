@@ -1,5 +1,5 @@
 /* Tools page: one box that takes a key, an event or a file, and what comes out
-   of it (islands/tools). Loaded only by /tools. */
+   of it (islands/tools). Loaded by /tools and /converter. */
 .nc-tools-head { margin-bottom: var(--space-5); }
 .nc-tools-head h1 { margin: 0 0 var(--space-2); }
 .nc-tools-lede { margin: 0; max-width: 76ch; color: var(--ink-muted); line-height: var(--leading-normal); }
@@ -111,3 +111,19 @@
 	.nc-tool-box textarea::placeholder { font-size: var(--text-base); }
 }
 .nc-tool-register { margin: var(--space-5) 0 var(--space-2); }
+
+/* ── The converter page ───────────────────────────────────── */
+.nc-conv-part { margin-top: var(--space-8); }
+.nc-conv-part h2 { margin: 0 0 var(--space-4); font-size: var(--text-xl); }
+.nc-conv-forms { margin: 0; max-width: 76ch; border-top: 1px solid var(--border-subtle); }
+.nc-conv-forms > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--space-1) var(--space-5); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle); }
+.nc-conv-forms dt { font-family: var(--font-mono); font-weight: 600; }
+.nc-conv-forms dd { margin: 0; color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-conv-asked { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--space-5) var(--space-7); }
+.nc-conv-asked h3 { margin: 0 0 var(--space-2); font-size: var(--text-base); font-weight: 600; }
+.nc-conv-asked p, .nc-conv-more p { margin: 0; max-width: 62ch; color: var(--ink-muted); line-height: var(--leading-normal); text-wrap: pretty; }
+.nc-conv-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4) var(--space-7); padding-top: var(--space-6); border-top: 1px solid var(--border-subtle); }
+.nc-conv-more h2 { margin-bottom: var(--space-2); }
+@media (max-width: 640px) {
+	.nc-conv-forms > div { grid-template-columns: minmax(0, 1fr); }
+}
