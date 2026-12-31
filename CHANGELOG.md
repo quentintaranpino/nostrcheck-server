@@ -176,7 +176,7 @@ How it works:
 - Settings > Addresses: reserved names, whether an address says the relays of its person, and whose key the domain itself is.
 - The pages Register, Gallery, Upload, Directory, Relay, Docs and Tools can be turned off in Settings > Pages. The service goes on working from apps.
 - The documentation comes with the server, at `/documentation`, always the one of the version you have. It is also in the `docs` folder of the repository.
-- The guides are the first thing in Docs and always in its menu. There are new ones about the site and the dashboard, and the one about backups says how to copy the events of the relay.
+- The guides are always in the menu of Docs. There are new ones about the site and the dashboard, and the one about backups says how to copy the events of the relay.
 - Apps can register names without leaving them: a short page tells how, with the domain of the server in its examples, and `/openapi.json` describes it for programs.
 - AI assistants can ask at `/mcp` whether a name is free, what it costs and whose an address is, and convert public keys. They never register, the person gets the link. It can be turned off in Settings > Register.
 - Settings: links to the documentation, in each section and in the settings that need more than a sentence.

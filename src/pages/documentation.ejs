@@ -36,7 +36,6 @@
 	].filter(Boolean);
 
 	const toc = [
-		{ id: 'guides', label: 'Guides', count: docsGuides.flatMap(group => group.pages).length },
 		endpoints.length && { id: 'connect', label: 'Endpoints', count: endpoints.length },
 		{ id: 'api', label: 'Active modules', count: modules.length },
 		nips.length && { id: 'nips', label: 'Supported NIPs', count: nips.length },
@@ -67,7 +66,8 @@
 
 				<div class="nc-docs-body">
 
-					<section id="guides" class="nc-docs-section" aria-labelledby="guides-title">
+					<%# Only on a phone, where the menu is folded. -%>
+					<section id="guides" class="nc-docs-section nc-docs-guides-phone" aria-labelledby="guides-title">
 						<h2 id="guides-title">Guides<a class="nc-docs-anchor" href="#guides" aria-label="Link to Guides">#</a></h2>
 						<p class="nc-docs-intro">For nostrcheck-server, the software of this site: how to run it, what it does and how to build on it.</p>
 						<div class="nc-docs-guides">

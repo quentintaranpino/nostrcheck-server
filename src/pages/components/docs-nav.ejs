@@ -3,7 +3,8 @@
 <nav class="nc-docs-toc" aria-label="Documentation">
 	<details open data-docs-toc>
 		<summary>Documentation</summary>
-		<% for (const group of [{ label: '', pages: [{ name: '', label: 'This server' }] }, ...docsGuides]) { -%>
+		<% for (const group of [{ label: '', pages: [{ name: '', label: 'About this server' }] }, ...docsGuides]) { -%>
+		<% if (group == docsGuides[0]) { %><p class="nc-docs-toc-title">Guides</p><% } %>
 		<% if (group.label) { %><p class="nc-docs-toc-group"><%= group.label %></p><% } %>
 		<ol>
 			<% for (const page of group.pages) { const current = page.name == here; -%>
