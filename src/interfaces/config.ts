@@ -311,6 +311,8 @@ const defaultConfig = {
 		},
 		"relay" : {
 			"maxMessageMinute": 600,
+			// Messages at once before the limit per minute counts.
+			"maxMessageBurst": 300,
 		},
 		// Once a day, which addresses look like spam or made by a robot (lib/doubts.ts).
 		"doubts" : {
@@ -369,8 +371,8 @@ const defaultConfig = {
 		"contact": "",
 		"limitation": {
 			"max_message_length": 256000,
-			"max_subscriptions": 10,
-			"max_filters": 20,
+			"max_subscriptions": 200,
+			"max_filters": 100,
 			"max_limit": 1000,
 			"max_subid_length": 100,
 			"max_event_tags": 2000,

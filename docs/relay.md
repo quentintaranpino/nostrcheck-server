@@ -62,4 +62,4 @@ Set `relay.storage` to `mysql` in `config/local.json` and restart. The relay ans
 
 ## The relay is slow or uses too much
 
-Look at Dashboard > Usage first: it says which app or site connects, asks and takes the most, and what is being refused. It is often one app asking for too much. Then **Subscriptions per connection** and **Relay messages per minute** are the settings that help. **Worker processes** can go up if you have cores to spare.
+Look at Dashboard > Usage first: it says which app or site connects, asks and takes the most, and what is being refused. It is often one app asking for too much. Then **Subscriptions per connection** **Relay messages at once** and **per minute** are the settings that help. **Worker processes** can go up if you have cores to spare.

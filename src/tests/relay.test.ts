@@ -506,11 +506,12 @@ describe("Declared-NIP coverage (Tier 2)", () => {
 });
 
 describe("Relay rate limit and subscription lifecycle", () => {
-  // The limit is per IP: each test uses its own (X-Forwarded-For is trusted from loopback).
+  // The limit is per IP: each test uses its own (X-Forwarded-For is trusted from loopback), and each run too.
+  const network = `198.18.${Math.floor(Math.random() * 250)}`;
   let nextIp = 10;
   const connect = (): Promise<WebSocket> =>
     new Promise((resolve, reject) => {
-      const ws = new WebSocket(relayUrl, { headers: { "X-Forwarded-For": `198.51.100.${nextIp++}` } });
+      const ws = new WebSocket(relayUrl, { headers: { "X-Forwarded-For": `${network}.${nextIp++}` } });
       ws.on("open", () => resolve(ws));
       ws.on("error", reject);
     });
@@ -532,10 +533,14 @@ describe("Relay rate limit and subscription lifecycle", () => {
   };
   const unknownId = "e".repeat(64);
 
-  test("A burst of 90 REQs is served", async () => {
+  test("A burst of 250 REQs is served", async () => {
     const ws = await connect();
     const messages = collect(ws);
-    for (let i = 0; i < 90; i++) ws.send(JSON.stringify(["REQ", "same", { ids: [unknownId] }]));
+    for (let i = 0; i < 250; i++) {
+      ws.send(JSON.stringify(["REQ", "same", { kinds: [1], limit: 0 }]));
+      // Only so many are answered at the same time.
+      if (i % 50 === 49) await wait(150);
+    }
     await wait(1500);
     expect(messages.filter((m) => m[0] === "CLOSED" || m[0] === "NOTICE")).toEqual([]);
     expect(messages.some((m) => m[0] === "EOSE")).toBe(true);
@@ -548,13 +553,13 @@ describe("Relay rate limit and subscription lifecycle", () => {
     const messages = collect(ws);
     ws.send(JSON.stringify(["REQ", "live", { kinds: [20555], authors: [getPublicKey(key)] }]));
     await wait(500);
-    for (let i = 0; i < 180; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
+    for (let i = 0; i < 380; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
     // Bigger than the old 8 KB limit for looking into a refused message.
     const big = note(key, 1, [], "\"id\":\"" + "a".repeat(64) + "\"" + "z".repeat(20000));
     ws.send(JSON.stringify(["EVENT", big]));
     ws.send(JSON.stringify(["NEG-OPEN", "neg", { kinds: [1] }, "61"]));
     ws.send(JSON.stringify(["CLOSE", "live"]));
-    await wait(500);
+    await wait(1500);
     expect(messages.some((m) => m[0] === "CLOSED" && String(m[2]).startsWith("rate-limited:"))).toBe(true);
     expect(messages.find((m) => m[0] === "OK" && m[1] === big.id)?.[2]).toBe(false);
     expect(messages.some((m) => m[0] === "NEG-ERR" && m[1] === "neg")).toBe(true);
@@ -568,7 +573,7 @@ describe("Relay rate limit and subscription lifecycle", () => {
   test("A flood that never stops loses the connection", async () => {
     const ws = await connect();
     const closed = new Promise<number>((resolve) => ws.on("close", resolve));
-    for (let i = 0; i < 600; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
+    for (let i = 0; i < 800; i++) ws.send(JSON.stringify(["REQ", "x", { ids: [unknownId] }]));
     expect(await closed).toBe(1008);
   });
 

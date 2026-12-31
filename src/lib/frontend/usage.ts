@@ -28,7 +28,7 @@ const REFUSALS: Refusal[] = [
 	{ code: "signin", match: /^auth-required: (?!this event)/, label: "Asked to sign in", help: "The app signs in and asks again.", normal: true },
 	{ code: "older", match: /^duplicate:|^rejected: replaceable/, label: "Older version", help: "There is a newer one here already.", normal: true },
 	{ code: "deleted", match: /deleted by its author|asked to vanish/, label: "Deleted by its author", help: "Somebody sends it again.", normal: true },
-	{ code: "messages", match: /^rate-limited: too many messages/, label: "Too many messages in a minute", help: "If it is an app people use, raise it.", setting: ["security", "security.relay.maxMessageMinute"] },
+	{ code: "messages", match: /^rate-limited: too many messages/, label: "Too many messages", help: "At once or in a minute. If it is an app people use, raise it.", setting: ["security", "security.relay.maxMessageBurst"] },
 	{ code: "dms", match: /too many direct messages/, label: "Too many DMs in a day", help: "Usually somebody sending spam.", setting: ["relay", "relay.dmMaxPerDay"] },
 	{ code: "old", match: /too many old events/, label: "Too many old events at once", help: "An app copying a whole history here. It can go on later." },
 	{ code: "answers", match: /too many requests being answered/, label: "Too many questions at once", help: "It goes with the subscriptions per connection.", setting: ["relay", "relay.limitation.max_subscriptions"] },

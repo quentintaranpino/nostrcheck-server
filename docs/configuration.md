@@ -156,8 +156,8 @@ Limits, under `relay.limitation`:
 | `auth_required` | `false` | Only members get in, to read or to write. |
 | `restricted_writes` | `false` | Everyone reads, only members write. |
 | `max_message_length` | `256000` | In bytes. *restart* to raise it |
-| `max_subscriptions` | `10` | Per connection. |
-| `max_filters` | `20` | Per subscription. |
+| `max_subscriptions` | `200` | Per connection. |
+| `max_filters` | `100` | Per subscription. |
 | `max_limit` | `1000` | Events per filter. |
 | `max_subid_length` | `100` | |
 | `max_event_tags` | `2000` | A list of people has one tag for each of them. |
@@ -198,6 +198,7 @@ See [Payments](payments.md). *all*, except the prices.
 | `security.doubts.enabled` | `true` | Looks for addresses in doubt, see [Moderation](moderation.md#checking-people). |
 | `security.doubts.type`, `.relays`, `.llm` | `local` | Who looks, the other relays it asks, and the AI model. |
 | `security.relay.maxMessageMinute` | `600` | |
+| `security.relay.maxMessageBurst` | `300` | Messages at once before the limit per minute counts. |
 | `security.cloudflare.enabled` | `false` | Blocks banned addresses at Cloudflare. See [Reverse proxy](reverse-proxy.md#cloudflare). |
 | `security.cloudflare.apiToken`, `.accountId` | empty | |
 | `security.cloudflare.listName` | `nostrcheck_banned` | It is created for you. |

@@ -133,7 +133,6 @@ const sendAuthChallenge = async (socket: ExtendedWebSocket): Promise<void> => {
 
 // Rate limit: the type of a message is read from its first bytes, so a flood is refused
 // without parsing it. The expensive ones take more than one token.
-const MIN_BURST = 100;
 const MESSAGE_COST: Record<string, number> = { "COUNT": 5, "NEG-OPEN": 10 };
 // Extra tokens for a REQ that memory lookups can't answer and goes to the worker pool.
 const SCAN_COST = 2;
@@ -190,7 +189,8 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
   if (!socket.reqInfo) socket.reqInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security","relay","maxMessageMinute"]));
   const maxMessageMinute = Number(getConfig(socket.reqInfo.domain, ["security","relay", "maxMessageMinute"])) || 600;
   const ratePerSec = Math.max(1, maxMessageMinute / 60);
-  const burst = Math.max(MIN_BURST, ratePerSec * 10);
+  // An app asks for everything it shows as soon as it opens: that goes at once, the rest by the minute.
+  const burst = Math.max(ratePerSec, Number(getConfig(socket.reqInfo.domain, ["security", "relay", "maxMessageBurst"])) || 300);
   const messageType = getMessageType(data);
   // Closing frees resources, so it is free and goes through even over the limit: dropped, the
   // subscription stayed open and kept receiving events.

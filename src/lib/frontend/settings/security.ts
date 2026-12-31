@@ -10,6 +10,7 @@ const security: SettingSection = {
 			{ key: "security.register.maxRegisterDay", type: "number", label: "Registrations per day", global: true, placeholder: "2" },
 			{ key: "security.register.maxFreeRegisterMonth", type: "number", label: "Free addresses per month", global: true, min: 0, placeholder: "5", help: "For each connection, on domains that don't charge. 0 for no limit." },
 			{ key: "security.relay.maxMessageMinute", type: "number", label: "Relay messages per minute", global: true, placeholder: "600" },
+			{ key: "security.relay.maxMessageBurst", type: "number", label: "Relay messages at once", global: true, min: 1, placeholder: "300", help: "Apps ask for a lot when they open. After that, the ones per minute." },
 		],
 	}, {
 		label: "Cloudflare",
