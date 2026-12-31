@@ -160,20 +160,20 @@ const getMessageType = (data: WebSocket.RawData): string => {
 
 // The answer a refused message is owed (NIP-01, NIP-42, NIP-45, NIP-77), whatever its size:
 // without it the client keeps waiting for an OK or an EOSE that never comes.
-const rateLimitedReply = (type: string, data: WebSocket.RawData): unknown[] => {
-  const notice = ["NOTICE", RATE_LIMITED_REASON];
+const refusedReply = (type: string, data: WebSocket.RawData, reason: string): unknown[] => {
+  const notice = ["NOTICE", reason];
   if (!Buffer.isBuffer(data)) return notice;
   if (type == "EVENT" || type == "AUTH") {
     // Quotes inside a content are escaped, so this only matches a key of the event.
     const id = /"id"\s*:\s*"([0-9a-f]{64})"/.exec(data.toString("latin1"))?.[1];
-    return id ? ["OK", id, false, RATE_LIMITED_REASON] : notice;
+    return id ? ["OK", id, false, reason] : notice;
   }
   const quotedId = /^\s*\[\s*"[A-Z-]+"\s*,\s*("(?:[^"\\]|\\.)*")/.exec(data.toString("utf8", 0, 1024))?.[1];
   if (!quotedId) return notice;
   try {
     const subId = JSON.parse(quotedId);
-    if (type == "REQ" || type == "COUNT") return ["CLOSED", subId, RATE_LIMITED_REASON];
-    if (type == "NEG-OPEN" || type == "NEG-MSG") return ["NEG-ERR", subId, RATE_LIMITED_REASON];
+    if (type == "REQ" || type == "COUNT") return ["CLOSED", subId, reason];
+    if (type == "NEG-OPEN" || type == "NEG-MSG") return ["NEG-ERR", subId, reason];
   } catch { /* not a valid string */ }
   return notice;
 };
@@ -206,7 +206,7 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
   }
   if (!ok && !isClosing) {
     // Never waits for a client that doesn't read: one waiting reply per message added up.
-    if (socket.bufferedAmount < (1 << 20)) void socketSafeSend(socket, rateLimitedReply(messageType, data));
+    if (socket.bufferedAmount < (1 << 20)) void socketSafeSend(socket, refusedReply(messageType, data, RATE_LIMITED_REASON));
     if (overflows === 1 || overflows % 5 === 0) {
       socket.reqInfo = await isIpAllowed(req, maxMessageMinute); 
       if (socket.reqInfo.banned) {
@@ -255,9 +255,9 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
     // Parse message
     const message = parseRelayMessage(data);
     if (!message) {
-      await socketSafeSend(socket, ["NOTICE", "invalid: malformed note"]);
-      logger.debug(`handleWebSocketMessage - Invalid message: malformed note`);
-      socket.close(1003, "invalid: malformed note");
+      // The connection stays: closing it took the client's good subscriptions away too.
+      logger.debug(`handleWebSocketMessage - Invalid message: ${messageType}`);
+      await socketSafeSend(socket, refusedReply(messageType, data, "invalid: malformed message"));
       return;
     }
 
@@ -305,7 +305,6 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
           } else {
               logger.debug(`handleWebSocketMessage - Invalid subscription ID: ${args[0]}`);
               await socketSafeSend(socket, ["NOTICE", "error: invalid subscription ID"]);
-              socket.close(1003, "error: invalid subscription ID");
           }
         } catch (error) {
           logger.error(`handleWebSocketMessage - Failed to handle REQ/COUNT: ${error}`);
@@ -349,7 +348,6 @@ const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket
       default: {
         logger.debug(`handleWebSocketMessage - Unknown command: ${type}`);
         await socketSafeSend(socket, ["NOTICE", "error: unknown command"]);
-        socket.close(1003, "error: unknown command");
         break;
       }
     }

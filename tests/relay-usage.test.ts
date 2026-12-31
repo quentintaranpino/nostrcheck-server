@@ -56,7 +56,7 @@ describe("why something is refused", () => {
 			"invalid: Event timestamp is not valid": "date",
 			"invalid: Event signature is not valid": "signature",
 			"error: could not store the event, try again later": "error",
-			"invalid: malformed note": "malformed",
+			"invalid: malformed message": "malformed",
 			"unsupported: invalid filters": "malformed",
 			"duplicate: a newer version of this event is already stored": "older",
 			"blocked: this event was deleted by its author": "deleted",

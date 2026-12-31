@@ -373,8 +373,8 @@ const defaultConfig = {
 			"max_filters": 20,
 			"max_limit": 1000,
 			"max_subid_length": 100,
-			"max_event_tags": 500,
-			"max_content_length": 20000,
+			"max_event_tags": 2000,
+			"max_content_length": 65536,
 			"min_pow_difficulty": 0,
 			"auth_required": false,
 			// Only accept events whose author is a relay member (registered, allowed or joined).

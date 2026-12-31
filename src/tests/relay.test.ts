@@ -344,13 +344,9 @@ describe("Core protocol (Tier 1)", () => {
     ws.close();
   });
 
-  test("An unknown command triggers a NOTICE and closes the connection", async () => {
+  test("An unknown command triggers a NOTICE and the connection goes on", async () => {
     const ws = await openSocket();
     await authenticateIfRequired(ws, sk);
-
-    const closed = new Promise<number>((resolve) => {
-      ws.on("close", (code) => resolve(code));
-    });
 
     ws.send(JSON.stringify(["TOTALLY_FAKE_CMD", "whatever"]));
 
@@ -360,8 +356,27 @@ describe("Core protocol (Tier 1)", () => {
     const notice = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "NOTICE");
     expect(String(notice[1] || "")).toMatch(/unknown|invalid|malformed|error/i);
 
-    const code = await closed;
-    expect(code).toBeGreaterThanOrEqual(1000);
+    ws.send(JSON.stringify(["REQ", "after", { kinds: [1], limit: 1 }]));
+    await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "EOSE" && m[1] === "after");
+    ws.close();
+  });
+
+  test("A badly written REQ or EVENT gets its own answer and the connection goes on", async () => {
+    const ws = await openSocket();
+    await authenticateIfRequired(ws, sk);
+
+    ws.send(JSON.stringify(["REQ", "bad", "not a filter"]));
+    const closed = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "CLOSED" && m[1] === "bad");
+    expect(closed[2]).toBe("invalid: malformed message");
+
+    ws.send(JSON.stringify(["EVENT", { id: "a".repeat(64), kind: 1 }]));
+    const ok = await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "OK" && m[1] === "a".repeat(64));
+    expect(ok[2]).toBe(false);
+
+    ws.send("not JSON");
+    await waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "NOTICE");
+    expect(ws.readyState).toBe(ws.OPEN);
+    ws.close();
   });
 
 });

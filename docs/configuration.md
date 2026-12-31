@@ -160,8 +160,8 @@ Limits, under `relay.limitation`:
 | `max_filters` | `20` | Per subscription. |
 | `max_limit` | `1000` | Events per filter. |
 | `max_subid_length` | `100` | |
-| `max_event_tags` | `500` | |
-| `max_content_length` | `20000` | |
+| `max_event_tags` | `2000` | A list of people has one tag for each of them. |
+| `max_content_length` | `65536` | In characters. |
 | `min_pow_difficulty` | `0` | Proof of work asked of each event. |
 | `created_at_lower_limit` | `94608000` | Oldest event, in seconds. Three years. |
 | `created_at_upper_limit` | `300` | How far in the future, in seconds. |
