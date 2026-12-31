@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
+
+vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock("../src/lib/config/core.js", () => ({ getConfig: () => "" }));
+vi.mock("../src/lib/redis/client.js", () => ({ initRedis: vi.fn() }));
+vi.mock("../src/lib/relay/webevents.js", () => ({ readProfiles: vi.fn() }));
+
 import { shrinkPicture } from "../src/lib/frontend/avatar.js";
 
 describe("the picture in the menu", () => {
