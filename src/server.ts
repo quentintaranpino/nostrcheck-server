@@ -38,6 +38,10 @@ const startServer = async () => {
     app.use(countVisits);
     startVisits();
 
+    // Who uses the relay and what it refuses, as numbers per day.
+    const { startUsage, flushUsage } = await import("./lib/relay/usage.js");
+    startUsage();
+
     // Once a day, the addresses somebody should look at.
     const { startDoubts } = await import("./lib/doubts.js");
     startDoubts();
@@ -84,6 +88,7 @@ const startServer = async () => {
             await closeRelayStore();
             await flushDownloads();
             await flushVisits();
+            await flushUsage();
             const { stopPlugins } = await import("./lib/plugins/core.js");
             await stopPlugins();
         } catch (error) {

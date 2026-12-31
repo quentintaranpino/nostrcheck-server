@@ -283,6 +283,20 @@
 .nc-visits .nc-acs-range { margin-bottom: var(--space-5); }
 .nc-visits-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--space-6) var(--space-7); }
 .nc-visits-lists tbody th { overflow-wrap: anywhere; }
+/* Usage of the relay: the same, with wider tables. */
+.nc-usage-part { padding-bottom: var(--space-6); }
+.nc-usage-part .nc-acs-chart ~ .nc-usage-scroll { margin-top: var(--space-5); }
+.nc-usage-scroll { overflow-x: auto; }
+.nc-usage-scroll th[scope="row"] { min-width: 11rem; overflow-wrap: anywhere; }
+.nc-usage-apps .nc-acs-share { width: 26%; }
+.nc-usage-reasons th[scope="row"] { min-width: 14rem; }
+.nc-usage-help { display: block; margin-top: var(--space-1); color: var(--ink-muted); font-size: var(--text-sm); font-weight: 400; }
+/* On a phone, what matters most of each one. */
+@media (max-width: 760px) {
+	.nc-usage-scroll th[scope="row"] { min-width: 0; }
+	.nc-usage-apps :is(th, td):is(:nth-child(3), :nth-child(4)) { display: none; }
+	.nc-usage-reasons :is(th, td):last-child { display: none; }
+}
 
 /* ── Check people ──────────────────────────────────────────── */
 .nc-people-run { max-width: 68ch; margin: 0 0 var(--space-5); color: var(--ink-muted); text-wrap: pretty; }

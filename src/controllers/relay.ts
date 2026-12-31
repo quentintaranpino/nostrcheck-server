@@ -20,6 +20,7 @@ import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
 import { allowedTags, EventIndex, eventStore, ExtendedWebSocket, MetadataEvent, RelayStatusMessage, StoredEventsResult } from "../interfaces/relay.js";
 import { isBase64 } from "../lib/utils.js";
+import { noteMessage } from "../lib/relay/usage.js";
 import { getRelayBans, isRelayHidden, unhideRelayEvents } from "../lib/relay/bans.js";
 import { handleNegClose, handleNegMsg, handleNegOpen } from "../lib/nostr/NIP77.js";
 import { handleCount } from "../lib/nostr/NIP45.js";
@@ -183,7 +184,7 @@ const openRequests: WeakMap<WebSocket, Map<string, object>> = new WeakMap();
 
 const handleWebSocketMessage = async (socket: ExtendedWebSocket, data: WebSocket.RawData, req: IncomingMessage) => {
 
-  
+  noteMessage(socket);
 
   // Check if the WS connection is rate limited
   if (!socket.reqInfo) socket.reqInfo = await isIpAllowed(req, getConfig(getClientInfo(req).host, ["security","relay","maxMessageMinute"]));

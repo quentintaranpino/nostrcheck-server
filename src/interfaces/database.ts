@@ -796,6 +796,31 @@ const pageVisitsTableFields: PageVisitsTableStructure = {
 	},
 };
 
+interface RelayUsageTableStructure extends RowDataPacket {
+	id: string;
+	day: string;
+	kind: string;
+	name: string;
+	amount: string;
+	_indexes?: string[];
+}
+
+// Use of the relay per day (lib/relay/usage.ts): numbers only. name is the app or site,
+// after the reason in "refused" and "hit".
+const relayUsageTableFields: RelayUsageTableStructure = {
+	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
+	day: "date NOT NULL",
+	kind: "varchar(12) NOT NULL",
+	name: "varchar(120) NOT NULL DEFAULT ''",
+	amount: "bigint unsigned NOT NULL DEFAULT 0",
+	_indexes: [
+		"UNIQUE INDEX idx_day_kind_name (day, kind, name)",
+	],
+	constructor: {
+		name: 'RowDataPacket',
+	},
+};
+
 interface DoubtsTableStructure extends RowDataPacket {
 	id: string;
 	originid: string;
@@ -863,6 +888,7 @@ const newFieldcompatibility = [
 	{"storagequota": storageQuotaTableFields},
 	{"mediadownloads": mediaDownloadsTableFields},
 	{"pagevisits": pageVisitsTableFields},
+	{"relayusage": relayUsageTableFields},
 	{"doubts": doubtsTableFields},
 	{"events": eventsTableFields},
 	{"eventtags": eventTagsTableFields},

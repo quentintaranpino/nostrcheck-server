@@ -1,12 +1,12 @@
 <%#
 	Bars over time of the account's Statistics, with its table for screen readers.
 	Locals: bars (AccountUploads), top (chartTop), caption, columns, cells(bar) - what
-	each bar says, the first one is also its height label.
+	each bar says, the first one is also its height label. `scale` writes the numbers of the side.
 -%>
 <%
 	const step = Math.ceil(bars.length / 6);
 	const height = (n) => top > 0 ? Math.round(n / top * 1000) / 10 : 0;
-	const count = (n) => Number(n || 0).toLocaleString('en');
+	const count = locals.scale || ((n) => Number(n || 0).toLocaleString('en'));
 -%>
 <div class="nc-acs-chart" aria-hidden="true">
 	<div class="nc-acs-scale"><span><%= count(top) %></span><span><%= count(top / 2) %></span><span>0</span></div>

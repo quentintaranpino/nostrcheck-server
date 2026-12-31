@@ -138,6 +138,8 @@ const dashboardSections: DashSection[] = [
 	{ slug: "reports", label: "Reports", group: "Files", icon: "flag", module: "media" },
 	{ slug: "relay", label: "Events", group: "Relay", icon: "message", module: "relay" },
 	{ slug: "connections", label: "Connections", group: "Relay", icon: "network", module: "relay" },
+	// Not a table: charts drawn by the server (components/admin/usage.ejs).
+	{ slug: "usage", label: "Usage", group: "Relay", icon: "chart", module: "relay" },
 	{ slug: "security", label: "IP addresses", group: "Safety", icon: "shield", module: "security" },
 	{ slug: "banned", label: "Banned", group: "Safety", icon: "ban", module: "security" },
 	{ slug: "audit", label: "Audit log", group: "Safety", icon: "clipboard", module: "security" },
@@ -526,6 +528,7 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
 	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
 	if (slug == "visits") return { visits: true };
+	if (slug == "usage") return { usage: true };
 	if (slug == "doubts") return { doubts: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };

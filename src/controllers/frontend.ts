@@ -37,6 +37,8 @@ import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdra
 import { isSettingsOpen } from "../lib/settings-lock.js";
 import { countDoubts, countUnchecked, readDoubts } from "../lib/doubts.js";
 import { doubtCards } from "../lib/frontend/doubts.js";
+import { readUsage, usageSince } from "../lib/relay/usage.js";
+import { bytesTop, usageApps, usageBars, usageReasons } from "../lib/frontend/usage.js";
 import { readVisits, salesOf, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -166,17 +168,32 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true, doubts: doubtsOn },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0
     );
-    if (section == "visits") {
+    if (section == "visits" || section == "usage") {
         const range = readRange(req.query.range);
-        const now = new Date();
-        res.locals.rangeStart = dayKey(rangeStarts(range, now)[0]);
-        const [rows, since] = await Promise.all([readVisits(res.locals.rangeStart), visitsSince()]);
-        const bars = (kind: string) => uploadsByRange(rows.filter(row => row.kind == kind).map(row => ({ day: row.day, files: row.visits, bytes: 0 })), range, now);
-        res.locals.visits = { visitors: bars("visitors"), pages: bars("page"), topPages: topVisits(rows, "page", 15), topSites: topVisits(rows, "from", 15), sales: salesOf(rows), since };
+        res.locals.rangeStart = dayKey(rangeStarts(range, new Date())[0]);
         res.locals.range = range;
         res.locals.ranges = RANGES;
         res.locals.fmt = accountFormat;
         res.locals.topOf = (list: { files: number }[]) => chartTop(Math.max(0, ...list.map(bar => bar.files)));
+    }
+    if (section == "visits") {
+        const { range } = res.locals;
+        const now = new Date();
+        const [rows, since] = await Promise.all([readVisits(res.locals.rangeStart), visitsSince()]);
+        const bars = (kind: string) => uploadsByRange(rows.filter(row => row.kind == kind).map(row => ({ day: row.day, files: row.visits, bytes: 0 })), range, now);
+        res.locals.visits = { visitors: bars("visitors"), pages: bars("page"), topPages: topVisits(rows, "page", 15), topSites: topVisits(rows, "from", 15), sales: salesOf(rows), since };
+    }
+    if (section == "usage") {
+        const [rows, since] = await Promise.all([readUsage(res.locals.rangeStart), usageSince()]);
+        const bars = (kind: "connections" | "bytes" | "refused") => usageBars(rows, kind, res.locals.range, new Date());
+        const apps = usageApps(rows);
+        const reasons = usageReasons(rows);
+        res.locals.usage = {
+            connections: bars("connections"), data: bars("bytes"), refused: bars("refused"), since,
+            apps: apps.slice(0, 20), moreApps: Math.max(0, apps.length - 20), messages: apps.reduce((all, app) => all + app.messages, 0),
+            reasons: reasons.filter(reason => !reason.normal), normal: reasons.filter(reason => reason.normal),
+        };
+        res.locals.bytesTop = (list: { files: number }[]) => bytesTop(Math.max(0, ...list.map(bar => bar.files)));
     }
     if (section == "doubts") {
         const [{ run, rows }, unchecked] = await Promise.all([readDoubts(), countUnchecked()]);

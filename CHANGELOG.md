@@ -161,6 +161,7 @@ How it works:
 
 - New dashboard: what needs attention first, disk, uploads, review queue, moderation engine and errors.
 - Dashboard overview with events, uploads, visitors and new users by day, week, month or year. The chart of each section is now over its table.
+- Dashboard > Usage: which apps and sites use the relay, how much they ask and take, and what is refused, why and to whom, with the setting behind each limit. Only numbers per day, never who.
 - World map of the relay connections by country. Press one to see its connections. It needs Cloudflare in front.
 - Logs: repeated messages in one row with how many times, and only what an admin can do something about is a warning or an error.
 - Errors can be sent by DM, the same one once an hour at most. Warnings are not sent anymore.

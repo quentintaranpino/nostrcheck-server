@@ -5,6 +5,7 @@ import { logger } from "../logger.js";
 import { ExtendedWebSocket, MetadataEvent, WSConnectionBucket } from "../../interfaces/relay.js";
 import { getConfig } from "../config/core.js";
 import { registerGauge } from "../diagnostics.js";
+import { noteReply } from "./usage.js";
 
 const subscriptions: Map<ExtendedWebSocket, Map<string, (event: MetadataEvent) => void>> = new Map();
 
@@ -36,7 +37,7 @@ const addSubscription = (subId: string, socket: ExtendedWebSocket, listener: (ev
   const max_subscriptions = getConfig(socket.reqInfo.domain,["relay","limitation","max_subscriptions"]);
   if (clientSubscriptions.size >= max_subscriptions) {
     logger.debug(`addSubscription - Subscription limit reached: ${max_subscriptions} | IP:`, socket.url);
-    socket.send(JSON.stringify(["CLOSED", subId, "blocked: subscription limit reached"]));
+    socketReply(socket, ["CLOSED", subId, "blocked: subscription limit reached"]);
     return false;
   }
 
@@ -126,6 +127,7 @@ const socketSafeSend = async (ws: ExtendedWebSocket, payload: any, isWanted: () 
   const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 
   if (ws.readyState !== WebSocket.OPEN) return false;
+  noteReply(ws, payload, true);
 
   let waiting = ws.bufferedAmount;
   let readAt = Date.now();
@@ -195,6 +197,8 @@ const socketReply = (ws: ExtendedWebSocket, payload: unknown[]): boolean => {
     ws.terminate();
     return false;
   }
+  // A NOTICE sent this way always has its OK behind.
+  noteReply(ws, payload);
   ws.send(JSON.stringify(payload), () => {});
   return true;
 }

@@ -1,0 +1,138 @@
+import type { IncomingMessage } from "http";
+import type { Socket } from "net";
+import type { ExtendedWebSocket } from "../../interfaces/relay.js";
+import { connect, dbMultiSelect } from "../database/core.js";
+import { logger } from "../logger.js";
+import { dayKey } from "../frontend/account.js";
+import { OTHER_APPS, appOf, refusalCode } from "../frontend/usage.js";
+import type { UsageKind, UsageRow } from "../frontend/usage.js";
+
+/**
+ * Who uses the relay and what it refuses, as numbers per day: by app or site and by
+ * reason. No addresses and no keys, not even in memory.
+ */
+
+const FLUSH_MS = 60 * 1000;
+const TIDY_MS = 24 * 60 * 60 * 1000;
+const KEEP_DAYS = 400;
+// Anyone can write the app they say they are: past this many in a day the rest go as one.
+const MAX_APPS = 200;
+
+type Open = { app: string; raw: Socket | undefined; counted: number; hits: Set<string> };
+
+let pending = new Map<string, number>();
+let today = { day: "", apps: new Set<string>() };
+const open = new Map<ExtendedWebSocket, Open>();
+
+const add = (kind: UsageKind, name: string, amount: number = 1): void => {
+	const key = `${today.day}|${kind}|${name}`;
+	pending.set(key, (pending.get(key) || 0) + amount);
+};
+
+/** The app as it is counted today. */
+const countedApp = (app: string): string => {
+	const day = dayKey(new Date());
+	if (today.day != day) today = { day, apps: new Set() };
+	if (!today.apps.has(app) && today.apps.size >= MAX_APPS) return OTHER_APPS;
+	today.apps.add(app);
+	return app;
+};
+
+/** What went out to a connection since the last time, as it goes on the network. */
+const countBytes = (connection: Open): void => {
+	const written = connection.raw?.bytesWritten || 0;
+	if (written <= connection.counted) return;
+	add("bytes", countedApp(connection.app), written - connection.counted);
+	connection.counted = written;
+};
+
+/** Counts a connection from here to its end. */
+const noteConnection = (socket: ExtendedWebSocket, req: IncomingMessage): void => {
+	const raw = (socket as unknown as { _socket?: Socket })._socket;
+	const connection: Open = { app: appOf(req.headers["user-agent"], req.headers.origin, socket.worker), raw, counted: raw?.bytesWritten || 0, hits: new Set() };
+	open.set(socket, connection);
+	add("connections", countedApp(connection.app));
+	socket.on("close", () => {
+		countBytes(connection);
+		open.delete(socket);
+	});
+};
+
+const noteMessage = (socket: ExtendedWebSocket): void => {
+	const connection = open.get(socket);
+	if (connection) add("messages", countedApp(connection.app));
+};
+
+/**
+ * Counts an answer if it is a no.
+ * @param payload - What the client is told.
+ * @param notices - Whether a NOTICE counts: not when an OK goes with it.
+ */
+const noteReply = (socket: ExtendedWebSocket, payload: unknown, notices: boolean = false): void => {
+	if (!Array.isArray(payload)) return;
+	const [type, , third, fourth] = payload;
+	const text = type == "OK" && third === false ? fourth : type == "CLOSED" || type == "NEG-ERR" ? third : type == "NOTICE" && notices ? payload[1] : null;
+	// "closed:" is a sync left half way, nobody is refused.
+	if (typeof text != "string" || text.startsWith("closed:")) return;
+	const connection = open.get(socket);
+	if (!connection) return;
+	const code = refusalCode(text);
+	const name = `${code} ${countedApp(connection.app)}`;
+	add("refused", name);
+	if (connection.hits.has(code)) return;
+	connection.hits.add(code);
+	add("hit", name);
+};
+
+/** Writes what is waiting. What can't be written waits for the next time. */
+const flushUsage = async (): Promise<void> => {
+	for (const connection of open.values()) countBytes(connection);
+	if (pending.size == 0) return;
+	const batch = [...pending];
+	pending = new Map();
+	try {
+		const pool = await connect("flushUsage");
+		await pool.query(
+			`INSERT INTO relayusage (day, kind, name, amount) VALUES ${batch.map(() => "(?, ?, ?, ?)").join(", ")} ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount)`,
+			batch.flatMap(([key, count]) => [...key.split("|"), count]));
+	} catch (error) {
+		logger.error(`flushUsage - Relay usage not saved, trying again later: ${error}`);
+		for (const [key, count] of batch) pending.set(key, (pending.get(key) || 0) + count);
+	}
+};
+
+const tidyUsage = async (): Promise<void> => {
+	try {
+		const pool = await connect("tidyUsage");
+		await pool.query("DELETE FROM relayusage WHERE day < CURDATE() - INTERVAL ? DAY", [KEEP_DAYS]);
+	} catch (error) {
+		logger.warn(`tidyUsage - ${error}`);
+	}
+};
+
+/** Starts the writes and the daily tidy up. Called once, when the server starts. */
+const startUsage = (): void => {
+	let busy = false;
+	setInterval(async () => {
+		if (busy) return;
+		busy = true;
+		try { await flushUsage(); } finally { busy = false; }
+	}, FLUSH_MS).unref();
+	setTimeout(tidyUsage, 5 * FLUSH_MS).unref();
+	setInterval(tidyUsage, TIDY_MS).unref();
+};
+
+/** The counts from a day on, up to this moment. `day` is YYYY-MM-DD. */
+const readUsage = async (day: string): Promise<UsageRow[]> => {
+	await flushUsage();
+	const rows = await dbMultiSelect(["DATE_FORMAT(day, '%Y-%m-%d') AS date", "kind", "name", "amount"], "relayusage", "day >= ?", [day], false);
+	return (rows || []).map(row => ({ day: String(row.date), kind: row.kind as UsageKind, name: String(row.name), amount: Number(row.amount) || 0 }));
+};
+
+/** The first day there are counts of, "" before the first one. */
+const usageSince = async (): Promise<string> => {
+	const rows = await dbMultiSelect(["DATE_FORMAT(MIN(day), '%Y-%m-%d') AS date"], "relayusage", "kind = ?", ["connections"], true);
+	return String(rows?.[0]?.date || "");
+};
+
+export { flushUsage, noteConnection, noteMessage, noteReply, readUsage, startUsage, usageSince };

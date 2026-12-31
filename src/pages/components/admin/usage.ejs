@@ -1,0 +1,75 @@
+<%#
+	/dashboard/usage, drawn by the server like Visits: who uses the relay and what it
+	refuses. The period is in the URL. Data: loadDashboardPage (controllers/frontend.ts).
+-%>
+<%
+	const { count, day, bytes } = locals.fmt;
+	const { connections, data, refused, apps, moreApps, reasons, normal, messages, since } = locals.usage;
+	const every = locals.ranges.find(r => r.key == locals.range).every;
+	const sum = (bars) => bars.reduce((all, bar) => all + bar.files, 0);
+	const some = (n, one, many) => count(n) + ' ' + (n == 1 ? one : many);
+	const sinceNote = since && since > locals.rangeStart ? 'Counted since ' + day(new Date(since + 'T12:00:00').getTime() / 1000) + '. ' : '';
+	const share = (part, all) => all > 0 ? Math.round(part / all * 1000) / 10 : 0;
+	const said = (part, all) => share(part, all) < 1 ? '<1%' : Math.round(share(part, all)) + '%';
+	const allConnections = sum(connections);
+	const allRefused = sum(refused);
+-%>
+<div class="nc-visits">
+	<nav class="nc-segmented nc-acs-range" aria-label="Period">
+		<% for (const option of locals.ranges) { %><a href="/dashboard/usage?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
+	</nav>
+	<div class="nc-acs-charts">
+		<section aria-labelledby="usage-connections">
+			<h2 id="usage-connections">Connections per <%= every %></h2>
+			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(allConnections, 'connection', 'connections') %></span></p>
+			<%- include('../account-chart', { bars: connections, top: locals.topOf(connections), caption: 'Connections per ' + every, columns: ['Connections'], cells: (bar) => [some(bar.files, 'connection', 'connections')] }); %>
+			<p class="nc-acct-note"><%= sinceNote %>Not people. An app left open all day is one, and a site that asks for each page it shows is thousands.</p>
+		</section>
+		<section aria-labelledby="usage-data">
+			<h2 id="usage-data">Data served per <%= every %></h2>
+			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= bytes(sum(data)) %></span></p>
+			<%- include('../account-chart', { bars: data, top: locals.bytesTop(data), scale: bytes, caption: 'Data served per ' + every, columns: ['Data'], cells: (bar) => [bytes(bar.files)] }); %>
+		</section>
+	</div>
+	<section class="nc-usage-part" aria-labelledby="usage-apps">
+		<h2 id="usage-apps">Who uses it</h2>
+		<% if (apps.length) { -%>
+		<div class="nc-usage-scroll">
+			<table class="nc-acs-table nc-usage-apps">
+				<thead><tr><th scope="col">App or site</th><th scope="col">Connections</th><th scope="col">Messages</th><th scope="col">Refused</th><th scope="col">Data served</th><th scope="col" class="nc-acs-share">Share of connections</th></tr></thead>
+				<tbody>
+					<% for (const app of apps) { -%>
+					<tr><th scope="row"><%= app.name %></th><td><%= count(app.connections) %></td><td><%= count(app.messages) %></td><td><%= count(app.refused) %></td><td><%= bytes(app.bytes) %></td><td class="nc-acs-share"><span class="nc-acs-meter" aria-hidden="true"><i style="inline-size: <%= share(app.connections, allConnections) %>%"></i></span><span class="nc-acs-pct"><%= said(app.connections, allConnections) %></span></td></tr>
+					<% } -%>
+				</tbody>
+			</table>
+		</div>
+		<p class="nc-acct-note"><% if (moreApps > 0) { %>And <%= some(moreApps, 'more', 'more') %>. <% } %>It is what each one says it is. Many apps don't say.</p>
+		<% } else { -%>
+		<p class="nc-acct-note">Nobody has connected in this period yet.</p>
+		<% } -%>
+	</section>
+	<section class="nc-usage-part" aria-labelledby="usage-refused">
+		<h2 id="usage-refused">Refused per <%= every %></h2>
+		<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(allRefused, 'message', 'messages') %></span><% if (allRefused && messages) { %><span class="nc-acct-usage-of"><%= said(allRefused, messages) %> of what came in</span><% } %></p>
+		<%- include('../account-chart', { bars: refused, top: locals.topOf(refused), caption: 'Messages refused per ' + every, columns: ['Messages'], cells: (bar) => [some(bar.files, 'message', 'messages')] }); %>
+		<% if (reasons.length) { -%>
+		<div class="nc-usage-scroll">
+			<table class="nc-acs-table nc-usage-reasons">
+				<thead><tr><th scope="col">Why</th><th scope="col">Messages</th><th scope="col">Connections</th><th scope="col">Mostly from</th></tr></thead>
+				<tbody>
+					<% for (const reason of reasons) { -%>
+					<tr><th scope="row"><%= reason.label %><span class="nc-usage-help"><%= reason.help %><% if (reason.setting) { %> <a href="/settings/<%= reason.setting[0] %>#<%= reason.setting[1] %>">Change it<span class="nc-sr">, <%= reason.label %></span></a><% } %></span></th><td><%= count(reason.messages) %></td><td><%= count(reason.connections) %></td><td><%= reason.app %><span class="nc-usage-help"><%= said(reason.share, 1) %></span></td></tr>
+					<% } -%>
+				</tbody>
+			</table>
+		</div>
+		<p class="nc-acct-note">Many messages from few connections is one app insisting. Many connections is a limit people run into.</p>
+		<% } else { -%>
+		<p class="nc-acct-note">Nothing refused in this period.</p>
+		<% } -%>
+		<% if (normal.length) { -%>
+		<p class="nc-acct-note">Not counted here because it is how Nostr works, <%= normal.map(reason => reason.label.toLowerCase() + ' (' + count(reason.messages) + ')').join(', ') %>.</p>
+		<% } -%>
+	</section>
+</div>
