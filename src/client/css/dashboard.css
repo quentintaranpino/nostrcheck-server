@@ -178,7 +178,6 @@
 /* Positioned, so the visually hidden labels inside stay within the scroll box. */
 .nc-dt-scroll { position: relative; container-type: inline-size; overflow-x: auto; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border-subtle); }
 .nc-dt-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
-.nc-dt-table[aria-busy="true"] tbody { opacity: 0.6; }
 .nc-dt-table th, .nc-dt-table td { padding: 7px var(--space-3); text-align: left; vertical-align: middle; white-space: nowrap; border-bottom: 1px solid var(--border-subtle); }
 .nc-dt-table tbody tr:last-child td { border-bottom: 0; }
 .nc-dt-table th { font-size: var(--text-xs); font-weight: 500; color: var(--ink-muted); background: var(--bg); }
@@ -219,8 +218,9 @@
 .nc-dt-object .nc-linkbutton { margin-left: var(--space-2); font-size: var(--text-xs); color: var(--danger); }
 
 .nc-dt-wait input { visibility: hidden; }
-/* A reload keeps the rows it had, dimmed, until the new ones are in. */
-.nc-dt-table[data-stale] tbody { opacity: 0.55; }
+/* A reload keeps the rows it had, dimmed, until the new ones are in. With a color and not
+   with opacity: Safari on iPhone can leave the rows blank when a tbody stops having it. */
+.nc-dt-table[data-stale] tbody :is(td, td *) { color: color-mix(in oklch, var(--ink-muted) 65%, var(--bg)); }
 .nc-dt-detail > td { max-width: none; padding: var(--space-3) var(--space-4) var(--space-4); white-space: normal; background: var(--surface); }
 /* The details keep to the width on screen however wide the table scrolls. */
 .nc-dt-detail dl { position: sticky; left: var(--space-4); width: calc(100cqw - 4 * var(--space-4)); display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--space-2) var(--space-5); margin: 0; }
@@ -411,9 +411,6 @@
 	.nc-strip .nc-ov-figure { flex: none; max-width: 11rem; }
 	.nc-dt-range { flex-basis: 100%; }
 	.nc-dash-form-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-}
-@media (prefers-reduced-motion: no-preference) {
-	.nc-dt-table tbody { transition: opacity 0.15s ease-out; }
 }
 /* One label in three: all of them don't fit under narrow bars. */
 @container (max-width: 38rem) {

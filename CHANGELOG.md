@@ -173,6 +173,7 @@ How it works:
 - Banned people are no longer listed in the directory, the home page and the search, and their address and Lightning stop answering.
 - Hiding or showing a file does the same with the copies other people uploaded.
 - Moderation as a page of its own, that also fits a phone, with undo for a whole batch.
+- The tables of the Dashboard no longer fade while they load, which could leave the rows blank for a while on an iPhone.
 - Reported files show up in the overview, the menu and the moderation queue until they are handled. The reports table says what became of each one. For nudity, marking the file as NSFW is the answer. The popup goes on to the next one by itself.
 - Settings: the modules as tiles, all in sight. Verify, Domains, Administration and Security are always on, also if an old config had them off, and the switch of the plugins is on their page. Turning off the website or the payments asks first.
 - A domain can give its people more free space than the others, for example one that is paid.
