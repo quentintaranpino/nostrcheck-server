@@ -39,12 +39,15 @@ const signaturesReady: Promise<boolean> = initNostrWasm().then(wasm => {
 	return false
 })
 
+// The fast one reads anything that is not hex as a zero, so what is written wrong never gets to it.
+const isHex = (text: unknown, length: number): boolean => typeof text == "string" && text.length == length && /^[0-9a-f]+$/.test(text)
+
 /**
  * Whether the id and the signature of an event are right.
  * What the fast one refuses is checked again by the other, that has the last word.
  */
 const isSignatureValid = (event: Event): boolean => {
-	if (fastVerify) {
+	if (fastVerify && isHex(event.id, 64) && isHex(event.pubkey, 64) && isHex(event.sig, 128)) {
 		try {
 			fastVerify(event)
 			return true

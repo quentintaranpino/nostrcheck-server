@@ -37,6 +37,11 @@ describe("signatures", () => {
 				expect(isSignatureValid({ ...event })).toBe(false);
 			}
 		}
+		// A signature that begins with zeros, with letters that are not hex in their place.
+		let zeros = note("0");
+		for (let i = 1; !zeros.sig.startsWith("0"); i++) zeros = note(String(i));
+		expect(isSignatureValid({ ...zeros })).toBe(true);
+		expect(isSignatureValid({ ...zeros, sig: "z" + zeros.sig.slice(1) })).toBe(false);
 		// Still right after all the wrong ones.
 		expect(isSignatureValid(note("again"))).toBe(true);
 	});
