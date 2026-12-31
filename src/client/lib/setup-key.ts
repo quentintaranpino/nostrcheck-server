@@ -39,6 +39,9 @@ const mountSetup = async (root: HTMLElement, options: { pubkey: string, readRela
 	}));
 	if (!go || !state || !rows.length) return;
 	let current: Current | null = null;
+	// While there is something to set up, its button is the main one of the page.
+	const wait = (on: boolean): void => { root.toggleAttribute('data-setup-wait', on); };
+	wait(true);
 	const kinds = rows.map(({ what }) => KINDS[what]);
 	const count = (): void => { if (current?.sure) go.disabled = !rows.some(({ tick }) => tick.checked && !tick.disabled); };
 
@@ -58,6 +61,7 @@ const mountSetup = async (root: HTMLElement, options: { pubkey: string, readRela
 		}
 		count();
 		go.hidden = rows.every(({ next }) => !next);
+		wait(!go.hidden);
 	};
 	for (const { tick } of rows) tick.addEventListener('change', count);
 
@@ -88,6 +92,7 @@ const mountSetup = async (root: HTMLElement, options: { pubkey: string, readRela
 		}
 		for (const { tick, next } of rows) tick.disabled = !next;
 		state.textContent = left ? 'You can try again with what is left.' : 'Done. Your apps will see it in a moment.';
+		wait(left > 0);
 		current = latest;
 		go.hidden = !left && !rows.some(({ next }) => next);
 		if (left) await readLatest(options.pubkey, kinds, options.readRelays()).then(again => { if (again.sure) current = again; });
