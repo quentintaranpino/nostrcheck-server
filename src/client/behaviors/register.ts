@@ -16,7 +16,7 @@ import { untilText } from '../lib/until.js';
 import type { OwnKey } from '../lib/new-key.js';
 
 interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number; freeGB?: number }
-type Way = 'ext' | 'key' | 'new' | 'session' | 'kept';
+type Way = 'ext' | 'key' | 'new' | 'session' | 'kept' | 'typed';
 // What Alby and other wallets put in the page.
 interface WebLN { enable: () => Promise<unknown>; sendPayment: (invoice: string) => Promise<unknown> }
 type Delivery = { relay: string; ok: boolean };
@@ -52,6 +52,8 @@ const initRegister = (root: HTMLElement): void => {
 	let way: Way = 'key';
 	let pubkey = '';
 	let own: OwnKey | null = null;
+	// One they already had and typed here. It only signs: its profile and lists are theirs.
+	let typed: OwnKey | null = null;
 	let address = '';
 	// The server gives names, and no Nostr addresses with them.
 	const nameOnly = root.dataset.noAddress != undefined;
@@ -301,7 +303,7 @@ const initRegister = (root: HTMLElement): void => {
 		window.clearInterval(polling);
 		const outcome = find('[data-reg-outcome]');
 		const enter = find<HTMLAnchorElement>('[data-reg-enter]');
-		for (const button of all<HTMLButtonElement>('[data-nostr-add="address"]')) button.dataset.value = address;
+		for (const row of all('[data-setup="address"]')) row.dataset.value = address;
 		for (const button of all<HTMLButtonElement>('[data-reg-copy-address]')) button.dataset.copy = address;
 		window.removeEventListener('beforeunload', warnLeaving);
 		show('done');
@@ -326,14 +328,14 @@ const initRegister = (root: HTMLElement): void => {
 			isNew && published === null && !nameOnly ? ' Nothing was published, so add the address to your profile in your app.' : ''].join('');
 	};
 	const offerLists = async (): Promise<void> => {
-		const keptSigner = import('../lib/kept-key.js').then(m => m.keptKey(pubkey)).then(key => { if (key) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) }); return !!key; });
+		const keptSigner = import('../lib/kept-key.js').then(m => typed?.pubkey == pubkey ? typed : m.keptKey(pubkey)).then(key => { if (key) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) }); return !!key; });
 		const able = await keptSigner || !!signer();
 		for (const part of all('[data-reg-sign]')) part.hidden = !able;
 		for (const part of all('[data-reg-byhand]')) part.hidden = able;
 		if (!able) return;
-		if (await keptSigner) { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have on them stays. You see each change before it is signed.'; }
-		const [{ mountAddToNostr }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/add-to-nostr.js'), import('../lib/nostr.js')]);
-		mountAddToNostr(root, { pubkey, readRelays: () => [...new Set([...(root.dataset.relay ? [root.dataset.relay] : []), ...DEFAULT_RELAYS])] });
+		if (await keptSigner) { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have stays. Untick what you don\'t want.'; }
+		const [{ mountSetup }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/setup-key.js'), import('../lib/nostr.js')]);
+		mountSetup(root, { pubkey, readRelays: () => [...new Set([...(root.dataset.relay ? [root.dataset.relay] : []), ...DEFAULT_RELAYS])] });
 	};
 
 	const webln = (): WebLN | undefined => (window as unknown as { webln?: WebLN }).webln;
@@ -445,7 +447,7 @@ const initRegister = (root: HTMLElement): void => {
 		const username = clean(nameInput?.value || ''), dom = domain();
 		const body = JSON.stringify({ pubkey, username, domain: dom, inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
 		const headers: Record<string, string> = {};
-		if (way == 'ext' || way == 'new' || way == 'kept') {
+		if (way == 'ext' || way == 'new' || way == 'kept' || way == 'typed') {
 			const request = {
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
@@ -453,16 +455,17 @@ const initRegister = (root: HTMLElement): void => {
 				content: 'NIP98 auth event - This event is used to check that you can sign with the pubkey you want to register. Will not be published on nostr.',
 			};
 			try {
-				const signed = way == 'new' ? own?.sign(request) : way == 'kept' ? (await keptKey(pubkey))?.sign(request) : await signer()?.signEvent(request);
+				const signed = way == 'new' ? own?.sign(request) : way == 'typed' ? typed?.sign(request) : way == 'kept' ? (await keptKey(pubkey))?.sign(request) : await signer()?.signEvent(request);
 				if (!signed) { if (way == 'kept') say('The key in this browser could not be read.'); return; }
 				headers.Authorization = 'Nostr ' + btoa(unescape(encodeURIComponent(JSON.stringify(signed))));
 			} catch { say('The extension did not sign the request.'); return; }
 		}
 		// Kept before asking: with the answer lost, the account could exist and its key not.
-		const here = !!own && (await keptKeys()).includes(own.pubkey);
-		if (own && find<HTMLInputElement>('[data-reg-keep]')?.checked) kept = await keepKey(own);
+		const mine = way == 'typed' ? typed : own;
+		const here = !!mine && (await keptKeys()).includes(mine.pubkey);
+		if (mine && find<HTMLInputElement>(way == 'typed' ? '[data-reg-typed-keep]' : '[data-reg-keep]')?.checked) kept = await keepKey(mine);
 		const data = await postJson('/api/v2/register', body, headers);
-		if (own && kept && data.status != 'success' && !data.lost && !here) { await forgetKey(own.pubkey); kept = false; }
+		if (mine && kept && data.status != 'success' && !data.lost && !here) { await forgetKey(mine.pubkey); kept = false; }
 		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
 
 		address = `${username}@${dom}`;
@@ -538,14 +541,31 @@ const initRegister = (root: HTMLElement): void => {
 	screen('key')?.addEventListener('submit', event => {
 		event.preventDefault();
 		if (sendButton?.disabled) return;
-		const typed = (keyInput?.value || '').trim();
+		const text = (keyInput?.value || '').trim();
 		// A private key never leaves the browser.
-		if (/^(nsec|ncryptsec)1/i.test(typed)) { if (keyInput) keyInput.value = ''; say('That is your private key. Never paste it into a website. Use the one that starts with npub.'); keyInput?.focus(); return; }
-		const hex = readKey(typed);
+		if (/^(nsec|ncryptsec)1/i.test(text)) { if (keyInput) keyInput.value = ''; say('That is your private key. Use the one that starts with npub, or "Use my private key instead".'); keyInput?.focus(); return; }
+		const hex = readKey(text);
 		if (!hex) { say('That public key does not look right. It starts with npub.'); keyInput?.focus(); return; }
 		way = 'key';
 		pubkey = hex;
 		busy(sendButton, 'Sending…', submit);
+	});
+	const typedGo = find<HTMLButtonElement>('[data-reg-typed-go]');
+	screen('typed')?.addEventListener('submit', event => {
+		event.preventDefault();
+		if (typedGo?.disabled) return;
+		busy(typedGo, 'Registering…', async () => {
+			const input = find<HTMLInputElement>('#reg-typed');
+			const key = (await import('../lib/new-key.js')).keyFromNsec((input?.value || '').trim());
+			if (!key) { say('That is not a private key. It starts with nsec1.'); input?.focus(); return; }
+			typed?.wipe();
+			typed = key;
+			way = 'typed';
+			pubkey = key.pubkey;
+			showKey(pubkey);
+			await submit();
+			if (input && screen('typed')?.hidden) input.value = '';
+		});
 	});
 	screen('save')?.addEventListener('submit', event => {
 		event.preventDefault();

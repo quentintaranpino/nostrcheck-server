@@ -41,7 +41,14 @@ const readLatest = async (author: string, kinds: number[], usual: string[]): Pro
 	const ours = typeof location == 'undefined' ? '' : hostKey(location.origin);
 	const others = [...new Set(usual)].filter(url => hostKey(url) != ours);
 	const count = (urls: string[]): number => urls.filter(url => answered.includes(url)).length;
-	const enough = count(others) >= Math.max(Math.min(2, others.length), others.length - 1) && count(own) >= own.length / 2;
+	const most = count(others) >= Math.max(Math.min(2, others.length), others.length - 1) && count(own) >= own.length / 2;
+	// With several down, a key that nobody knew a day ago is a new one, and has nothing to lose.
+	const isNew = async (): Promise<boolean> => {
+		if (answered.length < 3) return false;
+		const older = await Promise.all(answered.map(url => ask(url, { authors: [author], until: now() - 86400, limit: 1 })));
+		return older.filter(a => a.answered).length >= 3 && older.every(a => !a.events.some(e => e.pubkey == author));
+	};
+	const enough = most || (!kinds.every(kind => events.has(kind)) && await isNew());
 	return {
 		events,
 		relays: [...new Set([...own, ...usual])],

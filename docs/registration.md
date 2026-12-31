@@ -2,7 +2,7 @@
 
 People register at `/register` and get an address like `name@example.com` (NIP-05). Nostr apps show it next to their name, and others can find them by it.
 
-They sign in with a browser extension, or paste their public key and write the code the server sends them by DM. A password is optional.
+They sign in with a browser extension, or paste their public key and write the code the server sends them by DM. They can also type their private key, which signs in their browser and is never sent to the server. A password is optional.
 
 A registration gives an account: a name, more space for files, and a place among the members of the relay. The address comes with it while the Nostr addresses module is on. Turn that module off and people still register, for your relay or your files, and nothing on the site speaks of an address.
 

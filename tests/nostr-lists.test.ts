@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { addRelay, addServer, hostKey, isPublicHost, readAddress, setAddress, setServers } from "../src/client/lib/nostr-lists.js";
 import { publishNext, readLatest } from "../src/client/lib/replaceable.js";
+import { planOf } from "../src/client/lib/setup-key.js";
 
 const sk = generateSecretKey();
 const me = getPublicKey(sk);
@@ -57,7 +58,7 @@ describe("reading before replacing", () => {
 				const [type, id, filter] = JSON.parse(text);
 				const reply = (...data: unknown[]) => this.emit("message", { data: JSON.stringify(data) });
 				if (type == "EVENT") { sent.push({ url: this.url, event: id }); reply("OK", id.id, true, ""); return; }
-				for (const e of (held(this.url) || []) as any[]) if (filter.kinds.includes(e.kind)) reply("EVENT", id, e);
+				for (const e of (held(this.url) || []) as any[]) if ((!filter.kinds || filter.kinds.includes(e.kind)) && e.created_at <= (filter.until ?? Infinity)) reply("EVENT", id, e);
 				reply("EOSE", id);
 			}
 			close() { /* nothing */ }
@@ -90,6 +91,20 @@ describe("reading before replacing", () => {
 		fakeRelays(url => ["wss://relay.ours.com", "wss://one"].includes(url) ? [] : null);
 		expect((await readLatest(me, [10002], ["wss://relay.ours.com", ...usual])).sure).toBe(false);
 	});
+	it("lets a key made today start its lists with several relays down", async () => {
+		const five = ["wss://a", "wss://b", "wss://c", "wss://d", "wss://e"];
+		const up = ["wss://a", "wss://b", "wss://c"];
+		fakeRelays(url => up.includes(url) ? [] : null);
+		expect((await readLatest(me, [10002], five)).sure).toBe(true);
+		// Its first profile went out a moment ago.
+		fakeRelays(url => up.includes(url) ? [event(0, [], "{}")] : null);
+		expect((await readLatest(me, [0, 10002], five)).sure).toBe(true);
+		// One that somebody already knew may have a list on the others.
+		fakeRelays(url => up.includes(url) ? url == "wss://c" ? [event(1, [], "hello", at - 90000)] : [] : null);
+		expect((await readLatest(me, [10002], five)).sure).toBe(false);
+		fakeRelays(url => ["wss://a", "wss://b"].includes(url) ? [] : null);
+		expect((await readLatest(me, [10002], five)).sure).toBe(false);
+	});
 	it("isn't published once nobody waits for it", async () => {
 		const sent = fakeRelays(() => []);
 		const current = await readLatest(me, [10063], usual);
@@ -103,5 +118,18 @@ describe("reading before replacing", () => {
 		expect(await publishNext(me, { kind: 10063, tags: [["server", "https://a.com"]], content: "" }, current, "")).toMatchObject({ kind: 10063, pubkey: me });
 		expect(sent.map(s => s.url).sort()).toEqual(["wss://mine", "wss://one", "wss://two"]);
 		expect(sent[0].event.created_at).toBeGreaterThan(before.created_at);
+	});
+});
+
+describe("setting up a key", () => {
+	it("says what each part changes, and leaves another address unticked", () => {
+		expect(planOf("address", undefined, "ana@y.com")).toMatchObject({ tick: true, note: "Starts your profile" });
+		expect(planOf("address", event(0, [], '{"nip05":"ana@x.com"}'), "ana@y.com")).toMatchObject({ tick: false, note: "Instead of ana@x.com" });
+		expect(planOf("address", event(0, [], '{"nip05":"Ana@y.com"}'), "ana@y.com").next).toBeNull();
+		expect(planOf("address", event(0, [], "broken"), "ana@y.com").next).toBeNull();
+		expect(planOf("relay", undefined, "wss://relay.y.com").next!.tags.length).toBeGreaterThan(2);
+		expect(planOf("relay", event(10002, [["r", "wss://y.com"]]), "wss://relay.y.com").next).toBeNull();
+		expect(planOf("blossom", event(10063, [["server", "https://a.com"]]), "https://cdn.y.com").next!.tags).toEqual([["server", "https://a.com"], ["server", "https://cdn.y.com"]]);
+		expect(planOf("blossom", undefined, "http://localhost:3000")).toMatchObject({ next: null, tick: false });
 	});
 });

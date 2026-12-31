@@ -54,7 +54,7 @@ The biggest change of this version. The relay keeps its events in a store of its
 - The events take 14.5 GB on disk. In the database they took 65 GB.
 - It needs about half the memory.
 - Old events are as quick to read as the ones of today.
-- Signatures are checked about seven times faster.
+- Signatures are checked about seven times faster, and one written with anything but hex is refused.
 - An answer goes out in a few writes and not event by event, with each event as it is stored. The relay serves about 50% more requests.
 
 How it works:
@@ -87,7 +87,7 @@ How it works:
 - New home: your key in the middle of the network and the icon of your site on this server, live figures and the latest files and notes. It loads much faster.
 - Gallery rebuilt: the first files come from the server, videos have thumbnails and play under the pointer, and profiles use the same grid, with the day on screen and a way back to the top.
 - The gallery in rows, squares or columns, with or without the time above the files of each hour (Settings > Appearance). On a phone, two or three files in a row.
-- Adding this server's relay and file hosting to your Nostr lists when you register, or once from the account. You see each list and sign it. Each can be turned off in Settings > Register.
+- Adding your address, this server's relay and its file hosting to Nostr with one button when you register, without what you untick, or once each from the account. Each can be turned off in Settings > Register.
 - Directory with search, who is active lately, public files, date and zaps, by newest or by activity. In a list or in cards, and you choose who goes first (Settings > Appearance).
 - Uploading opens in a popup from the menu, on any page.
 - Sizes are written the same way everywhere, and almost one MB is 1 MB.
@@ -104,10 +104,13 @@ How it works:
 - Register shows how your address will look while you type it, with a robot of its own.
 - Register asks for the name first, then whose key it is for. Who is new to Nostr can create a key there, made in the browser and never sent to the server, and save it or a file protected with a password (NIP-49). Also from Tools, with the key made there.
 - One-time codes last 15 minutes and can be sent again. The page says which account they come from and which relays took them.
+- Who already has a key can register with it typed in the page. It signs in the browser, is never sent, and what they have on Nostr is not touched.
+- A key made today can start its profile, relays and file servers also when some of the usual relays are down.
 - Registering leaves you signed in, and no longer makes up a password nobody asked for.
 - The relay and the file hosting of the server are on the lists of an account created there from the start.
 - Accounts without a relay list or a media server list are offered one that starts with this server.
 - A key created while registering stays in that browser, encrypted, until you sign out. The account shows it to copy or save, signs with it, and says how to move it to an app or an extension.
+- Your Nostr picture shows in the menu also when it is on another site. The server keeps a small copy, so that site doesn't see the pages you visit.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - The sitemap lists only the profiles with something to see, the last active first and with their date. The empty ones stay out of search engines.

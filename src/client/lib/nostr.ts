@@ -8,7 +8,7 @@ import { calm } from './calm.js';
 import { decode } from 'nostr-tools/nip19';
 
 interface NostrEvent { id: string; pubkey: string; created_at: number; kind: number; tags: string[][]; content: string; sig?: string }
-interface Filter { kinds: number[]; authors?: string[]; until?: number; limit?: number }
+interface Filter { kinds?: number[]; authors?: string[]; until?: number; limit?: number }
 interface Kind0 { name?: string; display_name?: string; picture?: string; banner?: string; about?: string; website?: string; lud16?: string; nip05?: string; [key: string]: unknown }
 interface Signer { getPublicKey: () => Promise<string>; signEvent: (event: object) => Promise<object> }
 

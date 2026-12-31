@@ -105,10 +105,24 @@
 					<div class="nc-field">
 						<label for="reg-key">Your public key</label>
 						<input id="reg-key" class="nc-input nc-mono" type="text" placeholder="npub1… or hex" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="reg-key-hint">
-						<p class="nc-field-hint" id="reg-key-hint">It starts with npub and is on your profile in your app. Never paste the one that starts with nsec.</p>
+						<p class="nc-field-hint" id="reg-key-hint">It starts with npub and is on your profile in your app.</p>
 					</div>
 					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-send>Send me a code</button>
+					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="typed">Use my private key instead</button>
 					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="start">Back</button>
+				</form>
+
+				<%# Signs here, like in the sign in: the server only gets the signed event. %>
+				<form data-reg-screen="typed" hidden novalidate autocomplete="off">
+					<h2 tabindex="-1">Use your private key</h2>
+					<div class="nc-field">
+						<label for="reg-typed">Private key (nsec)</label>
+						<input id="reg-typed" class="nc-input nc-mono" type="password" placeholder="nsec1…" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="reg-typed-hint">
+						<p class="nc-field-hint" id="reg-typed-hint">It signs in this browser and is never sent to us. An extension is safer, as no site gets to see your key.</p>
+					</div>
+					<label class="nc-check nc-reg-tick"><input type="checkbox" data-reg-typed-keep><span>Keep it in this browser until I sign out. Not on a shared computer</span></label>
+					<button type="submit" class="nc-button nc-button-primary nc-auth-go" data-reg-typed-go>Register with this key</button>
+					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="key">Send me a code instead</button>
 				</form>
 
 				<div data-reg-screen="new" hidden>
@@ -209,20 +223,30 @@
 					</div>
 
 					<div data-reg-lists<% if (!named && !locals.relayUrl && !locals.blossomUrl) { %> data-nothing<% } %> hidden>
-						<h3>Add to your Nostr profile and lists</h3>
-						<p data-reg-sign>What you already have on them stays. Your extension asks you before each one.</p>
+						<h3>Set up your key for <%= locals.siteName || locals.serverHost %></h3>
+						<p data-reg-sign>What you already have stays. Untick what you don't want, and your extension asks you to sign the rest.</p>
 						<p data-reg-byhand hidden>This browser can't sign for you. Copy each one and add it in your Nostr app.</p>
 						<ul class="nc-reg-adds">
-							<% if (named) { %><li><span>Your address</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="address" data-value="" aria-label="Add your address to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code data-reg-address></code><%- include('./components/copy', { value: '', label: 'Copy your address', attrs: 'data-reg-copy-address' }) %></span></li><% } %>
-							<% if (locals.relayUrl) { %><li><span>Our relay</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="relay" data-value="<%= locals.relayUrl %>" aria-label="Add our relay to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.relayUrl %></code><%- include('./components/copy', { value: locals.relayUrl, label: 'Copy the address of our relay' }) %></span></li><% } %>
-							<% if (locals.blossomUrl) { %><li><span>Our file hosting</span><button type="button" class="nc-button nc-button-small" data-reg-sign data-nostr-add="blossom" data-value="<%= locals.blossomUrl %>" aria-label="Add our file hosting to Nostr"><svg class="nc-icon" data-icon="ostrich" aria-hidden="true"><use href="<%= asset('icons.svg') %>#ostrich"/></svg>Add to Nostr</button><span class="nc-reg-byhand" data-reg-byhand hidden><code><%= locals.blossomUrl %></code><%- include('./components/copy', { value: locals.blossomUrl, label: 'Copy the address of our file hosting' }) %></span></li><% } %>
+							<% for (const add of [
+								named && { what: 'address', name: 'Your address', value: '' },
+								locals.relayUrl && { what: 'relay', name: 'Our relay', value: locals.relayUrl },
+								locals.blossomUrl && { what: 'blossom', name: 'Our file hosting', value: locals.blossomUrl },
+							].filter(Boolean)) { -%>
+							<li data-setup="<%= add.what %>" data-value="<%= add.value %>">
+								<label class="nc-check" data-reg-sign><input type="checkbox" disabled><span><%= add.name %></span></label>
+								<span class="nc-reg-setnote" data-setup-note data-reg-sign></span>
+								<span data-reg-byhand hidden><%= add.name %></span>
+								<span class="nc-reg-byhand" data-reg-byhand hidden><code<% if (add.what == 'address') { %> data-reg-address<% } %>><%= add.value %></code><%- include('./components/copy', { value: add.value, label: `Copy ${add.name.toLowerCase()}`, attrs: add.what == 'address' ? 'data-reg-copy-address' : '' }) %></span>
+							</li>
+							<% } -%>
 						</ul>
+						<button type="button" class="nc-button nc-button-primary nc-auth-go" data-setup-go data-reg-sign disabled>Set up my key</button>
+						<p class="nc-field-hint" data-setup-state role="status"></p>
 					</div>
 					<a class="nc-button nc-button-primary nc-auth-go" data-reg-enter href="/login">Sign in</a>
 					<p class="nc-field-hint" data-reg-password hidden>To come back without an extension or a code, <a href="/account/addresses#acct-password">set a password for this site</a>. It is not your key.</p>
 				</div>
 			</section>
-			<%- include('./components/account-add') %>
 		</main>
 		<%- include('./layout/foot'); %>
 	</body>
