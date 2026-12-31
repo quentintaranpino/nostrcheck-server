@@ -5,7 +5,8 @@ import MarkdownIt from "markdown-it";
 const FOLDER = "./docs/";
 const BLOB = "https://github.com/quentintaranpino/nostrcheck-server/blob/main/";
 
-interface Guide { name: string; label: string }
+// own: it tells about this server, so it shows its domain and search engines can have it.
+interface Guide { name: string; label: string; own?: boolean }
 interface GuidePage extends Guide { html: string; parts: { id: string; label: string }[] }
 
 const GUIDES: { label: string; pages: Guide[] }[] = [
@@ -27,6 +28,7 @@ const GUIDES: { label: string; pages: Guide[] }[] = [
 		{ name: "plugins", label: "Plugins" },
 	] },
 	{ label: "Building on it", pages: [
+		{ name: "names", label: "Names from your app", own: true },
 		{ name: "api", label: "API" },
 	] },
 ];
@@ -84,4 +86,7 @@ const getGuide = async (name: string): Promise<GuidePage | null> => {
 	return page;
 };
 
-export { GUIDES, getGuide, guideHtml };
+/** The page with the domain of the server instead of the one of the examples. */
+const ownGuide = (guide: GuidePage, host: string): GuidePage => guide.own && /^[\w.:-]+$/.test(host) ? { ...guide, html: guide.html.replaceAll("example.com", host) } : guide;
+
+export { GUIDES, getGuide, guideHtml, ownGuide };

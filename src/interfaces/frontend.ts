@@ -40,6 +40,11 @@ const sitemapPages: Page[] = [
 		priority: 0.5
 	},
 	{
+		path: "/documentation/names",
+		changefreq: "weekly",
+		priority: 0.5
+	},
+	{
 		path: "/directory",
 		changefreq: "daily",
 		priority: 0.5

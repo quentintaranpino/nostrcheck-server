@@ -19,6 +19,7 @@ import { asSentence } from "../lib/plugins/manifest.js";
 import { priceOf } from "../lib/offers.js";
 import { getDomains } from "../lib/domains.js";
 import { notePrice } from "../lib/visits.js";
+import { registerSpec } from "../lib/openapi.js";
 
 /**
  * The invoice of a registration, made or brought back. Free or paid already, it is activated.
@@ -434,4 +435,19 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 	return res.status(200).send({status: "success", available, name, domain, price});
 };
 
-export { registerUsername, validateRegisterOTC, checkUsernameAvailable };
+const getRegisterSpec = async (req: Request, res: Response): Promise<Response> => {
+
+	// Check if the request IP is allowed
+	const reqInfo = await isIpAllowed(req);
+	if (reqInfo.banned == true) {
+		return res.status(403).send({status: "error", message: reqInfo.comments});
+	}
+
+	const spec = isModuleEnabled("register", req.hostname) ? await registerSpec(req.hostname) : null;
+	if (!spec) return res.status(404).send({status: "error", message: "This server takes no registrations"});
+
+	res.setHeader("Cache-Control", "public, max-age=300");
+	return res.status(200).send(spec);
+};
+
+export { registerUsername, validateRegisterOTC, checkUsernameAvailable, getRegisterSpec };

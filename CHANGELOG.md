@@ -175,6 +175,7 @@ How it works:
 - Settings > Addresses: reserved names, whether an address says the relays of its person, and whose key the domain itself is.
 - The pages Register, Gallery, Upload, Directory, Relay, Docs and Tools can be turned off in Settings > Pages. The service goes on working from apps.
 - The documentation comes with the server, at `/documentation`, always the one of the version you have. It is also in the `docs` folder of the repository.
+- Apps can register names without leaving them: a short page tells how, with the domain of the server in its examples, and `/openapi.json` describes it for programs.
 - Settings: links to the documentation, in each section and in the settings that need more than a sentence.
 - People can register without Nostr addresses, only for the relay or the files. The register page offers what is on, and the pages of a module that is off answer not found.
 - Choose how many columns the moderation gallery has, and go back to the top with one press. Admins can open the profile of a banned key.

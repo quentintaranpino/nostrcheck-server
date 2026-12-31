@@ -25,6 +25,7 @@ If you just installed it, read [Getting started](getting-started.md) first. A ne
 
 **Building on it**
 
+- [Names from your app](names.md): register Nostr addresses in three requests.
 - [API](api.md): every endpoint, with examples.
 
 Something is wrong or missing here? [Open an issue](https://github.com/quentintaranpino/nostrcheck-server/issues).

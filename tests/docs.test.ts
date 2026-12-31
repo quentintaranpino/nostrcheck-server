@@ -1,6 +1,6 @@
 import fs from "fs";
 import { describe, expect, test } from "vitest";
-import { GUIDES, getGuide, guideHtml } from "../src/lib/frontend/docs.js";
+import { GUIDES, getGuide, guideHtml, ownGuide } from "../src/lib/frontend/docs.js";
 import { SECTIONS, SETTINGS } from "../src/lib/frontend/settings/docs.js";
 
 const names = GUIDES.flatMap(group => group.pages).map(page => page.name);
@@ -28,6 +28,14 @@ describe("the documentation inside the server", () => {
 		for (const link of links.filter(link => link.includes("nostrcheck-server/blob/main/"))) {
 			expect(fs.existsSync(link.split("/blob/main/")[1].split("#")[0]), link).toBe(true);
 		}
+	});
+
+	test("only the page about this server takes its domain", async () => {
+		const page = (await getGuide("names"))!, api = (await getGuide("api"))!;
+		expect(ownGuide(page, "nostr.test").html).toContain("maria@nostr.test");
+		expect(ownGuide(page, "nostr.test").html).not.toContain("example.com");
+		expect(ownGuide(page, "<b>").html).toBe(page.html);
+		expect(ownGuide(api, "nostr.test").html).toBe(api.html);
 	});
 
 	test("an unknown page, or a path, is nothing", async () => {

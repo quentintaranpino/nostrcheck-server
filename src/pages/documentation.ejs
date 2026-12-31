@@ -104,7 +104,7 @@
 
 					<section id="api" class="nc-docs-section" aria-labelledby="api-title">
 						<h2 id="api-title">Active modules<a class="nc-docs-anchor" href="#api" aria-label="Link to Active modules">#</a></h2>
-						<p class="nc-docs-intro">What is turned on here. Each name opens its chapter of the API.</p>
+						<p class="nc-docs-intro">What is turned on here. Each name opens its chapter of the API.<% if (modules.some(mod => mod.name == 'register')) { %> To give your users an address here, read <a href="/documentation/names">Names from your app</a>.<% } %></p>
 						<table class="nc-docs-modules">
 							<thead><tr><th scope="col">Module</th><th scope="col">Path</th><th scope="col">Methods</th><th scope="col">Description</th></tr></thead>
 							<tbody>

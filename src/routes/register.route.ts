@@ -6,7 +6,7 @@ import { keptCounts, noteStopped } from "../lib/security/keptlimits.js";
 import { getConfig, getModuleInfo, isModuleEnabled } from "../lib/config/core.js";
 import { getUnpaidRegistration, isAlreadyTheirs } from "../lib/register.js";
 import { npubToHex } from "../lib/nostr/NIP19.js";
-import { validateRegisterOTC, registerUsername, checkUsernameAvailable } from "../controllers/register.js";
+import { validateRegisterOTC, registerUsername, checkUsernameAvailable, getRegisterSpec } from "../controllers/register.js";
 
 export const loadRegisterEndpoint = async (app: Application, version: string): Promise<void> => {
 
@@ -54,6 +54,12 @@ export const loadRegisterEndpoint = async (app: Application, version: string): P
     app.get(`${base}/available`,
         limiter(60),
         checkUsernameAvailable
+    );
+
+    // The same, for the programs that read an API by themselves
+    app.get("/openapi.json",
+        limiter(60),
+        getRegisterSpec
     );
 
 }

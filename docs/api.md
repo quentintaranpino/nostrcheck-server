@@ -187,6 +187,8 @@ curl 'https://example.com/.well-known/nostr.json?name=quentin'
 
 ## Register
 
+Step by step, with an example that signs, in [Names from your app](names.md). `GET /openapi.json` describes these endpoints for the programs that read it.
+
 ### GET /api/v2/register/available
 
 Whether a name is free, and what it costs.

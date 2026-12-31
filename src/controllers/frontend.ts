@@ -10,7 +10,7 @@ import { findEvent, findEvents } from "../lib/nostr/core.js";
 import { NoteOf, buildThread, getParentId, getRootId } from "../lib/nostr/thread.js";
 import { sizeText } from "../lib/frontend/size.js";
 import { defaultConfig } from "../interfaces/config.js";
-import { GUIDES, getGuide } from "../lib/frontend/docs.js";
+import { GUIDES, getGuide, ownGuide } from "../lib/frontend/docs.js";
 import { getReady, getReadyBy } from "../lib/readynotes.js";
 import { shortNote } from "../lib/frontend/notetext.js";
 import { hasAccount, LISTED_ROW, offMessage, PENDING_ROW } from "../lib/accounts.js";
@@ -885,10 +885,13 @@ const loadDocsPage = async (req: Request, res: Response, version: string): Promi
 
     res.locals.docsGuides = GUIDES;
     if (guide) {
-        res.locals.guide = guide;
+        // About this server, while it takes registrations.
+        const own = guide.own == true && isModuleEnabled("register", req.hostname);
+        res.locals.guide = own ? ownGuide(guide, res.locals.serverHost) : guide;
         res.locals.title = `${guide.label} — ${res.locals.siteName}`;
         // The same on every server: search engines have it from the repository.
-        res.locals.noindex = true;
+        if (!own) res.locals.noindex = true;
+        else res.locals.description = `Register Nostr addresses on ${res.locals.serverHost} from your own app, in three requests.`;
         setAuthCookie(res, req.cookies.authkey);
         return res.render("guide.ejs", { request: req });
     }
@@ -1824,6 +1827,7 @@ const profilePagesFor = async (host: string): Promise<typeof sitemapPages> => {
 
 // Whether a page of the sitemap answers on this domain.
 const isSitePage = (path: string, host: string): boolean => {
+    if (path == "/documentation/names") return isPageShown("docs", host) && isModuleEnabled("register", host);
     const names: { [path: string]: string } = { "/media": "cdn", "/documentation": "docs" };
     return isPageShown(names[path] || path.slice(1), host);
 };
