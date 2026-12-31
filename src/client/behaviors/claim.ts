@@ -1,7 +1,9 @@
 /**
  * Home "Get a Nostr address" form. /register/available is the single source
- * of truth: it answers available, taken, or a reason to show verbatim.
+ * of truth: it answers available with its price, taken, or a reason to show verbatim.
  */
+import { fillDomains } from '../lib/domain-options.js';
+
 const initClaim = (): void => {
 	const form = document.querySelector<HTMLFormElement>('[data-claim]');
 	if (!form) return;
@@ -17,14 +19,12 @@ const initClaim = (): void => {
 		status.textContent = message;
 	};
 
-	// Every domain this server registers on, current host first.
+	// Every domain this server registers on, with the one of the page chosen.
 	(async () => {
 		try {
 			const res = await fetch('/api/v2/domains');
 			const data = await res.json();
-			const names = Object.keys((data && data.availableDomains) || {});
-			if (!names.length) return;
-			domain.replaceChildren(...names.map(name => new Option(name, name, false, name == location.hostname)));
+			fillDomains(domain, (data && data.availableDomains) || {});
 		} catch { /* keep the server host option */ }
 	})();
 
@@ -45,7 +45,10 @@ const initClaim = (): void => {
 		try {
 			const res = await fetch('/api/v2/register/available?name=' + encodeURIComponent(name) + '&domain=' + encodeURIComponent(domain.value), { signal: controller.signal });
 			const data = await res.json();
-			if (data.available === true) setState('available', name + '@' + domain.value + ' is free');
+			const address = name + '@' + domain.value, price = Number(data.price) || 0;
+			if (data.available === true) setState('available', address + (price > 0 ? ' is available for ' + price.toLocaleString('en') + ' sats, paid once' : ' is available'));
+			// Theirs already, and not paid yet: the register page brings its invoice back.
+			else if (data.waiting === true) setState('available', address + ' waits for your payment');
 			else if (data.reason) setState('invalid', data.reason);
 			else setState('taken', 'Already taken. Try another name.');
 		} catch (err) {

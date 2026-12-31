@@ -780,7 +780,8 @@ interface PageVisitsTableStructure extends RowDataPacket {
 }
 
 // Visits to the pages per day (lib/visits.ts): numbers only. kind is "visitors", "page"
-// (name says which) or "from" (name is the site they came from).
+// (name says which), "from" (name is the site they came from), "hour", or "sale" (name is
+// the domain and the step of a name with a price).
 const pageVisitsTableFields: PageVisitsTableStructure = {
 	id: "int(11) NOT NULL AUTO_INCREMENT PRIMARY KEY",
 	day: "date NOT NULL",

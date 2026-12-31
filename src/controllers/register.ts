@@ -18,6 +18,7 @@ import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { asSentence } from "../lib/plugins/manifest.js";
 import { priceOf } from "../lib/offers.js";
 import { getDomains } from "../lib/domains.js";
+import { notePrice } from "../lib/visits.js";
 
 /**
  * The invoice of a registration, made or brought back. Free or paid already, it is activated.
@@ -429,6 +430,7 @@ const checkUsernameAvailable = async (req: Request, res: Response): Promise<Resp
 		}
 	}
 
+	if (available && price) notePrice(req, domain);
 	return res.status(200).send({status: "success", available, name, domain, price});
 };
 

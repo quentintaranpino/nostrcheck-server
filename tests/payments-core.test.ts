@@ -5,6 +5,7 @@ import { createPaymentsDb, hasSqlite } from "./payments-helpers.js";
 const state = vi.hoisted(() => ({ db: null as any, wallet: "unpaid" as string, issued: 0, preimage: "", takes: 0, asked: 0, max: 5000, min: 1 }));
 
 vi.mock("../src/lib/logger.js", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }, logRepeated: vi.fn(), logMeasure: vi.fn() }));
+vi.mock("../src/lib/visits.js", () => ({ noteSale: vi.fn() }));
 vi.mock("../src/lib/nostr/NIP04.js", () => ({ sendMessage: vi.fn(async () => true) }));
 vi.mock("../src/lib/nostr/NIP47.js", () => ({ generateNwcInvoice: vi.fn(), isInvoicePaidNwc: vi.fn() }));
 vi.mock("../src/lib/config/core.js", () => ({
@@ -42,6 +43,8 @@ vi.mock("../src/lib/database/core.js", () => ({
 import { addBalance, calculateSatoshi, checkTransaction, claimPaidQuote, claimTransaction, collectInvoice, getInvoice, getSpendableBalance, getUnpaidInvoices, getUnpaidTransactionsBalance, leaveTransaction, payFromBalance, priceUpload, quoteTransaction, releaseTransaction, returnToQuote } from "../src/lib/payments/core.js";
 import { logger, logMeasure } from "../src/lib/logger.js";
 import { createDeposit } from "../src/lib/payments/deposit.js";
+import { generateLNBitsInvoice } from "../src/lib/payments/lnbits.js";
+import { noteSale } from "../src/lib/visits.js";
 import { emptyInvoice, emptyTransaction } from "../src/interfaces/payments.js";
 
 const USER = 1100000001;
@@ -57,6 +60,19 @@ describe.skipIf(!hasSqlite)("checkTransaction", () => {
 		state.db.run("INSERT INTO mediafiles (id, pubkey) VALUES (1, 'a')");
 		state.wallet = "unpaid";
 		state.issued = 0;
+	});
+
+	it("says in the wallet which name is paid, and counts its invoice and its payment once", async () => {
+		state.db.run("INSERT INTO registered (id, hex, username, domain, active, comments) VALUES (2, 'b', 'marina', 'site.test', 0, 'Pending payment')");
+		const pay = (id = "") => checkTransaction("site.test", id, "2", "registered", 6, 3, 20, 2000, "b");
+		const first = await pay();
+		expect(vi.mocked(generateLNBitsInvoice).mock.lastCall?.[1]).toBe("marina@site.test, paid once");
+		await pay(String(first.transactionid));
+		state.wallet = "paid";
+		expire(first.transactionid);
+		expect((await pay(String(first.transactionid))).isPaid).toBe(true);
+		await pay(String(first.transactionid));
+		expect(vi.mocked(noteSale).mock.calls).toEqual([["invoice", "site.test"], ["paid", "site.test"]]);
 	});
 
 	it("keeps the same invoice while it can be paid", async () => {

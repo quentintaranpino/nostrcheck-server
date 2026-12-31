@@ -33,7 +33,7 @@ function getNwc(): NWCClient | null {
     return nwc;
 }
 
-const generateNwcInvoice = async (LNAddress: string, amount:number, seconds: number) : Promise<Invoice> => {
+const generateNwcInvoice = async (LNAddress: string, amount:number, seconds: number, description: string = "") : Promise<Invoice> => {
 
     if (LNAddress == "" || amount == 0) return emptyInvoice;
 
@@ -50,7 +50,7 @@ const generateNwcInvoice = async (LNAddress: string, amount:number, seconds: num
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
         try {
             const response = await execWithTimeout(
-                nwcClient.makeInvoice({ amount: amount * 1000, description: "", expiry: seconds }),
+                nwcClient.makeInvoice({ amount: amount * 1000, description, expiry: seconds }),
                 TIMEOUT_MS,
             );
 

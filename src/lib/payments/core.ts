@@ -6,6 +6,7 @@ import { addCredit, addInvoice, claimInvoice, deleteUnpaid, DEPOSIT, formatRegis
 import { generateNwcInvoice, isInvoicePaidNwc } from "../nostr/NIP47.js";
 import { generateLNBitsInvoice, isInvoicePaidLNbits } from "./lnbits.js";
 import { getConfig, getTenants, isModuleEnabled } from "../config/core.js";
+import { noteSale } from "../visits.js";
 
 // How long after its expiry an invoice can still be replaced or deleted: a payment
 // that was on its way when it expired gets this time to arrive.
@@ -244,7 +245,11 @@ const _settle = async (transactionid: number, source: PaymentSource, paidDate: u
     if (result == null || result == "missing") logger.error(`settle - Transaction ${transactionid} could not be marked as paid (${result ?? "database error"})`);
 
     // Refreshes registered.balance.
-    if (result == "settled") await _getTransaction(transactionid.toString());
+    if (result == "settled") {
+        const transaction = await _getTransaction(transactionid.toString());
+        const name = source == "expenses" ? null : await _registeredName(transaction.comments);
+        if (name) noteSale("paid", name.domain);
+    }
     return result == "settled" || result == "already";
 }
 
@@ -259,11 +264,20 @@ const _payFromUserBalance = async (transaction: Transaction): Promise<boolean> =
     return paid;
 }
 
+// The name an invoice is for, null when it is for something else.
+const _registeredName = async (comments: string): Promise<{ username: string, domain: string } | null> => {
+    const [, id] = /^Invoice for: registered:(\d+)$/.exec(comments || "") || [];
+    if (!id) return null;
+    const [row] = await dbMultiSelect(["username", "domain"], "registered", "id = ?", [id], true);
+    return row ? { username: String(row.username), domain: String(row.domain) } : null;
+}
+
 /**
  * Asks the wallet for an invoice. Null when there is none.
  * @param purpose - What it is for and who asked, for the log.
+ * @param description - What it is for, in the wallet of who pays.
  */
-const requestInvoice = async (satoshi: number, purpose: string, seconds: number = INVOICE_SECONDS): Promise<Invoice | null> => {
+const requestInvoice = async (satoshi: number, purpose: string, seconds: number = INVOICE_SECONDS, description: string = ""): Promise<Invoice | null> => {
 
     const LNAddress = getConfig(null, ["payments", "LNAddress"]);
     if (!LNAddress) {
@@ -275,7 +289,7 @@ const requestInvoice = async (satoshi: number, purpose: string, seconds: number 
 
     const lnurl = `https://${LNAddress.split("@")[1]}/.well-known/lnurlp/${LNAddress.split("@")[0]}`
     const lnbits = getConfig(null, ["payments", "paymentProvider"]) == 'lnbits';
-    const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, "", seconds) : generateNwcInvoice(lnurl, satoshi, seconds), answer => !answer.paymentRequest, {...emptyInvoice});
+    const invoice = await _askWallet<Invoice>(() => lnbits ? generateLNBitsInvoice(satoshi, description, seconds) : generateNwcInvoice(lnurl, satoshi, seconds, description), answer => !answer.paymentRequest, {...emptyInvoice});
     if (!invoice.paymentRequest || !invoice.paymentHash) {
         logger.warn(`requestInvoice - No invoice of ${satoshi} sats for ${purpose}`);
         return null;
@@ -292,7 +306,9 @@ const requestInvoice = async (satoshi: number, purpose: string, seconds: number 
  */
 const generateInvoice = async (accountid: number, satoshi: number, originTable : string, originId : string, current: Transaction, pubkey: string, reference: string = "") : Promise<number> => {
 
-    const invoice = await requestInvoice(satoshi, `${originTable}:${originId || "quote"} account: ${accountid} | ${pubkey}`);
+    const name = originTable == "registered" ? await _registeredName(`Invoice for: registered:${originId}`) : null;
+    const description = name ? `${name.username}@${name.domain}, paid once` : `Files on ${getConfig(null, ["server", "host"])}`;
+    const invoice = await requestInvoice(satoshi, `${originTable}:${originId || "quote"} account: ${accountid} | ${pubkey}`, INVOICE_SECONDS, description);
     if (!invoice) return 0;
 
     if (current.transactionid != 0) {
@@ -305,6 +321,7 @@ const generateInvoice = async (accountid: number, satoshi: number, originTable :
 
     const transactionid = await dbTransaction(`invoice for ${originTable}:${originId}`, conn => addInvoice(conn, accountid, satoshi, originTable, originId, invoice, reference));
     if (!transactionid) return 0;
+    if (name) noteSale("invoice", name.domain);
     logger.info(`generateInvoice - New invoice generated for account: ${accountid} satoshi: ${satoshi} transactionid: ${transactionid}, origin: ${originTable}:${originId}`);
     return transactionid;
 }

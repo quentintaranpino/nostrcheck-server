@@ -81,7 +81,8 @@
 					<% } %><fieldset class="nc-reg-ways" data-reg-ways<% if (fresh) { %> hidden<% } %>>
 						<% if (locals.sessionKey) { %><legend>Whose <%= named ? 'address' : 'account' %> is it?</legend>
 						<button type="button" class="nc-reg-way" data-reg-way="session" data-main><b>Mine, for the account I'm signed in with</b><small>Same key, one more <%= named ? 'address' : 'name' %>. No code needed.</small></button>
-						<% } else { %><legend>Do you already use Nostr?</legend><% } %>
+						<% } else { %><legend>Do you already use Nostr?</legend>
+						<button type="button" class="nc-reg-way" data-reg-way="kept" hidden><b>Continue with the key in this browser</b><small class="nc-mono"></small></button><% } %>
 						<button type="button" class="nc-reg-way" data-reg-way="ext"<% if (!locals.sessionKey) { %> data-main<% } %> hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="key"><b>Yes, I have a key in an app</b><small>We send a code to your Nostr messages.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="new"><b>No, I'm new</b><small>Create your key here. It takes a minute.</small></button>
@@ -177,15 +178,16 @@
 				<div data-reg-screen="pay" hidden>
 					<p class="nc-auth-kicker">Almost there, <span data-reg-address></span></p>
 					<h2 tabindex="-1">Pay <span data-reg-sats></span> sats</h2>
-					<p data-reg-invoice>Scan with any Lightning wallet. This page moves on by itself once the payment arrives. You pay once, and it can't be refunded.</p>
+					<p data-reg-invoice>Scan with any Lightning wallet. This page moves on by itself once the payment arrives. You pay once, with no renewals and no refunds.</p>
 					<div class="nc-auth-qr" data-reg-qr data-reg-invoice></div>
 					<p class="nc-field-hint" data-reg-wait role="status"></p>
 					<button type="button" class="nc-button nc-button-primary" data-reg-again hidden>New invoice</button>
 					<div class="nc-auth-actions" data-reg-invoice>
+						<button type="button" class="nc-button nc-button-primary" data-reg-webln hidden>Pay with extension</button>
 						<a class="nc-button nc-button-primary" data-reg-wallet href="#">Open in wallet</a>
 						<%- include('./components/copy', { value: '', label: 'Copy the invoice', size: 'large', attrs: 'data-reg-copy' }) %>
 					</div>
-					<p class="nc-field-hint">If this page closes, register the same name again and the invoice comes back.</p>
+					<p class="nc-field-hint">You can close this page. To pay later, register the same name again with the same key.</p>
 					<button type="button" class="nc-linkbutton nc-reg-other" data-reg-other>Choose another name</button>
 				</div>
 

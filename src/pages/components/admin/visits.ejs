@@ -4,7 +4,7 @@
 -%>
 <%
 	const { count, day } = locals.fmt;
-	const { visitors, pages, topPages, topSites, since } = locals.visits;
+	const { visitors, pages, topPages, topSites, sales, since } = locals.visits;
 	const every = locals.ranges.find(r => r.key == locals.range).every;
 	const sum = (bars) => bars.reduce((all, bar) => all + bar.files, 0);
 	const some = (n, one, many) => count(n) + ' ' + (n == 1 ? one : many);
@@ -48,6 +48,20 @@
 			<% } else { -%>
 			<p class="nc-acct-note"><%= list.empty %></p>
 			<% } -%>
+		</section>
+		<% } -%>
+		<% if (sales.length) { -%>
+		<section aria-labelledby="visits-sales">
+			<h2 id="visits-sales">Names with a price</h2>
+			<table class="nc-acs-table">
+				<thead><tr><th scope="col">Domain</th><th scope="col">Saw a price</th><th scope="col">Invoices</th><th scope="col">Paid</th></tr></thead>
+				<tbody>
+					<% for (const sale of sales) { -%>
+					<tr><th scope="row"><%= sale.domain %></th><td><%= count(sale.price) %></td><td><%= count(sale.invoice) %></td><td><%= count(sale.paid) %></td></tr>
+					<% } -%>
+				</tbody>
+			</table>
+			<p class="nc-acct-note">Who sees a price counts once a day for each domain. Admins don't count.</p>
 		</section>
 		<% } -%>
 	</div>

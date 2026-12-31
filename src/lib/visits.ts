@@ -28,7 +28,10 @@ const MAX_WAITING = 20000;
 const OTHER_SITES = "other";
 
 // "hour" is the visitors again, by the hour of the day they first came: "00" to "23".
-type VisitKind = "visitors" | "page" | "from" | "hour";
+// "sale" is a name with a price, "domain:step". Its steps are in SaleStep.
+type VisitKind = "visitors" | "page" | "from" | "hour" | "sale";
+type SaleStep = "price" | "invoice" | "paid";
+type Sale = { domain: string } & Record<SaleStep, number>;
 type VisitRow = { day: string; kind: VisitKind; name: string; visits: number };
 
 // First part of the address => how the dashboard calls it. Anything else is not counted.
@@ -41,7 +44,7 @@ const PAGES: Record<string, string> = {
 const ROBOTS = /bot|crawl|spider|slurp|headless|lighthouse|preview|scan|monitor|checker/i;
 
 let pending = new Map<string, number>();
-let today = { day: "", key: Buffer.alloc(0), seen: new Set<string>(), sites: new Set<string>() };
+let today = { day: "", key: Buffer.alloc(0), seen: new Set<string>(), sites: new Set<string>(), priced: new Set<string>() };
 
 /** The page an address opens, "" for what is not counted. Never says whose profile. */
 const pageOf = (url: string): string => {
@@ -78,14 +81,21 @@ const add = (day: string, kind: VisitKind, name: string): void => {
 	pending.set(key, (pending.get(key) || 0) + 1);
 };
 
+/** The day it is, with its own key. */
+const startDay = (now: Date): string => {
+	const day = dayKey(now);
+	if (today.day != day) today = { day, key: crypto.randomBytes(32), seen: new Set(), sites: new Set(), priced: new Set() };
+	return day;
+};
+const scramble = (who: string): string => crypto.createHmac("sha256", today.key).update(who).digest("base64").slice(0, 16);
+
 /** Counts one visit. `who` never leaves this function but scrambled. */
 const noteVisit = (page: string, site: string, who: string, now: Date = new Date()): void => {
-	const day = dayKey(now);
-	if (today.day != day) today = { day, key: crypto.randomBytes(32), seen: new Set(), sites: new Set() };
+	const day = startDay(now);
 
 	add(day, "page", page);
 
-	const code = crypto.createHmac("sha256", today.key).update(who).digest("base64").slice(0, 16);
+	const code = scramble(who);
 	if (!today.seen.has(code) && today.seen.size < MAX_VISITORS) {
 		today.seen.add(code);
 		add(day, "visitors", "");
@@ -97,6 +107,20 @@ const noteVisit = (page: string, site: string, who: string, now: Date = new Date
 		if (known) today.sites.add(site);
 		add(day, "from", known ? site : OTHER_SITES);
 	}
+};
+
+/**
+ * Counts a step of a name with a price: how many see it, ask for the invoice and pay.
+ * @param who - Given, it counts once a day for each one and domain: the price is asked for with every letter.
+ */
+const noteSale = (step: SaleStep, domain: string, who: string = "", now: Date = new Date()): void => {
+	const day = startDay(now);
+	if (who != "") {
+		const code = scramble(`${domain} ${who}`);
+		if (today.priced.has(code) || today.priced.size >= MAX_VISITORS) return;
+		today.priced.add(code);
+	}
+	add(day, "sale", `${domain}:${step}`);
 };
 
 type Waiting = { page: string; site: string; at: number };
@@ -123,6 +147,12 @@ const takeSeen = (who: string, now: number = Date.now()): Waiting | null => {
 };
 
 const whoIs = (req: Request): string => `${getClientInfo(req).ip} ${req.headers["user-agent"]}`;
+
+/** Somebody was shown the price of a name. Admins and robots aside. */
+const notePrice = (req: Request, domain: string): void => {
+	if (req.session?.allowed == true || ROBOTS.test(String(req.headers["user-agent"] || "bot"))) return;
+	noteSale("price", domain, whoIs(req));
+};
 
 /** Express middleware: counts the page once it has been sent and shown, admins aside. */
 const countVisits = (req: Request, res: Response, next: NextFunction): void => {
@@ -220,5 +250,18 @@ const topVisits = (rows: VisitRow[], kind: VisitKind, size: number): { name: str
 	return [...totals].map(([name, visits]) => ({ name, visits })).sort((a, b) => b.visits - a.visits || a.name.localeCompare(b.name)).slice(0, size);
 };
 
-export { countVisits, flushVisits, isVisit, noteVisit, pageOf, readVisits, siteOf, startVisits, takeSeen, topVisits, visitorsUntil, visitsSince, waitForSeen };
+/** The steps of the names with a price, by domain. */
+const salesOf = (rows: VisitRow[]): Sale[] => {
+	const sales = new Map<string, Sale>();
+	for (const row of rows) {
+		if (row.kind != "sale") continue;
+		const [domain, step] = row.name.split(":");
+		const sale = sales.get(domain) || { domain, price: 0, invoice: 0, paid: 0 };
+		if (step == "price" || step == "invoice" || step == "paid") sale[step] += row.visits;
+		sales.set(domain, sale);
+	}
+	return [...sales.values()].sort((a, b) => b.price - a.price || a.domain.localeCompare(b.domain));
+};
+
+export { countVisits, flushVisits, isVisit, notePrice, noteSale, noteVisit, pageOf, readVisits, salesOf, siteOf, startVisits, takeSeen, topVisits, visitorsUntil, visitsSince, waitForSeen };
 export type { VisitRow };

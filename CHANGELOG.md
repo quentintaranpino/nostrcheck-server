@@ -147,6 +147,10 @@ How it works:
 - A lowest price for registering, so that long usernames aren't almost free (`payments.satoshi.registerMinSatoshi`).
 - Balance over Lightning, off by default (`payments.satoshi.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
 - Registering with a one-time code asks for the payment after the code, not before.
+- A domain with a price says it from the start. Its register page opens on that domain and not on the first one of the server, the home says what the name costs, and the list tells the free ones from the ones paid once.
+- Coming back to pay a name works without an extension, with the key that stayed in the browser.
+- An invoice can be paid with the extension, if it is also a wallet (WebLN), and says in the wallet what it is for.
+- Visits in the dashboard counts, for each domain with a price, how many see it, ask for the invoice and pay. Only numbers.
 - A name and its invoice wait for the payment the same time, 24 hours. Before paying another name can be chosen, and a payment that arrives for the first one goes to the balance.
 - Expired invoices nobody paid can be deleted from Transactions, and those of deleted users go by themselves in a day.
 - Many files can be paid with one invoice. An invoice is credited once, and a file is never charged twice.

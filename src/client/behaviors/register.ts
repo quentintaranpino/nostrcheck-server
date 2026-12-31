@@ -6,20 +6,25 @@
 import { decode, npubEncode } from 'nostr-tools/nip19';
 import { busy, postJson, sha256Hex, signer } from '../lib/auth-form.js';
 import { el, robotNode } from '../lib/dom.js';
+import { fillDomains } from '../lib/domain-options.js';
 import { setOwnSigner } from '../lib/nostr.js';
 import { isPublicHost } from '../lib/nostr-lists.js';
-import { forgetKey, keepKey, keptKeys } from '../lib/kept-key.js';
+import { forgetKey, keepKey, keptKey, keptKeys } from '../lib/kept-key.js';
 import { drawInvoice } from '../lib/qr.js';
 import { copyKey, saveKeyFile } from '../lib/save-key.js';
 import { untilText } from '../lib/until.js';
 import type { OwnKey } from '../lib/new-key.js';
 
 interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number; freeGB?: number }
-type Way = 'ext' | 'key' | 'new' | 'session';
+type Way = 'ext' | 'key' | 'new' | 'session' | 'kept';
+// What Alby and other wallets put in the page.
+interface WebLN { enable: () => Promise<unknown>; sendPayment: (invoice: string) => Promise<unknown> }
 type Delivery = { relay: string; ok: boolean };
 
 // Asked for again sooner, the server answers with the code already on its way.
 const RESEND_SECONDS = 60;
+// The server waits a minute past the end of an invoice before it makes another.
+const EXPIRY_GRACE_MS = 65000;
 
 const initRegister = (root: HTMLElement): void => {
 	const find = <T extends HTMLElement = HTMLElement>(selector: string): T | null => root.querySelector<T>(selector);
@@ -66,9 +71,10 @@ const initRegister = (root: HTMLElement): void => {
 		if (panel && (panel.getBoundingClientRect().top < 0 || name != 'start')) panel.scrollIntoView({ block: 'nearest' });
 	};
 
-	const setHint = (text: string, state = ''): void => {
+	const setHint = (text: string, state = '', price = ''): void => {
 		if (!hint) return;
 		hint.textContent = text;
+		if (price) hint.append(' for ', el('strong', '', price));
 		if (state) hint.dataset.state = state; else delete hint.dataset.state;
 		nameInput?.setAttribute('aria-invalid', String(state == 'bad'));
 	};
@@ -86,7 +92,7 @@ const initRegister = (root: HTMLElement): void => {
 		const who = invite?.querySelector<HTMLAnchorElement>('[data-reg-invite-who]');
 		if (who) who.href = `/directory?domain=${encodeURIComponent(domain())}`;
 		if (terms) {
-			const parts = [info?.requirepayment ? 'Paid once, no refunds. Shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
+			const parts = [info?.requirepayment ? 'Paid once, with no renewals and no refunds. Shorter names cost more' : 'Free', info?.requireinvite ? 'invitation needed' : ''];
 			if (info) parts.push(`${info.minUsernameLength}–${info.maxUsernameLength} characters`);
 			terms.textContent = parts.filter(Boolean).join(' · ');
 		}
@@ -140,15 +146,15 @@ const initRegister = (root: HTMLElement): void => {
 			const data = await response.json();
 			if (ticket != pending) return;
 			const price = Number(data?.price);
-			const cost = Number.isFinite(price) && price > 0 ? ` · ${price.toLocaleString('en')} sats` : '';
+			const cost = Number.isFinite(price) && price > 0 ? `${price.toLocaleString('en')} sats` : '';
 			const free = data.available === true;
 			sats = free && price > 0 ? price : 0;
 			if (data.waiting === true) { setHint(`${called(name)} waits for your payment. Taking another name lets it go.`, 'ok'); return; }
 			taken = !free && !data.reason;
 			if (!free) refused = data.reason ? String(data.reason) : `${called(name)} is taken.`;
-			if (free) setHint(`${called(name)} is available${cost}`, 'ok');
+			if (free) setHint(`${called(name)} is available`, 'ok', cost);
 			else if (data.reason) setHint(String(data.reason), 'warn');
-			else setHint(`${called(name)} is taken`, 'bad');
+			else setHint(`${called(name)} is taken${cost ? '. If you left it unpaid, continue with the same key' : ''}`, 'bad');
 		} catch { if (ticket == pending) setHint('Could not check right now.', 'warn'); }
 	};
 	let timer = 0;
@@ -160,10 +166,7 @@ const initRegister = (root: HTMLElement): void => {
 		try {
 			const data = await (await fetch('/api/v2/domains')).json();
 			domains = data?.availableDomains || {};
-			const names = Object.keys(domains);
-			if (domainSelect && names.length) {
-				domainSelect.replaceChildren(...names.map(name => new Option(name, name)));
-			}
+			if (domainSelect) fillDomains(domainSelect, domains);
 		} catch { /* keep the server's own domain */ }
 		const params = new URLSearchParams(location.search);
 		const wanted = params.get('domain');
@@ -333,14 +336,27 @@ const initRegister = (root: HTMLElement): void => {
 		mountAddToNostr(root, { pubkey, readRelays: () => [...new Set([...(root.dataset.relay ? [root.dataset.relay] : []), ...DEFAULT_RELAYS])] });
 	};
 
+	const webln = (): WebLN | undefined => (window as unknown as { webln?: WebLN }).webln;
+	const weblnButton = find<HTMLButtonElement>('[data-reg-webln]');
+	let toPay = '';
+	weblnButton?.addEventListener('click', () => busy(weblnButton, 'Waiting for the extension…', async () => {
+		say('');
+		// Whether it is paid, the server says.
+		try { await webln()?.enable(); await webln()?.sendPayment(toPay); } catch { say('The extension did not pay. You can still scan the code.'); }
+	}));
+
 	const showPayment = async (invoice: string, sats: number): Promise<void> => {
 		const payStep = screen('pay');
 		if (!payStep) return;
 		show('pay');
+		toPay = invoice;
+		// Opened again, the page still knows which name it was.
+		if (root.dataset.payNow == undefined) history.replaceState(history.state, '', `${location.pathname}?${new URLSearchParams({ name: address.split('@')[0], domain: domain() })}`);
+		if (weblnButton) weblnButton.hidden = !webln();
 		const satsLabel = payStep.querySelector<HTMLElement>('[data-reg-sats]');
 		if (satsLabel) satsLabel.textContent = sats.toLocaleString('en');
 		const wallet = payStep.querySelector<HTMLAnchorElement>('[data-reg-wallet]');
-		if (wallet) wallet.href = `lightning:${invoice}`;
+		if (wallet) { wallet.href = `lightning:${invoice}`; wallet.classList.toggle('nc-button-primary', !webln()); }
 		const copy = payStep.querySelector<HTMLButtonElement>('[data-reg-copy]');
 		if (copy) copy.dataset.copy = invoice;
 		const box = payStep.querySelector<HTMLElement>('[data-reg-qr]');
@@ -365,7 +381,7 @@ const initRegister = (root: HTMLElement): void => {
 				}
 				// Asked again past its end: the last payment may still have been on its way.
 				const ends = new Date(data?.invoice?.expiryDate).getTime();
-				if (ends && Date.now() > ends + 20000) {
+				if (ends && Date.now() > ends + EXPIRY_GRACE_MS) {
 					window.clearInterval(polling);
 					expired(true);
 					if (wait) wait.textContent = 'This invoice expired, and the name with it. Ask for a new one before someone else takes it.';
@@ -429,7 +445,7 @@ const initRegister = (root: HTMLElement): void => {
 		const username = clean(nameInput?.value || ''), dom = domain();
 		const body = JSON.stringify({ pubkey, username, domain: dom, inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
 		const headers: Record<string, string> = {};
-		if (way == 'ext' || way == 'new') {
+		if (way == 'ext' || way == 'new' || way == 'kept') {
 			const request = {
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
@@ -437,8 +453,8 @@ const initRegister = (root: HTMLElement): void => {
 				content: 'NIP98 auth event - This event is used to check that you can sign with the pubkey you want to register. Will not be published on nostr.',
 			};
 			try {
-				const signed = way == 'new' ? own?.sign(request) : await signer()?.signEvent(request);
-				if (!signed) return;
+				const signed = way == 'new' ? own?.sign(request) : way == 'kept' ? (await keptKey(pubkey))?.sign(request) : await signer()?.signEvent(request);
+				if (!signed) { if (way == 'kept') say('The key in this browser could not be read.'); return; }
 				headers.Authorization = 'Nostr ' + btoa(unescape(encodeURIComponent(JSON.stringify(signed))));
 			} catch { say('The extension did not sign the request.'); return; }
 		}
@@ -485,7 +501,16 @@ const initRegister = (root: HTMLElement): void => {
 			await submit();
 		} catch { say('The extension did not share your key.'); } finally { button.disabled = false; if (small) small.textContent = words; }
 	};
+	const withKept = async (button: HTMLButtonElement): Promise<void> => {
+		if (!nameReady(true)) return;
+		way = 'kept';
+		pubkey = button.dataset.key || '';
+		showKey(pubkey);
+		button.disabled = true;
+		try { await submit(); } finally { button.disabled = false; }
+	};
 	for (const button of all<HTMLButtonElement>('[data-reg-way]')) button.addEventListener('click', () => {
+		if (button.dataset.regWay == 'kept') { withKept(button); return; }
 		const wanted = button.dataset.regWay as Way;
 		if (wanted == 'ext') { withExtension(button); return; }
 		if (!nameReady(wanted != 'new')) return;
@@ -541,6 +566,19 @@ const initRegister = (root: HTMLElement): void => {
 		for (const button of all('[data-reg-way="ext"]')) button.hidden = false;
 	};
 	for (const ms of [0, 300, 1200, 3000]) window.setTimeout(lookForExtension, ms);
+
+	// Made here before, and left without paying or signing in.
+	const keptButton = find<HTMLButtonElement>('[data-reg-way="kept"]');
+	if (keptButton) keptKeys().then(keys => keys.forEach((key, i) => {
+		const button = i ? keptButton.cloneNode(true) as HTMLButtonElement : keptButton;
+		const npub = npubEncode(key), small = button.querySelector('small');
+		button.dataset.key = key;
+		if (small) small.textContent = `${npub.slice(0, 12)}…${npub.slice(-6)}`;
+		button.hidden = false;
+		if (!i) return;
+		button.addEventListener('click', () => { withKept(button); });
+		keptButton.after(button);
+	}));
 
 	// From Tools, with the key made there.
 	import('../lib/key-handoff.js').then(async ({ takeKey }) => {

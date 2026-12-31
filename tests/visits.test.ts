@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 // They look for Redis and the database as soon as they load, and there are none on GitHub.
 vi.mock("../src/lib/redis/client.js", () => ({ initRedis: async () => ({}) }));
 vi.mock("../src/lib/relay/bans.js", () => ({}));
+vi.mock("../src/lib/database/core.js", async original => ({ ...await original<object>(), connect: vi.fn() }));
 
-import { isVisit, pageOf, siteOf, takeSeen, topVisits, visitorsUntil, waitForSeen } from "../src/lib/visits.js";
+import { groupDomains } from "../src/client/lib/domain-options.js";
+import { isVisit, noteSale, pageOf, salesOf, siteOf, takeSeen, topVisits, visitorsUntil, waitForSeen } from "../src/lib/visits.js";
 
 const browser = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0" };
 
@@ -41,6 +43,29 @@ describe("what counts as a visit", () => {
 		const rows = [["page", "Home", 2], ["page", "Gallery", 5], ["page", "Home", 4], ["visitors", "", 9]].map(([kind, name, visits]) => ({ day: "2026-12-27", kind, name, visits })) as Parameters<typeof topVisits>[0];
 		expect(topVisits(rows, "page", 5)).toEqual([{ name: "Home", visits: 6 }, { name: "Gallery", visits: 5 }]);
 		expect(topVisits(rows, "page", 1).length).toBe(1);
+	});
+});
+
+describe("names with a price", () => {
+	it("counts who sees one once a day for each domain", async () => {
+		const { connect } = await import("../src/lib/database/core.js");
+		const now = new Date("2026-12-31T10:00:00");
+		for (const [domain, who] of [["a.test", "x"], ["a.test", "x"], ["b.test", "x"], ["a.test", "y"]]) noteSale("price", domain, who, now);
+		noteSale("invoice", "a.test", "", now);
+		noteSale("invoice", "a.test", "", now);
+		noteSale("paid", "a.test", "", now);
+		const { flushVisits } = await import("../src/lib/visits.js");
+		const query = vi.fn(async (_sql: string, _params: string[]) => []);
+		vi.mocked(connect).mockResolvedValueOnce({ query } as any);
+		await flushVisits();
+		const params = query.mock.calls[0][1] as unknown as (string | number)[];
+		const rows = Array.from({ length: params.length / 4 }, (_, i) => ({ day: params[i * 4], kind: params[i * 4 + 1], name: params[i * 4 + 2], visits: params[i * 4 + 3] })) as Parameters<typeof salesOf>[0];
+		expect(salesOf(rows)).toEqual([{ domain: "a.test", price: 2, invoice: 2, paid: 1 }, { domain: "b.test", price: 1, invoice: 0, paid: 0 }]);
+	});
+	it("tells the domains apart by what they cost", () => {
+		const domains = { "free.test": {}, "paid.test": { requirepayment: true }, "club.test": { requireinvite: true }, "both.test": { requirepayment: true, requireinvite: true } };
+		expect(groupDomains(domains)).toEqual([{ label: "Free", names: ["free.test"] }, { label: "Free with an invitation", names: ["club.test"] }, { label: "Paid once", names: ["paid.test", "both.test"] }]);
+		expect(groupDomains({ "free.test": {} }).length).toBe(1);
 	});
 });
 

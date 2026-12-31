@@ -103,6 +103,7 @@
 .nc-reg-flow h3 { margin: var(--space-5) 0 var(--space-1); font-size: var(--text-base); }
 .nc-reg-flow p:not([class]) { margin: 0 0 var(--space-4); color: var(--ink-muted); line-height: var(--leading-normal); }
 .nc-reg-flow p strong { color: var(--ink); font-weight: 600; }
+[data-reg-hint] strong { font-size: var(--text-base); color: var(--ink); }
 .nc-reg-ways { display: grid; gap: var(--space-2); margin: var(--space-5) 0 0; padding: 0; border: 0; min-width: 0; }
 .nc-reg-ways legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; }
 .nc-reg-way:not(.nc-linkbutton) { display: grid; gap: 2px; width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
