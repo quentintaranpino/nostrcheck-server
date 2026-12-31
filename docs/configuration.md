@@ -146,7 +146,7 @@ See [Relay](relay.md).
 | `relay.dmMaxPerDay` | `1000` | Old direct messages (NIP-04) per author. `0`: no limit. |
 | `relay.feedHiddenTags` | `nsfw`, `nsfl`, `porn`, `xxx` | Notes with them stay out of the web pages. |
 | `relay.feedHideSensitive` | `true` | And the ones their author marked as sensitive. |
-| `relay.storage` | `lmdb` | Where the relay reads its events. *restart* |
+| `relay.storage` | `lmdb` | `lmdb` with a copy in MariaDB, or `lmdb-only`, which a new server sets by itself. See [Relay](relay.md#where-the-events-are-kept). *restart* |
 | `relay.lmdb.path` | `data/relay-lmdb` | On a local disk. |
 | `relay.lmdb.minFreeMB` | `2048` | With less free space the relay stops taking events. |
 
@@ -233,11 +233,11 @@ See [Notifications](notifications.md). *all*
 
 ## Appearance and pages
 
-Themes, colors, fonts, logos and the cover are easier to choose in Settings > Appearance, which draws them. They are `appearance.siteName`, `theme`, `accentColor`, `sectionColors`, `background`, `fonts`, `corners`, `colorMode`, `homeCover`, `homeSections`, `homeBlockText`, `galleryLayout`, `galleryHours`, `relayLayout`, `relayOrder`, `directoryLayout` and `directoryOrder`.
+What each thing does is in [Your site](your-site.md). Themes, colors, fonts, logos and the cover are easier to choose in Settings > Appearance, which draws them. They are `appearance.siteName`, `theme`, `accentColor`, `sectionColors`, `background`, `fonts`, `corners`, `colorMode`, `homeCover`, `homeSections`, `homeBlockText`, `galleryLayout`, `galleryHours`, `relayLayout`, `relayOrder`, `directoryLayout` and `directoryOrder`.
 
 Each page has a title, a description and `noindex`, which asks search engines to leave it out. They are in Settings > Pages, and in the file under `appearance.pages`. Three words in brackets are replaced by their value: `{server.host}`, `{appearance.siteName}` and `{media.maxMBfilesize}`.
 
-Register, Gallery, Upload, Directory, Relay, Docs and Tools can also be turned off there (`enabled`). That page and its links leave the site, and what it was for goes on working from apps. To stop the service too, turn off its module.
+Register, Gallery, Upload, Directory, Relay, Docs, Tools and the converter can also be turned off there (`enabled`). That page and its links leave the site, and what it was for goes on working from apps. To stop the service too, turn off its module.
 
 ## Plugins
 

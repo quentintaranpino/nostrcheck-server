@@ -9,7 +9,6 @@
 - The first start adds new settings and tables, and may restart the server once by itself.
 - The terms, privacy and legal texts have changed, with a section about payments. Read them, they are yours.
 - Registrations left unpaid for more than a day are removed. Paid ones and accounts with balance are kept.
-- `/converter` is now part of `/tools` and redirects there.
 - Page titles you have edited stay as they are.
 - The relay reads its events from LMDB, on a local disk. The ones you have are brought in by themselves after the update, and meanwhile the relay answers from the database, as before. The overview of the dashboard shows how it goes. It needs some free space, up to 60% of what the event tables take, and waits if there is not enough.
 - Include the LMDB folder, `data/relay-lmdb`, in your backups. The updater copies it too with `--backup-db`.
@@ -98,6 +97,7 @@ How it works:
 - Your identity on the account home, with the address, relays and file servers your Nostr lists have now, and one button to add this server.
 - Public profiles with followers and notes in columns, also for keys without an address here.
 - Tools: a key converter, events, files, and questions to other relays.
+- `/converter` stays as a page of its own, the npub to hex converter, with the rest at `/tools`.
 - Whoever is new to Nostr can start an account from the sign in page.
 - Sign in with your private key, which signs in the browser and is never sent. It stays there until you sign out only if you ask.
 - `POST /api/v2/register` no longer takes a password. It is set in the account.
@@ -110,6 +110,7 @@ How it works:
 - A key created while registering stays in that browser, encrypted, until you sign out. The account shows it to copy or save, signs with it, and says how to move it to an app or an extension.
 - Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
+- The sitemap lists only the profiles with something to see, the last active first and with their date. The empty ones stay out of search engines.
 - Pages only run the server's own scripts.
 - Visitors get no cookies. Only signing in sets them.
 - Settings are a mode of their own: another bar, and your key confirms it's you before they open and to save.
@@ -175,6 +176,7 @@ How it works:
 - Settings > Addresses: reserved names, whether an address says the relays of its person, and whose key the domain itself is.
 - The pages Register, Gallery, Upload, Directory, Relay, Docs and Tools can be turned off in Settings > Pages. The service goes on working from apps.
 - The documentation comes with the server, at `/documentation`, always the one of the version you have. It is also in the `docs` folder of the repository.
+- The guides are the first thing in Docs and always in its menu. There are new ones about the site and the dashboard, and the one about backups says how to copy the events of the relay.
 - Apps can register names without leaving them: a short page tells how, with the domain of the server in its examples, and `/openapi.json` describes it for programs.
 - AI assistants can ask at `/mcp` whether a name is free, what it costs and whose an address is, and convert public keys. They never register, the person gets the link. It can be turned off in Settings > Register.
 - Settings: links to the documentation, in each section and in the settings that need more than a sentence.
@@ -199,7 +201,7 @@ How it works:
 - Expired events are left out of the counts, and deleted ones are not served while the relay loads.
 - Members removed from the relay are disconnected.
 - Notes with some hashtags, or marked as sensitive, can stay out of the public pages (`relay.feedHiddenTags`, `relay.feedHideSensitive`). The relay keeps serving them.
-- Up to 20 filters per request in new installs.
+- Up to 100 filters per request in new installs.
 - "Add to my relays" is at the top of the relay page.
 - When the database restarts the server waits for it up to a minute instead of stopping, and the relay stays connected.
 
@@ -261,8 +263,6 @@ How it works:
 - Terms, Privacy and Legal run on a new layout with no third-party requests.
 - Register form: availability and price show as you type, and the invite code field also appears on servers with a single domain.
 - Login returns to the page you came from, and refuses an nsec typed by mistake before it leaves the browser.
-- `/converter` is a page again, for who looks for an npub to hex converter, with the rest at `/tools`.
-- The sitemap lists only the profiles with something to see, the last active first and with their date. The empty ones stay out of search engines.
 - SEO: `robots.txt`, structured data, alt texts and the site's own name in link previews.
 - Smaller header, cacheable theme and no flash when loading in dark mode. Alerts can be closed by hand.
 

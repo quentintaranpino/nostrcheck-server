@@ -73,7 +73,7 @@ The script installs in `/opt/nostrcheck-server` when you run it as root, and in 
 | --- | --- |
 | Settings you changed | `config/local.json` |
 | Uploaded files | `files/` |
-| Events of the relay | `data/relay-lmdb/`, and the database |
+| Events of the relay | `data/relay-lmdb/` |
 | Logs of the server | `logs/`, and `sudo journalctl -u nostrcheck -f` |
 | Your plugins | `plugins/` |
 | Terms, privacy and legal texts | `resources/`, edit them, they are only a start |

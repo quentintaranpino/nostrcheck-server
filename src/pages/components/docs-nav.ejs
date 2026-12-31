@@ -1,0 +1,18 @@
+<%# The menu of the documentation: this server and the guides, with the parts of the page in sight under it.
+    parts: { id, label, count? }[], here: name of the guide, "" for the page of this server. -%>
+<nav class="nc-docs-toc" aria-label="Documentation">
+	<details open data-docs-toc>
+		<summary>Documentation</summary>
+		<% for (const group of [{ label: '', pages: [{ name: '', label: 'This server' }] }, ...docsGuides]) { -%>
+		<% if (group.label) { %><p class="nc-docs-toc-group"><%= group.label %></p><% } %>
+		<ol>
+			<% for (const page of group.pages) { const current = page.name == here; -%>
+			<li><a href="/documentation<%= page.name ? '/' + page.name : '' %>"<% if (current) { %> aria-current="page"<% } %>><%= page.label %></a><% if (current && parts.length > 1) { %>
+				<ol>
+					<% for (const part of parts) { %><li><a href="#<%= part.id %>" data-docs-link="<%= part.id %>"><span><%= part.label %></span><% if (part.count) { %><span class="nc-docs-toc-count"><%= part.count %></span><% } %></a></li><% } %>
+				</ol><% } %></li>
+			<% } -%>
+		</ol>
+		<% } -%>
+	</details>
+</nav>

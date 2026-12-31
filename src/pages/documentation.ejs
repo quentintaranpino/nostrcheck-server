@@ -36,12 +36,12 @@
 	].filter(Boolean);
 
 	const toc = [
+		{ id: 'guides', label: 'Guides', count: docsGuides.flatMap(group => group.pages).length },
 		endpoints.length && { id: 'connect', label: 'Endpoints', count: endpoints.length },
 		{ id: 'api', label: 'Active modules', count: modules.length },
 		nips.length && { id: 'nips', label: 'Supported NIPs', count: nips.length },
 		buds.length && { id: 'buds', label: 'Supported BUDs', count: buds.length },
 		luds.length && { id: 'lightning', label: 'Lightning', count: luds.length },
-		{ id: 'guides', label: 'Guides', count: docsGuides.flatMap(group => group.pages).length },
 		{ id: 'selfhost', label: 'Self-host', count: 0 },
 	].filter(Boolean);
 
@@ -53,7 +53,7 @@
 
 			<header class="nc-docs-head">
 				<h1>Documentation</h1>
-				<p class="nc-docs-lede">How to connect to this server from your app, and how to run one of your own.</p>
+				<p class="nc-docs-lede">How to run this software, and how to connect to this server from your app.</p>
 				<p class="nc-docs-facts">
 					<span class="nc-mono"><%= host %></span>
 					<span aria-hidden="true">·</span><span><%= modules.length %> active <%= modules.length == 1 ? 'module' : 'modules' %></span>
@@ -63,18 +63,22 @@
 			</header>
 
 			<div class="nc-docs-layout">
-				<nav class="nc-docs-toc" aria-label="On this page">
-					<details open data-docs-toc>
-						<summary>On this page</summary>
-						<ol>
-							<% for (const t of toc) { -%>
-							<li><a href="#<%= t.id %>" data-docs-link="<%= t.id %>"><span><%= t.label %></span><% if (t.count) { %><span class="nc-docs-toc-count"><%= t.count %></span><% } %></a></li>
-							<% } -%>
-						</ol>
-					</details>
-				</nav>
+				<%- include('./components/docs-nav', { parts: toc, here: '' }) %>
 
 				<div class="nc-docs-body">
+
+					<section id="guides" class="nc-docs-section" aria-labelledby="guides-title">
+						<h2 id="guides-title">Guides<a class="nc-docs-anchor" href="#guides" aria-label="Link to Guides">#</a></h2>
+						<p class="nc-docs-intro">For nostrcheck-server, the software of this site: how to run it, what it does and how to build on it.</p>
+						<div class="nc-docs-guides">
+							<% for (const group of docsGuides) { -%>
+							<div>
+								<h3><%= group.label %></h3>
+								<ul><% for (const page of group.pages) { %><li><a href="/documentation/<%= page.name %>"><%= page.label %></a></li><% } %></ul>
+							</div>
+							<% } -%>
+						</div>
+					</section>
 
 					<% if (endpoints.length) { -%>
 					<section id="connect" class="nc-docs-section" aria-labelledby="connect-title">
@@ -155,19 +159,6 @@
 						</ul>
 					</section>
 					<% } -%>
-
-					<section id="guides" class="nc-docs-section" aria-labelledby="guides-title">
-						<h2 id="guides-title">Guides<a class="nc-docs-anchor" href="#guides" aria-label="Link to Guides">#</a></h2>
-						<p class="nc-docs-intro">How to run this software and build on it.</p>
-						<div class="nc-docs-guides">
-							<% for (const group of docsGuides) { -%>
-							<div>
-								<h3><%= group.label %></h3>
-								<ul><% for (const page of group.pages) { %><li><a href="/documentation/<%= page.name %>"><%= page.label %></a></li><% } %></ul>
-							</div>
-							<% } -%>
-						</div>
-					</section>
 
 					<section id="selfhost" class="nc-docs-section nc-docs-selfhost" aria-labelledby="selfhost-title">
 						<h2 id="selfhost-title"><svg class="nc-docs-software" viewBox="0 14 64 46" aria-hidden="true"><path d="M1.5 24H11.5L22.5 35 11.5 46H1.5L12.5 35Z"/><path transform="rotate(-45)" d="M-22.63 45.96h48.8v15.56h-48.8Z"/></svg>Self-host this server<a class="nc-docs-anchor" href="#selfhost" aria-label="Link to Self-host">#</a></h2>

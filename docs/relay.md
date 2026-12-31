@@ -33,7 +33,9 @@ Notes with some hashtags, or marked as sensitive, stay out of your web pages but
 
 ## Where the events are kept
 
-In LMDB, a database that lives inside the server, in `data/relay-lmdb/`. MariaDB gets a copy of everything, and answers when the store can't.
+In LMDB, a database that lives inside the server, in `data/relay-lmdb/`. Users, files and payments stay in MariaDB.
+
+A server installed with 0.8.0 or later keeps them only there. One that comes from 0.7 writes each event in MariaDB too, until you decide otherwise. In both cases put that folder in your [backups](backups.md).
 
 Keep that folder on a disk of the same machine, not on a network one. Under 2 GB of free space the relay stops taking events until there is room.
 
@@ -47,6 +49,15 @@ It needs free space, up to 60% of what the event tables take in MariaDB. Without
 
 The few events it can't rebuild are listed in `logs/relay-lmdb-lost.txt`, by id.
 
+### Leaving MariaDB behind
+
+When every event is in LMDB, the overview of the dashboard offers two more steps. They are up to you, and there is no hurry.
+
+1. **Use only LMDB** stops writing the copy in MariaDB. The relay needs less memory and starts in seconds. There is no way back without losing the events that arrive later.
+2. **Delete the old copy** removes the events left in MariaDB and gives the disk back. It can't be undone.
+
+Make a copy of the store before each one.
+
 ### Looking inside
 
 This prints events with a Nostr filter, and doesn't disturb the relay:
@@ -58,8 +69,14 @@ node scripts/relay-query.mjs '{"authors":["<hex key>"]}' --count
 
 ### Going back to MariaDB
 
-Set `relay.storage` to `mysql` in `config/local.json` and restart. The relay answers from memory and MariaDB, as in 0.7. If you go to LMDB again later, everything is copied again by itself.
+Only while MariaDB still gets its copy. Set `relay.storage` to `mysql` in `config/local.json` and restart. The relay answers from memory and MariaDB, as in 0.7. If you go to LMDB again later, everything is copied again by itself.
+
+## How it is used
+
+Dashboard > Usage says which apps and sites connect, how much they ask and take, which kinds of event take the data, and what is refused and why, with the setting behind each limit. It keeps numbers for each day, never who.
+
+Some refusals are good: they are programs that copy everything, or that send far too much at once. If an app that your people use is there every day, raise the limit it runs into.
 
 ## The relay is slow or uses too much
 
-Look at Dashboard > Usage first: it says which app or site connects, asks and takes the most, and what is being refused. It is often one app asking for too much. Then **Subscriptions per connection** **Relay messages at once** and **per minute** are the settings that help. **Worker processes** can go up if you have cores to spare.
+Look at Dashboard > Usage first. It is often one app asking for too much. Then **Subscriptions per connection**, **Relay messages at once** and **per minute** are the settings that help. **Worker processes** can go up if you have cores to spare.

@@ -14,6 +14,8 @@ If you just installed it, read [Getting started](getting-started.md) first. A ne
 
 **What it does**
 
+- [Your site](your-site.md): how it looks, the home page, the pages and search engines.
+- [Dashboard](dashboard.md): each section and what it is for.
 - [Registration](registration.md): Nostr addresses, prices, invites and Lightning redirects.
 - [File hosting](file-hosting.md): Blossom, file types, storage limits and S3.
 - [Relay](relay.md): members, limits and where the events are kept.
@@ -25,7 +27,7 @@ If you just installed it, read [Getting started](getting-started.md) first. A ne
 
 **Building on it**
 
-- [Names from your app](names.md): register Nostr addresses in three requests.
+- [Names from your app](names.md): register Nostr addresses in three requests, or ask from an AI assistant.
 - [API](api.md): every endpoint, with examples.
 
 Something is wrong or missing here? [Open an issue](https://github.com/quentintaranpino/nostrcheck-server/issues).

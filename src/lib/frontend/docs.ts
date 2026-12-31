@@ -18,6 +18,8 @@ const GUIDES: { label: string; pages: Guide[] }[] = [
 		{ name: "configuration", label: "Configuration" },
 	] },
 	{ label: "What it does", pages: [
+		{ name: "your-site", label: "Your site" },
+		{ name: "dashboard", label: "Dashboard" },
 		{ name: "registration", label: "Registration" },
 		{ name: "file-hosting", label: "File hosting" },
 		{ name: "relay", label: "Relay" },
