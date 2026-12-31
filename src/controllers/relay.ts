@@ -131,6 +131,23 @@ const sendAuthChallenge = async (socket: ExtendedWebSocket): Promise<void> => {
   await socketSafeSend(socket, ["AUTH", socket.challenge]);
 };
 
+// Events that only pass by aren't stored, so a copy looks new and went out again to everybody.
+// Apps send them to several of our addresses at once: the ones just sent are remembered. Only
+// for seconds, an app sends the same one again when who it is for wasn't connected.
+const PASSING_MEMORY_MS = 10000;
+const passedEvents = new Map<string, number>();
+const isJustPassed = (key: string): boolean => Date.now() - (passedEvents.get(key) ?? 0) < PASSING_MEMORY_MS;
+const rememberPassed = (key: string): void => {
+  const now = Date.now();
+  // The oldest go first.
+  for (const [old, time] of passedEvents) {
+    if (now - time < PASSING_MEMORY_MS) break;
+    passedEvents.delete(old);
+  }
+  passedEvents.delete(key);
+  passedEvents.set(key, now);
+};
+
 // Rate limit: the type of a message is read from its first bytes, so a flood is refused
 // without parsing it. The expensive ones take more than one token.
 const MESSAGE_COST: Record<string, number> = { "COUNT": 5, "NEG-OPEN": 10 };
@@ -422,6 +439,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   // Rebroadcasts of an event in memory are most of the traffic: answered before the signature
   // is checked, which is the expensive part. NIP-01: a duplicate is an OK true.
   const isIsolated = getConfig(socket.reqInfo.domain, ["relay","isolated"]) === true;
+  const passingKey = `${isIsolated ? socket.reqInfo.domainId : 0}:${event.id}`;
   const isDuplicate = (): boolean => {
     if (isStoreOnly()) return isInRelayStore(event.id);
     const stored = eventStore.eventIndex.get(event.id);
@@ -430,6 +448,12 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
   // One the LMDB store lacks goes on: once its signature is checked, it is written there.
   if (isDuplicate() && (!isServingFromStore() || isInRelayStore(event.id))) {
     logger.debug(`handleEvent - Duplicate event: ${event.id}`);
+    socketReply(socket, ["OK", event.id, true, "duplicate: already have this event"]);
+    return;
+  }
+
+  if (isEphemeral(event.kind) && isJustPassed(passingKey)) {
+    logger.debug(`handleEvent - Passing event sent a moment ago: ${event.id}`);
     socketReply(socket, ["OK", event.id, true, "duplicate: already have this event"]);
     return;
   }
@@ -600,6 +624,12 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
 
   // Ephemeral events
   if (isEphemeral(event.kind)) {
+    // Its copy can have come in while this one was being checked.
+    if (isJustPassed(passingKey)) {
+      socketReply(socket, ["OK", event.id, true, "duplicate: already have this event"]);
+      return;
+    }
+    rememberPassed(passingKey);
     tellSubscribers(event, isIsolated ? event.tenantid : undefined);
     socketReply(socket, ["OK", event.id, true, "ephemeral: accepted but not stored"]);
     return;

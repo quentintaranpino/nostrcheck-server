@@ -361,6 +361,31 @@ describe("Core protocol (Tier 1)", () => {
     ws.close();
   });
 
+  test("A passing event sent several times at once goes out once, and a forged copy doesn't stop it", async () => {
+    const [listener, ...senders] = await Promise.all([openSocket(), openSocket(), openSocket(), openSocket()]);
+    await Promise.all([listener, ...senders].map((ws) => authenticateIfRequired(ws, sk)));
+    const got: string[] = [];
+    listener.on("message", (data) => { const m = JSON.parse(data.toString()); if (m[0] === "EVENT" && m[1] === "passing") got.push(m[2].sig); });
+    listener.send(JSON.stringify(["REQ", "passing", { kinds: [24777], limit: 0 }]));
+    await waitForMatchingMessage(listener, (m) => Array.isArray(m) && m[0] === "EOSE" && m[1] === "passing");
+
+    const event = finalizeEvent({ kind: 24777, created_at: Math.floor(Date.now() / 1000), tags: [], content: `passing ${Math.random()}` }, sk);
+    const answer = (ws: WebSocket) => waitForMatchingMessage(ws, (m) => Array.isArray(m) && m[0] === "OK" && m[1] === event.id);
+
+    const forged = answer(senders[0]);
+    senders[0].send(JSON.stringify(["EVENT", { ...event, sig: "0".repeat(128) }]));
+    expect((await forged)[2]).toBe(false);
+
+    const answers = senders.map(answer);
+    for (const sender of senders) sender.send(JSON.stringify(["EVENT", event]));
+    const told = await Promise.all(answers);
+    expect(told.every((m) => m[2] === true)).toBe(true);
+    expect(told.filter((m) => m[3].startsWith("duplicate")).length).toBe(2);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(got).toEqual([event.sig]);
+    [listener, ...senders].forEach((ws) => ws.close());
+  });
+
   test("A filter whose since is after its until matches nothing and leaves the others alone", async () => {
     const ws = await openSocket();
     await authenticateIfRequired(ws, sk);
