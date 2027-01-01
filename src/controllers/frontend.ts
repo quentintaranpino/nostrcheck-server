@@ -719,6 +719,10 @@ const loadLoginPage = async (req: Request, res: Response, version:string): Promi
     // Check admin privileges. Only for information, never used for authorization
     await noteAllowed(req);
 
+    // Where the app of a bunker finds us. Ours when it takes what anybody sends, else a known one.
+    const open = isModuleEnabled("relay", req.hostname) && !["auth_required", "restricted_writes", "payment_required"].some(rule => getConfig(req.hostname, ["relay", "limitation", rule]) == true);
+    res.locals.bunkerRelays = [...(open ? [getRelayUrl(req.hostname)] : []), "wss://relay.primal.net"];
+
     res.render("login.ejs", {request: req});
 };
 

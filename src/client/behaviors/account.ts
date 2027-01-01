@@ -15,7 +15,7 @@ import { swapAccountSide } from '../lib/account-side.js';
 import { drawInvoice } from '../lib/qr.js';
 import { paintProfile } from '../lib/profile-head.js';
 import { untilText } from '../lib/until.js';
-import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, hasOwnSigner, newest, signer, type Kind0 } from '../lib/nostr.js';
+import { DEFAULT_RELAYS, clean, countFollowers, countFollowing, hasBunker, hasOwnSigner, newest, signer, type Kind0 } from '../lib/nostr.js';
 
 // ── Plan band: add funds and pay storage from the balance ─────────────
 // POST /api/v2/account/deposit { amount } -> { status, payment_request, payment_hash, expires_at (unix seconds) }
@@ -322,7 +322,8 @@ const mountIdentity = async (section: HTMLElement, root: HTMLElement, { pubkey, 
 	// Extensions inject window.nostr a moment after load.
 	window.setTimeout(async () => {
 		await kept;
-		const [now, note] = hasOwnSigner() ? ['Kept in this browser', 'Until you sign out. Save it before that.']
+		const [now, note] = hasBunker() ? ['In your bunker', 'It may ask you before signing.']
+			: hasOwnSigner() ? ['Kept in this browser', 'Until you sign out. Save it before that.']
 			: signer() ? ['In your browser extension', 'It asks you before signing.']
 				: ['No extension in this browser', 'You can still type your key when you edit.'];
 		put(section.querySelector('[data-id-signer]'), now);
@@ -474,7 +475,8 @@ const initAccount = (): void => {
 	if (plan) mountPlan(plan);
 
 	// ── What lives on Nostr: profile, relays, file servers ──────────────────────────
-	const kept = import('../lib/account-key.js').then(m => m.mountAccountKey(document, pubkey, addresses[0]?.split('@')[0] || '')).catch(() => false);
+	const kept = import('../lib/account-key.js').then(m => m.mountAccountKey(document, pubkey, addresses[0]?.split('@')[0] || '')).catch(() => false)
+		.then(async here => { if (!here) await import('../lib/use-bunker.js').then(m => m.useBunker(pubkey)).catch(() => false); return here; });
 	const nsecRow = $('[data-acct-nsec-row]');
 	const nsecInput = $<HTMLInputElement>('#acct-nsec');
 	const signerState = $('[data-acct-signer]');
@@ -485,7 +487,8 @@ const initAccount = (): void => {
 		window.setTimeout(async () => {
 			await kept;
 			if (!signerState) return;
-			if (hasOwnSigner()) signerState.textContent = 'Signing with the key this browser keeps for you.';
+			if (hasBunker()) signerState.textContent = 'Signing with your bunker. Have it at hand, it may ask you.';
+			else if (hasOwnSigner()) signerState.textContent = 'Signing with the key this browser keeps for you.';
 			else if (signer()) signerState.textContent = 'Signing with your browser extension.';
 			else { signerState.textContent = 'No Nostr browser extension found. You can sign with your nsec instead, or install one (nos2x, Alby).'; if (nsecRow) nsecRow.hidden = false; }
 		}, 600);

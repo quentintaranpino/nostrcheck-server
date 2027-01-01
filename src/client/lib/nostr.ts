@@ -27,8 +27,11 @@ const clean = (value: unknown, max: number): string => typeof value == 'string' 
 const normRelay = (url: string): string => url.trim().replace(/\/+$/, '');
 // The key a new account has in this browser signs before an extension, which may hold another one.
 let ownSigner: Signer | null = null;
-const setOwnSigner = (own: Signer | null): void => { ownSigner = own; };
+let fromBunker = false;
+const setOwnSigner = (own: Signer | null, bunker = false): void => { ownSigner = own; fromBunker = own != null && bunker; };
 const hasOwnSigner = (): boolean => ownSigner != null;
+// The key isn't here: a bunker signs, and may ask them each time.
+const hasBunker = (): boolean => fromBunker;
 const signer = (): Signer | null => ownSigner || (window as unknown as { nostr?: Signer }).nostr || null;
 
 // One socket per relay, closed on EOSE or timeout. `answered` tells a relay that
@@ -167,4 +170,4 @@ const signEvent = async (template: { kind: number, tags: string[][], content: st
 };
 
 export type { NostrEvent, Filter, Kind0 };
-export { ask, COUNT_RELAYS, DEFAULT_RELAYS, STARTER_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, setOwnSigner, hasOwnSigner, query, newest, publish, reachable, relayInfo, signEvent };
+export { ask, COUNT_RELAYS, DEFAULT_RELAYS, STARTER_RELAYS, now, safeUrl, clean, countFollowers, countFollowing, countNotes, normRelay, signer, setOwnSigner, hasBunker, hasOwnSigner, query, newest, publish, reachable, relayInfo, signEvent };

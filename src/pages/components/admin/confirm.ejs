@@ -5,7 +5,7 @@
 	        help - what it is for, the settings when missing
 	        user - username of the password, for the password manager
 -%>
-<p class="nc-form-msg" data-confirm-msg role="alert"></p>
+<p class="nc-form-msg" data-confirm-msg data-who="<%= (locals.request && request.session && request.session.identifier) || '' %>" role="alert"></p>
 <p class="nc-cfm-help"><%= locals.help || "Settings change how the whole server works, so your key signs that it's you. Nothing is published. We ask again after 30 minutes without changes." %></p>
 <button type="button" class="nc-button nc-button-primary nc-cfm-go" data-confirm-sign autofocus>Confirm with your extension</button>
 <details class="nc-cfm-other" data-confirm-other>

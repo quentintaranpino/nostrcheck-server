@@ -4,7 +4,8 @@
  * the account, in a dialog each time.
  */
 import { postJson } from './dash-api.js';
-import { hasOwnSigner, signer } from './nostr.js';
+import { hasBunker, hasOwnSigner, signer } from './nostr.js';
+import { useBunker } from './use-bunker.js';
 
 const URL_CONFIRM = '/settings/confirm';
 
@@ -32,12 +33,15 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 	};
 
 	const other = find<HTMLDetailsElement>('other');
-	if (!signer() && other) other.open = true;
-
 	const sign = find<HTMLButtonElement>('sign');
-	if (sign && hasOwnSigner()) sign.textContent = 'Confirm with the key in this browser';
+	const ready = useBunker().catch(() => false).then(() => {
+		if (!signer() && other) other.open = true;
+		if (sign && hasOwnSigner()) sign.textContent = hasBunker() ? 'Confirm with your bunker' : 'Confirm with the key in this browser';
+	});
 	sign?.addEventListener('click', () => send(sign, async () => {
+		await ready;
 		const nostr = signer();
+		if (hasBunker()) say('Waiting for your bunker. Approve it there.', 'ok');
 		if (!nostr) { say('No Nostr extension found in this browser. Use one of the other ways.'); if (other) other.open = true; return null; }
 		try {
 			return await nostr.signEvent({
@@ -46,7 +50,7 @@ const wireConfirm = (root: HTMLElement, done: () => void): void => {
 				tags: [['u', location.origin + url], ['method', 'POST']],
 				content: '',
 			}) as Record<string, unknown>;
-		} catch { say('The extension did not sign it.'); return null; }
+		} catch (error) { say(hasBunker() && error instanceof Error ? error.message : 'The extension did not sign it.'); return null; }
 	}));
 
 	const codeForm = find<HTMLFormElement>('code');

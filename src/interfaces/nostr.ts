@@ -252,7 +252,7 @@ interface EventLink {
 }
 
 // Everything the server implements (docs page, NIP-96 document).
-const supported_nips = [1, 2, 4, 5, 9, 11, 13, 14, 17, 40, 42, 43, 44, 45, 47, 48, 50, 56, 59, 62, 65, 67, 70, 73, 77, 78, 86, 94, 96, 98];
+const supported_nips = [1, 2, 4, 5, 9, 11, 13, 14, 17, 40, 42, 43, 44, 45, 46, 47, 48, 50, 56, 59, 62, 65, 67, 70, 73, 77, 78, 86, 94, 96, 98];
 // NIP-11: only what the relay does. 5, 14, 44, 47, 48, 73, 94, 96 and 98 are HTTP or client side.
 const relay_supported_nips = [1, 2, 4, 9, 11, 13, 17, 40, 42, 43, 45, 50, 56, 59, 62, 65, 67, 70, 77, 78, 86];
 

@@ -22,6 +22,7 @@ import { copyButton } from '../lib/copy-button.js';
 import { guardLeaving } from '../lib/leave-guard.js';
 import { keptKey } from '../lib/kept-key.js';
 import { hasOwnSigner, setOwnSigner, signer } from '../lib/nostr.js';
+import { useBunker } from '../lib/use-bunker.js';
 import { drawInvoice } from '../lib/qr.js';
 import { sizeText } from '../../lib/frontend/size.js';
 
@@ -75,11 +76,12 @@ const LIMITED_FOR = 10 * 60 * 1000;
 
 const now = (): number => Math.floor(Date.now() / 1000);
 
-// The key signed in here, when this browser keeps it: on a phone there is no extension.
+// The key signed in here, when this browser keeps it, or its bunker: on a phone there is no extension.
 const useKeptKey = async (pubkey: string): Promise<void> => {
 	if (pubkey == '' || hasOwnSigner()) return;
 	const key = await keptKey(pubkey);
 	if (key && !hasOwnSigner()) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) });
+	if (!key) await useBunker(pubkey).catch(() => false);
 };
 
 // Signs with that key or the browser extension, and returns the value for "Authorization: Nostr …".

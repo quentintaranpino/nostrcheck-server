@@ -68,6 +68,7 @@ const initNav = (): void => {
 			if (!(link instanceof HTMLAnchorElement)) return;
 			event.preventDefault();
 			try { if (!await (await import('../lib/sign-out.js')).askBeforeSignOut(link.dataset.logout || '')) return; } catch { /* signing out goes on */ }
+			try { await (await import('../lib/use-bunker.js')).forgetBunker(link.dataset.logout || ''); } catch { /* signing out goes on */ }
 			try { localStorage.removeItem('profileData'); } catch { /* private mode */ }
 			location.href = link.href;
 		});
