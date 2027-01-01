@@ -79,6 +79,7 @@
 .nc-auth-kept { margin-bottom: var(--space-4); }
 .nc-auth-forget { display: block; margin: var(--space-2) 0 var(--space-4); font-size: var(--text-sm); }
 .nc-auth-scan { margin-top: var(--space-3); }
+.nc-auth-again { display: flex; margin-top: var(--space-3); }
 .nc-auth-code { margin-top: var(--space-4); }
 .nc-auth-code[hidden] { display: none; }
 .nc-auth-panel .nc-form-msg a { color: inherit; font-weight: 600; }

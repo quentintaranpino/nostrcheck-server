@@ -136,16 +136,32 @@ const initLogin = (root: HTMLElement): void => {
 		Object.assign(link, { href: url, target: '_blank', rel: 'noopener', textContent: 'Open its page' });
 		msg?.append(link);
 	};
+	// Approving it late isn't a reason to connect again: the same bunker is asked once more.
+	const askAgain = (bunker: Connected, text: string): void => {
+		say(`${text} `);
+		const button = document.createElement('button');
+		Object.assign(button, { type: 'button', className: 'nc-button nc-auth-again', textContent: 'Ask again' });
+		button.addEventListener('click', () => { void enterWith(bunker); });
+		msg?.append(button);
+	};
 	const enterWith = async (bunker: Connected): Promise<void> => {
+		let pubkey = '';
+		say('Connected. Waiting for your bunker…', 'ok');
 		try {
-			const pubkey = await bunker.getPublicKey();
+			pubkey = await bunker.getPublicKey();
 			say('Connected. Approve the sign in if your bunker asks you.', 'ok');
 			const data = await postJson(endpoint, await bunker.signEvent(request()));
-			if (data.status != 'success') { say(String(data.message || 'Sign-in failed.')); return; }
+			if (data.status != 'success') { askAgain(bunker, String(data.message || 'Sign-in failed.')); return; }
 			// Another key signs here already: that one stays, and this isn't needed.
 			if (!(await keptKeys()).includes(pubkey)) await bunker.keep();
+			bunker.close();
 			done();
-		} catch (error) { say(error instanceof Error ? error.message : 'Your bunker did not sign the request.'); } finally { bunker.close(); }
+		} catch (error) {
+			const text = error instanceof Error ? error.message : 'Your bunker did not sign the request.';
+			if (pubkey) { askAgain(bunker, text); return; }
+			bunker.close();
+			say(text);
+		}
 	};
 	bunkerForm?.addEventListener('submit', event => {
 		event.preventDefault();
