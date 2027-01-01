@@ -5,6 +5,7 @@ const SECTIONS: { [slug: string]: string } = {
 	server: "configuration#server",
 	modules: "configuration#modules",
 	database: "configuration#database-and-redis",
+	backups: "backups",
 	logging: "configuration#logs",
 	appearance: "your-site#how-it-looks",
 	pages: "your-site#turning-pages-off",

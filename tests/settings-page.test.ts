@@ -66,7 +66,7 @@ const DROPPED = ['appearance.pages.profile.title', 'appearance.pages.profile.des
 	...under('server.availableModules', 'admin.enabled domains.enabled security.enabled verify.enabled'),
 	// Only for whoever still uses the inspector of before.
 	'media.mediainspector.remote.apikey', 'media.mediainspector.remote.endpoint'];
-const ADDED = ['security.doubts.type', 'security.doubts.relays', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.relay.maxMessageBurst', 'security.doubts.enabled',
+const ADDED = [...under('server.backups', 'enabled every time relay database settings files folder daily weekly monthly minFreeGB locked password'), 'security.doubts.type', 'security.doubts.relays', ...under('security.doubts.llm', 'endpoint model apikey dailyLimit guide'), ...under('media.mediainspector.llm', 'endpoint model apikey dailyLimit guide'), 'server.statusPage', 'security.register.maxFreeRegisterMonth', 'security.relay.maxMessageBurst', 'security.doubts.enabled',
 	...under('register.addresses', 'relays ownRelay reserved domainKey'),
 	'register.invitesPerUser', 'register.assistants', 'register.offerRelay', 'register.offerFiles', 'payments.satoshi.registerMinSatoshi', 'relay.url', 'relay.dmMaxPerDay', 'relay.limitation.restricted_writes',
 	'relay.readyNotes', 'appearance.pages.docs.enabled', 'appearance.pages.tools.enabled', ...under('appearance.pages.converter', 'enabled title description noindex'), 'appearance.pages.register.enabled', 'appearance.pages.gallery.enabled',

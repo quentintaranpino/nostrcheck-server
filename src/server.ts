@@ -45,6 +45,8 @@ const startServer = async () => {
     // Once a day, the addresses somebody should look at.
     const { startDoubts } = await import("./lib/doubts.js");
     startDoubts();
+    const { startBackups, stopBackups } = await import("./lib/backup/core.js");
+    startBackups();
     const { startReadyNotes } = await import("./lib/readynotes.js");
     startReadyNotes();
 
@@ -75,6 +77,7 @@ const startServer = async () => {
         setTimeout(() => { console.error("stop - Not finished in time"); process.exit(1); }, 9000).unref();
         try {
             server.close();
+            stopBackups();
             const { wss } = await import("./routes/relay.route.js");
             wss?.clients.forEach(client => client.close(1012, "relay restarting"));
             const { drainRelay } = await import("./lib/relay/workers.js");

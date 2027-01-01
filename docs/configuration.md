@@ -35,6 +35,22 @@ A setting like `media.quota.enabled` is this in the file:
 | `autoLogin` | `true` | Everyone who opens the site is an administrator. Turn it off after the [first steps](getting-started.md#first-steps). *all* |
 | `multiTenancy` | `false` | Each domain can have its own settings. *all* |
 
+### Backups
+
+All of these are in **Settings > Backups** and are for the whole server. See [backups](backups.md).
+
+| Setting | Default | |
+| --- | --- | --- |
+| `server.backups.enabled` | `false` | Makes them by itself. |
+| `server.backups.every` | `day` | `day`, `week` (on Sunday) or `month` (on day 1). |
+| `server.backups.time` | `04:00` | In the time zone of the server. |
+| `server.backups.relay`, `server.backups.database`, `server.backups.settings` | `true` | What goes in. |
+| `server.backups.files` | `false` | The uploaded files too. |
+| `server.backups.folder` | `backups/` | Where they go. It can't be a folder the server shows to people. |
+| `server.backups.daily`, `server.backups.weekly`, `server.backups.monthly` | `2`, `1`, `1` | How many of each stay. |
+| `server.backups.minFreeGB` | `10` | Free space to leave. With less it makes no copy. |
+| `server.backups.locked`, `server.backups.password` | `false`, empty | Locks them with a password. |
+
 ## Modules
 
 Each one is `server.availableModules.<name>.enabled`. One that is off doesn't answer. The switch of the plugins is in Settings > Plugins, the rest in Settings > Modules.

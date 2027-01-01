@@ -193,6 +193,14 @@ How it works:
 - Appearance: themes, accent color, background, fonts, corners, logos and cover, with a preview in light and dark.
 - Secrets are never shown again: an empty field keeps the saved one.
 
+### Backups
+
+- Settings > Backups: copies of the relay, the database, the settings and, if you want, the files. Every day, week or month, without stopping the server.
+- Each copy is read to the end before the old ones go. You choose how many stay, where, and whether they are locked with a password.
+- Dashboard > Backups: every copy, how it went, and a button to make one now. The overview says when one fails or is late.
+- `scripts/backup.mjs` makes the same copy from a cron or another machine, and `scripts/restore.mjs` brings it back. Before, each part had its own command and nothing was checked.
+- Docker: the `compose.yml` has a folder for them, `./backups`.
+
 ### Nostr addresses
 
 - `/.well-known/nostr.json` also gives the relays of each person, from their own relay list.

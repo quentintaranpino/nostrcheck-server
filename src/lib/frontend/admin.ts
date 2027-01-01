@@ -27,6 +27,7 @@ const settingsSections: AdminSection[] = [
 	{ slug: "server", label: "Server", group: "Instance", icon: "server" },
 	{ slug: "modules", label: "Modules", group: "Instance", icon: "grid" },
 	{ slug: "database", label: "Database", group: "Instance", icon: "database" },
+	{ slug: "backups", label: "Backups", group: "Instance", icon: "save" },
 	{ slug: "logging", label: "Logging", group: "Instance", icon: "list" },
 	{ slug: "legal", label: "Legal", group: "Instance", icon: "scale" },
 	{ slug: "appearance", label: "Appearance", group: "Site", icon: "brush" },

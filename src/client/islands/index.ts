@@ -8,6 +8,7 @@ const islands: Record<string, () => Promise<{ mount: Mount }>> = {
 	settings: () => import('./settings/index.js'),
 	dashboard: () => import('./dashboard/index.js'),
 	moderation: () => import('./moderation/index.js'),
+	backups: () => import('./backup/index.js'),
 	people: () => import('./people/index.js'),
 };
 

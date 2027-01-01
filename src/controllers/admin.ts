@@ -35,6 +35,7 @@ import { findSetting } from "../lib/frontend/settings/index.js";
 import { addInvites, suggestPeople } from "../lib/invitations.js";
 import { dismissFileReports, filesByHash, isNudity, readOpenReports, typeOf } from "../lib/reports.js";
 import { getInsights } from "../lib/insights.js";
+import { getBackupState, startBackup } from "../lib/backup/core.js";
 import { freeDatabase, getOldCopy, leaveDatabase } from "../lib/relay/store/oldcopy.js";
 import { setAuthCookie } from "../lib/frontend.js";
 import { dropFileTags } from "../lib/filetags.js";
@@ -211,6 +212,37 @@ const relayStorage = async (req: Request, res: Response): Promise<Response> => {
     if (step != "leave" && step != "free") return res.status(400).send({"status": "error", "message": "Unknown step"});
     const result = step == "leave" ? await leaveDatabase() : await freeDatabase();
     logger.warn(`relayStorage - ${step}: ${result.message} | ${eventHeader.pubkey}`, "|", reqInfo.ip);
+    return res.status(result.status == "success" ? 200 : 409).send(result);
+};
+
+/**
+ * The copies of the server and how they go (GET), or one more now (POST).
+ *
+ * @param req - The request object.
+ * @param res - The response object.
+ * @returns A promise that resolves with the response object.
+ */
+const serverBackups = async (req: Request, res: Response): Promise<Response> => {
+
+    const reqInfo = await isIpAllowed(req);
+    if (reqInfo.banned == true) {
+        logger.debug(`serverBackups - Attempt to access ${req.path} with unauthorized IP:`, reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": reqInfo.comments});
+    }
+
+    if (!isModuleEnabled("admin", "")) {
+        logger.debug("serverBackups - Attempt to access a non-active module:","admin","|","IP:", reqInfo.ip);
+        return res.status(403).send({"status": "error", "message": "Module is not enabled"});
+    }
+
+    const eventHeader = await parseAuthHeader(req, "serverBackups", true, true, true);
+    if (eventHeader.status !== "success") {return res.status(401).send({"status": eventHeader.status, "message" : eventHeader.message});}
+    setAuthCookie(res, eventHeader.authkey);
+
+    if (req.method == "GET") return res.status(200).send({ status: "success", message: "", ...getBackupState() });
+
+    const result = startBackup();
+    logger.info(`serverBackups - ${result.message} | ${eventHeader.pubkey}`, "|", reqInfo.ip);
     return res.status(result.status == "success" ? 200 : 409).send(result);
 };
 
@@ -2644,7 +2676,7 @@ const applyCloudflareRules = async (req: Request, res: Response): Promise<Respon
 };
 
 export { tryModel, decideAddresses, dismissReports,    serverStatus,
-            serverInsights, relayStorage, findPeople,
+            serverInsights, relayStorage, serverBackups, findPeople,
             getModerationVideoPreview,
             applyCloudflareRules,
             serverUpdates,

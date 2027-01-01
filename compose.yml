@@ -21,12 +21,13 @@ services:
       - |
         cd /usr/src/app
         [ "$$(stat -c %u files)" = 1000 ] || chown -R 1000:1000 files
-        find config logs plugins data/relay-lmdb src/pages/static/resources/tenants ! -user 1000 -exec chown 1000:1000 {} +
+        find config logs plugins backups data/relay-lmdb src/pages/static/resources/tenants ! -user 1000 -exec chown 1000:1000 {} +
     volumes:
       - ./files:/usr/src/app/files
       - ./config:/usr/src/app/config
       - ./logs:/usr/src/app/logs
       - ./plugins:/usr/src/app/plugins
+      - ./backups:/usr/src/app/backups
       - ./data/relay-lmdb:/usr/src/app/data/relay-lmdb
       - ./data/logos:/usr/src/app/src/pages/static/resources/tenants
   app:
@@ -46,6 +47,8 @@ services:
       - ./config:/usr/src/app/config
       - ./logs:/usr/src/app/logs
       - ./plugins:/usr/src/app/plugins
+      # Copies of the server (Settings > Backups). Another disk is better.
+      - ./backups:/usr/src/app/backups
       # Events of the relay (LMDB). Local disk only, not NFS.
       - ./data/relay-lmdb:/usr/src/app/data/relay-lmdb
       # Logos and covers uploaded in Settings > Appearance.

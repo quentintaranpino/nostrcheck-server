@@ -39,6 +39,10 @@ A server installed with 0.8.0 or later keeps them only there. One that comes fro
 
 Keep that folder on a disk of the same machine, not on a network one. Under 2 GB of free space the relay stops taking events until there is room.
 
+### How long they are kept
+
+Always, private messages (kinds 4, 1059 and 14) included. An event goes when it expires (NIP-40), when its author deletes it, when somebody asks to vanish, or when you ban it. Who receives a private message can delete it too. Ephemeral events are never kept.
+
 ### The events you already have
 
 After updating from 0.7, or after restoring a backup, the server copies them from MariaDB to LMDB by itself. Meanwhile the relay answers from MariaDB, and it changes to LMDB when the copy ends, without a restart. If the server stops half way, it goes on from there.

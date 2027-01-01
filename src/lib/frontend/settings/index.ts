@@ -4,6 +4,7 @@ import type { SectionDefinition, Setting, SettingGroup, SettingSection } from ".
 import { server } from "./server.js";
 import { modules } from "./modules.js";
 import { database } from "./database.js";
+import { backups } from "./backups.js";
 import { logging } from "./logging.js";
 import { legal } from "./legal.js";
 import { appearance } from "./appearance.js";
@@ -20,7 +21,7 @@ import { notifications } from "./notifications.js";
 
 // By the slug of the section in lib/frontend/admin.ts.
 const definitions: { [slug: string]: SectionDefinition } = {
-	server, modules, database, logging, legal, appearance, pages, addresses, register, media, storage, relay, payments, plugins, security, notifications,
+	server, modules, database, backups, logging, legal, appearance, pages, addresses, register, media, storage, relay, payments, plugins, security, notifications,
 };
 
 /**

@@ -1,5 +1,6 @@
 import fs from "fs";
 import { logger, getLastDayLogs } from "./logger.js";
+import { getBackupTrouble } from "./backup/core.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
 import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
 import { getLocalEngineHealth } from "./moderation/local.js";
@@ -173,6 +174,14 @@ const inspectorInsights = (): Insights => {
 	};
 };
 
+// Only what is wrong: how the copies go is in their own page.
+const backupInsights = (): Insights => {
+	const trouble = getBackupTrouble();
+	if (trouble == null) return {};
+	const last = trouble.days < 0 ? "there is no good one" : trouble.days == 0 ? "the last good one is from less than a day ago" : `the last good one is from ${plural(trouble.days, "day", "days")} ago`;
+	return { backup: { value: trouble.error != "" ? "failed" : trouble.days, sub: trouble.error != "" ? `${trouble.error}; ${last}` : "the automatic ones are off or not being made", state: "bad", href: "/dashboard/backups" } };
+};
+
 const serverInsights = (): Insights => {
 	const since = Date.now() - DAY_MS;
 	const logs = getLastDayLogs();
@@ -211,7 +220,7 @@ const storeInsights = (): Insights => {
 
 const readInsights = async (): Promise<Insights> => {
 	const parts = await Promise.all([diskInsights(), uploadInsights(), reviewInsights(), reportInsights(), relayInsights(), registerInsights(), doubtInsights()]);
-	return Object.assign({}, ...parts, inspectorInsights(), serverInsights());
+	return Object.assign({}, ...parts, inspectorInsights(), backupInsights(), serverInsights());
 };
 
 /**

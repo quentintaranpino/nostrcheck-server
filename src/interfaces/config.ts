@@ -43,6 +43,23 @@ const defaultConfig = {
 		"privacyFilePath" : "resources/privacy.md",
 		"legalFilePath" : "resources/legal.md",
 		"updateSource": "https://api.github.com/repos/quentintaranpino/nostrcheck-server/releases/latest",
+		// Copies of the server (lib/backup). Apart from files, what goes in is on from the start.
+		"backups": {
+			"enabled": false,
+			"every": "day",
+			"time": "04:00",
+			"relay": true,
+			"database": true,
+			"settings": true,
+			"files": false,
+			"folder": "backups/",
+			"daily": 2,
+			"weekly": 1,
+			"monthly": 1,
+			"minFreeGB": 10,
+			"locked": false,
+			"password": ""
+		},
 		"legal" : {
 			"entityType": "individual",
 			"email": "",

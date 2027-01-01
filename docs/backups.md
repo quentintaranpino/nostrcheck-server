@@ -1,64 +1,70 @@
 # Backups
 
-## What to copy
+A copy has the events of the relay, the database, your settings with the logos, texts and plugins, and the uploaded files if you want them. It is made without stopping the server, and it is read to the end before it counts as good.
 
-| What | Where | |
+## Automatic copies
+
+In **Settings > Backups** turn on **Automatic backups**, and choose how often and at what time. They are off at first, because only you know how much room there is.
+
+**Dashboard > Backups** lists them, says how each one went and makes one when you press **Back up now**. If the last one failed, or too many days go by without one, the overview says so.
+
+| Part | What | File |
 | --- | --- | --- |
-| The database | MariaDB | Users, files list, payments, bans, settings of each domain |
-| Events of the relay | `data/relay-lmdb/` | With its own command, see below |
-| Settings | `config/local.json` | It has the server's Nostr keys, so keep it private |
-| Files | `files/` | Or your S3 bucket |
-| Your plugins | `plugins/` | |
-| Your texts | `resources/` | If you edited the terms, privacy or legal pages |
-| Your logos | `src/pages/static/resources/tenants/` | If you changed them in Settings > Appearance |
+| Events of the relay | `data/relay-lmdb/` | `relay.mdb.gz` |
+| Database | Users, files list, payments, bans, settings of each domain | `database.sql.gz` |
+| Settings, logos, texts and plugins | `config/`, `resources/`, `plugins/` and the logos | `settings.tar.gz` |
+| Uploaded files | `files/`. Off at first, it is the biggest part. Files in an S3 bucket never go in | `files.tar` |
 
 Redis is a cache, there is nothing to save there.
 
-**The events of the relay are not in the database** of a server installed with 0.8.0 or later, nor of one where you pressed **Use only LMDB** in the dashboard. Without a copy of `data/relay-lmdb/` they are lost. If `relay.storage` is `lmdb-only` in `config/local.json`, you are one of them. When it isn't there, the database still has them too and that copy can be left out.
+Each copy is a folder with its date. The old ones go only after a new one is good, and you choose how many of the latest, weekly and monthly ones stay.
 
-Don't copy that folder with `cp` or `tar` while the server runs, it can come out broken. There is a command for it.
+**Keep them on another disk or another machine.** A copy next to the server goes with it. The folder can be a mounted NAS or a second disk, and the user of the server has to be able to write in it.
 
-## Making one
+The settings have the private keys of your server, so a copy is a secret too. With **Lock them with a password** nobody can open the copies without it. Keep it somewhere else than this server, because without it you can't open them either.
 
-The database first and the files after, so that no file in the list is missing. With the script install, from the server folder:
+## With a command
 
-```bash
-sudo mariadb-dump --single-transaction --quick nostrcheck | gzip > nostrcheck-db.sql.gz
-sudo tar czf nostrcheck-files.tar.gz config/local.json files plugins resources src/pages/static/resources/tenants
-sudo -u "$(stat -c %U data)" node scripts/relay-lmdb-copy.mjs backups/relay-lmdb-$(date +%F)
-```
-
-The last line is for the relay. It makes a good copy with the server running, opens it to be sure, and leaves it in `backups/`.
-
-If `tar` says that `tenants` doesn't exist, you never uploaded a logo: take it out of the command.
-
-With Docker, from the folder of `compose.yml`:
+The same copy, for your own cron or to collect it from another machine. It works with the automatic ones off, and shows in the same list.
 
 ```bash
-sudo docker compose exec -T mariadb mariadb-dump -unostrcheck -pnostrcheck --single-transaction --quick nostrcheck | gzip > nostrcheck-db.sql.gz
-sudo tar czf nostrcheck-files.tar.gz config files plugins resources data/logos
-sudo docker compose exec app node scripts/relay-lmdb-copy.mjs logs/relay-lmdb-copy
-sudo mv logs/relay-lmdb-copy relay-lmdb-copy
+sudo -u "$(stat -c %U data)" node scripts/backup.mjs      # script, from the folder of the server
+sudo docker compose exec app node scripts/backup.mjs      # Docker, from the folder of compose.yml
 ```
 
-If your `compose.yml` is older than 0.8.0 it has no `data/logos` and the logos live inside the container, where the next update loses them. Take them out before you update, with `sudo docker compose cp app:/usr/src/app/src/pages/static/resources/tenants ./data/logos`.
+`--folder` leaves it somewhere else, `--keep 3` says how many stay there, and `--parts relay,database` takes only those. The last line it writes is the folder of the copy, and it ends with an error when it isn't good.
 
-Keep the copies on another machine. A backup next to the server goes with it.
+With Docker and a `compose.yml` older than 0.8.0, take the new one or add `./backups:/usr/src/app/backups` to its volumes. Without it the copies stay inside the container and go with the next update. The same happens with the logos, take them out before you update with `sudo docker compose cp app:/usr/src/app/src/pages/static/resources/tenants ./data/logos`.
 
 ## Bringing it back
 
-1. Install the same version on the new machine, and stop the server.
-2. Put back `config/local.json`, `files/`, `plugins/`, `resources/` and the logos. If the database of the new machine has another user or password, write them in `config/local.json`.
-3. Load the database:
+1. Install the same version on the new machine, and copy the folder of the copy to its `backups/`.
+2. Stop the server.
+3. See that the copy is good. This changes nothing:
 
    ```bash
-   gunzip < nostrcheck-db.sql.gz | sudo mariadb nostrcheck      # script
-   gunzip < nostrcheck-db.sql.gz | sudo docker compose exec -T mariadb mariadb -unostrcheck -pnostrcheck nostrcheck      # Docker
+   sudo node scripts/restore.mjs backups/2027-01-01_0400 --check
    ```
 
-4. Give the files to the user the server runs as: `sudo chown -R nostrcheck: /opt/nostrcheck-server`, or uid 1000 with Docker.
-5. Put the copy of the relay in `data/relay-lmdb/`, with nothing else in it. If you don't have one because the events are in the database, leave that folder empty.
-6. Start the server. With the folder empty it [brings the events](relay.md#the-events-you-already-have) from the database by itself.
-7. Empty the cache of Redis if the machine is not new: `redis-cli flushall`. It empties all of Redis, so not if another program uses it.
+4. Bring it back. It says what it will replace and waits for your yes:
+
+   ```bash
+   sudo node scripts/restore.mjs backups/2027-01-01_0400
+   ```
+
+   `--parts relay` brings only that. The database and Redis of the new machine keep their own user and password. What was there is moved aside, except the tables of the database, which are replaced.
+
+5. Give the files to the user of the server: `sudo chown -R nostrcheck: /opt/nostrcheck-server`.
+6. Empty the cache of Redis if the machine is not new: `redis-cli flushall`. It empties all of Redis, so not if another program uses it.
+7. Start the server.
+
+With Docker, steps 2 to 7 are:
+
+```bash
+sudo docker compose stop app
+sudo docker compose run --rm app node scripts/restore.mjs backups/2027-01-01_0400
+sudo docker compose exec redis redis-cli flushall
+sudo docker compose start app
+```
 
 Try it once before you need it.

@@ -125,6 +125,8 @@ const dashboardSections: DashSection[] = [
 	{ slug: "visits", label: "Visits", group: "", icon: "chart", module: "frontend" },
 	{ slug: "payments", label: "Transactions", group: "", icon: "card", module: "payments" },
 	{ slug: "logs", label: "Logs", group: "", icon: "list", module: "logger" },
+	// Not a table: the copies of the server (lib/backup), drawn by the "backups" island.
+	{ slug: "backups", label: "Backups", group: "", icon: "save", module: "frontend" },
 	{ slug: "users", label: "Users", group: "People", icon: "users", module: "nostraddress" },
 	// Not a table: the addresses in doubt (lib/doubts.ts), drawn by the "people" island.
 	{ slug: "doubts", label: "Check people", group: "People", icon: "check-circle", module: "nostraddress" },
@@ -420,6 +422,7 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 				{ key: "cpu", label: "CPU", unit: "%", on: "Server", source: { from: "status", field: "cpuUsage" } },
 				{ key: "errors", label: "Errors, 24 h", section: "logs", source: insight("errors24h") },
 				{ key: "restarts", label: "Restarts, 24 h", also: ["logs"], source: insight("restarts24h") },
+				{ key: "backup", label: "Backups", source: insight("backup") },
 			],
 		},
 		{
@@ -530,6 +533,7 @@ const dashboardPageProps = (slug: string, context: DashContext, memoryDays: numb
 	if (slug == "visits") return { visits: true };
 	if (slug == "usage") return { usage: true };
 	if (slug == "doubts") return { doubts: true };
+	if (slug == "backups") return { backups: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
 	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };
 };

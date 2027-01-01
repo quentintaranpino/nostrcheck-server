@@ -24,7 +24,7 @@ import {
     banDBRecord,
     updateSettingsFile,
     serverUpdates,
-    serverInsights, relayStorage, findPeople,
+    serverInsights, relayStorage, serverBackups, findPeople,
     getMediaModerationData,
     getModerationVideoPreview,
     bulkModerateRecords, dismissReports,
@@ -59,6 +59,8 @@ export const loadAdminEndpoint = async (app: Application, version: string): Prom
     app.get(`${base}/insights`, limiter(), cors(adminCORS), serverInsights);
 
     // The copy of the relay events in the database
+    app.get(`${base}/backups`, limiter(), cors(adminCORS), serverBackups);
+    app.post(`${base}/backups`, limiter(), cors(adminCORS), express.json(), serverBackups);
     app.get(`${base}/relaystorage`, limiter(), cors(adminCORS), relayStorage);
     app.post(`${base}/relaystorage`, limiter(), cors(adminCORS), express.json(), needSettingsOpen, relayStorage);
 
