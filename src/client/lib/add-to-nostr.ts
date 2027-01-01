@@ -8,7 +8,7 @@
  * and the dialog of components/account-add.ejs.
  */
 import { waiting } from './skeleton.js';
-import { el } from './dom.js';
+import { el, icon } from './dom.js';
 import { addRelay, addServer, hostKey, isPublicHost, readAddress, relayUrls, serverUrls, setAddress, type Next } from './nostr-lists.js';
 import { signer, type NostrEvent } from './nostr.js';
 import { NOT_SURE, publishNext, readLatest, type Current } from './replaceable.js';
@@ -40,6 +40,9 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 	if (!buttons.length || !dialog) return async () => undefined;
 	const $ = <T extends HTMLElement = HTMLElement>(name: string): T => dialog.querySelector(`[data-na-${name}]`) as T;
 	const [title, intro, list, order, state, go] = [$('title'), $('intro'), $('list'), $('order'), $('state'), $<HTMLButtonElement>('go')];
+	const cancel = $('cancel');
+	// Nothing left to sign, so nothing to cancel.
+	const onlyClose = (): void => { go.hidden = true; cancel.textContent = 'Close'; };
 	const say = (text: string, link = '', linkText = 'Open that page'): void => {
 		state.replaceChildren(text);
 		if (link) { const a = el('a', '', linkText); a.href = link; state.append(' ', a); }
@@ -85,17 +88,19 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 		intro.textContent = options.pubkey ? 'Reading what you have on Nostr…' : 'Your browser extension will ask to share your public key.';
 		list.replaceChildren();
 		order.hidden = true; go.hidden = false; go.disabled = true;
+		cancel.textContent = 'Cancel';
+		delete intro.dataset.done;
 		say('');
 		dialog.showModal();
 		if (!options.pubkey) {
 			const extension = signer();
 			const signIn = `/login?next=${encodeURIComponent(TEXTS[what].page)}`;
-			if (!extension) { intro.textContent = ''; go.hidden = true; say('This browser has no Nostr extension (nos2x or Alby, for example), and your lists can only change with your signature. You can also sign in and do it from your account.', signIn, 'Sign in'); return; }
+			if (!extension) { intro.textContent = ''; onlyClose(); say('This browser has no Nostr extension (nos2x or Alby, for example), and your lists can only change with your signature. You can also sign in and do it from your account.', signIn, 'Sign in'); return; }
 			// Asked on every click: extensions hold several keys.
 			pubkey = '';
 			try { pubkey = String(await extension.getPublicKey()).toLowerCase(); } catch { /* refused, or closed */ }
 			if (from != button || !dialog.open) return;
-			if (!/^[0-9a-f]{64}$/.test(pubkey)) { intro.textContent = ''; go.hidden = true; say('Your extension did not share your public key, so your lists can\'t be read. Close this and try again, or sign in.', signIn, 'Sign in'); return; }
+			if (!/^[0-9a-f]{64}$/.test(pubkey)) { intro.textContent = ''; onlyClose(); say('Your extension did not share your public key, so your lists can\'t be read. Close this and try again, or sign in.', signIn, 'Sign in'); return; }
 			intro.textContent = 'Reading what you have on Nostr…';
 		}
 		const arrived = waiting(list, 'line', what == 'address' ? 1 : 3);
@@ -104,7 +109,13 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 		if (from != button || !dialog.open) return;
 		const event = found.events.get(KINDS[what]);
 		if (!found.sure) { intro.textContent = ''; say(NOT_SURE); return; }
-		if (has(what, event, value)) { markDone(what); intro.textContent = 'It is already there. Nothing to do.'; go.hidden = true; return; }
+		if (has(what, event, value)) {
+			markDone(what);
+			intro.dataset.done = '';
+			intro.replaceChildren(icon('check-circle'), el('span', '', 'You already have it. Nothing to do.'));
+			onlyClose();
+			return;
+		}
 		current = found;
 		// A backup unless they say otherwise: where someone's apps upload is theirs to change.
 		const last = order.querySelector<HTMLInputElement>('[value="last"]');
@@ -151,7 +162,7 @@ const mountAddToNostr = (root: HTMLElement, options: AddOptions): ((what: What) 
 			go.disabled = false;
 		}
 	});
-	$('cancel').addEventListener('click', () => dialog.close());
+	cancel.addEventListener('click', () => dialog.close());
 	dialog.addEventListener('close', () => { from = null; turn++; });
 	return what => new Promise(resolve => {
 		const button = buttons.find(b => whatOf(b) == what && !b.disabled);

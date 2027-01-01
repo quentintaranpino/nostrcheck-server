@@ -4,13 +4,14 @@
 -%>
 <%
 	const { count, day, bytes } = locals.fmt;
-	const { connections, data, refused, apps, moreApps, reasons, normal, messages, since, events, moreEvents, allEvents } = locals.usage;
+	const { open, connections, data, refused, apps, moreApps, reasons, normal, messages, since, events, moreEvents, allEvents } = locals.usage;
 	const every = locals.ranges.find(r => r.key == locals.range).every;
 	const sum = (bars) => bars.reduce((all, bar) => all + bar.files, 0);
 	const some = (n, one, many) => count(n) + ' ' + (n == 1 ? one : many);
 	const sinceNote = since && since > locals.rangeStart ? 'Counted since ' + day(new Date(since + 'T12:00:00').getTime() / 1000) + '. ' : '';
 	const share = (part, all) => all > 0 ? Math.round(part / all * 1000) / 10 : 0;
 	const said = (part, all) => share(part, all) < 1 ? '<1%' : Math.round(share(part, all)) + '%';
+	const fine = (n) => n > 0 && n < 0.1 ? '<0.1' : count(n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
 	const allConnections = sum(connections);
 	const allRefused = sum(refused);
 -%>
@@ -19,8 +20,14 @@
 		<% for (const option of locals.ranges) { %><a href="/dashboard/usage?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
 	</nav>
 	<div class="nc-acs-charts">
+		<section aria-labelledby="usage-open">
+			<h2 id="usage-open">Open at once, average per <%= every %></h2>
+			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(open.average, 'connection', 'connections') %></span><% if (open.peak) { %><span class="nc-acct-usage-of"><%= count(open.peak) %> at most</span><% } %></p>
+			<%- include('../account-chart', { bars: open.bars, top: locals.topOf(open.bars), caption: 'Connections open at once per ' + every, columns: ['Average', 'At most'], cells: (bar) => [some(bar.files, 'connection', 'connections'), count(bar.bytes) + ' at most'] }); %>
+			<p class="nc-acct-note"><% if (!open.since) { %>Counting starts now. <% } else if (open.since > locals.rangeStart) { %>Counted since <%= day(new Date(open.since + 'T12:00:00').getTime() / 1000) %>. <% } %>The server looks once a minute.</p>
+		</section>
 		<section aria-labelledby="usage-connections">
-			<h2 id="usage-connections">Connections per <%= every %></h2>
+			<h2 id="usage-connections">Connections opened per <%= every %></h2>
 			<p class="nc-acct-usage"><span class="nc-acct-usage-num"><%= some(allConnections, 'connection', 'connections') %></span></p>
 			<%- include('../account-chart', { bars: connections, top: locals.topOf(connections), caption: 'Connections per ' + every, columns: ['Connections'], cells: (bar) => [some(bar.files, 'connection', 'connections')] }); %>
 			<p class="nc-acct-note"><%= sinceNote %>Not people. An app left open all day is one, and a site that asks for each page it shows is thousands.</p>
@@ -36,10 +43,10 @@
 		<% if (apps.length) { -%>
 		<div class="nc-usage-scroll">
 			<table class="nc-acs-table nc-usage-apps">
-				<thead><tr><th scope="col">App or site</th><th scope="col">Connections</th><th scope="col">Messages</th><th scope="col">Refused</th><th scope="col">Data served</th><th scope="col" class="nc-acs-share">Share of connections</th></tr></thead>
+				<thead><tr><th scope="col">App or site</th><th scope="col">Open at once</th><th scope="col">Connections</th><th scope="col">Messages</th><th scope="col">Refused</th><th scope="col">Data served</th><th scope="col" class="nc-acs-share">Share of connections</th></tr></thead>
 				<tbody>
 					<% for (const app of apps) { -%>
-					<tr><th scope="row"><%= app.name %></th><td><%= count(app.connections) %></td><td><%= count(app.messages) %></td><td><%= count(app.refused) %></td><td><%= bytes(app.bytes) %></td><td class="nc-acs-share"><span class="nc-acs-meter" aria-hidden="true"><i style="inline-size: <%= share(app.connections, allConnections) %>%"></i></span><span class="nc-acs-pct"><%= said(app.connections, allConnections) %></span></td></tr>
+					<tr><th scope="row"><%= app.name %></th><td><%= fine(app.open) %></td><td><%= count(app.connections) %></td><td><%= count(app.messages) %></td><td><%= count(app.refused) %></td><td><%= bytes(app.bytes) %></td><td class="nc-acs-share"><span class="nc-acs-meter" aria-hidden="true"><i style="inline-size: <%= share(app.connections, allConnections) %>%"></i></span><span class="nc-acs-pct"><%= said(app.connections, allConnections) %></span></td></tr>
 					<% } -%>
 				</tbody>
 			</table>

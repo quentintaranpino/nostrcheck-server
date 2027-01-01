@@ -1,5 +1,5 @@
 import type { AccountUploads } from "../../interfaces/account.js";
-import { chartTop, uploadsByRange } from "./account.js";
+import { chartTop, dayKey, rangeStarts, uploadsByRange } from "./account.js";
 import type { Range } from "./account.js";
 import { kindName } from "./event-kinds.js";
 
@@ -9,9 +9,13 @@ import { kindName } from "./event-kinds.js";
 // "connections", "messages" and "bytes" are by app. "refused" and "hit" are "code app":
 // the messages refused, and the connections that got at least one. "live", "asked" and "sent"
 // are by kind of event: characters sent as they arrive, the ones of answers, and how many events.
-type UsageKind = "connections" | "messages" | "bytes" | "refused" | "hit" | "live" | "asked" | "sent";
+// Once a minute, "open" adds the connections open by app and "samples" one: dividing them gives the
+// average. "peak" is the most there were at once.
+type UsageKind = "open" | "samples" | "peak" | "connections" | "messages" | "bytes" | "refused" | "hit" | "live" | "asked" | "sent";
 type UsageRow = { day: string; kind: UsageKind; name: string; amount: number };
-type UsageApp = { name: string; connections: number; messages: number; bytes: number; refused: number };
+type UsageApp = { name: string; open: number; connections: number; messages: number; bytes: number; refused: number };
+// An average for each bar, and the most at once.
+type UsageOpen = { bars: AccountUploads[]; average: number; peak: number; since: string };
 type UsageEvent = { name: string; passing: boolean; sent: number; live: number; asked: number; total: number };
 type Refusal = {
 	code: string;
@@ -89,21 +93,25 @@ const splitName = (name: string): [string, string] => {
 };
 const isNormal = (code: string): boolean => REFUSALS.find(refusal => refusal.code == code)?.normal == true;
 
+const sumOf = (rows: UsageRow[], kind: UsageKind): number => rows.reduce((sum, row) => sum + (row.kind == kind ? row.amount : 0), 0);
+
 /** What each app did, the one with more connections first. The refusals that are normal don't count. */
 const usageApps = (rows: UsageRow[]): UsageApp[] => {
+	const samples = sumOf(rows, "samples");
 	const apps = new Map<string, UsageApp>();
 	const appRow = (name: string): UsageApp => {
-		const row = apps.get(name) || { name, connections: 0, messages: 0, bytes: 0, refused: 0 };
+		const row = apps.get(name) || { name, open: 0, connections: 0, messages: 0, bytes: 0, refused: 0 };
 		apps.set(name, row);
 		return row;
 	};
 	for (const row of rows) {
 		if (row.kind == "connections" || row.kind == "messages" || row.kind == "bytes") appRow(row.name)[row.kind] += row.amount;
+		if (row.kind == "open" && samples > 0) appRow(row.name).open += row.amount / samples;
 		if (row.kind != "refused") continue;
 		const [code, app] = splitName(row.name);
 		if (!isNormal(code)) appRow(app).refused += row.amount;
 	}
-	return [...apps.values()].sort((a, b) => b.connections - a.connections || b.bytes - a.bytes || a.name.localeCompare(b.name));
+	return [...apps.values()].sort((a, b) => b.connections - a.connections || b.open - a.open || b.bytes - a.bytes || a.name.localeCompare(b.name));
 };
 
 /** Why messages were refused, the most common first, and the app that gets each one the most. */
@@ -145,11 +153,28 @@ const usageEvents = (rows: UsageRow[]): UsageEvent[] => {
 const usageBars = (rows: UsageRow[], kind: UsageKind, range: Range, now: Date): AccountUploads[] => uploadsByRange(
 	rows.filter(row => row.kind == kind && (kind != "refused" || !isNormal(splitName(row.name)[0]))).map(row => ({ day: row.day, files: row.amount, bytes: 0 })), range, now);
 
+/** How many connections were open at once. In each bar `files` is the average and `bytes` the most. */
+const usageOpen = (rows: UsageRow[], range: Range, now: Date): UsageOpen => {
+	const [open, samples] = (["open", "samples"] as const).map(kind => usageBars(rows, kind, range, now));
+	const starts = rangeStarts(range, now).map(dayKey);
+	const bars = open.map((bar, i) => {
+		const peaks = rows.filter(row => row.kind == "peak" && row.day >= starts[i] && (i == starts.length - 1 || row.day < starts[i + 1]));
+		return { ...bar, files: samples[i].files > 0 ? Math.round(bar.files / samples[i].files) : 0, bytes: Math.max(0, ...peaks.map(row => row.amount)) };
+	});
+	const all = sumOf(rows, "samples");
+	return {
+		bars,
+		average: all > 0 ? Math.round(sumOf(rows, "open") / all) : 0,
+		peak: Math.max(0, ...bars.map(bar => bar.bytes)),
+		since: rows.filter(row => row.kind == "samples").map(row => row.day).sort()[0] || "",
+	};
+};
+
 /** Top of a scale of sizes: round in the unit it is read in. */
 const bytesTop = (max: number): number => {
 	const unit = 1024 ** Math.min(4, Math.max(0, Math.floor(Math.log2(Math.max(1, max)) / 10)));
 	return chartTop(max / unit) * unit;
 };
 
-export { OTHER_APPS, REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageReasons };
-export type { UsageApp, UsageEvent, UsageKind, UsageReason, UsageRow };
+export { OTHER_APPS, REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageOpen, usageReasons };
+export type { UsageApp, UsageEvent, UsageKind, UsageOpen, UsageReason, UsageRow };

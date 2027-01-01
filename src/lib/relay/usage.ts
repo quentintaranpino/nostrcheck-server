@@ -33,6 +33,11 @@ const add = (kind: UsageKind, name: string, amount: number = 1): void => {
 	pending.set(key, (pending.get(key) || 0) + amount);
 };
 
+const addPeak = (amount: number, day: string = today.day): void => {
+	const key = `${day}|peak|`;
+	pending.set(key, Math.max(pending.get(key) || 0, amount));
+};
+
 const startDay = (): void => {
 	const day = dayKey(new Date());
 	if (today.day != day) today = { day, apps: new Set(), kinds: new Set() };
@@ -44,6 +49,14 @@ const countedApp = (app: string): string => {
 	if (!today.apps.has(app) && today.apps.size >= MAX_APPS) return OTHER_APPS;
 	today.apps.add(app);
 	return app;
+};
+
+/** Looks at how many connections are open now. Called once a minute, for the average. */
+const sampleOpen = (): void => {
+	startDay();
+	add("samples", "");
+	addPeak(open.size);
+	for (const { app } of open.values()) add("open", countedApp(app));
 };
 
 /** What went out to a connection since the last time, as it goes on the network. */
@@ -125,11 +138,15 @@ const flushUsage = async (): Promise<void> => {
 	try {
 		const pool = await connect("flushUsage");
 		await pool.query(
-			`INSERT INTO relayusage (day, kind, name, amount) VALUES ${batch.map(() => "(?, ?, ?, ?)").join(", ")} ON DUPLICATE KEY UPDATE amount = amount + VALUES(amount)`,
+			`INSERT INTO relayusage (day, kind, name, amount) VALUES ${batch.map(() => "(?, ?, ?, ?)").join(", ")} ON DUPLICATE KEY UPDATE amount = IF(kind = 'peak', GREATEST(amount, VALUES(amount)), amount + VALUES(amount))`,
 			batch.flatMap(([key, count]) => [...key.split("|"), count]));
 	} catch (error) {
 		logger.error(`flushUsage - Relay usage not saved, trying again later: ${error}`);
-		for (const [key, count] of batch) pending.set(key, (pending.get(key) || 0) + count);
+		for (const [key, count] of batch) {
+			const [day, kind] = key.split("|");
+			if (kind == "peak") addPeak(count, day);
+			else pending.set(key, (pending.get(key) || 0) + count);
+		}
 	}
 };
 
@@ -148,7 +165,7 @@ const startUsage = (): void => {
 	setInterval(async () => {
 		if (busy) return;
 		busy = true;
-		try { await flushUsage(); } finally { busy = false; }
+		try { sampleOpen(); await flushUsage(); } finally { busy = false; }
 	}, FLUSH_MS).unref();
 	setTimeout(tidyUsage, 5 * FLUSH_MS).unref();
 	setInterval(tidyUsage, TIDY_MS).unref();
@@ -167,4 +184,4 @@ const usageSince = async (): Promise<string> => {
 	return String(rows?.[0]?.date || "");
 };
 
-export { flushUsage, noteConnection, noteEvent, noteMessage, noteReply, readUsage, startUsage, usageSince };
+export { flushUsage, noteConnection, noteEvent, noteMessage, noteReply, readUsage, sampleOpen, startUsage, usageSince };

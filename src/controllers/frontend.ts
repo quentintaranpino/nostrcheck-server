@@ -37,8 +37,9 @@ import { countEventHours, countEventsSince, findNotes, getEventsTotal, isWithdra
 import { isSettingsOpen } from "../lib/settings-lock.js";
 import { countDoubts, countUnchecked, readDoubts } from "../lib/doubts.js";
 import { doubtCards } from "../lib/frontend/doubts.js";
+import { isServingFromStore } from "../lib/relay/store/shadow.js";
 import { readUsage, usageSince } from "../lib/relay/usage.js";
-import { bytesTop, usageApps, usageBars, usageEvents, usageReasons } from "../lib/frontend/usage.js";
+import { bytesTop, usageApps, usageBars, usageEvents, usageOpen, usageReasons } from "../lib/frontend/usage.js";
 import { readVisits, salesOf, topVisits, visitsSince } from "../lib/visits.js";
 import { RANGES, accountFormat, chartTop, dayKey, rangeStarts, readRange, uploadsByRange } from "../lib/frontend/account.js";
 import { dbCountPendingOverview } from "../lib/admin.js";
@@ -165,7 +166,7 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
     const doubtsOn = getConfig(null, ["security", "doubts", "enabled"]) != false;
     res.locals.dashboardProps = dashboardPageProps(
         section,
-        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true, doubts: doubtsOn },
+        { modules, inspector: res.locals.settingsMedia?.mediainspector?.enabled == true, doubts: doubtsOn, lmdb: isServingFromStore() },
         Number(getConfig(null, ["relay", "memoryDays"])) || 0
     );
     if (section == "visits" || section == "usage") {
@@ -190,7 +191,7 @@ const loadDashboardPage = async (req: Request, res: Response, version:string, se
         const reasons = usageReasons(rows);
         const events = usageEvents(rows);
         res.locals.usage = {
-            connections: bars("connections"), data: bars("bytes"), refused: bars("refused"), since,
+            open: usageOpen(rows, res.locals.range, new Date()), connections: bars("connections"), data: bars("bytes"), refused: bars("refused"), since,
             apps: apps.slice(0, 20), moreApps: Math.max(0, apps.length - 20), messages: apps.reduce((all, app) => all + app.messages, 0),
             events: events.slice(0, 12), moreEvents: Math.max(0, events.length - 12), allEvents: events.reduce((all, event) => all + event.total, 0),
             reasons: reasons.filter(reason => !reason.normal), normal: reasons.filter(reason => reason.normal),

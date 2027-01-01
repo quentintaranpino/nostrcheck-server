@@ -295,7 +295,7 @@
 /* On a phone, what matters most of each one. */
 @media (max-width: 760px) {
 	.nc-usage-scroll th[scope="row"] { min-width: 0; }
-	.nc-usage-apps :is(th, td):is(:nth-child(3), :nth-child(4)) { display: none; }
+	.nc-usage-apps :is(th, td):is(:nth-child(4), :nth-child(5)) { display: none; }
 	.nc-usage-events :is(th, td):nth-child(2) { display: none; }
 	.nc-usage-reasons :is(th, td):last-child { display: none; }
 }

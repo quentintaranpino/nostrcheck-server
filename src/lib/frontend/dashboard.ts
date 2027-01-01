@@ -118,6 +118,8 @@ interface DashContext {
 	inspector: boolean;
 	// security.doubts.enabled
 	doubts: boolean;
+	// The relay answers from LMDB.
+	lmdb: boolean;
 }
 
 const dashboardSections: DashSection[] = [
@@ -408,9 +410,10 @@ const count = (module: string, field: string, every: number, action: string = "c
  * Every figure of the dashboard, by module.
  * @param modules - Names of the active modules of the host.
  * @param memoryDays - relay.memoryDays: how many days of events the relay keeps in memory, 0 for all.
+ * @param lmdb - The relay answers from LMDB: no events in memory, and nobody waits in the queues of the workers that read them.
  * @returns The groups whose module is active.
  */
-const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: boolean = false): DashMetricGroup[] => {
+const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: boolean = false, lmdb: boolean = false): DashMetricGroup[] => {
 
 	const insight = (field: string) => ({ from: "insights" as const, field });
 
@@ -469,13 +472,15 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
 				{ key: "connections", label: "Connections", section: "connections", on: "Relay and payments", source: { from: "relay", field: "websocketConnections" } },
 				{ key: "pending", label: "Pending writes", also: ["relay"], on: "Relay and payments", source: { from: "relay", field: "pendingEvents" } },
 				{ key: "pending-delete", label: "Pending deletes", also: ["relay"], source: { from: "relay", field: "pendingDeleteEvents" } },
-				{ key: "workers", label: "Workers", also: ["connections"], source: { from: "relay", field: "workerCount" } },
-				{ key: "queue-events", label: "Queue, events", also: ["connections"], source: { from: "relay", field: "queueLength" } },
-				{ key: "queue-heavy", label: "Queue, heavy", also: ["connections"], source: { from: "relay", field: "heavyTasksLength" } },
-				{ key: "queue-light", label: "Queue, light", also: ["connections"], source: { from: "relay", field: "lightTasksLength" } },
-				// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
-				// not the whole relay.
-				{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["connections"], source: { from: "relay", field: "usedMemory" } },
+				{ key: "queue-events", label: "Events in the queue", also: ["connections"], source: { from: "relay", field: "queueLength" } },
+				...(lmdb ? [] : [
+					{ key: "workers", label: "Workers", also: ["connections"], source: { from: "relay", field: "workerCount" } },
+					{ key: "queue-heavy", label: "Queue, heavy", also: ["connections"], source: { from: "relay", field: "heavyTasksLength" } },
+					{ key: "queue-light", label: "Queue, light", also: ["connections"], source: { from: "relay", field: "lightTasksLength" } },
+					// Size of the in-memory chunk store: only the events of the last relay.memoryDays,
+					// not the whole relay.
+					{ key: "memory", label: "Events held in memory", unit: "MB", note: memoryDays > 0 ? `last ${memoryDays} days, not the total` : "all events", also: ["connections"], source: { from: "relay", field: "usedMemory" } },
+				] as DashMetric[]),
 			],
 		},
 		{
@@ -500,10 +505,11 @@ const dashboardMetrics = (modules: string[], memoryDays: number = 0, inspector: 
  * @param slug - The section.
  * @param modules - Names of the active modules of the host.
  * @param memoryDays - relay.memoryDays.
+ * @param lmdb - The relay answers from LMDB.
  * @returns The figures, in overview order.
  */
-const dashboardSectionMetrics = (slug: string, modules: string[], memoryDays: number = 0): DashMetric[] => {
-	return dashboardMetrics(modules, memoryDays).flatMap(group => group.metrics).filter(metric => metric.section == slug || (metric.also || []).includes(slug));
+const dashboardSectionMetrics = (slug: string, modules: string[], memoryDays: number = 0, lmdb: boolean = false): DashMetric[] => {
+	return dashboardMetrics(modules, memoryDays, false, lmdb).flatMap(group => group.metrics).filter(metric => metric.section == slug || (metric.also || []).includes(slug));
 };
 
 /**
@@ -529,13 +535,13 @@ const dashboardTrends = (context: DashContext): DashTrend[] => {
  * @returns For a section its table, the ban categories and the figures on top; for the overview every figure and chart; for the moderation queue the ban categories.
  */
 const dashboardPageProps = (slug: string, context: DashContext, memoryDays: number): Record<string, unknown> => {
-	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector), trends: dashboardTrends(context) };
+	if (slug == "") return { groups: dashboardMetrics(context.modules, memoryDays, context.inspector, context.lmdb), trends: dashboardTrends(context) };
 	if (slug == "visits") return { visits: true };
 	if (slug == "usage") return { usage: true };
 	if (slug == "doubts") return { doubts: true };
 	if (slug == "backups") return { backups: true };
 	if (slug == "moderation") return { moderation: true, categories: dashboardBanCategories };
-	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays), map: slug == "connections" };
+	return { table: dashboardTable(slug, context), categories: dashboardBanCategories, metrics: dashboardSectionMetrics(slug, context.modules, memoryDays, context.lmdb), map: slug == "connections" };
 };
 
 /**

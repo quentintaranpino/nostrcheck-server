@@ -6,11 +6,11 @@ vi.mock("../src/lib/relay/bans.js", () => ({}));
 const query = vi.fn(async () => [[]]);
 vi.mock("../src/lib/database/core.js", () => ({ connect: async () => ({ query }), dbMultiSelect: vi.fn(async () => []) }));
 
-import { REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageReasons } from "../src/lib/frontend/usage.js";
+import { REFUSALS, appOf, bytesTop, refusalCode, usageApps, usageBars, usageEvents, usageOpen, usageReasons } from "../src/lib/frontend/usage.js";
 import type { UsageRow } from "../src/lib/frontend/usage.js";
 import { defaultConfig } from "../src/interfaces/config.js";
 import { sectionOf } from "../src/lib/frontend/settings/index.js";
-import { flushUsage, noteConnection, noteEvent, noteMessage, noteReply } from "../src/lib/relay/usage.js";
+import { flushUsage, noteConnection, noteEvent, noteMessage, noteReply, sampleOpen } from "../src/lib/relay/usage.js";
 
 describe("who connects to the relay", () => {
 	it("goes by the robot, the site and the app, in that order", () => {
@@ -83,8 +83,8 @@ const rows = [
 describe("what the page says", () => {
 	it("adds up by app, without what is normal among the refused", () => {
 		expect(usageApps(rows)).toEqual([
-			{ name: "nostter.app", connections: 42, messages: 100, bytes: 0, refused: 2 },
-			{ name: "A browser", connections: 4, messages: 0, bytes: 5000, refused: 8 },
+			{ name: "nostter.app", open: 0, connections: 42, messages: 100, bytes: 0, refused: 2 },
+			{ name: "A browser", open: 0, connections: 4, messages: 0, bytes: 5000, refused: 8 },
 		]);
 	});
 	it("says who gets each reason the most", () => {
@@ -105,6 +105,19 @@ describe("what the page says", () => {
 		const bars = usageBars(rows, "refused", "30d", new Date(2026, 11, 31, 12));
 		expect(bars[bars.length - 1].files).toBe(10);
 	});
+	it("gives the average of connections open at once, and the most", () => {
+		const open = [
+			row("samples", "", 10, "2026-12-30"), row("open", "nostter.app", 1000, "2026-12-30"), row("peak", "", 180, "2026-12-30"),
+			row("samples", "", 30), row("open", "nostter.app", 6000), row("open", "A browser", 15), row("peak", "", 260),
+		];
+		const days = usageOpen(open, "30d", new Date(2026, 11, 31, 12));
+		expect(days).toMatchObject({ average: 175, peak: 260, since: "2026-12-30" });
+		expect(days.bars.slice(-3).map(bar => [bar.files, bar.bytes])).toEqual([[0, 0], [100, 180], [201, 260]]);
+		const months = usageOpen(open, "12m", new Date(2026, 11, 31, 12)).bars;
+		expect(months[months.length - 1]).toMatchObject({ files: 175, bytes: 260 });
+		expect(usageApps(open).map(app => [app.name, app.open])).toEqual([["nostter.app", 175], ["A browser", 0.375]]);
+		expect(usageOpen([], "30d", new Date())).toMatchObject({ average: 0, peak: 0, since: "" });
+	});
 	it("ends the scale of sizes in a round number", () => {
 		expect(bytesTop(0)).toBe(4);
 		expect(bytesTop(3.2 * 1024 ** 3)).toBe(4 * 1024 ** 3);
@@ -119,6 +132,8 @@ describe("counting a connection", () => {
 		noteReply(socket, ["CLOSED", "a", "unsupported: too many filters, max 20"]);
 		noteConnection(socket, { headers: { "user-agent": "Amethyst/1.22.2" } } as Parameters<typeof noteConnection>[1]);
 		noteMessage(socket);
+		sampleOpen();
+		sampleOpen();
 		noteReply(socket, ["CLOSED", "a", "unsupported: too many filters, max 20"]);
 		noteReply(socket, ["CLOSED", "b", "unsupported: too many filters, max 20"]);
 		noteReply(socket, ["NOTICE", "blocked: too many tags"]);
@@ -135,7 +150,7 @@ describe("counting a connection", () => {
 		const values = (query.mock.calls[0] as unknown[])[1] as (string | number)[];
 		const counted = Object.fromEntries(Array.from({ length: values.length / 4 }, (_, i) => [`${values[i * 4 + 1]} ${values[i * 4 + 2]}`, values[i * 4 + 3]]));
 		expect(counted).toEqual({
-			"connections Amethyst": 1, "messages Amethyst": 1, "bytes Amethyst": 1000,
+			"connections Amethyst": 1, "messages Amethyst": 1, "samples ": 2, "open Amethyst": 2, "peak ": 1, "bytes Amethyst": 1000,
 			"refused filters Amethyst": 2, "hit filters Amethyst": 1, "refused tags Amethyst": 1, "hit tags Amethyst": 1,
 			"refused message Amethyst": 1, "hit message Amethyst": 1,
 			"live 1": 200, "asked 1": 300, "sent 1": 2,
