@@ -8,6 +8,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils';
 import { approvalPage, readBunker, type Bunker } from './bunker-link.js';
 import { keepSealed, readSealed } from './sealed.js';
+import { wakingPool } from './waking-pool.js';
 
 interface Kept { client: string; pubkey: string; relays: string[] }
 interface Connected {
@@ -20,14 +21,18 @@ interface Connected {
 
 const DRAWER = 'nostr-bunker';
 // Somebody may have to take the phone and approve it.
-const ANSWER_MS = 90 * 1000;
+const ANSWER_SECONDS = 90;
 // Signing in and uploading files. The rest it asks them about.
 const ALLOWED = ['get_public_key', 'sign_event:27235', 'sign_event:24242'];
 
 const inTime = <T>(work: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
-	const timer = window.setTimeout(() => reject(new Error('Your bunker did not answer. Look if it is waiting for you to approve it.')), ANSWER_MS);
+	// Only what they see: in the app that signs, this page is asleep.
+	let left = ANSWER_SECONDS;
+	const timer = window.setInterval(() => {
+		if (document.visibilityState == 'visible' && --left <= 0) reject(new Error('Your bunker did not answer. Look if it is waiting for you to approve it.'));
+	}, 1000);
 	work.then(resolve, error => reject(error instanceof AggregateError ? new Error('The relays of your bunker could not be reached.') : error instanceof Error ? error : new Error(`Your bunker said no: ${String(error).slice(0, 200)}`)))
-		.finally(() => clearTimeout(timer));
+		.finally(() => clearInterval(timer));
 });
 
 const wrap = (bunker: BunkerSigner, client: Uint8Array): Connected => {
@@ -49,7 +54,7 @@ const wrap = (bunker: BunkerSigner, client: Uint8Array): Connected => {
 	};
 };
 
-const approval = (onApprove: (url: string) => void) => ({ onauth: (url: string): void => { const page = approvalPage(url); if (page) onApprove(page); } });
+const settings = (onApprove: (url: string) => void) => ({ pool: wakingPool(), onauth: (url: string): void => { const page = approvalPage(url); if (page) onApprove(page); } });
 
 /**
  * Connects with what they paste, a bunker:// link or an address like name@domain.
@@ -61,7 +66,7 @@ const connectBunker = async (text: string, onApprove: (url: string) => void): Pr
 	if (!found) throw new Error('That is not the link of a bunker. It starts with bunker://');
 	if (!found.relays.length) throw new Error('That link has no relay to talk to the bunker. Copy a new one.');
 	const client = generateSecretKey();
-	const bunker = BunkerSigner.fromBunker(client, found, approval(onApprove));
+	const bunker = BunkerSigner.fromBunker(client, found, settings(onApprove));
 	try { await inTime(bunker.connect()); } catch (error) { bunker.close().catch(() => undefined); throw error; }
 	return wrap(bunker, client);
 };
@@ -76,7 +81,7 @@ const inviteBunker = (relays: string[], name: string, signal: AbortSignal, onApp
 	const client = generateSecretKey();
 	const secret = bytesToHex(generateSecretKey()).slice(0, 32);
 	const link = createNostrConnectURI({ clientPubkey: getPublicKey(client), relays, secret, perms: ALLOWED, name, url: location.origin });
-	return { link, connected: BunkerSigner.fromURI(client, link, approval(onApprove), signal).then(bunker => wrap(bunker, client)) };
+	return { link, connected: BunkerSigner.fromURI(client, link, settings(onApprove), signal).then(bunker => wrap(bunker, client)) };
 };
 
 /** The bunker of this key, when it stayed in this browser. Nothing is sent until something has to be signed. */
@@ -86,7 +91,7 @@ const keptBunker = async (pubkey: string): Promise<Connected | null> => {
 	try {
 		const kept = JSON.parse(text) as Kept;
 		const client = hexToBytes(kept.client);
-		const signer = wrap(BunkerSigner.fromBunker(client, { pubkey: kept.pubkey, relays: kept.relays, secret: null }, approval(url => { window.open(url, '_blank', 'noopener'); })), client);
+		const signer = wrap(BunkerSigner.fromBunker(client, { pubkey: kept.pubkey, relays: kept.relays, secret: null }, settings(url => { window.open(url, '_blank', 'noopener'); })), client);
 		return { ...signer, getPublicKey: async () => pubkey };
 	} catch { return null; }
 };

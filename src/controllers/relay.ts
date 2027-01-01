@@ -15,6 +15,7 @@ import { askPlugins, tellPlugins } from "../lib/plugins/core.js";
 import { checkPow } from "../lib/nostr/NIP13.js";
 import { hasCommentRootScope } from "../lib/nostr/NIP22.js";
 import { getDeletionTargets, getEventAddress, getGiftWrapRecipients } from "../lib/nostr/NIP09.js";
+import { keepAnswer, keptAnswers } from "../lib/relay/answers.js";
 import { rememberDeletion } from "../lib/relay/deletions.js";
 import { isVanishForRelay, normalizeRelayUrl } from "../lib/nostr/NIP62.js";
 import { getLocalVanish, rememberVanish } from "../lib/relay/vanish.js";
@@ -630,6 +631,7 @@ const handleEvent = async (socket: ExtendedWebSocket, event: MetadataEvent, anno
       return;
     }
     rememberPassed(passingKey);
+    keepAnswer(passingKey, event);
     tellSubscribers(event, isIsolated ? event.tenantid : undefined);
     socketReply(socket, ["OK", event.id, true, "ephemeral: accepted but not stored"]);
     return;
@@ -1557,6 +1559,11 @@ const answerReqOrCount = async (socket: ExtendedWebSocket, subId: string, filter
       deliver(event);
     };
     if (!addSubscription(subId, socket, listener)) return;
+    for (const event of keptAnswers(storedFilters) as MetadataEvent[]) {
+      if ((isIsolated && event.tenantid !== socket.reqInfo.domainId) || !canReadEvent(socket, event)) continue;
+      sentIds.add(event.id);
+      deliver(event);
+    }
   }
 
   try {

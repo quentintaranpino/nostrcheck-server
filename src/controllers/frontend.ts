@@ -682,10 +682,11 @@ const loadMdPage = async (req: Request, res: Response, mdFileName : string, vers
     res.render(mdFileName.split("FilePath")[0], {request: req, md: mdFile });
 };
 
-// Where the app of a bunker finds us. Ours when it takes what anybody sends, else a known one.
+// Where the app of a bunker finds us. Ours when it takes what anybody sends, one that is known,
+// and the one that wakes up Clave, as an iPhone puts the apps to sleep.
 const bunkerRelays = (host: string): string[] => {
     const open = isModuleEnabled("relay", host) && !["auth_required", "restricted_writes", "payment_required"].some(rule => getConfig(host, ["relay", "limitation", rule]) == true);
-    return [...(open ? [getRelayUrl(host)] : []), "wss://relay.primal.net"];
+    return [...(open ? [getRelayUrl(host)] : []), "wss://relay.primal.net", "wss://relay.powr.build"];
 };
 
 const loadLoginPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
