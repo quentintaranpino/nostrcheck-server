@@ -12,7 +12,13 @@ const SALT = 16, PREFIX = 7, TAG = 16;
 const HEAD = MAGIC.length + SALT + PREFIX;
 const PIECE = 1024 * 1024;
 
-const keyOf = (password: string, salt: Buffer): Buffer => scryptSync(password.normalize("NFKC"), salt, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+// It is slow on purpose, and a copy can have thousands of files: the last key is kept, and the ones of a run share the salt.
+let lastKey: { password: string, salt: Buffer, key: Buffer } | null = null;
+const keyOf = (password: string, salt: Buffer): Buffer => {
+	if (lastKey == null || lastKey.password != password || !lastKey.salt.equals(salt)) lastKey = { password, salt: Buffer.from(salt), key: scryptSync(password.normalize("NFKC"), salt, 32, { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }) };
+	return lastKey.key;
+};
+let runSalt: Buffer | null = null;
 
 const nonceOf = (prefix: Buffer, count: number, last: boolean): Buffer => {
 	const nonce = Buffer.alloc(12);
@@ -53,7 +59,7 @@ const inPieces = (size: number, work: (piece: Buffer, last: boolean, push: (data
 
 /** Locks what goes through it. */
 const lockStream = (password: string): Transform => {
-	const salt = randomBytes(SALT), prefix = randomBytes(PREFIX), key = keyOf(password, salt);
+	const salt = runSalt ??= randomBytes(SALT), prefix = randomBytes(PREFIX), key = keyOf(password, salt);
 	let count = 0;
 	const stream = inPieces(PIECE, (piece, last, push) => {
 		const cipher = createCipheriv("aes-256-gcm", key, nonceOf(prefix, count++, last));

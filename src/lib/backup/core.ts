@@ -17,6 +17,9 @@ const BACKUP_SCRIPT = path.resolve("./scripts/backup.mjs");
 const CHECK_MS = 60 * 1000;
 // After a start the server has other things to do first.
 const FIRST_MS = 10 * 60 * 1000;
+// After a ban, and when it couldn't be done.
+const FORGET_MS = 30 * 1000;
+const FORGET_AGAIN_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A copy this late is worth a word, by how often they are made.
 const LATE_DAYS: Record<BackupEvery, number> = { day: 2, week: 9, month: 33 };
@@ -115,6 +118,29 @@ const checkBackups = (): void => {
 	}
 };
 
+// Many bans can come together, and a copy can be on its way: once a while later, until it is done.
+let forgetting: NodeJS.Timeout | null = null;
+
+/** Deletes from the copies what has just been banned. */
+const forgetBanned = (waitMs: number = FORGET_MS): void => {
+	if (forgetting || !fs.existsSync(path.join(getFolder(), "files"))) return;
+	forgetting = setTimeout(() => {
+		const clean = spawn(process.execPath, [BACKUP_SCRIPT, "--clean"], { stdio: ["ignore", "pipe", "pipe"] });
+		let said = "";
+		const keep = (data: Buffer) => { said = (said + data.toString()).slice(-1000); };
+		clean.stdout.on("data", keep);
+		clean.stderr.on("data", keep);
+		clean.once("error", error => { said = error.message; });
+		clean.once("close", code => {
+			forgetting = null;
+			if (code == 0) return void logger.info(`forgetBanned - ${said.trim()}`);
+			if (!said.includes("another copy")) logger.error(`forgetBanned - The banned files are still in the copies: ${said.trim()}`);
+			forgetBanned(FORGET_AGAIN_MS);
+		});
+	}, waitMs);
+	forgetting.unref();
+};
+
 /** Starts looking at the clock. */
 const startBackups = (): void => {
 	if (timer) return;
@@ -130,4 +156,4 @@ const stopBackups = (): void => {
 	child = null;
 };
 
-export { startBackups, stopBackups, startBackup, getBackupState, getBackupTrouble };
+export { startBackups, stopBackups, startBackup, forgetBanned, getBackupState, getBackupTrouble };

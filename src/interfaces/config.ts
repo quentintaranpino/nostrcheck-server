@@ -52,6 +52,7 @@ const defaultConfig = {
 			"database": true,
 			"settings": true,
 			"files": false,
+			"unreviewed": true,
 			"folder": "backups/",
 			"daily": 2,
 			"weekly": 1,

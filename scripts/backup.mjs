@@ -7,6 +7,8 @@
 //   --folder DIR     where to leave it
 //   --keep N         how many stay there, instead of the daily, weekly and monthly ones
 //   --parts a,b      relay, database, settings, files
+//   --reviewed       of the files, only the ones somebody has reviewed
+//   --clean          makes no copy, only takes out of them the files banned since
 //
 // The last line it writes is the folder of the copy. It ends with 1 when it fails.
 import path from 'path';
@@ -21,7 +23,7 @@ process.umask(0o077);
 
 const { default: config } = await import('config');
 const { backupOptions, backupFolder } = await import('../dist/lib/backup/options.js');
-const { makeBackup } = await import('../dist/lib/backup/make.js');
+const { cleanBackups, makeBackup } = await import('../dist/lib/backup/make.js');
 const { backupParts } = await import('../dist/interfaces/backup.js');
 
 const fail = message => { console.error(`backup - ${message}`); process.exit(1); };
@@ -36,6 +38,14 @@ if (option('--parts')) {
 	const unknown = wanted.find(part => !backupParts.includes(part));
 	if (unknown != undefined) fail(`There is no part called ${unknown}`);
 	options.parts = backupParts.filter(part => wanted.includes(part));
+}
+
+if (args.includes('--reviewed')) options.unreviewed = false;
+if (args.includes('--clean')) {
+	try {
+		console.log(`${await cleanBackups(options)} files taken out of the copies`);
+		process.exit(0);
+	} catch (error) { fail(error.message); }
 }
 
 // Started by the server: it knows what is being copied, and stops with it.

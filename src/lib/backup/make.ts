@@ -14,6 +14,7 @@ import type { BackupOptions, BackupPart, BackupPartFile, BackupRecord } from "..
 import { RECORD_FILE, checkPart, databaseArgs, findProgram, hashing, listBackups, outputOf, recordFailure, writeJson } from "./files.js";
 import { backupName, keptBackups } from "./plan.js";
 import { lockStream } from "./lock.js";
+import { cleanUploads, copyUploads } from "./uploads.js";
 
 const GB = 1024 ** 3;
 const RUNNING_FILE = ".running";
@@ -46,11 +47,10 @@ const takeTurn = (folder: string): (() => void) => {
 	return () => fs.rmSync(file, { force: true });
 };
 
-const writePart = async (copy: string, part: BackupPart, file: string, source: Readable, options: BackupOptions, gzip: boolean): Promise<BackupPartFile> => {
-	const name = `${file}${gzip ? ".gz" : ""}${options.password != "" ? ".locked" : ""}`;
+const writePart = async (copy: string, part: BackupPart, file: string, source: Readable, options: BackupOptions): Promise<BackupPartFile> => {
+	const name = `${file}.gz${options.password != "" ? ".locked" : ""}`;
 	const written = hashing();
-	const steps: Transform[] = [];
-	if (gzip) steps.push(createGzip({ level: 2, chunkSize: 256 * 1024 }));
+	const steps: Transform[] = [createGzip({ level: 2, chunkSize: 256 * 1024 })];
 	if (options.password != "") steps.push(lockStream(options.password));
 	await pipeline([source, ...steps, written.stream, fs.createWriteStream(path.join(copy, name), { mode: 0o600, flush: true } as any)] as any);
 	return { part, file: name, ...written.result() };
@@ -96,7 +96,7 @@ const copyRelay = async (options: BackupOptions, copy: string): Promise<BackupPa
 	await closeStore(opened.store);
 	// The relay goes on meanwhile, so a few more or less is normal.
 	if (after < before * 0.99) throw new Error(`the copy of the relay has ${after} events and the relay ${before}`);
-	const part = await writePart(copy, "relay", "relay.mdb", fs.createReadStream(path.join(folder, "data.mdb"), { highWaterMark: 1024 * 1024 }), options, true);
+	const part = await writePart(copy, "relay", "relay.mdb", fs.createReadStream(path.join(folder, "data.mdb"), { highWaterMark: 1024 * 1024 }), options);
 	fs.rmSync(folder, { recursive: true, force: true });
 	return part;
 };
@@ -105,17 +105,16 @@ const settingsPaths = (root: string): string[] => ["config/local.json", "resourc
 
 const makePart: Record<BackupPart, (options: BackupOptions, copy: string) => Promise<BackupPartFile>> = {
 	relay: copyRelay,
-	database: (options, copy) => writePart(copy, "database", "database.sql", dumpDatabase(options), options, true),
-	settings: (options, copy) => writePart(copy, "settings", "settings.tar", outputOf(findProgram("tar", "tar.exe"), ["-C", options.root, "-cf", "-", ...settingsPaths(options.root)]), options, true),
-	// Photos and videos don't get smaller. One uploaded or deleted meanwhile is not a problem.
-	files: (options, copy) => writePart(copy, "files", "files.tar", outputOf(findProgram("tar", "tar.exe"), ["--warning=no-file-changed", "--warning=no-file-removed", "--ignore-failed-read", "-C", options.mediaPath, "-cf", "-", "."]), options, false),
+	database: (options, copy) => writePart(copy, "database", "database.sql", dumpDatabase(options), options),
+	settings: (options, copy) => writePart(copy, "settings", "settings.tar", outputOf(findProgram("tar", "tar.exe"), ["-C", options.root, "-cf", "-", ...settingsPaths(options.root)]), options),
+	// In their own folder, for all the copies.
+	files: options => copyUploads(options),
 };
 
-/** Most a copy can take while it is made. The relay counts twice, its copy is compressed afterwards. */
+/** Most a copy can take while it is made, without the files, that see it themselves. The relay counts twice, its copy is compressed afterwards. */
 const roomFor = (options: BackupOptions): number => {
 	const has = (part: BackupPart): boolean => options.parts.includes(part);
 	return (has("relay") ? sizeOf(path.join(options.relayPath, "data.mdb")) * 2 : 0)
-		+ (has("files") ? sizeOf(options.mediaPath) : 0)
 		+ (has("settings") ? settingsPaths(options.root).reduce((sum, name) => sum + sizeOf(path.join(options.root, name)), 0) : 0);
 };
 
@@ -153,7 +152,7 @@ const makeBackup = async (options: BackupOptions, onPart: (part: BackupPart) => 
 			onPart(part);
 			record.parts.push(await makePart[part](options, copy));
 		}
-		for (const part of record.parts) await checkPart(copy, part, options.password);
+		for (const part of record.parts) if (part.part != "files") await checkPart(copy, part, options.password);
 
 		record.name = name;
 		record.took = Date.now() - at;
@@ -176,4 +175,11 @@ const makeBackup = async (options: BackupOptions, onPart: (part: BackupPart) => 
 	return record;
 };
 
-export { makeBackup, roomFor };
+/** Takes the banned files out of the copies. Throws when a copy is being made. */
+const cleanBackups = async (options: BackupOptions): Promise<number> => {
+	if (!fs.existsSync(options.folder)) return 0;
+	const free = takeTurn(options.folder);
+	try { return await cleanUploads(options); } finally { free(); }
+};
+
+export { makeBackup, cleanBackups, roomFor };

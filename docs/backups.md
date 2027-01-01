@@ -13,9 +13,11 @@ In **Settings > Backups** turn on **Automatic backups**, and choose how often an
 | Events of the relay | `data/relay-lmdb/` | `relay.mdb.gz` |
 | Database | Users, files list, payments, bans, settings of each domain | `database.sql.gz` |
 | Settings, logos, texts and plugins | `config/`, `resources/`, `plugins/` and the logos | `settings.tar.gz` |
-| Uploaded files | `files/`. Off at first, it is the biggest part. Files in an S3 bucket never go in | `files.tar` |
+| Uploaded files | `files/`. Off at first, it is the biggest part. Files in an S3 bucket don't go in | The `files` folder, next to the copies |
 
 Redis is a cache, there is nothing to save there.
+
+The uploaded files are one folder for all the copies, and each copy only adds the new ones. **A banned file never goes in**, nor the same file uploaded by somebody else, nor anything of a banned person. If the ban comes later, it is deleted from the copies in a minute. Hidden and deleted files go with the next copy. If you keep more copies on another machine, delete there too what is not in this folder any more.
 
 Each copy is a folder with its date. The old ones go only after a new one is good, and you choose how many of the latest, weekly and monthly ones stay.
 
@@ -32,13 +34,13 @@ sudo -u "$(stat -c %U data)" node scripts/backup.mjs      # script, from the fol
 sudo docker compose exec app node scripts/backup.mjs      # Docker, from the folder of compose.yml
 ```
 
-`--folder` leaves it somewhere else, `--keep 3` says how many stay there, and `--parts relay,database` takes only those. The last line it writes is the folder of the copy, and it ends with an error when it isn't good.
+`--folder` leaves it somewhere else, `--keep 3` says how many stay there, `--parts relay,database` takes only those, and `--reviewed` leaves out the files nobody has reviewed. The last line it writes is the folder of the copy, and it ends with an error when it isn't good.
 
 With Docker and a `compose.yml` older than 0.8.0, take the new one or add `./backups:/usr/src/app/backups` to its volumes. Without it the copies stay inside the container and go with the next update. The same happens with the logos, take them out before you update with `sudo docker compose cp app:/usr/src/app/src/pages/static/resources/tenants ./data/logos`.
 
 ## Bringing it back
 
-1. Install the same version on the new machine, and copy the folder of the copy to its `backups/`.
+1. Install the same version on the new machine, and copy the folder of the copy to its `backups/`, and `files` next to it if you have it.
 2. Stop the server.
 3. See that the copy is good. This changes nothing:
 

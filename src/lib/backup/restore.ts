@@ -8,6 +8,7 @@ import { pipeline } from "stream/promises";
 import type { BackupOptions, BackupPart, BackupRecord } from "../../interfaces/backup.js";
 import { checkPart, databaseArgs, feed, findProgram, openPart, readJson, readRecord, writeJson } from "./files.js";
 import { backupName } from "./plan.js";
+import { checkUploads, restoreUploads } from "./uploads.js";
 
 const CONFIG = "config/local.json";
 
@@ -16,7 +17,7 @@ const checkBackup = async (copy: string, password: string): Promise<BackupRecord
 	const record = readRecord(copy);
 	if (record == null) throw new Error(`${copy} is not a copy, it has no backup.json`);
 	if (record.locked && password == "") throw new Error("the copy is locked, it needs its password");
-	for (const part of record.parts) await checkPart(copy, part, password);
+	for (const part of record.parts) await (part.part == "files" ? checkUploads(path.dirname(copy), password) : checkPart(copy, part, password));
 	return record;
 };
 
@@ -67,11 +68,9 @@ const restoreBackup = async (copy: string, parts: BackupPart[], options: Pick<Ba
 		await openPart(copy, database, options.password, source => feed(source, findProgram("mariadb", "mysql", "mariadb.exe"), [...databaseArgs(options.database), options.database.database], { MYSQL_PWD: options.database.password }));
 	}
 
-	const files = partOf("files");
-	if (files) {
+	if (partOf("files")) {
 		say("Uploaded files");
-		fs.mkdirSync(options.mediaPath, { recursive: true });
-		await openPart(copy, files, options.password, source => feed(source, tar(), ["-C", options.mediaPath, "-xf", "-"]));
+		say(`${await restoreUploads(path.dirname(copy), options.password, options.mediaPath)} files brought`);
 	}
 };
 

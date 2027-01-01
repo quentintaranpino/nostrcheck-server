@@ -37,6 +37,7 @@ const backupOptions = (config: any, root: string, version: string, env: NodeJS.P
 		relayPath: path.resolve(root, config.relay?.lmdb?.path || "data/relay-lmdb"),
 		relayOnly: storage == "lmdb-only",
 		mediaPath: path.resolve(root, config.storage?.local?.mediaPath || "files"),
+		unreviewed: chosen.unreviewed !== false,
 	};
 };
 

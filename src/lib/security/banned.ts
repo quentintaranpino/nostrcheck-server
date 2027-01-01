@@ -13,6 +13,7 @@ import { setRelayEventBan, setRelayPubkeyBan } from "../relay/bans.js";
 import { limitedBy } from "./net.js";
 import { clearAddressCache } from "../nostr/NIP05.js";
 import { clearLightningCache } from "../lightning.js";
+import { forgetBanned } from "../backup/core.js";
 
 const redisCore = await initRedis(0, false);
 
@@ -142,6 +143,7 @@ const manageEntity = async (originId: number, originTable: string, action: "ban"
 
         const redisKeyPrimary = `banned:${originTable}:${originId}`;
         if (action === "ban") {
+            if (["mediafiles", "registered", "pubkeys"].includes(originTable)) forgetBanned();
             await redisCore.set(redisKeyPrimary, JSON.stringify("1"), { EX: BAN_KEY_TTL });
 
             switch (originTable) {

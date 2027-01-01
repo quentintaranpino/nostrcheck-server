@@ -23,7 +23,9 @@ const when = (at: number): string => {
 };
 const first = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const what = (record: BackupRecord): string => record.parts.map(part => NAMES[part.part]).join(', ');
-const all = (record: BackupRecord): number => record.parts.reduce((sum, part) => sum + part.bytes, 0);
+// The files are one folder for every copy, so they go apart.
+const all = (record: BackupRecord): number => record.parts.reduce((sum, part) => sum + (part.part == 'files' ? 0 : part.bytes), 0);
+const filesOf = (record: BackupRecord): number => record.parts.find(part => part.part == 'files')?.bytes ?? 0;
 
 /** The copies of the server, how the last one went and a button to make one now. */
 const Backups = () => {
@@ -86,7 +88,7 @@ const Backups = () => {
 								<tr key={`${record.at}`}>
 									<th scope="row">{first(when(record.at))}{record.locked && record.error == '' && <small>With password</small>}</th>
 									<td>{what(record)}</td>
-									<td>{record.error == '' ? size(all(record)) : ''}</td>
+									<td>{record.error == '' ? size(all(record)) : ''}{filesOf(record) > 0 && <small>and {size(filesOf(record))} of files</small>}</td>
 									<td>{record.error == '' ? long(record.took) : ''}</td>
 									<td data-state={record.error == '' ? 'good' : 'bad'}>{record.error == '' ? 'Checked' : first(record.error)}</td>
 								</tr>

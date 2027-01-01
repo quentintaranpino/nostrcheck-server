@@ -45,7 +45,8 @@ All of these are in **Settings > Backups** and are for the whole server. See [ba
 | `server.backups.every` | `day` | `day`, `week` (on Sunday) or `month` (on day 1). |
 | `server.backups.time` | `04:00` | In the time zone of the server. |
 | `server.backups.relay`, `server.backups.database`, `server.backups.settings` | `true` | What goes in. |
-| `server.backups.files` | `false` | The uploaded files too. |
+| `server.backups.files` | `false` | The uploaded files too, never the banned ones. |
+| `server.backups.unreviewed` | `true` | Also the files nobody has reviewed. |
 | `server.backups.folder` | `backups/` | Where they go. It can't be a folder the server shows to people. |
 | `server.backups.daily`, `server.backups.weekly`, `server.backups.monthly` | `2`, `1`, `1` | How many of each stay. |
 | `server.backups.minFreeGB` | `10` | Free space to leave. With less it makes no copy. |

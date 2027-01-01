@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Readable } from "stream";
 import { backupName, backupSlots, backupTime, keptBackups } from "../src/lib/backup/plan.js";
 import { lockStream, unlockStream } from "../src/lib/backup/lock.js";
+import { wantedUploads } from "../src/lib/backup/uploads.js";
 import { backupOptions } from "../src/lib/backup/options.js";
 
 const at = (text: string) => new Date(text).getTime();
@@ -35,6 +36,22 @@ describe("which copies stay", () => {
 	});
 	it("never deletes the newest one", () => {
 		expect([...keptBackups(days, { daily: 0, weekly: 0, monthly: 0 })]).toContain("2027-01-01_0400");
+	});
+});
+
+describe("the uploaded files of a copy", () => {
+	const file = (pubkey: string, hash: string, localPath: string | null = "abcd", name = `${hash}.webp`) => ({ pubkey, filename: name, original_hash: hash, hash: `${hash}-served`, localPath });
+	const wanted = (files: ReturnType<typeof file>[], banned: string[] = [], people: string[] = []) => [...wantedUploads({ files, banned: new Set(banned), people: new Set(people) })].map(name => name.replaceAll("\\", "/"));
+	it("are where the server has them", () => {
+		expect(wanted([file("ana", "h1"), file("ana", "h2", null)])).toEqual(["abcd/h1.webp", "ana/h2.webp"]);
+	});
+	it("never are a banned one, whoever uploaded it and whatever it is called", () => {
+		expect(wanted([file("ana", "h1"), file("bob", "h1", "abcd", "other.webp"), file("bob", "h3", "abcd", "h1.png"), file("bob", "h2")], ["h1"])).toEqual(["abcd/h2.webp"]);
+		expect(wanted([file("ana", "h1")], ["h1-served"])).toEqual([]);
+	});
+	it("never are of somebody banned, nor outside their folder", () => {
+		expect(wanted([file("ana", "h1"), file("bob", "h2")], [], ["ana"])).toEqual(["abcd/h2.webp"]);
+		expect(wanted([file("ana", "h1", "abcd", "../x.webp"), file("ana", "h2", "abcd", ".key")])).toEqual([]);
 	});
 });
 

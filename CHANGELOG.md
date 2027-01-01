@@ -197,6 +197,7 @@ How it works:
 
 - Settings > Backups: copies of the relay, the database, the settings and, if you want, the files. Every day, week or month, without stopping the server.
 - Each copy is read to the end before the old ones go. You choose how many stay, where, and whether they are locked with a password.
+- The uploaded files are one folder for all the copies. A banned file never goes in, and if it is banned later it is deleted from there too.
 - Dashboard > Backups: every copy, how it went, and a button to make one now. The overview says when one fails or is late.
 - `scripts/backup.mjs` makes the same copy from a cron or another machine, and `scripts/restore.mjs` brings it back. Before, each part had its own command and nothing was checked.
 - Docker: the `compose.yml` has a folder for them, `./backups`.

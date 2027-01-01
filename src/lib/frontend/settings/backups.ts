@@ -20,9 +20,10 @@ const backups: SettingSection = {
 			{ key: "server.backups.database", type: "checkbox", label: "Database", global: true, help: "Users, payments, bans and the list of files." },
 			{ key: "server.backups.settings", type: "checkbox", label: "Settings, logos, texts and plugins", global: true, help: "With the keys of the server." },
 			{
-				key: "server.backups.files", type: "checkbox", label: "Uploaded files", global: true, help: "The biggest part by far. Files in an S3 bucket never go in.",
-				note: { tone: "info", edited: "on", text: "{files} go in each copy you keep." },
+				key: "server.backups.files", type: "checkbox", label: "Uploaded files", global: true, help: "Never a banned or hidden one, and if it is banned later it is deleted from the copies too.",
+				more: "They are one folder for all the copies, and each one only adds the new ones. Files in an S3 bucket don't go in.",
 			},
+			{ key: "server.backups.unreviewed", type: "checkbox", label: "Also the ones nobody has reviewed", global: true, when: { key: "server.backups.files", is: true }, help: "Turn it off if the copies leave the server and you review what people upload." },
 		],
 	}, {
 		label: "Where",

@@ -39,6 +39,16 @@ interface BackupOptions {
 	// The events are only in LMDB: the old tables of the database are not worth copying.
 	relayOnly: boolean;
 	mediaPath: string;
+	// Also the files nobody has reviewed.
+	unreviewed: boolean;
+}
+
+// What decides which uploaded files go in a copy.
+interface UploadLists {
+	files: { pubkey: string; filename: string; original_hash: string | null; hash: string | null; localPath: string | null }[];
+	// Hashes and names of the banned files, and keys of the banned people.
+	banned: Set<string>;
+	people: Set<string>;
 }
 
 interface BackupState {
@@ -53,4 +63,4 @@ interface BackupState {
 
 const backupParts: BackupPart[] = ["relay", "database", "settings", "files"];
 
-export { BackupEvery, BackupPart, BackupPartFile, BackupRecord, BackupKeep, BackupOptions, BackupState, backupParts };
+export { BackupEvery, BackupPart, BackupPartFile, BackupRecord, BackupKeep, BackupOptions, BackupState, UploadLists, backupParts };
