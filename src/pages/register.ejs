@@ -84,6 +84,7 @@
 						<% } else { %><legend>Do you already use Nostr?</legend>
 						<button type="button" class="nc-reg-way" data-reg-way="kept" hidden><b>Continue with the key in this browser</b><small class="nc-mono"></small></button><% } %>
 						<button type="button" class="nc-reg-way" data-reg-way="ext"<% if (!locals.sessionKey) { %> data-main<% } %> hidden><b>Continue with my extension</b><small>It signs once. Nothing is published.</small></button>
+						<button type="button" class="nc-reg-way" data-reg-way="bunker"><b>Continue with my bunker</b><small>An app like Amber or Clave signs once. Nothing is published.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="key"><b>Yes, I have a key in an app</b><small>We send a code to your Nostr messages.</small></button>
 						<button type="button" class="nc-reg-way" data-reg-way="new"><b>No, I'm new</b><small>Create your key here. It takes a minute.</small></button>
 					</fieldset>
@@ -111,6 +112,12 @@
 					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="typed">Use my private key instead</button>
 					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="start">Back</button>
 				</form>
+
+				<div data-reg-screen="bunker" hidden>
+					<h2 tabindex="-1">Use your bunker</h2>
+					<%- include('./components/bunker', { label: 'Register with your bunker' }) %>
+					<button type="button" class="nc-linkbutton nc-reg-back" data-reg-to="start">Back</button>
+				</div>
 
 				<%# Signs here, like in the sign in: the server only gets the signed event. %>
 				<form data-reg-screen="typed" hidden novalidate autocomplete="off">

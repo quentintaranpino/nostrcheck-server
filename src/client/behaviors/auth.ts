@@ -3,11 +3,10 @@
  */
 
 import { busy, postJson, signer } from '../lib/auth-form.js';
-import type { Connected } from '../lib/bunker.js';
+import { wireBunker, type BunkerForm } from '../lib/bunker-form.js';
 import { forgetKey, keepKey, keptKey, keptKeys } from '../lib/kept-key.js';
 import { isAddress, keyOfAddress } from '../lib/nip05.js';
 import { wireTabs } from '../lib/tabs.js';
-import { bunkerKeys, forgetBunker } from '../lib/use-bunker.js';
 import { initRegister } from './register.js';
 
 // Where to go after signing in: the ?next= page the server sent us here from,
@@ -46,11 +45,9 @@ const initLogin = (root: HTMLElement): void => {
 		for (const tab of tabs) { const on = tab.dataset.authTab == name; tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1; }
 		for (const pane of root.querySelectorAll<HTMLElement>('[data-auth-pane]')) pane.hidden = pane.dataset.authPane != name;
 		say('');
-		if (name != 'bunker') stopWaiting();
+		if (name != 'bunker') bunkerForm?.stop();
 	};
-	// The code of a bunker waits for an app until they go elsewhere.
-	let waiting: AbortController | null = null;
-	const stopWaiting = (): void => { waiting?.abort(); waiting = null; };
+	let bunkerForm: BunkerForm | null = null;
 	wireTabs(tabs, tab => select(tab.dataset.authTab || 'ext'));
 	select(signer() ? 'ext' : 'otc');
 
@@ -127,100 +124,20 @@ const initLogin = (root: HTMLElement): void => {
 		if (data.status == 'success') done(); else say(String(data.message || 'Sign-in failed.'));
 	}));
 
-	// Bunker: they paste its link, or its app scans our code.
-	const bunkerPane = root.querySelector<HTMLElement>('[data-auth-pane="bunker"]');
-	const bunkerForm = root.querySelector<HTMLFormElement>('[data-bunker-form]');
-	const askApproval = (url: string): void => {
-		say('Your bunker asks you to approve it. ', 'ok');
-		const link = document.createElement('a');
-		Object.assign(link, { href: url, target: '_blank', rel: 'noopener', textContent: 'Open its page' });
-		msg?.append(link);
-	};
-	// Approving it late isn't a reason to connect again: the same bunker is asked once more.
-	const askAgain = (bunker: Connected, text: string): void => {
-		say(`${text} `);
-		const button = document.createElement('button');
-		Object.assign(button, { type: 'button', className: 'nc-button nc-auth-again', textContent: 'Ask again' });
-		button.addEventListener('click', () => { void enterWith(bunker); });
-		msg?.append(button);
-	};
-	const enterWith = async (bunker: Connected): Promise<void> => {
-		let pubkey = '';
-		say('Connected. Waiting for your bunker…', 'ok');
-		try {
-			pubkey = await bunker.getPublicKey();
+	// Bunker.
+	const bunkerBox = root.querySelector<HTMLElement>('[data-bunker]');
+	if (bunkerBox) bunkerForm = wireBunker(bunkerBox, {
+		msg, say, last: 'Sign in with your last bunker',
+		onLast: () => { if (!signer()) select('bunker'); },
+		use: async (bunker, pubkey) => {
 			say('Connected. Approve the sign in if your bunker asks you.', 'ok');
 			const data = await postJson(endpoint, await bunker.signEvent(request()));
-			if (data.status != 'success') { askAgain(bunker, String(data.message || 'Sign-in failed.')); return; }
+			if (data.status != 'success') throw new Error(String(data.message || 'Sign-in failed.'));
 			// Another key signs here already: that one stays, and this isn't needed.
 			if (!(await keptKeys()).includes(pubkey)) await bunker.keep();
 			bunker.close();
 			done();
-		} catch (error) {
-			const text = error instanceof Error ? error.message : 'Your bunker did not sign the request.';
-			if (pubkey) { askAgain(bunker, text); return; }
-			bunker.close();
-			say(text);
-		}
-	};
-	bunkerForm?.addEventListener('submit', event => {
-		event.preventDefault();
-		busy(bunkerForm.querySelector<HTMLButtonElement>('button[type="submit"]'), 'Waiting for your bunker…', async () => {
-			const input = root.querySelector<HTMLInputElement>('#bunker-link');
-			const typed = (input?.value || '').trim();
-			say('');
-			if (!typed) { say('Paste the link of your bunker. It starts with bunker://'); input?.focus(); return; }
-			if (/^(nsec|ncryptsec)1/i.test(typed)) { if (input) input.value = ''; say('That is your private key. It doesn\'t go here. Paste the link of your bunker.'); return; }
-			stopWaiting();
-			let bunker: Connected;
-			try { bunker = await (await import('../lib/bunker.js')).connectBunker(typed, askApproval); } catch (error) { say(error instanceof Error ? error.message : 'Your bunker did not answer.'); return; }
-			await enterWith(bunker);
-		});
-	});
-	const showCode = root.querySelector<HTMLButtonElement>('[data-bunker-show]');
-	const codeBox = root.querySelector<HTMLElement>('[data-bunker-code]');
-	let bunkerCode = '';
-	showCode?.addEventListener('click', () => busy(showCode, 'One moment…', async () => {
-		stopWaiting();
-		const mine = new AbortController();
-		waiting = mine;
-		say('');
-		const { inviteBunker } = await import('../lib/bunker.js');
-		const { link, connected } = inviteBunker((bunkerPane?.dataset.relays || '').split(' ').filter(Boolean), bunkerPane?.dataset.name || location.hostname, mine.signal, askApproval);
-		bunkerCode = link;
-		root.querySelector('[data-bunker-open]')?.setAttribute('href', link);
-		if (codeBox) codeBox.hidden = false;
-		const box = root.querySelector<HTMLElement>('[data-bunker-qr]');
-		if (box) await (await import('../lib/qr.js')).drawQr(box, link, 1);
-		connected.then(enterWith, () => {
-			if (waiting != mine) return;
-			if (codeBox) codeBox.hidden = true;
-			say('The connection was lost. Show a new code.');
-		});
-	}));
-	const copyCode = root.querySelector<HTMLButtonElement>('[data-bunker-copy]');
-	copyCode?.addEventListener('click', async () => {
-		try { await navigator.clipboard.writeText(bunkerCode); copyCode.textContent = 'Copied'; } catch { copyCode.textContent = 'Not copied'; }
-		window.setTimeout(() => { copyCode.textContent = 'Copy code'; }, 2000);
-	});
-	// The one they used here, when the session ended before they signed out.
-	bunkerKeys().then(async keys => {
-		const pubkey = keys[0];
-		if (!pubkey || !bunkerForm) return;
-		const again = document.createElement('button');
-		again.type = 'button';
-		again.className = 'nc-button nc-button-primary nc-auth-go nc-auth-kept';
-		again.textContent = 'Sign in with your last bunker';
-		again.addEventListener('click', () => busy(again, 'Waiting for your bunker…', async () => {
-			const bunker = await (await import('../lib/bunker.js')).keptBunker(pubkey);
-			if (bunker) { await enterWith(bunker); return; }
-			await forgetBunker(pubkey);
-			again.remove();
-			say('That bunker could not be read. Paste its link again.');
-		}));
-		bunkerForm.before(again);
-		bunkerForm.querySelector('button[type="submit"]')?.classList.remove('nc-button-primary');
-		if (!signer()) select('bunker');
+		},
 	});
 
 	// One-time code: first the key, then the code.

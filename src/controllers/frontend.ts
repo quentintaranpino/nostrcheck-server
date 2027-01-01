@@ -682,6 +682,12 @@ const loadMdPage = async (req: Request, res: Response, mdFileName : string, vers
     res.render(mdFileName.split("FilePath")[0], {request: req, md: mdFile });
 };
 
+// Where the app of a bunker finds us. Ours when it takes what anybody sends, else a known one.
+const bunkerRelays = (host: string): string[] => {
+    const open = isModuleEnabled("relay", host) && !["auth_required", "restricted_writes", "payment_required"].some(rule => getConfig(host, ["relay", "limitation", rule]) == true);
+    return [...(open ? [getRelayUrl(host)] : []), "wss://relay.primal.net"];
+};
+
 const loadLoginPage = async (req: Request, res: Response, version:string): Promise<Response | void>  => {
 
 	// Check if the request IP is allowed
@@ -719,9 +725,7 @@ const loadLoginPage = async (req: Request, res: Response, version:string): Promi
     // Check admin privileges. Only for information, never used for authorization
     await noteAllowed(req);
 
-    // Where the app of a bunker finds us. Ours when it takes what anybody sends, else a known one.
-    const open = isModuleEnabled("relay", req.hostname) && !["auth_required", "restricted_writes", "payment_required"].some(rule => getConfig(req.hostname, ["relay", "limitation", rule]) == true);
-    res.locals.bunkerRelays = [...(open ? [getRelayUrl(req.hostname)] : []), "wss://relay.primal.net"];
+    res.locals.bunkerRelays = bunkerRelays(req.hostname);
 
     res.render("login.ejs", {request: req});
 };
@@ -1286,6 +1290,8 @@ const loadRegisterPage = async (req: Request, res: Response, version:string): Pr
     res.locals.relayUrl = isModuleEnabled("relay", req.hostname) && getConfig(req.hostname, ["register", "offerRelay"]) !== false ? getRelayUrl(req.hostname) : "";
     res.locals.blossomUrl = isModuleEnabled("media", req.hostname) && getConfig(req.hostname, ["register", "offerFiles"]) !== false ? `https://${getConfig(req.hostname, ["media", "useCDNPrefix"]) ? "cdn." : ""}${req.hostname}` : "";
     res.locals.registeredCount = await homeFeedCache("register:count", 600, async () => Number(await dbSelect("SELECT COUNT(*) AS c FROM registered WHERE active = 1", "c", []) || 0));
+
+    res.locals.bunkerRelays = bunkerRelays(req.hostname);
 
     // Another address for whoever is signed in.
     res.locals.sessionKey = HEX64.test(String(req.session.identifier || "")) ? req.session.identifier : "";

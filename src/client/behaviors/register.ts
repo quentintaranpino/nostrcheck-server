@@ -1,10 +1,12 @@
 /**
  * The register page ([data-auth="register"]), one screen at a time: the name,
- * then whose key it is for (an extension, a key in an app, or one made here),
+ * then whose key it is for (an extension, a bunker, a key in an app, or one made here),
  * then a code or a payment if the server asks for it.
  */
 import { decode, npubEncode } from 'nostr-tools/nip19';
 import { busy, postJson, sha256Hex, signer } from '../lib/auth-form.js';
+import type { Connected } from '../lib/bunker.js';
+import { wireBunker } from '../lib/bunker-form.js';
 import { el, robotNode } from '../lib/dom.js';
 import { fillDomains } from '../lib/domain-options.js';
 import { setOwnSigner } from '../lib/nostr.js';
@@ -16,7 +18,7 @@ import { untilText } from '../lib/until.js';
 import type { OwnKey } from '../lib/new-key.js';
 
 interface DomainInfo { requireinvite: boolean; requirepayment: boolean; minUsernameLength: number; maxUsernameLength: number; freeGB?: number }
-type Way = 'ext' | 'key' | 'new' | 'session' | 'kept' | 'typed';
+type Way = 'ext' | 'bunker' | 'key' | 'new' | 'session' | 'kept' | 'typed';
 // What Alby and other wallets put in the page.
 interface WebLN { enable: () => Promise<unknown>; sendPayment: (invoice: string) => Promise<unknown> }
 type Delivery = { relay: string; ok: boolean };
@@ -54,6 +56,7 @@ const initRegister = (root: HTMLElement): void => {
 	let own: OwnKey | null = null;
 	// One they already had and typed here. It only signs: its profile and lists are theirs.
 	let typed: OwnKey | null = null;
+	let bunker: Connected | null = null;
 	let address = '';
 	// The server gives names, and no Nostr addresses with them.
 	const nameOnly = root.dataset.noAddress != undefined;
@@ -329,11 +332,12 @@ const initRegister = (root: HTMLElement): void => {
 	};
 	const offerLists = async (): Promise<void> => {
 		const keptSigner = import('../lib/kept-key.js').then(m => typed?.pubkey == pubkey ? typed : m.keptKey(pubkey)).then(key => { if (key) setOwnSigner({ getPublicKey: async () => key.pubkey, signEvent: async event => key.sign(event as Parameters<typeof key.sign>[0]) }); return !!key; });
-		const able = await keptSigner || !!signer();
+		const able = way == 'bunker' || await keptSigner || !!signer();
 		for (const part of all('[data-reg-sign]')) part.hidden = !able;
 		for (const part of all('[data-reg-byhand]')) part.hidden = able;
 		if (!able) return;
-		if (await keptSigner) { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have stays. Untick what you don\'t want.'; }
+		if (way == 'bunker') { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have stays. Untick what you don\'t want, and your bunker asks you to sign the rest.'; }
+		else if (await keptSigner) { for (const part of all('[data-reg-sign]')) if (part.tagName == 'P') part.textContent = 'What you already have stays. Untick what you don\'t want.'; }
 		const [{ mountSetup }, { DEFAULT_RELAYS }] = await Promise.all([import('../lib/setup-key.js'), import('../lib/nostr.js')]);
 		mountSetup(root, { pubkey, readRelays: () => [...new Set([...(root.dataset.relay ? [root.dataset.relay] : []), ...DEFAULT_RELAYS])] });
 	};
@@ -447,18 +451,23 @@ const initRegister = (root: HTMLElement): void => {
 		const username = clean(nameInput?.value || ''), dom = domain();
 		const body = JSON.stringify({ pubkey, username, domain: dom, inviteCode: find<HTMLInputElement>('#reg-invite')?.value.trim() || '', session: way == 'session' });
 		const headers: Record<string, string> = {};
-		if (way == 'ext' || way == 'new' || way == 'kept' || way == 'typed') {
+		if (way == 'ext' || way == 'bunker' || way == 'new' || way == 'kept' || way == 'typed') {
 			const request = {
 				kind: 27235,
 				created_at: Math.floor(Date.now() / 1000),
 				tags: [['method', 'POST'], ['u', location.origin + location.pathname], ['payload', await sha256Hex(body)]],
 				content: 'NIP98 auth event - This event is used to check that you can sign with the pubkey you want to register. Will not be published on nostr.',
 			};
+			if (way == 'bunker') say('Connected. Approve it if your bunker asks you.', 'ok');
 			try {
-				const signed = way == 'new' ? own?.sign(request) : way == 'typed' ? typed?.sign(request) : way == 'kept' ? (await keptKey(pubkey))?.sign(request) : await signer()?.signEvent(request);
+				const signed = way == 'bunker' ? await bunker?.signEvent(request) : way == 'new' ? own?.sign(request) : way == 'typed' ? typed?.sign(request) : way == 'kept' ? (await keptKey(pubkey))?.sign(request) : await signer()?.signEvent(request);
 				if (!signed) { if (way == 'kept') say('The key in this browser could not be read.'); return; }
 				headers.Authorization = 'Nostr ' + btoa(unescape(encodeURIComponent(JSON.stringify(signed))));
-			} catch { say('The extension did not sign the request.'); return; }
+			} catch (error) {
+				if (way == 'bunker') throw error;
+				say('The extension did not sign the request.');
+				return;
+			}
 		}
 		// Kept before asking: with the answer lost, the account could exist and its key not.
 		const mine = way == 'typed' ? typed : own;
@@ -466,7 +475,14 @@ const initRegister = (root: HTMLElement): void => {
 		if (mine && find<HTMLInputElement>(way == 'typed' ? '[data-reg-typed-keep]' : '[data-reg-keep]')?.checked) kept = await keepKey(mine);
 		const data = await postJson('/api/v2/register', body, headers);
 		if (mine && kept && data.status != 'success' && !data.lost && !here) { await forgetKey(mine.pubkey); kept = false; }
-		if (data.status != 'success') { say(String(data.message || 'Registration failed.')); return; }
+		if (data.status != 'success') {
+			const problem = String(data.message || 'Registration failed.');
+			if (way == 'bunker') throw new Error(problem);
+			say(problem);
+			return;
+		}
+		// It signs the lists at the end too, and their files until they sign out.
+		if (way == 'bunker' && bunker) { setOwnSigner(bunker, true); if (!(await keptKeys()).includes(pubkey)) await bunker.keep(); }
 
 		address = `${username}@${dom}`;
 		for (const label of all('[data-reg-address]')) label.textContent = called(username);
@@ -519,8 +535,20 @@ const initRegister = (root: HTMLElement): void => {
 		if (!nameReady(wanted != 'new')) return;
 		if (wanted == 'session') { way = 'session'; pubkey = root.dataset.session || ''; button.disabled = true; submit().finally(() => { button.disabled = false; }); return; }
 		show(wanted);
+		if (wanted == 'bunker') bunkerForm?.again();
 	});
-	for (const button of all('[data-reg-to]')) button.addEventListener('click', () => show(button.dataset.regTo || 'start'));
+	for (const button of all('[data-reg-to]')) button.addEventListener('click', () => { bunkerForm?.stop(); show(button.dataset.regTo || 'start'); });
+	const bunkerBox = find('[data-bunker]');
+	const bunkerForm = !bunkerBox ? null : wireBunker(bunkerBox, {
+		msg, say, last: 'Register with your last bunker',
+		use: async (connected, key) => {
+			way = 'bunker';
+			bunker = connected;
+			pubkey = key;
+			showKey(key);
+			await submit();
+		},
+	});
 
 	// Too expensive, or a mistake. The first one is let go when another is taken.
 	find('[data-reg-other]')?.addEventListener('click', () => {
@@ -574,7 +602,7 @@ const initRegister = (root: HTMLElement): void => {
 	});
 	// A new invoice for the same registration.
 	const renew = find<HTMLButtonElement>('[data-reg-again]');
-	renew?.addEventListener('click', () => busy(renew, 'Asking for it…', submit));
+	renew?.addEventListener('click', () => busy(renew, 'Asking for it…', async () => { if (way == 'bunker') await bunkerForm?.again(); else await submit(); }));
 
 	if (root.dataset.session) showKey(root.dataset.session);
 	// They come back to pay for a name that waits for them.

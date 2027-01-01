@@ -38,24 +38,8 @@
 					<button type="button" class="nc-button nc-button-primary nc-auth-go" data-auth-ext>Sign in with extension</button>
 				</div>
 
-				<div id="auth-bunker" role="tabpanel" aria-labelledby="tab-bunker" data-auth-pane="bunker" data-relays="<%= locals.bunkerRelays.join(' ') %>" data-name="<%= host %>" hidden>
-					<form data-bunker-form novalidate>
-						<div class="nc-field">
-							<label for="bunker-link">Link of your bunker</label>
-							<input id="bunker-link" class="nc-input nc-mono" type="text" placeholder="bunker://…" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="bunker-hint">
-							<p class="nc-field-hint" id="bunker-hint">Your app gives it to you. Your key never leaves it, this browser only asks it to sign until you sign out.</p>
-						</div>
-						<button type="submit" class="nc-button nc-button-primary nc-auth-go">Sign in with your bunker</button>
-					</form>
-					<button type="button" class="nc-button nc-auth-go nc-auth-scan" data-bunker-show>Show a code to scan</button>
-					<div class="nc-auth-code" data-bunker-code hidden>
-						<p class="nc-auth-help">Scan it with your signing app. We go on by ourselves when it answers.</p>
-						<div class="nc-auth-qr" data-bunker-qr></div>
-						<div class="nc-auth-actions">
-							<a class="nc-button" data-bunker-open>Open my app</a>
-							<button type="button" class="nc-button" data-bunker-copy>Copy code</button>
-						</div>
-					</div>
+				<div id="auth-bunker" role="tabpanel" aria-labelledby="tab-bunker" data-auth-pane="bunker" hidden>
+					<%- include('./components/bunker', { label: 'Sign in with your bunker' }) %>
 				</div>
 
 				<form id="auth-otc" role="tabpanel" aria-labelledby="tab-otc" data-auth-pane="otc" hidden novalidate>
