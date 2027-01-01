@@ -1,7 +1,7 @@
 import { accountDomains } from "./accounts.js";
 import { logger, logRepeated } from "./logger.js";
 import { getConfig, isModuleEnabled } from "./config/core.js";
-import { dbMultiSelect, dbSelect, dbUpsert } from "./database/core.js";
+import { dbMultiSelect, dbSelect } from "./database/core.js";
 import { formatAccountNumber, getKeyBalance, payFromBalance } from "./payments/core.js";
 import { initRedis } from "./redis/client.js";
 import { StorageQuota } from "../interfaces/account.js";
@@ -168,7 +168,7 @@ const checkUploadQuota = async (pubkey: string, incoming: number, host: string):
 	const settings = quotaSettings([host]);
 	logRepeated("warn", `quota:${pubkey}`, `checkUploadQuota - Refused: ${sizeText(quota.used)} used + ${sizeText(incoming)} incoming, limit ${sizeText(quota.limit)}, ${quota.registered ? "with" : "without"} an address | ${pubkey}`);
 	if (!quota.registered) {
-		return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Keys without an address get ${settings.anonymousGB} GB; register one for ${settings.registeredGB} GB.`;
+		return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Keys without an address get ${sizeText(quota.free)}; register one for ${sizeText(settings.registeredGB * GB)}.`;
 	}
 	return `Storage full: ${sizeText(quota.used)} of ${sizeText(quota.limit)} used. Extra storage is ${settings.pricePerGbMonth} sats per GB per month, from https://${host}/account`;
 };

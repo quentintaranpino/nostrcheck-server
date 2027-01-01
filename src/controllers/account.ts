@@ -18,7 +18,7 @@ import { deleteOwnFile, setOwnFileVisibility } from "./media.js";
 import { canInvite, createInvite, getInvites } from "../lib/invitations.js";
 import { addressOffers } from "../lib/offers.js";
 import { offerText } from "../lib/frontend/offers.js";
-import { getQuota, getUsedBytes, payStorageFromBalance } from "../lib/quota.js";
+import { GB, getQuota, getUsedBytes, payStorageFromBalance, quotaSettings } from "../lib/quota.js";
 import { ACCOUNT_VIEWS, AccountView, Range, RANGES, accountFormat, accountNav, chartTop, dayKey, fillKinds, rangeStarts, readRange, storageCover, storageMeter, uploadsByRange } from "../lib/frontend/account.js";
 import { PENDING_PAYMENT } from "../lib/payments/ledger.js";
 import { HEX64 } from "../interfaces/nostr.js";
@@ -236,6 +236,7 @@ const loadAccountPage = async (req: Request, res: Response, view: AccountView): 
 	};
 	if (view == "overview") {
 		res.locals.offer = { relay: getConfig(req.hostname, ["register", "offerRelay"]) !== false, files: getConfig(req.hostname, ["register", "offerFiles"]) !== false };
+		res.locals.addressBytes = quotaSettings([req.hostname]).registeredGB * GB;
 		res.locals.cover = storageCover(res.locals.account.storage, res.locals.account.balance);
 		res.locals.kinds = media ? await accountKinds(pubkey) : [];
 		res.locals.month = media ? await accountMonth(pubkey, req.hostname) : null;

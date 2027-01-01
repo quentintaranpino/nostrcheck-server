@@ -33,6 +33,8 @@
 
 	// Quota state, only when the server sends one (StorageQuota in interfaces/account.ts).
 	const quota = storage.quota;
+	const canRegister = !addresses.length && isPageShown('register', request.hostname) && hasModule('nostraddress');
+	const more = quota && locals.addressBytes > quota.free ? ' and ' + size(locals.addressBytes) + ' of space' : '';
 	const meter = locals.meter;
 	const plan = quota && meter ? {
 		...meter,
@@ -61,6 +63,14 @@
 					<% if (first) { %><a class="nc-button nc-button-small" href="/u/<%= encodeURIComponent(first.username) %>">View public profile</a><% } %>
 				</div>
 			</header>
+
+			<% if (canRegister) { -%>
+			<div class="nc-acct-notice nc-acct-start" data-acct-start hidden>
+				<svg class="nc-icon" aria-hidden="true"><use href="<%= icons %>#at"/></svg>
+				<div><p><strong>You are signed in with your key.</strong></p><p class="nc-acct-notice-sub">You have no address here yet. Get yours<%= more %>.</p></div>
+				<div class="nc-acct-actions"><a class="nc-button nc-button-small nc-button-primary" href="/register">Get an address</a><button type="button" class="nc-button nc-button-small" data-acct-start-close>Not now</button></div>
+			</div>
+			<% } -%>
 
 			<% for (const a of addresses.filter(a => a.unpaid)) { const full = a.username + '@' + a.domain; const left = Math.ceil(a.registered + 86400 - Date.now() / 1000); -%>
 			<div class="nc-acct-notice nc-acct-owed">
@@ -237,8 +247,8 @@
 			</section>
 			<% } -%>
 
-			<% if (!addresses.length && isPageShown('register', request.hostname) && hasModule('nostraddress')) { -%>
-			<section class="nc-acct-section" aria-labelledby="acct-address">
+			<% if (canRegister) { -%>
+			<section class="nc-acct-section" data-acct-noaddress aria-labelledby="acct-address">
 				<div class="nc-acct-head"><h2 id="acct-address">Your address</h2></div>
 				<%- include('./components/account-no-address'); %>
 			</section>

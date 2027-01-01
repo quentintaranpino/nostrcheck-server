@@ -112,7 +112,7 @@ How it works:
 - A key created while registering stays in that browser, encrypted, until you sign out. The account shows it to copy or save, signs with it, and says how to move it to an app or an extension.
 - Your Nostr picture shows in the menu also when it is on another site. The server keeps a small copy, so that site doesn't see the pages you visit.
 - Sign in or register with a bunker (NIP-46), like Amber on the phone. Paste its link or scan a code, also when the app is on the same phone. Our relay keeps the answers of the bunkers for five minutes, for the pages a phone puts to sleep. It also signs the uploads, the profile and the settings until you sign out, and the key never leaves it.
-- Sign in with the extension, a one-time code or your Nostr address, also without an address on the server.
+- Sign in with the extension, a one-time code or your Nostr address, also without an address on the server. The account tells who has none how to get it, and the space it comes with.
 - Search engines: every page has its own title and description, profiles are listed by name, and shared links show a picture. Titles you never edited take the new ones, and the upload page is no longer hidden.
 - The sitemap lists only the profiles with something to see, the last active first and with their date. The empty ones stay out of search engines.
 - Pages only run the server's own scripts.

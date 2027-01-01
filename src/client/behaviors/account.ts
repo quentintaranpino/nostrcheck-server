@@ -285,6 +285,20 @@ const mountPlan = (plan: HTMLElement): void => {
 };
 
 // ── Invites: a new one goes on top of its list, ready to copy ─────────
+// Who signs in without an address is told once. Closed, the section below says it.
+const mountStart = (notice: HTMLElement, root: HTMLElement, pubkey: string): void => {
+	const key = `address-later:${pubkey}`;
+	const section = root.querySelector<HTMLElement>('[data-acct-noaddress]');
+	const show = (on: boolean): void => { notice.hidden = !on; if (section) section.hidden = on; };
+	let later = false;
+	try { later = localStorage.getItem(key) == '1'; } catch { /* shown */ }
+	show(!later);
+	notice.querySelector('[data-acct-start-close]')?.addEventListener('click', () => {
+		show(false);
+		try { localStorage.setItem(key, '1'); } catch { /* not kept */ }
+	});
+};
+
 const mountInvites = (section: HTMLElement): void => {
 	const button = section.querySelector<HTMLButtonElement>('[data-invite-new]');
 	const left = section.querySelector<HTMLElement>('[data-invite-left]');
@@ -510,6 +524,8 @@ const initAccount = (): void => {
 		if (files) (await import('../lib/bring-files.js')).mountBringFiles(files, { pubkey, ours: files.dataset.ours || '', readRelays, nsec, needKey });
 	};
 	if ($('[data-acct-nostr]')) start();
+	const notice = $('[data-acct-start]');
+	if (notice) mountStart(notice, root, pubkey);
 	const identity = $('[data-identity]');
 	if (identity) mountIdentity(identity, root, { pubkey, addresses, readRelays, kept });
 	// Where the profile used to be.
