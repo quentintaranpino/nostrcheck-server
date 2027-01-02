@@ -118,7 +118,7 @@
 .nc-acs-scale { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; height: var(--plot); min-width: 2ch; font-size: var(--text-xs); line-height: 0; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .nc-acs-plot { display: flex; height: var(--plot); border-bottom: 1px solid var(--border); background: linear-gradient(var(--border-subtle), var(--border-subtle)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--border-subtle), var(--border-subtle)) 0 50% / 100% 1px no-repeat; }
 .nc-acs-bar { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; padding-inline: 2px; }
-.nc-acs-bar i { display: block; width: 100%; max-width: 2.5rem; margin-inline: auto; height: var(--h, 0); border-radius: 2px 2px 0 0; background: color-mix(in oklch, var(--accent) 72%, var(--bg)); }
+.nc-acs-bar i { display: block; width: 100%; max-width: 2.5rem; margin-inline: auto; height: var(--h, 0); border-radius: 2px 2px 0 0; background: color-mix(in oklab, var(--accent) 72%, var(--bg)); }
 .nc-acs-bar[style] i { min-height: 2px; }
 .nc-acs-bar:hover i { background: var(--accent); }
 .nc-acs-tip { position: absolute; left: 50%; bottom: calc(100% + var(--space-1)); z-index: 1; display: grid; padding: var(--space-1) var(--space-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-raised); box-shadow: var(--shadow-menu); color: var(--ink-muted); font-size: var(--text-xs); line-height: var(--leading-snug); white-space: nowrap; font-variant-numeric: tabular-nums; visibility: hidden; pointer-events: none; transform: translateX(-50%); }

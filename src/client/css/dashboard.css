@@ -283,7 +283,8 @@
 .nc-visits .nc-acs-range { margin-bottom: var(--space-5); }
 .nc-visits-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); align-items: start; gap: var(--space-6) var(--space-7); }
 .nc-visits-lists tbody th { overflow-wrap: anywhere; }
-/* Usage of the relay: the same, with wider tables. */
+/* Usage of the relay: the same, in green and with wider tables. */
+.nc-usage { --accent: var(--success); }
 .nc-usage-part { padding-bottom: var(--space-6); }
 .nc-usage-part .nc-acs-chart ~ .nc-usage-scroll { margin-top: var(--space-5); }
 .nc-usage-scroll { overflow-x: auto; }

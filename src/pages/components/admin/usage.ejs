@@ -15,7 +15,7 @@
 	const allConnections = sum(connections);
 	const allRefused = sum(refused);
 -%>
-<div class="nc-visits">
+<div class="nc-visits nc-usage">
 	<nav class="nc-segmented nc-acs-range" aria-label="Period">
 		<% for (const option of locals.ranges) { %><a href="/dashboard/usage?range=<%= option.key %>"<% if (option.key == locals.range) { %> aria-current="true"<% } %>><%= option.label %></a><% } %>
 	</nav>
