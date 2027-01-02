@@ -326,8 +326,8 @@ const loadProfilePage = async (req: Request, res: Response, version:string): Pro
     let identifier = req.params.param1 || req.session.identifier;
 
     if (!identifier) {
-        logger.debug("loadProfilePage - No identifier provided. Redirecting to login page", "|", getClientInfo(req).ip);
-        return res.render("register.ejs", {request: req});
+        logger.debug("loadProfilePage - No identifier provided, showing the register page", "|", getClientInfo(req).ip);
+        return loadRegisterPage(req,res,version);
     }
 
     // npub

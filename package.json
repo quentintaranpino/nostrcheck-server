@@ -1,6 +1,6 @@
 {
   "name": "nostrcheck-server",
-  "version": "0.8.0.0272",
+  "version": "0.8.0.0273",
   "description": "Your own Nostr server with addresses, file hosting, a relay and Lightning payments.",
   "exports": "./index.js",
   "type": "module",
@@ -49,7 +49,6 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1041.0",
     "@aws-sdk/s3-request-presigner": "^3.1041.0",
-    "@getalby/sdk": "^6.0.1",
     "@noble/hashes": "^1.4.0",
     "axios": "^1.7.2",
     "bcrypt": "^6.0.0",
