@@ -251,6 +251,24 @@ interface EventLink {
   relays: string[];
 }
 
+// NIP-47: a wallet that is asked through its relays, and what it says of an invoice.
+interface WalletConnection {
+  wallet: string;
+  relays: string[];
+  secret: Uint8Array;
+}
+
+interface WalletInvoice {
+  invoice?: string;
+  payment_hash?: string;
+  description?: string;
+  preimage?: string;
+  state?: string;
+  created_at?: number;
+  expires_at?: number;
+  settled_at?: number;
+}
+
 // Everything the server implements (docs page, NIP-96 document).
 const supported_nips = [1, 2, 4, 5, 9, 11, 13, 14, 17, 40, 42, 43, 44, 45, 46, 47, 48, 50, 56, 59, 62, 65, 67, 70, 73, 77, 78, 86, 94, 96, 98];
 // NIP-11: only what the relay does. 5, 14, 44, 47, 48, 73, 94, 96 and 98 are HTTP or client side.
@@ -275,4 +293,6 @@ export {
           EventLink,
           HEX64,
           PRIVATE_KINDS,
+          WalletConnection,
+          WalletInvoice,
 }

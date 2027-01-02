@@ -150,6 +150,7 @@ How it works:
 - Storage limit per account (`media.quota`), off by default, with a different size for accounts with and without an address.
 - Extra storage per month, paid from the balance or with an invoice.
 - A lowest price for registering, so that long usernames aren't almost free (`payments.satoshi.registerMinSatoshi`).
+- Nostr Wallet Connect is done by the server itself, without the library of Alby. It asks the wallet through all the relays of the connection, so one of them can be down.
 - Balance over Lightning, off by default (`payments.satoshi.balanceMaxSatoshi`). Deposits can't be refunded, and the page says so before paying.
 - Registering with a one-time code asks for the payment after the code, not before.
 - A domain with a price says it from the start. Its register page opens on that domain and not on the first one of the server, the home says what the name costs, and the list tells the free ones from the ones paid once.
